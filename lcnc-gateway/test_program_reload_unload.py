@@ -29,6 +29,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
+import gw_files  # noqa: E402
 import gateway_source  # noqa: E402
 from link_fixture import current, restore_after, using  # noqa: E402
 import gateway_util  # noqa: E402
@@ -150,7 +151,7 @@ class TestThePollerPublishesTheReload(unittest.TestCase):
         gw_state._status_runtime.program = gateway._status_runtime_mod.LoadedProgram()
         sha = lambda text: hashlib.sha256(text.encode()).hexdigest()   # noqa: E731
         with patch.object(gw_state, "_bulk", b), using(cmd=cmd), \
-                patch.object(gateway, "get_nc_files_dir", return_value=self.nc), \
+                patch.object(gw_files, "get_nc_files_dir", return_value=self.nc), \
                 TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
             last_beat = [0.0]
 
@@ -221,7 +222,7 @@ class TestAnUnloadEmptiesProgramAndPreview(_Admission):
                 asyncio.run(gateway._execute_client_command(901, self.writer, None, dict(msg)))
                 return replies[-1]
             with patch.object(gw_state, "_bulk", b), patch.object(gateway, "_client_reply", reply), \
-                    patch.object(gateway, "get_nc_files_dir", return_value=nc):
+                    patch.object(gw_files, "get_nc_files_dir", return_value=nc):
                 self.assertTrue(send({"cmd": "load_file", "path": str(prog)})["ok"], replies)
                 program.update(str(prog), True, time.monotonic())
                 self.assertEqual(program.loaded, str(prog))

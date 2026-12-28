@@ -25,6 +25,7 @@ import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_sources  # noqa: E402
+import gw_files  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
@@ -246,10 +247,10 @@ class _Folder(_Base):
         (self.mdir / "park.ngc").write_text(PARK)
         self.state = {"dir": str(self.mdir), "problems": [], "prefix": str(self.nc),
                       "subroutine_dirs": [str(self.mdir)], "cwd": str(self.cfg)}
-        p = patch.object(gateway, "macro_dir_state", lambda: {**self.state, "problems": list(self.state["problems"])})
+        p = patch.object(gw_files, "macro_dir_state", lambda: {**self.state, "problems": list(self.state["problems"])})
         p.start()
         self.addCleanup(p.stop)
-        p2 = patch.object(gateway, "get_nc_files_dir", lambda: str(self.nc))
+        p2 = patch.object(gw_files, "get_nc_files_dir", lambda: str(self.nc))
         p2.start()
         self.addCleanup(p2.stop)
 
@@ -374,7 +375,7 @@ class Routes(_Folder):
         def refuse(path):
             raise PermissionError(13, "Permission denied", path)
         moved = PARK.replace("o<park>", "o<park2>")
-        with patch.object(gateway, "_unlink_renamed", refuse):
+        with patch.object(gw_files, "_unlink_renamed", refuse):
             r = self.call("PUT", "/macro?name=park2&base=new&rename_from=park&rename_base=" + rev(PARK),
                           content=moved.encode())
         self.assertEqual(r.status_code, 500)
@@ -413,8 +414,8 @@ class DelayedWrite(_Folder):
 
         async def go():
             with self.assertRaises(gateway.HTTPException) as e:
-                await gateway._atomic_stream_write(chunks(), path, 1000, replace=True,
-                                                   gate=gateway._macro_write_gate(self.state, path, rev(FACE), self.conn_key))
+                await gw_files._atomic_stream_write(chunks(), path, 1000, replace=True,
+                                                   gate=gw_files._macro_write_gate(self.state, path, rev(FACE), self.conn_key))
             return e.exception
         e = _run(go())
         self.assertEqual(e.status_code, 409)
@@ -559,7 +560,7 @@ class CancelledWrites(_Folder):
             with self.assertRaises(gateway.HTTPException) as e:
                 await second
             return e.exception
-        with patch.object(gateway, "_unlink_renamed", wrap(gateway._unlink_renamed)):
+        with patch.object(gw_files, "_unlink_renamed", wrap(gw_files._unlink_renamed)):
             e = _run(go())
         self.assertEqual(e.status_code, 409)
         self.assertEqual((e.detail["kind"], e.detail["revision"]), ("conflict", None),
@@ -591,8 +592,8 @@ class CancelledWrites(_Folder):
             with self.assertRaises(asyncio.CancelledError):
                 await first
             return await second
-        with patch.object(gateway, "_unlink_renamed", refuse), \
-                patch.object(gateway, "_safe_unlink", wrap(gateway._safe_unlink)):
+        with patch.object(gw_files, "_unlink_renamed", refuse), \
+                patch.object(gw_files, "_safe_unlink", wrap(gw_files._safe_unlink)):
             r = _run(go())
         self.assertTrue(r["ok"])
         self.assertEqual((self.mdir / "park2.ngc").read_text(), other, "the acknowledged save survives")
@@ -709,17 +710,17 @@ class FolderAdmission(Routes):
         import concurrent.futures
         os.mkfifo(self.mdir / "pipe.ngc")
         (self.mdir / "dir.ngc").mkdir()
-        state = gateway.macro_dir_state()
+        state = gw_files.macro_dir_state()
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
             for n in ("pipe", "dir"):
-                job = ex.submit(gateway._macro_bytes, state, str(self.mdir / f"{n}.ngc"))
+                job = ex.submit(gw_files._macro_bytes, state, str(self.mdir / f"{n}.ngc"))
                 try:
                     exc = job.exception(timeout=1.0)
                 except concurrent.futures.TimeoutError:
                     os.close(os.open(self.mdir / "pipe.ngc", os.O_WRONLY | os.O_NONBLOCK))   # free our own reader
                     job.exception(timeout=1.0)
                     self.fail(f"{n}.ngc: the admission waited in open()")
-                self.assertIsInstance(exc, gateway._MacroOutside, n)
+                self.assertIsInstance(exc, gw_files._MacroOutside, n)
                 self.assertEqual(str(exc), f"{n}.ngc leads to no file")
         names = [m["name"] for m in self.call("GET", "/macros").json()["macros"]]
         self.assertEqual(names, ["alias", "face_top", "park"])
@@ -1062,9 +1063,9 @@ class FolderState(unittest.TestCase):
             values = {k: fill(v) for k, v in values.items()}
             with patch.dict(os.environ, {"LCNC_INI_FILE": str(ini)}), \
                  patch.object(gateway.linuxcnc, "ini", _Ini), \
-                 patch.object(gateway, "_milltask_cwd", lambda _p: None if cwd is None else
+                 patch.object(gw_files, "_milltask_cwd", lambda _p: None if cwd is None else
                               (str(root / "cfg") if cwd == "CFG" else cwd)):
-                return gateway.macro_dir_state()
+                return gw_files.macro_dir_state()
 
     def test_each_problem_is_named(self):
         ok = {("DISPLAY", "WEBUI_MACRO_DIR"): "../macros", ("DISPLAY", "PROGRAM_PREFIX"): "ROOT/nc",

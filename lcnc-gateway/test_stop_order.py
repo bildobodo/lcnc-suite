@@ -33,6 +33,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_settings  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
@@ -558,12 +559,12 @@ class TestInTheQueue(_Wire):
                     self.cmd.calls.clear()
                     gw_lane._jogs.rows.clear()
                     other.send_json({"cmd": "hello", "session": "stopping"})
-                    with mock.patch.object(gateway._settings_store, "switching", True, create=True):
+                    with mock.patch.object(gw_settings._settings_store, "switching", True, create=True):
                         ws.send_json({**start, "req_id": "older"})
                         self.until(ws, lambda: gw_link._get_cmd_lock()._open)
                         other.send_json({**stop, "req_id": "stop"})
                         self.assertTrue(self.answer(other, "stop")[0]["ok"])
-                        gateway._settings_store.switching = False
+                        gw_settings._settings_store.switching = False
                         older, = self.answer(ws, "older")
                     ws.send_json({**JOG_Y, "req_id": "newer"})
                     newer, = self.answer(ws, "newer")
@@ -681,8 +682,8 @@ class TestBesideSettingsWork(_Wire):
     @contextlib.contextmanager
     def slow_view(self):
         """The settings view of the page waits until the yielded call."""
-        c, wait, real = self.client(), threading.Event(), gateway.connection_settings_view
-        with mock.patch.object(gateway, "connection_settings_view",
+        c, wait, real = self.client(), threading.Event(), gw_settings.connection_settings_view
+        with mock.patch.object(gw_settings, "connection_settings_view",
                                lambda x: (wait.wait(5) if x is c else None, real(x))[1]):
             try:
                 yield wait.set
@@ -953,7 +954,7 @@ class TestSettingsInTheirOrder(_Wire):
             self.saved.append((section, data))
             return len(self.saved)
         self.addCleanup(wait.set)
-        with mock.patch.object(gateway, "save_settings_section", save):
+        with mock.patch.object(gw_settings, "save_settings_section", save):
             yield began, wait
 
     SAVE = {"cmd": "save_settings", "section": "toolsetter", "data": {"n": 1}, "base_rev": 0}
@@ -1245,7 +1246,7 @@ class TestEveryStopHasItsThread(_Right):
                     with link_fixture.unread(LINK_FACTS), \
                             mock.patch.object(gateway.linuxcnc, "ini", ini), \
                             mock.patch("builtins.open", lambda *a, **k: (note("open"), real_open(*a, **k))[1]), \
-                            mock.patch.object(gateway._settings_store, "load_section",
+                            mock.patch.object(gw_settings._settings_store, "load_section",
                                               side_effect=lambda *_a: note("store")):
                         return await gateway.handle_command({"cmd": cmd, **more}, cmd == "machine_off", self.ck)
                 with self.subTest(stop=cmd, error=error.__name__):

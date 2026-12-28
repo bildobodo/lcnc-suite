@@ -29,7 +29,7 @@ PREFIX = "gw_"
 #: it. `gateway.py` is the edge, above all of them.
 LAYERS: Tuple[str, ...] = ("gw_halview.py", "gw_phase.py", "gw_link.py", "gw_facts.py", "gw_machine.py", "gw_state.py", "gw_instance.py",
                            "gw_coords.py", "gw_toolsetter.py", "gw_start.py", "gw_lane.py",
-                           "gw_sources.py")
+                           "gw_sources.py", "gw_settings.py", "gw_files.py")
 
 _Fn = (ast.FunctionDef, ast.AsyncFunctionDef)
 _IN_A_STRING = re.compile(r"\w+(\.\w+)*$")

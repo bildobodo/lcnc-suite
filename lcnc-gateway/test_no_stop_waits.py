@@ -23,6 +23,8 @@ import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_settings  # noqa: E402
+import gw_files  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import test_cal_gateway as cal  # noqa: E402
@@ -240,7 +242,7 @@ class TestAStopAtEveryDoor(unittest.TestCase):
                            says=(gw_state.STOP_FIRST_PRESS, *([gw_state.STOP_CAME_BEHIND] if spindle else [])))    # a spindle asks for itself
 
     def test_a_load(self):
-        with mock.patch.object(gateway, "get_nc_files_dir", lambda: "/tmp"), \
+        with mock.patch.object(gw_files, "get_nc_files_dir", lambda: "/tmp"), \
                 mock.patch.object(gateway, "validate_path_within", lambda *_a: True):
             self.sweep(_Ask, lambda c: {"cmd": "load_file", "path": c.prog})
 
@@ -557,11 +559,11 @@ class TestAfterANewConnection(unittest.TestCase):
                         return super().find(section, key)
                 current().stat.ini_filename = os.path.join(d, "m.ini")
                 publish(current().stat, case.cmd)
-                self.assertIsNone(gateway._nc_files_dir, "the case")
+                self.assertIsNone(gw_files._nc_files_dir, "the case")
                 case.writer.armed_link = gw_link.link()
                 case.enterContext(mock.patch.object(gw_facts, "_ini_open", Ini))
                 case.enterContext(mock.patch.dict(os.environ, {"LCNC_INI_FILE": current().stat.ini_filename}))
-                case.enterContext(mock.patch.object(gateway, "_atomic_stream_upload", return_value=3))
+                case.enterContext(mock.patch.object(gw_files, "_atomic_stream_upload", return_value=3))
                 case.enterContext(mock.patch.object(CommandLock, "lent", lambda lock, r=real, n=lent: (n.append(1), r(lock))[1]))
                 gw_link._cmd_lock = None
                 if route == "upload":
@@ -843,8 +845,8 @@ class TestTheStops(unittest.TestCase):
                 with mock.patch.dict(gw_state._clients, {812: client}), \
                         mock.patch.object(gw_state, "_hal_send", lambda *_a, **_k: None), \
                         mock.patch.object(gateway, "_estop_hold", gateway._estop_hold), \
-                        mock.patch.object(gateway._settings_store, "_lock", _Kept()), \
-                        mock.patch.object(gateway._settings_store, "switching", 1):
+                        mock.patch.object(gw_settings._settings_store, "_lock", _Kept()), \
+                        mock.patch.object(gw_settings._settings_store, "switching", 1):
                     self.assertIn("ok", asyncio.run(go()))
 
 

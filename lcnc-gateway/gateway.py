@@ -8,11 +8,8 @@ import hmac
 import json
 import math
 import time
-import errno
-from stat import S_ISREG
 import os
 import subprocess
-import tempfile
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
@@ -147,8 +144,7 @@ from tool_table import (
     tool_visual_metadata,
     tool_row_conflict,
 )
-from settings_store import (SettingsStore, VALID_SECTIONS as _VALID_SETTINGS_SECTIONS, section_needs_arm,
-                            DEVICE_SECTIONS as _DEVICE_SECTIONS, NO_INI as _NO_INI, Stale as _SettingsStale,
+from settings_store import (VALID_SECTIONS as _VALID_SETTINGS_SECTIONS, DEVICE_SECTIONS as _DEVICE_SECTIONS, NO_INI as _NO_INI, Stale as _SettingsStale,
                             UnknownDevice as _UnknownDevice, DeviceExists as _DeviceExists,
                             valid_token as _valid_device_token)
 import features as _features
@@ -567,7 +563,7 @@ def _facts_in_memory() -> bool:
                          gw_facts._session.linear_units, gw_facts._session.kins_mode_commands)
             and gw_state._coord_cfg is not None and gw_state._coord_cfg["seq"] == seq
             and (not configured or (_tool_scope_cache is not None and _tool_scope_cache[0] == configured
-                                    and _macro_dir_cache[0] == configured)))
+                                    and gw_files._macro_dir_cache[0] == configured)))
 
 
 def _command_facts() -> None:
@@ -591,9 +587,9 @@ def _command_facts() -> None:
         gw_facts._declared_linear_unit()
         gw_facts._kins_mode_commands()
         _tool_table_scope()
-        _macro_folder_path()
+        gw_files._macro_folder_path()
         get_tool_tbl_path()
-        _settings_store.features()
+        gw_settings._settings_store.features()
         if not _facts_in_memory():
             gw_facts._keep_command_inis(True)
 
@@ -721,6 +717,8 @@ import gw_toolsetter
 import gw_start
 import gw_lane
 import gw_sources
+import gw_settings
+import gw_files
 
 _hal_last_hb = False
 # How long the HAL heartbeat outlives the last sign of life of any screen
@@ -810,7 +808,7 @@ async def _reader_configure_extra_pins() -> None:
         return
     pins: Dict[str, str] = {}
     try:
-        _settings = await _in_page_pool(load_settings)  # file read off the loop (B3)
+        _settings = await _in_page_pool(gw_settings.load_settings)  # file read off the loop (B3)
         slp = _settings.get("machine", {}).get("spindleLoadPin", "")
     except Exception:
         slp = ""
@@ -2667,7 +2665,7 @@ async def _status_poller():
             st.move_off = _mo
             status_dict["move_off"] = _mo
             with _PARTS.part("macro folder"):
-                _check_macro_folder()
+                gw_files._check_macro_folder()
             t1 = time.monotonic()
             gw_phase._set_phase("status_poller.read_errors")
             # The messages (F-FLOOD): from the Link's message source — the
@@ -3178,9 +3176,6 @@ def _self_restart(why: str) -> None:
 #: status of an open one (Codex R817 MT-I298, R818 MT-I303)
 _connect_pool = ThreadPoolExecutor(1, "lcnc-connect")
 _page_pool = ThreadPoolExecutor(2, "page")
-#: the store's WRITES (a save, a device's binding): one after the other anyway
-#: (its lock), and on a disk that does not answer they take no reader's thread
-_settings_write_pool = ThreadPoolExecutor(1, "settings-write")
 
 
 async def _in_page_pool(fn: Callable[..., Any], *args: Any) -> Any:
@@ -3190,10 +3185,6 @@ async def _in_page_pool(fn: Callable[..., Any], *args: Any) -> Any:
     return await asyncio.get_running_loop().run_in_executor(_page_pool, lambda: context.run(fn, *args))
 
 
-async def _in_settings_write(fn: Callable[..., Any], *args: Any) -> Any:
-    """asyncio.to_thread for a page's writes into the settings store."""
-    context = contextvars.copy_context()
-    return await asyncio.get_running_loop().run_in_executor(_settings_write_pool, lambda: context.run(fn, *args))
 
 
 
@@ -3268,9 +3259,6 @@ _read_var_file = _status_runtime_mod.read_var_file
 _write_var_file_updates = _status_runtime_mod.write_var_file_updates
 
 
-def _forget_the_program_folder() -> None:
-    global _nc_files_dir
-    _nc_files_dir = None
 
 
 
@@ -3288,7 +3276,7 @@ def _forget_the_tool_table() -> None:
 # the parameter file's path. Forgotten with every change of the Link, and
 # filled only through _owned_store (Codex R360 VM-I08: an old reader published
 # its result into the new Link's caches).
-gw_link._link_tells(gw_facts._session.clear, _forget_the_program_folder, gw_state._status_runtime.invalidate_var_file_path)
+gw_link._link_tells(gw_facts._session.clear, gw_files._forget_the_program_folder, gw_state._status_runtime.invalidate_var_file_path)
 gw_instance._instance_tells(gw_instance._InstanceTells(
     launcher=lambda: _launcher_bind, source=lambda: _message_source, let_go=_forget_the_tool_table,
     connected=lambda: gw_state._status_runtime.reset_warn_flags(), changed=lambda: gw_state._status_runtime.invalidate_wcs_mtime()))
@@ -3316,16 +3304,11 @@ else:
     _trace.emit("boot.lcnc_skip", reason="no linuxcncsvr pid")
 
 
-# ---- NC files directory ----
-# ALLOWED_EXTENSIONS now lives in gateway_util (imported at top).
-MAX_UPLOAD_SIZE = 50 * 1024 * 1024  # 50 MB (G-code can legitimately be this large)
 # Fusion tool-library import (P1.2): json.loads holds the GIL in the worker thread
 # (~6 ms/MB measured), so it can't be isolated from the heartbeat. Realistic
 # libraries are <2 MB (<15 ms); cap at 16 MB (~100 ms worst case, sub-trip, machine
 # idle during import) so a bogus 50 MB upload can't approach the watchdog budget.
 MAX_TOOL_LIBRARY_SIZE = 16 * 1024 * 1024  # 16 MB
-_nc_files_dir: Optional[str] = None
-_nc_files_ini: Optional[str] = None   # INI identity the _nc_files_dir cache is keyed to
 
 
 
@@ -3363,59 +3346,8 @@ def _stop_limits() -> MachineLimits:
 
 
 
-def get_probe_macros() -> list:
-    """List probe macro names from subroutine paths."""
-    cfg = gw_facts.get_ini_config()
-    paths = cfg.get("subroutine_paths", [])
-    macros = []
-    seen = set()
-    for d in paths:
-        try:
-            for f in sorted(os.listdir(d)):
-                if f.startswith("probe_") and f.endswith(".ngc") and f not in seen:
-                    seen.add(f)
-                    macros.append(f[:-4])  # strip .ngc
-        except OSError:
-            continue
-    return macros
 
 
-def get_nc_files_dir() -> str:
-    """Return NC files directory from the LinuxCNC INI, fallback ~/linuxcnc/nc_files.
-
-    Reads PROGRAM_PREFIX from LCNC_INI_FILE (exported by the launcher) — the same
-    boot-independent source get_tool_tbl_path() uses — instead of STAT.ini_filename,
-    so it never polls the NML status channel on the event loop and works before
-    try_connect_lcnc succeeds (B4). Cached and keyed to the active INI so an INI
-    change re-resolves; only a tiny INI parse on first use / INI change.
-    """
-    global _nc_files_dir, _nc_files_ini
-    ini_path = os.environ.get("LCNC_INI_FILE")
-    if _nc_files_dir is not None and ini_path == _nc_files_ini:
-        return _nc_files_dir
-
-    resolved = None
-    if ini_path:
-        try:
-            ini = gw_facts._ini_open(ini_path)
-            prefix = ini.find("DISPLAY", "PROGRAM_PREFIX")
-            if prefix:
-                prefix = os.path.expanduser(prefix)
-                if not os.path.isabs(prefix):
-                    prefix = os.path.join(os.path.dirname(ini_path), prefix)
-                prefix = os.path.realpath(prefix)
-                if os.path.isdir(prefix):
-                    resolved = prefix
-        except Exception as e:
-            _trace.emit_exc("ini.nc_files_parse_failed", e, ini_path=ini_path)
-
-    if resolved is None:
-        resolved = os.path.expanduser("~/linuxcnc/nc_files")
-        os.makedirs(resolved, exist_ok=True)
-
-    _nc_files_dir = resolved
-    _nc_files_ini = ini_path
-    return resolved
 
 
 # ---- Tool Table ----
@@ -4443,42 +4375,17 @@ def save_tool_library(library: dict, *, ini_key: Optional[str] = None):
 # _TOOL_META_FIELDS now lives in tool_table.py (imported at top, #33).
 
 
-# ---- Server-Side Settings ----
-SETTINGS_PATH = gw_facts.BASE_DIR / "settings.json"
 _fb_scale = 60  # spindle feedback scale: 60 (RPS→RPM) or 1 (already RPM)
 _spindle_load_pin = ""  # HAL pin for spindle load %, empty = disabled
 _HAL_PIN_RE = re.compile(r'^[a-zA-Z0-9_][a-zA-Z0-9_.:-]*$')
 
 
-def _settings_load_error(e: Exception) -> None:
-    _trace.emit("settings.load_failed", level="warn",
-                path=str(SETTINGS_PATH), exc=type(e).__name__, msg=str(e))
 
 
-# settings.json persistence lives in settings_store.py (issue #33). The store
-# owns the cache, RMW lock, refuse-to-clobber guard and version counter; the
-# current-INI key (_current_ini_path → STAT) is injected. Thin wrappers below
-# keep the existing call sites stable.
-_settings_store = SettingsStore(SETTINGS_PATH, gw_facts._current_ini_path,
-                                on_load_error=_settings_load_error,
-                                on_dropped=lambda section, key: _trace.emit(
-                                    "settings.probe_cal_offset_dropped", level="warn", section=section, key=key))
 
 
-def load_settings() -> dict:
-    """The MACHINE's sections (what acts the same for every client)."""
-    return _settings_store.load()
 
 
-def save_settings_section(section: str, data, admit=None, *, device=None, base_rev=None,
-                          writer=None) -> int:
-    """`admit` decides inside the store's lock (button gates BG-24); the new
-    revision. `device` None = a machine section: its machine-state admission
-    too (_machine_state_admission — the switches, package 3)."""
-    return _settings_store.save_section(section, data, device=device, base_rev=base_rev,
-                                        writer=writer, admit=admit,
-                                        admit_state=None if device is not None
-                                        else _machine_state_admission(section, writer))
 
 
 async def _save_settings(section: str, data, admit, *, device=None, base_rev=None, writer=None) -> int:
@@ -4488,13 +4395,13 @@ async def _save_settings(section: str, data, admit, *, device=None, base_rev=Non
     overlap: the claim refuses the switch, or the switch refuses the start
     at its write. To its END through a cancel (the thread holds the lock's
     promise)."""
-    call = lambda: save_settings_section(section, data, admit, device=device,  # noqa: E731
+    call = lambda: gw_settings.save_settings_section(section, data, admit, device=device,  # noqa: E731
                                          base_rev=base_rev, writer=writer)
     if section != "features":
-        return await _in_settings_write(call)
+        return await gw_settings._in_settings_write(call)
     try:
         async with gw_lane._get_source_lock():
-            rev = await gw_link._thread_to_end(asyncio.ensure_future(_in_settings_write(call)))
+            rev = await gw_link._thread_to_end(asyncio.ensure_future(gw_settings._in_settings_write(call)))
     except asyncio.CancelledError:
         # the write ran to its end (_thread_to_end): a committed camera OFF
         # still ends its streams before the cancel goes on (Codex R344)
@@ -4509,86 +4416,20 @@ async def _camera_switched_off() -> None:
     the broker's epoch ends (a stream waiting for its next frame wakes and
     ends, a subscription of the old epoch is refused) and the shared
     producer and the device are released (Codex R343 SS-I11)."""
-    if await asyncio.to_thread(_feature_refusal, "camera"):
+    if await asyncio.to_thread(gw_settings._feature_refusal, "camera"):
         n = await _camera_broker.end_epoch()
         if n:
             _trace.emit("camera.streams_ended", why="camera off", streams=n)
 
 
-def _feature_refusal(feature: str) -> Optional[str]:
-    """None while `feature` is on (the server's `features` section; the read
-    waits for a save of the switches), else why its job is refused (OP2: the suite's
-    operating function — free MDI and programs are not searched)."""
-    try:
-        on = _settings_store.features()
-    except Exception as e:  # noqa: BLE001 - unread switches start nothing
-        _trace.emit_exc("features.read_failed", e)
-        return "Features not read — try again"
-    return None if on[feature] else _features.off_reason(feature)
 
 
-def _features_change_refusal(conn_key, old: Dict[str, bool], new: Dict[str, bool]) -> Optional[str]:
-    """May the switches change NOW (SS334-02)? Inside the store's lock under
-    _source_lock, on a current read: the whole sourceWrite rule (an armed
-    writer, no start open, no run from line, no load, a KNOWN idle
-    interpreter — _write_admission_refusal), no command in flight (a command
-    checks its switch under _cmd_lock: one that takes the lock after this
-    read waits for this save to read its switch), no jog booked, the machine
-    standing; switching a function OFF also needs its own state known and
-    ended — the compensation off (a fresh reader). Nothing here sends a
-    machine command; switching ON switches nothing on."""
-    why = gw_sources._write_admission_refusal(conn_key)
-    if why:
-        return why
-    if gw_link._get_cmd_lock().locked():
-        return "A command is running — try again"
-    if gw_lane._jogs.rows:
-        return "A jog is active — release it"
-    still = motion_still_of(gw_link.safe_get("inpos", None), gw_link.safe_get("current_vel", None))
-    if still is None:
-        return MOTION_UNKNOWN
-    if not still:
-        return "Machine moving — switch once it stands"
-    if old["surfaceMap"] and not new["surfaceMap"]:
-        enabled = gw_state._reader_fresh_get("z_eoffset_enable")
-        if enabled is None:
-            return "Compensation state unknown — HAL reader stale"
-        if enabled:
-            return "Surface compensation is on — turn it off first"
-    return None
 
 
-def _machine_state_admission(section: str, conn_key):
-    """A machine save's check of the machine's sections as they are and as
-    they would be (settings_store `admit_state`): the one cross-section rule
-    (features.conflict — toolsetter off with M600) for every machine save,
-    and a change of the switches their own admission. Raises to refuse."""
-    def admit_state(before: dict, after: dict) -> None:
-        why = _features.conflict(after.get("machine"), after.get("features"), section)
-        if not why and section == "features":
-            why = _features_change_refusal(conn_key, _features.features_of(before.get("features")),
-                                           _features.features_of(after.get("features")))
-        if why:
-            raise PermissionError(why)
-    return admit_state
 
 
-def settings_view(device_id: Optional[str]) -> dict:
-    """What one connection sees: the machine's sections and its device's."""
-    return _settings_store.view_for(device_id)
 
 
-def connection_settings_view(client) -> dict:
-    """What THIS connection sees (M8): its device's view, and for an UNSAVED
-    device (its hello named a token the store does not know) the device part
-    says so — `unsaved` and the hello's address, the own row of the device
-    list. The ONE view of every settings frame of a connection — the hello's
-    and a get_settings' settings_init and the reconcile's settings_changed —
-    so no frame loses the state (a part without it reads as "no token")."""
-    view = settings_view(client.device_id)
-    if client.device_id is None and client.device_unsaved_hash is not None:
-        view = {**view, "device": {**view["device"], "unsaved": True, "address": client.device_unsaved_address}}
-    return view
 
 
 # Presence of the device profiles (settings split): bumped when a bound
@@ -4648,24 +4489,6 @@ def _var_file_write_began(why: str) -> Callable[[str, Dict[str, Any]], Any]:
 
 
 
-def _file_publish_effect(dest_path: str) -> "contextlib.AbstractContextManager[None]":
-    """A program or macro file's publish or delete (P2b-3), wrapped around
-    the change in its thread: a macro is a subroutine-path input — of every
-    program that calls it, simplified to always; a program is an input when
-    it is the file the published or the running parse reads. Any other file
-    reaches no parse (no effect booked). Its paths are resolved at the CALL —
-    a commit calls it before its admission, so no read stands between that
-    and the file (Codex R471 MT-I35) —; a parse that begins before the effect
-    is ENTERED is taken for one of this file (a generation more, never one
-    too few)."""
-    cp = canonical_path(dest_path)
-    mdir = _macro_folder_path()
-    if mdir and canonical_path(os.path.dirname(dest_path)) == canonical_path(mdir):
-        return gw_sources._file_effect("macro_file")
-    names = gw_sources._parse_file_names()
-    if cp in {canonical_path(f) for f in names if f}:
-        return gw_sources._file_effect("program_file")
-    return gw_sources._file_effect_if_another_parse(names)
 
 
 
@@ -5139,7 +4962,7 @@ def _ts_predicted_open_drift(basis: Dict[str, Any], may_write) -> Optional[str]:
     sim = {k: dict(v) for k, v in gw_toolsetter._ts_basis.items()}
     ver = gw_toolsetter._ts_basis_version
     changed = False
-    if not _feature_refusal("toolsetter") and basis.get("ok"):
+    if not gw_settings._feature_refusal("toolsetter") and basis.get("ok"):
         vals = basis["values"]
         if not all((gw_toolsetter._ts_basis.get(k) or {}).get("origin") in ("applied", "read")
                    and (gw_toolsetter._ts_basis.get(k) or {}).get("value") == v for k, v in vals.items()):
@@ -7876,33 +7699,8 @@ DEVICE_ALREADY_SAVED = "Device already saved"
 DEVICE_SAVE_GONE = "Connection gone — reload the page"
 
 
-def _beside_refusal(right: Any) -> Optional[str]:
-    """What the reader handles beside the command queue, asked of the frame's
-    own right (arming.CommandRight.beside_the_queue); no right — an HTTP
-    request — asks nothing here."""
-    if not isinstance(right, _arming.CommandRight):
-        return None
-    return right.beside_the_queue(gw_link._link_is_current, gw_link.LINK_CHANGED)
 
 
-def _settings_admission(section: Optional[str], conn_key, *, foreign: bool = False):
-    """settingsWrite(section) as the store's commit check (button gates
-    BG-19, BG-24; settings split R335): a section of the writer's OWN device
-    needs no arm; a machine section, every change of ANOTHER device's
-    profile (`foreign`) and a machine reset (`section` None) need the
-    writer's connection, registered and armed when the store's lock is held;
-    no idle, no power. Raises a PermissionError to refuse. ONE rule for WS,
-    HTTP, the beacon. A WS frame is handled beside the command queue: its
-    connection was armed when it was RECEIVED (admission package stage 3a —
-    an `arm` still queued then opens nothing here)."""
-    right = gw_state._write_right.get()
-
-    def admit():
-        need = foreign or section is None or section_needs_arm(section)
-        why = (_beside_refusal(right) or gw_state._writer_refusal(conn_key)) if need else None
-        if why:
-            raise PermissionError(why)
-    return admit
 
 
 async def _bind_device(client, client_id, address: str, msg: Dict[str, Any]) -> None:
@@ -7922,7 +7720,7 @@ async def _bind_device(client, client_id, address: str, msg: Dict[str, Any]) -> 
         client.device_bound = True
         return
     if client.device_bound:
-        if token is not None and client.device_id != await _in_page_pool(_settings_store.find_device, token):
+        if token is not None and client.device_id != await _in_page_pool(gw_settings._settings_store.find_device, token):
             _trace.emit("device.rebind_refused", level="warn", client_id=client_id, device=client.device_id)
         return
     client.device_bound = True
@@ -7938,7 +7736,7 @@ async def _bind_device(client, client_id, address: str, msg: Dict[str, Any]) -> 
         client.device_unsaved_hash = h
         client.device_unsaved_address = address
     try:
-        pid = await _in_settings_write(_settings_store.bind, token, address, claim, claim_unsaved)
+        pid = await gw_settings._in_settings_write(gw_settings._settings_store.bind, token, address, claim, claim_unsaved)
     except ValueError:
         _trace.emit("device.token_malformed", level="warn", client_id=client_id)
         return
@@ -7955,7 +7753,7 @@ async def _bind_device(client, client_id, address: str, msg: Dict[str, Any]) -> 
 
 async def _read_connection_view(client) -> dict:
     """A connection's settings view, read off the loop (the reconcile's reader)."""
-    return await _in_page_pool(connection_settings_view, client)
+    return await _in_page_pool(gw_settings.connection_settings_view, client)
 
 
 # The cancel message of a gateway-side END of a connection (Codex R516 rest A)
@@ -8478,9 +8276,9 @@ async def _send_settings_view(ws, client, kind: str) -> None:
     from then). A failed read sends nothing; a hello's init counts as tried
     (`settings_ready`: the reconcile delivers the view)."""
     async with client.settings_lock:
-        v = _settings_store.version          # BEFORE the view (settings_reconcile.py rule 2)
+        v = gw_settings._settings_store.version          # BEFORE the view (settings_reconcile.py rule 2)
         try:
-            view = await _in_page_pool(connection_settings_view, client)
+            view = await _in_page_pool(gw_settings.connection_settings_view, client)
         except Exception as e:
             _trace.emit("settings.view_failed", level="warn", exc=type(e).__name__, msg=str(e))
             client.settings_ready = True
@@ -8496,8 +8294,6 @@ async def _send_settings_view(ws, client, kind: str) -> None:
                                  "device": view["device"], "armed": client.armed}, on_sent)
 
 
-def _settings_refusal(echo: Dict[str, Any], error: str, **extra) -> Dict[str, Any]:
-    return {"type": "reply", "ok": False, "error": error, **extra, **echo}
 
 
 async def _ws_hello(client, msg: Dict[str, Any]) -> None:
@@ -8533,9 +8329,9 @@ async def _ws_save_settings(client, msg: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(section, str):
         # required, a string — a list or an object reached the set lookup and
         # its TypeError ended the reader (package 3a, R363 VM363-03)
-        return _settings_refusal(echo, "Settings section missing — reload the page")
+        return gw_settings._settings_refusal(echo, "Settings section missing — reload the page")
     if section not in _VALID_SETTINGS_SECTIONS:
-        return _settings_refusal(echo, f"Unknown settings section: {section}")
+        return gw_settings._settings_refusal(echo, f"Unknown settings section: {section}")
     want = msg.get("device")
     target, foreign = None, False
     if section in _DEVICE_SECTIONS:
@@ -8543,31 +8339,31 @@ async def _ws_save_settings(client, msg: Dict[str, Any]) -> Dict[str, Any]:
             target = client.device_id
             if target is None:
                 # M8: an unsaved device saves nothing until it is saved
-                return _settings_refusal(echo, DEVICE_UNSAVED if client.device_unsaved_hash is not None
+                return gw_settings._settings_refusal(echo, DEVICE_UNSAVED if client.device_unsaved_hash is not None
                                          else DEVICE_UNBOUND, section=section)
         elif isinstance(want, str):
             target, foreign = want, True
         else:
-            return _settings_refusal(echo, DEVICE_UNKNOWN, section=section)
+            return gw_settings._settings_refusal(echo, DEVICE_UNKNOWN, section=section)
     elif want is not None:
-        return _settings_refusal(echo, f"{section} is the machine's, not a device's", section=section)
+        return gw_settings._settings_refusal(echo, f"{section} is the machine's, not a device's", section=section)
     # every answer names its target (R338 SS-I01): the section and the
     # profile it went to — None = the machine's
     tgt = {"section": section, "device": target}
     try:
         rev = await _save_settings(section, msg.get("data"),
-                                   _settings_admission(section, client.conn_key, foreign=foreign),
+                                   gw_settings._settings_admission(section, client.conn_key, foreign=foreign),
                                    device=target, base_rev=msg.get("base_rev"), writer=client.conn_key)
     except _SettingsStale as st:
-        return _settings_refusal(echo, str(st), stale=True, data=st.data, rev=st.rev, **tgt)
+        return gw_settings._settings_refusal(echo, str(st), stale=True, data=st.data, rev=st.rev, **tgt)
     except PermissionError as pe:
-        return _settings_refusal(echo, str(pe), **tgt)
+        return gw_settings._settings_refusal(echo, str(pe), **tgt)
     except _UnknownDevice:
-        return _settings_refusal(echo, DEVICE_UNKNOWN, **tgt)
+        return gw_settings._settings_refusal(echo, DEVICE_UNKNOWN, **tgt)
     except ValueError as ve:
-        return _settings_refusal(echo, str(ve), **tgt)
+        return gw_settings._settings_refusal(echo, str(ve), **tgt)
     except Exception as se:
-        return _settings_refusal(echo, f"{type(se).__name__}: {se}", **tgt)
+        return gw_settings._settings_refusal(echo, f"{type(se).__name__}: {se}", **tgt)
     return {"type": "reply", "ok": True, "rev": rev, **tgt, **echo}
 
 
@@ -8583,14 +8379,14 @@ async def _ws_device_command(client, msg: Dict[str, Any]) -> Dict[str, Any]:
     want = msg.get("device")
     target = client.device_id if want is None else want
     if not isinstance(target, str) or not target:
-        return _settings_refusal(echo, DEVICE_UNBOUND if want is None else DEVICE_UNKNOWN)
+        return gw_settings._settings_refusal(echo, DEVICE_UNBOUND if want is None else DEVICE_UNKNOWN)
     foreign = target != client.device_id
     if cmd == "device_delete" and not foreign:
-        return _settings_refusal(echo, DEVICE_CONNECTED)
+        return gw_settings._settings_refusal(echo, DEVICE_CONNECTED)
     right = gw_state._write_right.get()
 
     def admit():
-        why = (_beside_refusal(right) or gw_state._writer_refusal(client.conn_key)) if foreign else None
+        why = (gw_settings._beside_refusal(right) or gw_state._writer_refusal(client.conn_key)) if foreign else None
         if not why and cmd == "device_delete" and any(c.device_id == target for c in list(gw_state._clients.values())):
             why = DEVICE_CONNECTED
         if why:
@@ -8600,20 +8396,20 @@ async def _ws_device_command(client, msg: Dict[str, Any]) -> Dict[str, Any]:
             name = msg.get("name")
             if not isinstance(name, str):
                 # a string (package 3a, R363): anything else cleared the name
-                return _settings_refusal(echo, "Device name missing — type a name")
-            await _in_settings_write(_settings_store.rename_device, target, name, admit)
+                return gw_settings._settings_refusal(echo, "Device name missing — type a name")
+            await gw_settings._in_settings_write(gw_settings._settings_store.rename_device, target, name, admit)
         elif cmd == "device_reset":
-            await _in_settings_write(_settings_store.reset_device, target, admit)
+            await gw_settings._in_settings_write(gw_settings._settings_store.reset_device, target, admit)
         else:
-            await _in_settings_write(_settings_store.delete_device, target, admit)
+            await gw_settings._in_settings_write(gw_settings._settings_store.delete_device, target, admit)
     except PermissionError as pe:
-        return _settings_refusal(echo, str(pe))
+        return gw_settings._settings_refusal(echo, str(pe))
     except _UnknownDevice:
-        return _settings_refusal(echo, DEVICE_UNKNOWN)
+        return gw_settings._settings_refusal(echo, DEVICE_UNKNOWN)
     except ValueError as ve:
-        return _settings_refusal(echo, str(ve))
+        return gw_settings._settings_refusal(echo, str(ve))
     except Exception as e:
-        return _settings_refusal(echo, f"{type(e).__name__}: {e}")
+        return gw_settings._settings_refusal(echo, f"{type(e).__name__}: {e}")
     _trace.emit("device." + cmd.split("_", 1)[1], device=target, by=client.device_id)
     return {"type": "reply", "ok": True, **echo}
 
@@ -8648,16 +8444,16 @@ async def _ws_device_save(client, msg: Dict[str, Any]) -> Dict[str, Any]:
     # payload takes effect; test_payload_scan holds the fields read)
     name = msg.get("name")
     if not isinstance(name, str):
-        return _settings_refusal(echo, "Device name missing — type a name")
+        return gw_settings._settings_refusal(echo, "Device name missing — type a name")
     h = client.device_unsaved_hash
 
     def already() -> Dict[str, Any]:
         _trace.emit("device.save_refused", level="warn", device=client.device_id, why="already saved")
-        return _settings_refusal(echo, DEVICE_ALREADY_SAVED)
+        return gw_settings._settings_refusal(echo, DEVICE_ALREADY_SAVED)
     if client.device_id is not None:
         return already()
     if h is None:
-        return _settings_refusal(echo, DEVICE_UNBOUND)
+        return gw_settings._settings_refusal(echo, DEVICE_UNBOUND)
 
     def admit() -> None:
         if not any(c is client for c in list(gw_state._clients.values())):
@@ -8677,20 +8473,20 @@ async def _ws_device_save(client, msg: Dict[str, Any]) -> Dict[str, Any]:
                 c.device_unsaved_address = None
                 bound.append(c)
     try:
-        pid = await _in_settings_write(_settings_store.save_device, h, name, client.device_unsaved_address,
+        pid = await gw_settings._in_settings_write(gw_settings._settings_store.save_device, h, name, client.device_unsaved_address,
                                       admit, claim)
     except _DeviceSaveRefused as r:
         if str(r) == DEVICE_ALREADY_SAVED:
             return already()
         _trace.emit("device.save_refused", level="warn", why=str(r))
-        return _settings_refusal(echo, str(r))
+        return gw_settings._settings_refusal(echo, str(r))
     except _DeviceExists:
         return already()
     except ValueError as ve:
-        return _settings_refusal(echo, str(ve))
+        return gw_settings._settings_refusal(echo, str(ve))
     except Exception as e:
         _trace.emit("device.save_failed", level="warn", exc=type(e).__name__, msg=str(e))
-        return _settings_refusal(echo, f"{type(e).__name__}: {e}")
+        return gw_settings._settings_refusal(echo, f"{type(e).__name__}: {e}")
     _note_device_presence()
     _trace.emit("device.saved", device=pid, tabs=len(bound))
     # every bound connection's new view: through ITS settings lock and outbox
@@ -10005,7 +9801,7 @@ def _toolsetter_basis() -> Dict[str, Any]:
     counter (a camera save is no other basis). {"ok": True, "ini", "digest",
     "values": {var: canonical}}, or {"ok": False, "reason", …}: no sync."""
     ini = gw_facts._current_ini_path()
-    section = _settings_store.load_section("toolsetter")
+    section = gw_settings._settings_store.load_section("toolsetter")
     digest = hashlib.sha256(json.dumps({"ini": ini, "section": section}, sort_keys=True,
                                        default=str).encode()).hexdigest()[:16]
     r = toolsetter_setup(section)
@@ -10041,7 +9837,7 @@ async def _toolsetter_sync(armed: bool, basis: Dict[str, Any],
       basis and an idle interpreter; not every chunk taken → the start is
       refused, the chunks booked as they ended."""
     note = {"digest": basis["digest"], "set_up": bool(basis.get("ok")), "synced": False}
-    off = _feature_refusal("toolsetter")
+    off = gw_settings._feature_refusal("toolsetter")
     if off:
         # the toolsetter switched off (package 3): the suite applies nothing —
         # a program's own M600 is a general NC path (OP2)
@@ -10099,7 +9895,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
     routine = None
     if cmd == "probe_run":
         routine = msg["routine"]   # required (validate_payload)
-        if not isinstance(routine, str) or routine not in await gw_state._beside(get_probe_macros):
+        if not isinstance(routine, str) or routine not in await gw_state._beside(gw_files.get_probe_macros):
             return {"ok": False, "error": "Not a probe routine — reload the page"}
         if routine == "probe_cal_reset":
             # it would zero #3032 behind the active record's back
@@ -10159,7 +9955,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
         # first — the switch and the basis (the store's lock), the declared
         # unit (the INI) — then the terms on ONE image; each reason in its
         # place (3b-2 B, Codex R749 MT-I208/209)
-        feature_why = _feature_refusal(feature)
+        feature_why = gw_settings._feature_refusal(feature)
         basis_why = _basis_refusal(basis) if basis else None
         form = gw_facts._declared_linear_unit() if in_form_unit else None
         return (feature_why or _controller_gate_refusal(job_gate, armed) or basis_why
@@ -10294,7 +10090,7 @@ def _oword_search() -> Optional[Tuple[Optional[str], str, List[str]]]:
     except Exception as e:  # noqa: BLE001 - not read: no routine is proven
         _trace.emit_exc("probe.search_path_unread", e)
         return None
-    cwd = _milltask_cwd(ini_path)
+    cwd = gw_files._milltask_cwd(ini_path)
     if cwd is None:
         return None                     # its first place to look is not known
     dirs = [d for d in (gw_facts._ini_dir_path(ini_path, e) for e in [x for x in raw_sub.split(":") if x.strip()][:10])
@@ -10371,10 +10167,10 @@ def _cal_record(ini: Optional[str] = None) -> Optional[Dict[str, Any]]:
         ini = gw_facts._ini_of(gw_link.current_link())
     if ini == _NO_INI:
         return None
-    key = (_settings_store.version, ini)
+    key = (gw_settings._settings_store.version, ini)
     if _cal_record_read[0] != key:
         try:
-            rec = _settings_store.calibration(ini)
+            rec = gw_settings._settings_store.calibration(ini)
         except Exception as e:  # noqa: BLE001 - unread: no value, said
             _trace.emit_exc("cal.record_unread", e)
             rec = None
@@ -10431,7 +10227,7 @@ async def _cal_migrate_once() -> None:
             raise _OriginGone(why)
 
     def migrate() -> Tuple[Dict[str, Any], bool]:
-        return _settings_store.migrate_calibration(gw_facts._read_linear_unit(ini), admit, ini=ini)
+        return gw_settings._settings_store.migrate_calibration(gw_facts._read_linear_unit(ini), admit, ini=ini)
     try:
         rec, made = await asyncio.to_thread(migrate)
     except _OriginGone as e:        # nothing stored, nothing marked: its next cycle tries again
@@ -10503,7 +10299,7 @@ def _probe_state_for(client) -> Optional[Dict[str, Any]]:
     sent without it (the INI does not answer) is followed by one with it."""
     owner = gw_link.current_link()
     seq, ini = (owner.seq if owner is not None else None), gw_facts._ini_of(owner)
-    key = (_cal.version, gw_lane._probe_book.version, _settings_store.version, ini, seq, _cal_writing)
+    key = (_cal.version, gw_lane._probe_book.version, gw_settings._settings_store.version, ini, seq, _cal_writing)
     sent = client.probe_state_sent
     if sent == (*key, True):
         return None
@@ -10720,7 +10516,7 @@ async def _cal_store(record: Dict[str, Any], admit, origin: _CalOrigin) -> Dict[
 
     def write() -> None:
         try:
-            out["record"] = _settings_store.write_calibration(record, admit, ini=origin.ini)
+            out["record"] = gw_settings._settings_store.write_calibration(record, admit, ini=origin.ini)
         except PermissionError as e:
             out["error"] = str(e)
         except Exception as e:  # noqa: BLE001 - the file's own failure, named
@@ -10755,8 +10551,8 @@ async def _cal_write_machine(record: Dict[str, Any], conn_key: Optional[str], jo
         # not read again at the end: a save refuses to change it while a
         # command runs (_features_change_refusal) — the store's lock after
         # the image aged it; the Link and the writer once more (memory)
-        feature_why = _feature_refusal("probing")
-        record_why = (None if _cal_rev_of(_settings_store.calibration(origin.ini)) == rev
+        feature_why = gw_settings._feature_refusal("probing")
+        record_why = (None if _cal_rev_of(gw_settings._settings_store.calibration(origin.ini)) == rev
                       else "The active offset changed meanwhile")
         form = gw_facts._declared_linear_unit()
         return (gw_state._writer_refusal(conn_key) or feature_why or _cal_origin_refusal(origin)
@@ -10834,7 +10630,7 @@ async def _cal_discard(msg: Dict[str, Any], conn_key: Optional[str]) -> Dict[str
     run = finite_int(msg["run"], lo=1)   # required
     async with _get_cal_lock():
         owner = gw_link.current_link()
-        why = (gw_state._writer_refusal(conn_key) or _feature_refusal("probing")
+        why = (gw_state._writer_refusal(conn_key) or gw_settings._feature_refusal("probing")
                or _cal.refusal(run, _cal_base_rev(owner), owner.seq if owner is not None else None))
         if why:
             return {"ok": False, "error": why}
@@ -10935,7 +10731,7 @@ def _command_feature_refusal(cmd: str, msg: Dict[str, Any]) -> Optional[str]:
         if not isinstance(via, str) or via not in _features.VIA_VALUES:
             return "Unknown input — reload the page"
         if cmd not in _WS_STOP_CMDS:
-            why = _feature_refusal(_features.VIA_FEATURE[via])
+            why = gw_settings._feature_refusal(_features.VIA_FEATURE[via])
             if why:
                 return why
     feature = _features.COMMAND_FEATURES.get(cmd)
@@ -10944,7 +10740,7 @@ def _command_feature_refusal(cmd: str, msg: Dict[str, Any]) -> Optional[str]:
         sets = msg.get("sets")
         for purpose in (sets if isinstance(sets, dict) else {}):
             f = _features.PURPOSE_FEATURE.get(purpose)
-            why = _feature_refusal(f) if f else None
+            why = gw_settings._feature_refusal(f) if f else None
             if why:
                 return why
         return None
@@ -10954,7 +10750,7 @@ def _command_feature_refusal(cmd: str, msg: Dict[str, Any]) -> Optional[str]:
         feature = "surfaceMap"
     elif cmd == "auto_run" and msg.get("pre_tool"):
         feature = "toolsetter"
-    return _feature_refusal(feature) if feature else None
+    return gw_settings._feature_refusal(feature) if feature else None
 
 
 async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[str] = None):
@@ -11000,9 +10796,9 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
                 # for HERE, not in the read, which would hold up the loop —
                 # with the lock's door open: no stop waits for a disk, and what
                 # it passed starts no more (Codex R820 MT-I306)
-                while _settings_store.switching:
+                while gw_settings._settings_store.switching:
                     async with gw_link._get_cmd_lock().lent():
-                        while _settings_store.switching:
+                        while gw_settings._settings_store.switching:
                             await asyncio.sleep(0.005)
             # the command runs on the Link published NOW (package 2b): every
             # write of it, and the tasks it starts, on that one
@@ -11350,13 +11146,13 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": "Not a macro name"}
         if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{64}", revision):
             return {"ok": False, "error": "Missing revision — reload the macros"}
-        mstate = await gw_state._beside(macro_dir_state)
+        mstate = await gw_state._beside(gw_files.macro_dir_state)
         if mstate["problems"]:
             return {"ok": False, "error": mstate["problems"][0]}
         # The operator's values against the file's header BEFORE anything is
         # written (package 3a A2, R363): _start_guard may switch to MDI and
         # write #3116. The binding build below stays the one under the lock.
-        pre, frame0 = await gw_state._beside(_macro_call_precheck, mstate, name, revision, values)
+        pre, frame0 = await gw_state._beside(gw_files._macro_call_precheck, mstate, name, revision, values)
         if pre:
             return {"ok": False, "error": pre}
         # 3b-2 B: the macro's class (`probe`, a `FRAME machine` header adds
@@ -11381,8 +11177,8 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": "A jog is active — release it"}
         async with gw_lane._file_turn(gw_lane._get_source_lock()):
             try:
-                got = await gw_state._beside(_macro_now, mstate, name)   # the list's admission (Codex R70 VP-I33)
-            except _MacroOutside as e:
+                got = await gw_state._beside(gw_files._macro_now, mstate, name)   # the list's admission (Codex R70 VP-I33)
+            except gw_files._MacroOutside as e:
                 return {"ok": False, "error": str(e)}
             if got is None:
                 return {"ok": False, "error": "Macro not found — reload the macros"}
@@ -12414,7 +12210,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             and the open file's: the write's thread asks no disk (3b-3)."""
             if not os.path.isfile(abs_path):
                 return "File not found"
-            if not validate_path_within(abs_path, get_nc_files_dir()):
+            if not validate_path_within(abs_path, gw_files.get_nc_files_dir()):
                 return "File not in NC files directory"
             if not validate_extension(abs_path):
                 return "Invalid file extension"
@@ -12587,7 +12383,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         return await _g30_command(cmd, msg, armed)
 
     if cmd == "list_probe_macros":
-        return {"ok": True, "macros": await gw_state._beside(get_probe_macros)}
+        return {"ok": True, "macros": await gw_state._beside(gw_files.get_probe_macros)}
 
     if cmd == "set_params":
         # A form's values into the interpreter and the var file, by their
@@ -12608,7 +12404,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         def admit() -> Optional[str]:
             # the switches and the declared unit FIRST (the store's lock, the
             # INI — Codex R749 MT-I209), the terms on one image after them
-            feature_why = next((w for w in map(_feature_refusal, feats) if w), None)
+            feature_why = next((w for w in map(gw_settings._feature_refusal, feats) if w), None)
             form = gw_facts._declared_linear_unit() if in_form_unit else None
             return feature_why or gw_lane._interp_idle_refusal() or (_probe_unit_refusal(form) if in_form_unit else None)
         if in_form_unit:
@@ -13394,35 +13190,8 @@ _COMMAND_GROUPS = (_cmds_machine_state, _cmds_mdi_and_frames, _cmds_tool_table, 
                    _cmds_motion_and_overrides, _cmds_files_and_probing, _cmds_work_offsets)
 
 
-def _macro_now(mstate: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
-    """The macro as its file says NOW (_macro_entry; in a thread), None
-    without one; _MacroOutside as _macro_bytes."""
-    got = _macro_bytes(mstate, os.path.join(mstate["dir"], name + ".ngc"))
-    return None if got is None else _macro_entry(mstate, name, got[0], 0.0)
 
 
-def _macro_call_precheck(mstate: Dict[str, Any], name: str, revision: str,
-                         values: list) -> Tuple[Optional[str], Optional[str]]:
-    """run_macro's refusal of its values, read before any write (package 3a
-    A2, Codex R363): the file as the list admits it, its revision, its
-    header's build with the operator's values — (refusal, the header's
-    FRAME). (None, frame) = they build, and the class goes with that frame
-    (3b-2 B, MT-I203); the binding build after _start_guard repeats it under
-    the source lock and verifies the frame."""
-    try:
-        entry = _macro_now(mstate, name)
-    except _MacroOutside as e:
-        return str(e), None
-    if entry is None:
-        return "Macro not found — reload the macros", None
-    if entry["revision"] != revision:
-        return "Macro changed — hold again", None
-    if not entry["runnable"]:
-        return entry["reason"], None
-    call = macro_files.build_call(entry, values)
-    if call.get("error"):
-        return call["error"], None
-    return mdi_line_refusal(call["line"]), entry["frame"]      # the line LinuxCNC gets (Codex R366 VM-I11)
 
 async def _read_tool_files(tbl_path: str, have_library: object = None) -> Dict[str, Any]:
     """get_tool_table (P6 "tool files read", rule R): up to
@@ -15146,7 +14915,7 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # during the pre-first-client window. The poller's `if not _clients`
     # branch sleeps cheaply, so running from boot is harmless.
     try:
-        await _in_page_pool(load_settings)      # the settings file, once: no status cycle reads it
+        await _in_page_pool(gw_settings.load_settings)      # the settings file, once: no status cycle reads it
     except Exception as e:  # noqa: BLE001 - each reader says it
         _trace.emit_exc("settings.first_read_failed", e)
     _start_status_poller()
@@ -15168,7 +14937,7 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # launcher exports before uvicorn, and neither touches NML) so the first
     # /upload or tool op doesn't pay an INI parse / makedirs on the event loop (B4).
     try:
-        get_nc_files_dir()
+        gw_files.get_nc_files_dir()
         get_tool_tbl_path()
     except Exception as e:
         _trace.emit_exc("boot.path_warmup_failed", e)
@@ -15503,172 +15272,16 @@ async def telemetry(request: Request):
     return {"ok": True, "events": len(events), "rejected": rejected}
 
 
-def _safe_unlink(path: str) -> None:
-    try:
-        os.unlink(path)
-    except FileNotFoundError:
-        pass  # safe-silent: best-effort temp cleanup, already-gone is fine
 
 
-# Injectable file opener for _atomic_stream_upload — tests substitute a blocking
-# writer to exercise cancellation during an in-flight write (review #5).
-_upload_file_opener = os.fdopen
 
 
-# errno values that mean "this filesystem cannot hard-link" — the no-replace
-# publish is then REFUSED rather than emulated (a copy fallback would expose a
-# partial file under the final name, breaking the never-a-partial-file
-# contract). ENOTSUP/EOPNOTSUPP alias on Linux; both spelled out for clarity.
-_LINK_UNSUPPORTED_ERRNOS = frozenset(
-    e for e in (
-        getattr(errno, "EPERM", None), getattr(errno, "ENOTSUP", None),
-        getattr(errno, "EOPNOTSUPP", None), getattr(errno, "EXDEV", None),
-        getattr(errno, "EMLINK", None),
-    ) if e is not None
-)
 
 
-def _publish_no_replace(tmp: str, dest_path: str) -> None:
-    """Publish ``tmp`` as ``dest_path`` WITHOUT replacing an existing file.
-
-    ``os.link`` is atomic and fails with EEXIST when the name is taken — so two
-    concurrent uploads of the same name race to exactly one winner. The temp is
-    unlinked by the caller either way. Raises HTTPException 409 on a name clash
-    and 500 (traced ``upload.no_replace_unsupported``) when the filesystem
-    cannot link; the destination never exists partially on either path.
-    """
-    try:
-        os.link(tmp, dest_path)
-    except FileExistsError:
-        raise HTTPException(status_code=409, detail={
-            "error": "exists", "filename": os.path.basename(dest_path),
-        })
-    except OSError as e:
-        if e.errno in _LINK_UNSUPPORTED_ERRNOS:
-            _trace.emit("upload.no_replace_unsupported", level="error",
-                        dest=dest_path, errno=e.errno, msg=str(e))
-            raise HTTPException(
-                status_code=500,
-                detail="filesystem does not support atomic no-replace publish",
-            )
-        raise
 
 
-async def _atomic_stream_write(chunks, dest_path: str, max_bytes: int,
-                               replace: bool = True, gate=None, after_publish=None) -> int:
-    """Stream an async iterator of byte chunks to ``dest_path`` atomically and
-    bounded, keeping the event loop free. Shared core for ``POST /upload``
-    (multipart) and ``PUT /save`` (raw body) — one machinery, not two.
-
-    Every blocking disk op (mkstemp/write/flush/fsync/close/replace/unlink) is
-    offloaded via run_in_executor, so a slow disk, an fsync, or a large file
-    can't stall the HAL heartbeat (#35). The body is never materialized whole —
-    that also avoids the multi-MB allocation burst that feeds gen-2 GC (mmw#4).
-
-    Bounded: rejects with 413 the instant the running byte count exceeds
-    ``max_bytes`` (no oversized buffering). Atomic + durable: writes to a
-    ``.part`` temp in the destination dir, fsyncs, then publishes — with
-    ``os.replace`` when ``replace`` is set, else ``os.link`` which refuses an
-    existing name with 409 (UI-09: an upload never silently overwrites) — and
-    removes the temp on ANY failure, so LinuxCNC never sees a partial file.
-    Returns the number of bytes written.
-
-    ``gate`` (package 5, Codex VP69-02): a callable returning a refusal or
-    None, run under _source_lock IMMEDIATELY before the publish, the publish
-    still under the lock — the slow part (receiving, fsync) stays outside.
-    A refusal answers 409 (``{"error": "refused", **refusal}`` for a dict,
-    ``"reason"`` for a string) and drops the temp.
-
-    ``after_publish`` (a macro rename, operator 2026-10-03): a blocking
-    callable run right after the publish, still under _source_lock (it
-    needs a ``gate``). When it fails, the published file leaves again —
-    nothing was renamed — and the request answers 500.
-
-    The publish, ``after_publish`` and that rollback are ONE blocking commit
-    held to its END under the lock (`_thread_to_end`, Codex R70 VP-I29): a
-    cancelled request — cancelled twice too — keeps the lock until the
-    commit's thread has finished, so no start and no second writer gets in
-    between a publish and its removal or rollback.
-    """
-    loop = asyncio.get_event_loop()
-    dest_dir = os.path.dirname(dest_path) or "."
-    # Dedicated single-thread executor so THIS request's file ops serialize on one
-    # thread. If the coroutine is cancelled mid-write, the queued close/unlink run
-    # AFTER the in-flight write finishes rather than racing it on another pool
-    # thread (review #5). Uploads/saves are infrequent, so the thread is cheap.
-    io_ex = ThreadPoolExecutor(max_workers=1, thread_name_prefix="upload-io")
-    try:
-        fd, tmp = await loop.run_in_executor(
-            io_ex, lambda: tempfile.mkstemp(dir=dest_dir, suffix=".part")
-        )
-        written = 0
-        try:
-            f = _upload_file_opener(fd, "wb")
-            try:
-                async for chunk in chunks:
-                    if not chunk:
-                        continue
-                    written += len(chunk)
-                    if written > max_bytes:
-                        raise HTTPException(status_code=413, detail="File too large (max 50 MB)")
-                    await loop.run_in_executor(io_ex, f.write, chunk)
-                await loop.run_in_executor(io_ex, lambda: (f.flush(), os.fsync(f.fileno())))
-            finally:
-                await loop.run_in_executor(io_ex, f.close)
-            def _commit():
-                nonlocal tmp
-                # which parse reads this file (its paths resolved): before the
-                # admission — no read between it and the file (R471 MT-I35)
-                effect = _file_publish_effect(dest_path)
-                if gate is not None:
-                    # Admitted in the publish's own thread, under the
-                    # _source_lock held around it (button gates BG-14 — the
-                    # lesson of package A: after every wait, at the write).
-                    refusal = gate()
-                    if refusal:
-                        raise HTTPException(status_code=409, detail={"error": "refused", **(
-                            refusal if isinstance(refusal, dict) else {"reason": refusal})})
-                # the publish, after_publish and any rollback are ONE held
-                # commit to its last possible file effect (Codex R447 MT-I25 B)
-                with effect:
-                    if replace:
-                        os.replace(tmp, dest_path)
-                        tmp = None  # published — don't unlink in finally
-                    else:
-                        _publish_no_replace(tmp, dest_path)
-                    # linked — the temp name is unlinked in finally; the data is
-                    # already durable under dest_path.
-                    if after_publish is not None:
-                        try:
-                            after_publish()
-                        except OSError as e:
-                            _safe_unlink(dest_path)
-                            raise HTTPException(status_code=500, detail=f"Not renamed — {e.strerror or e}")
-            if gate is None:
-                await loop.run_in_executor(io_ex, _commit)
-            else:
-                async with gw_lane._get_source_lock():
-                    await gw_link._thread_to_end(loop.run_in_executor(io_ex, _commit))
-            return written
-        finally:
-            if tmp is not None:
-                await loop.run_in_executor(io_ex, _safe_unlink, tmp)
-    finally:
-        io_ex.shutdown(wait=False)
 
 
-async def _atomic_stream_upload(file: "UploadFile", dest_path: str,
-                                max_bytes: int, chunk_size: int = 1 << 20,
-                                replace: bool = True, gate=None) -> int:
-    """Multipart-upload adapter over _atomic_stream_write: reads are async
-    (Starlette's threadpool — yields to the loop between chunks)."""
-    async def _chunks():
-        while True:
-            chunk = await file.read(chunk_size)
-            if not chunk:
-                return
-            yield chunk
-    return await _atomic_stream_write(_chunks(), dest_path, max_bytes, replace=replace, gate=gate)
 
 
 @app.post("/upload", dependencies=[Depends(require_token)])
@@ -15693,16 +15306,16 @@ async def upload_gcode(file: UploadFile = File(...), overwrite: int = Query(0),
             detail=f"Invalid file extension. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
         )
 
-    nc_dir = await gw_state._beside(get_nc_files_dir)
+    nc_dir = await gw_state._beside(gw_files.get_nc_files_dir)
     dest_path = os.path.join(nc_dir, safe_name)
 
     if not await gw_state._beside(validate_path_within, dest_path, nc_dir):
         raise HTTPException(status_code=400, detail="Invalid filename")
 
     try:
-        size = await _atomic_stream_upload(file, dest_path, MAX_UPLOAD_SIZE,
+        size = await gw_files._atomic_stream_upload(file, dest_path, gw_files.MAX_UPLOAD_SIZE,
                                            replace=bool(overwrite),
-                                           gate=lambda: _program_write_refusal(dest_path, x_conn_key))
+                                           gate=lambda: gw_files._program_write_refusal(dest_path, x_conn_key))
     except HTTPException:
         raise
     except Exception as e:
@@ -15723,7 +15336,7 @@ async def save_gcode(request: Request, path: str = Query(...),
     so there's no on-loop encode either. Only the atomic write+fsync is offloaded.
     """
     _require_writer(x_conn_key)   # a protected write (button gates BG-14)
-    nc_dir = await gw_state._beside(get_nc_files_dir)
+    nc_dir = await gw_state._beside(gw_files.get_nc_files_dir)
     abs_path = os.path.abspath(path)
 
     if not await gw_state._beside(validate_path_within, abs_path, nc_dir):
@@ -15744,8 +15357,8 @@ async def save_gcode(request: Request, path: str = Query(...),
     # rejects mid-stream, and write/fsync/replace serialize off the loop —
     # LinuxCNC never sees a half-written file.
     try:
-        size = await _atomic_stream_write(request.stream(), abs_path, MAX_UPLOAD_SIZE,
-                                          gate=lambda: _program_write_refusal(abs_path, x_conn_key))
+        size = await gw_files._atomic_stream_write(request.stream(), abs_path, gw_files.MAX_UPLOAD_SIZE,
+                                          gate=lambda: gw_files._program_write_refusal(abs_path, x_conn_key))
     except HTTPException:
         raise
     except Exception as e:
@@ -15754,11 +15367,6 @@ async def save_gcode(request: Request, path: str = Query(...),
     return {"ok": True, "path": abs_path, "size": size}
 
 
-# ---- Macros as files (package 5, stage B; docs/reviews/makros.plan.md) ----
-# A macro is <name>.ngc in [DISPLAY] WEBUI_MACRO_DIR, a folder on
-# [RS274NGC] SUBROUTINE_PATH, run by `o<name> call […]` (run_macro). The
-# header grammar and every interpreter rule live in macro_files.py (pure).
-MAX_MACRO_SIZE = 1 << 20
 _MODE_IGNORED_TEXT = "Ignoring task mode change while jogging"   # emctask.cc:269, untranslated
 _mode_ignored_seq = 0
 
@@ -15889,347 +15497,56 @@ def _note_mode_ignored() -> None:
 
 
 
-def _milltask_cwd(ini_path: str) -> Optional[str]:
-    """The working directory of the milltask running this INI — the first
-    place find_ngc_file looks (rs274ngc_pre.cc:2669-2683) and the base of
-    every relative SUBROUTINE_PATH entry. None when there is not exactly one."""
-    want = os.path.realpath(ini_path)
-    found = []
-    try:
-        pids = [d for d in os.listdir("/proc") if d.isdigit()]
-    except OSError:
-        return None
-    for pid in pids:
-        try:
-            with open(f"/proc/{pid}/comm") as f:
-                if f.read().strip() != "milltask":
-                    continue
-            with open(f"/proc/{pid}/cmdline", "rb") as f:
-                argv = f.read().split(b"\0")
-            ini = next((argv[i + 1].decode() for i, a in enumerate(argv[:-1]) if a == b"-ini"), None)
-            if ini and os.path.realpath(os.path.join(os.readlink(f"/proc/{pid}/cwd"), ini)) == want:
-                found.append(os.readlink(f"/proc/{pid}/cwd"))
-        except OSError:
-            continue
-    return found[0] if len(found) == 1 else None
 
 
-def macro_dir_state() -> Dict[str, Any]:
-    """The macro folder and every reason macros cannot run from it.
-
-    {dir, problems, prefix, subroutine_dirs, cwd}: `dir` None without a
-    configured, existing folder; any problem makes every macro not runnable
-    (a folder problem names itself, never a silent default). Reads the INI
-    through LinuxCNC's own reader — the one that truncates a 255-character
-    line exactly as the interpreter sees it."""
-    out: Dict[str, Any] = {"dir": None, "problems": [], "prefix": "", "subroutine_dirs": [], "cwd": None}
-    ini_path = os.environ.get("LCNC_INI_FILE")
-    if not ini_path:
-        out["problems"].append("No machine configuration (LCNC_INI_FILE)")
-        return out
-    try:
-        ini = gw_facts._ini_open(ini_path)
-        raw_dir = ini.find("DISPLAY", "WEBUI_MACRO_DIR")
-        raw_prefix = ini.find("DISPLAY", "PROGRAM_PREFIX") or ""
-        raw_sub = ini.find("RS274NGC", "SUBROUTINE_PATH") or ""
-    except Exception as e:  # noqa: BLE001 - an unreadable INI is a named problem
-        _trace.emit_exc("macros.ini_failed", e, ini_path=ini_path)
-        out["problems"].append("Machine configuration not readable")
-        return out
-    if not raw_dir:
-        out["problems"].append("No macro folder — set [DISPLAY] WEBUI_MACRO_DIR")
-        return out
-    mdir = gw_facts._ini_dir_path(ini_path, raw_dir)
-    if not os.path.isdir(mdir):
-        out["problems"].append(f"Macro folder {mdir} does not exist")
-        return out
-    out["dir"] = mdir
-    out["prefix"] = gw_facts._ini_dir_path(ini_path, raw_prefix) if raw_prefix else ""
-    if out["prefix"] and macro_files.folders_overlap(mdir, out["prefix"]):
-        out["problems"].append("Macro folder and PROGRAM_PREFIX overlap — keep them apart")
-    # the interpreter takes the first MAX_SUB_DIRS (10) entries; one that does
-    # not exist is dropped by its realpath (rs274ngc_pre.cc:973-1001)
-    subdirs = []
-    for e in [x for x in raw_sub.split(":") if x.strip()][:10]:
-        d = gw_facts._ini_dir_path(ini_path, e)
-        if os.path.isdir(d):
-            subdirs.append(d)
-    out["subroutine_dirs"] = subdirs
-    if os.path.realpath(mdir) not in subdirs:
-        out["problems"].append("Macro folder not on [RS274NGC] SUBROUTINE_PATH")
-    cwd = _milltask_cwd(ini_path)
-    out["cwd"] = cwd
-    if cwd is None:
-        out["problems"].append("LinuxCNC not running — macros run once it is")
-    elif os.path.realpath(cwd) != os.path.dirname(os.path.realpath(ini_path)):
-        out["problems"].append("LinuxCNC runs outside the configuration folder — relative paths differ")
-    return out
 
 
-def _macro_entry(state: Dict[str, Any], name: str, data: bytes, mtime: float) -> Dict[str, Any]:
-    """One macro as the client sees it: metadata, revision, runnable/why."""
-    try:
-        text = data.decode("utf-8")
-        meta = macro_files.parse_macro(name, text)
-    except UnicodeDecodeError:
-        meta = {"name": name, "title": None, "units": None, "frame": None, "params": [],
-                "description": [], "warnings": [],
-                "errors": [{"line": 0, "message": "Not UTF-8 text"}]}
-    path = os.path.join(state["dir"], name + ".ngc")
-    if state["problems"]:
-        reason = state["problems"][0]
-    else:
-        resolved = macro_files.resolve_oword(name, state["cwd"], state["prefix"], state["subroutine_dirs"])
-        reason = macro_files.runnable_reason(meta, path, resolved)
-    return {**meta, "revision": macro_files.revision_of(data), "mtime": mtime,
-            "runnable": reason is None, "reason": reason}
 
 
-class _MacroOutside(Exception):
-    """A macro name whose file leads out of the macro folder or to no file."""
 
 
-def _macro_bytes(state: Dict[str, Any], path: str,
-                 limit: Optional[int] = MAX_MACRO_SIZE + 1) -> Optional[Tuple[bytes, float]]:
-    """The ONE admission of a macro FILE (Codex R70 VP-I33) — the list, a
-    read, a start and every write's base check go through it: `<name>.ngc`
-    resolved must be a regular file inside the macro folder (a link within
-    the folder is followed, as the interpreter follows it), read through a
-    descriptor that follows no further link. (bytes, mtime); None when the
-    name has no file; _MacroOutside when it leads out of the folder or to
-    no regular file — a correctly formed name proves neither. The open never
-    waits (O_NONBLOCK: a named pipe opens at once instead of waiting for a
-    writer) and the type is checked on the DESCRIPTOR before anything reads
-    from it (Codex R71 VP-I33 rest: a FIFO blocked the open, a directory
-    raised from fdopen)."""
-    if not os.path.lexists(path):
-        return None
-    name = os.path.basename(path)
-    real = os.path.realpath(path)
-    if not real.startswith(os.path.realpath(state["dir"]) + os.sep):
-        raise _MacroOutside(f"{name} leads out of the macro folder")
-    try:
-        fd = os.open(real, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
-    except FileNotFoundError:
-        if os.path.lexists(path):
-            raise _MacroOutside(f"{name} leads to no file")
-        return None
-    except OSError as e:   # ELOOP: a link put there after the check
-        raise _MacroOutside(f"{name} leads out of the macro folder") from e
-    try:
-        st = os.fstat(fd)
-        if not S_ISREG(st.st_mode):
-            raise _MacroOutside(f"{name} leads to no file")
-    except BaseException:
-        os.close(fd)
-        raise
-    with os.fdopen(fd, "rb") as f:
-        return (f.read() if limit is None else f.read(limit)), st.st_mtime
 
 
-def _list_macros() -> Dict[str, Any]:
-    state = macro_dir_state()
-    macros = []
-    if state["dir"]:
-        for fn in sorted(os.listdir(state["dir"])):
-            if not fn.endswith(".ngc") or fn.startswith("."):
-                continue
-            try:
-                got = _macro_bytes(state, os.path.join(state["dir"], fn))
-            except (_MacroOutside, OSError):
-                continue   # no macro: a read, the writers and a start refuse it alike
-            if got is not None:
-                macros.append(_macro_entry(state, fn[:-4], *got))
-    return {"ok": True, "dir": state["dir"], "problems": state["problems"], "macros": macros}
 
 
-def _macro_path(name: str) -> Tuple[Dict[str, Any], str]:
-    """The folder state and `<name>.ngc` in it; 400/409 when there is none,
-    403 when the name's file leads out of the folder (`_macro_bytes`)."""
-    if not isinstance(name, str) or not macro_files.NAME_RE.match(name):
-        raise HTTPException(status_code=400, detail="File name: lower-case letters, digits and _ only, at most 63")
-    state = macro_dir_state()
-    if not state["dir"]:
-        raise HTTPException(status_code=409, detail=state["problems"][0])
-    path = os.path.join(state["dir"], name + ".ngc")
-    try:
-        _macro_bytes(state, path, 0)
-    except _MacroOutside as e:
-        raise HTTPException(status_code=403, detail=str(e))
-    return state, path
 
 
-def _file_revision(state: Dict[str, Any], path: str) -> Optional[str]:
-    """The revision of the macro file on disk (None: no file); raises
-    _MacroOutside like `_macro_bytes`."""
-    got = _macro_bytes(state, path, None)
-    return macro_files.revision_of(got[0]) if got else None
 
 
-def _macro_write_gate(state: Dict[str, Any], path: str, base: str, conn_key):
-    """The refusal check a macro write runs under _source_lock right before
-    it publishes: the whole sourceWrite rule (_write_admission_refusal — an
-    armed writer, no start open, no run from line, no load in progress, a
-    known idle interpreter; Codex R211 BG-25), the name's file inside the
-    folder, the base revision still the file on disk (`new` =
-    the name free), and no program of the same name in PROGRAM_PREFIX (it
-    would win the interpreter's lookup). A refusal is the 409 body's
-    `kind` with its fields — scripts/test_fixtures/macro_refusals.json;
-    `revision` is the file read HERE, under the same lock (Codex R70
-    VP-I31: Keep editing rebases on exactly it; null = the file is gone).
-    `conn_key`: the writer's connection — armed at this moment, or the write
-    is refused like a busy folder (button gates BG-14)."""
-    name = os.path.basename(path)[:-len(".ngc")]
-
-    def gate():
-        # asked first (no file read for a writer already refused) and again
-        # after the gate's own reads below, right before the publish (Codex
-        # R471 MT-I35)
-        why = gw_sources._write_admission_refusal(conn_key) or _feature_refusal("macros")
-        if why:
-            return {"kind": "busy", "reason": why}
-        try:
-            current = _file_revision(state, path)
-        except _MacroOutside as e:
-            return {"kind": "outside", "reason": str(e), "name": name}
-        if base == "new":
-            if current is not None:
-                return {"kind": "exists", "reason": "A macro of that name exists — reload",
-                        "name": name, "revision": current}
-        elif current != base:
-            return {"kind": "conflict", "name": name, "revision": current,
-                    "reason": ("Changed on disk — reload or keep editing" if current is not None
-                               else "Deleted on disk — reload or keep editing")}
-        taken = bool(state["prefix"]) and os.path.exists(os.path.join(state["prefix"], name + ".ngc"))
-        # before `taken`: a delete and a rename's old name go on past it
-        why = gw_sources._write_admission_refusal(conn_key)
-        if why:
-            return {"kind": "busy", "reason": why}
-        if taken:
-            return {"kind": "taken", "reason": f"Name taken by a program in {state['prefix']}", "name": name}
-        return None
-    return gate
 
 
-def _program_write_refusal(dest_path: str, conn_key) -> Optional[str]:
-    """A program write's admission at its publish (button gates BG-14): the
-    sourceWrite rule with the writer's connection, then the macro-name rule —
-    which reads the macro folder, so the sourceWrite rule again after it,
-    right before the publish (Codex R471 MT-I35)."""
-    return (gw_sources._write_admission_refusal(conn_key) or _program_name_refusal(dest_path)
-            or gw_sources._write_admission_refusal(conn_key))
 
 
-def _program_name_refusal(dest_path: str) -> Optional[str]:
-    """A program file would shadow a macro: `<name>.ngc` directly in
-    PROGRAM_PREFIX, the name a macro has (the interpreter lower-cases the
-    o-word and appends `.ngc` — only that exact name shadows)."""
-    try:
-        state = macro_dir_state()
-    except Exception:  # noqa: BLE001 - no macro state, nothing to shadow
-        return None
-    if not state["dir"] or not state["prefix"]:
-        return None
-    if os.path.dirname(os.path.realpath(dest_path)) != state["prefix"]:
-        return None
-    if os.path.isfile(os.path.join(state["dir"], os.path.basename(dest_path))):
-        return "Name taken by a macro — choose another name"
-    return None
 
 
-_macros_version = 0          # bumped on every change of the macro folder
-#: the folder as it was first seen after that change: (version, signature)
-_macro_seen: Tuple[int, Optional[tuple]] = (-1, None)
-_macro_dir_cache: Tuple[Optional[str], Optional[str]] = (None, None)   # (ini, dir)
 
 
-def _macro_folder_path() -> Optional[str]:
-    """WEBUI_MACRO_DIR resolved, cached per INI — the poller's cheap view."""
-    global _macro_dir_cache
-    ini_path = os.environ.get("LCNC_INI_FILE")
-    if _macro_dir_cache[0] == ini_path:
-        return _macro_dir_cache[1]
-    d = None
-    if ini_path:
-        try:
-            raw = gw_facts._ini_open(ini_path).find("DISPLAY", "WEBUI_MACRO_DIR")
-            d = gw_facts._ini_dir_path(ini_path, raw) if raw else None
-        except Exception as e:  # noqa: BLE001 - no folder, no signature
-            _trace.emit_exc("macros.folder_path_failed", e)
-    _macro_dir_cache = (ini_path, d)
-    return d
 
 
-def _macro_folder_sig() -> Optional[tuple]:
-    d = _macro_folder_path()
-    if not d:
-        return None
-    try:
-        out = []
-        with os.scandir(d) as it:
-            for e in it:
-                if e.name.endswith(".ngc") and not e.name.startswith("."):
-                    st = e.stat()
-                    out.append((e.name, st.st_mtime_ns, st.st_size))
-        return tuple(sorted(out))
-    except OSError:
-        return ()
 
 
-def _macros_changed(reason: str) -> None:
-    """Clients reload the list: every client status loop sends
-    `macros_changed` when the version moved (its own writes and the
-    poller's folder check, which also catches an editor outside the suite)."""
-    global _macros_version
-    _macros_version += 1
-    _trace.emit("macros.changed", reason=reason, version=_macros_version)
 
 
-_macro_folder = SideRead("macro folder", lambda _version: _macro_folder_sig(), refresh_s=1.0)
 
 
-def _check_macro_folder() -> None:
-    """Status poller: the folder's (name, mtime, size) signature, read beside
-    it once a second; a change made outside the suite bumps the version."""
-    global _macro_seen
-    now = _macro_folder.ask(_macros_version)
-    if not now.ready:
-        return
-    version, sig = _macro_seen
-    if version == _macros_version and sig is not None and now.value != sig:
-        _macros_changed("folder")
-    _macro_seen = (_macros_version, now.value)
 
 
 @app.get("/macros", dependencies=[Depends(require_token)])
 async def list_macros_route():
-    return await asyncio.to_thread(_list_macros)
+    return await asyncio.to_thread(gw_files._list_macros)
 
 
 @app.get("/macro", dependencies=[Depends(require_token)])
 async def get_macro(name: str = Query(...)):
-    state, path = await asyncio.to_thread(_macro_path, name)
-    got = await _macro_read_or_raise(state, path)
+    state, path = await asyncio.to_thread(gw_files._macro_path, name)
+    got = await gw_files._macro_read_or_raise(state, path)
     data = got[0]
     return Response(content=data, media_type="text/plain; charset=utf-8",
                     headers={"X-Macro-Revision": macro_files.revision_of(data), "Cache-Control": "no-cache"})
 
 
-async def _macro_read_or_raise(state: Dict[str, Any], path: str) -> Tuple[bytes, float]:
-    """`_macro_bytes` for a route: 404 without a file, 403 out of the folder."""
-    try:
-        got = await asyncio.to_thread(_macro_bytes, state, path)
-    except _MacroOutside as e:
-        raise HTTPException(status_code=403, detail=str(e))
-    if got is None:
-        raise HTTPException(status_code=404, detail="Macro not found")
-    return got
 
 
-def _unlink_renamed(path: str) -> None:
-    """The old name of a renamed macro leaves (its own seam for the tests)."""
-    with _file_publish_effect(path):   # a macro name gone: a subroutine-path input (P2b-3)
-        os.unlink(path)
 
 
 @app.put("/macro", dependencies=[Depends(require_token)])
@@ -16247,20 +15564,20 @@ async def put_macro(request: Request, name: str = Query(...), base: str = Query(
     AND the old file still the revision the editor read, then the new file
     is published and the old one removed; if that removal fails, the new
     one leaves again. The client rewrote the o-word lines."""
-    state, path = await asyncio.to_thread(_macro_path, name)
+    state, path = await asyncio.to_thread(gw_files._macro_path, name)
     if base != "new" and not re.fullmatch(r"[0-9a-f]{64}", base or ""):
         raise HTTPException(status_code=400, detail="base: a revision or new")
-    gate = _macro_write_gate(state, path, base, x_conn_key)
+    gate = gw_files._macro_write_gate(state, path, base, x_conn_key)
     after = None
     if rename_from is not None:
         if base != "new":
             raise HTTPException(status_code=400, detail="A rename writes a new name: base=new")
         if rename_base is None or not re.fullmatch(r"[0-9a-f]{64}", rename_base):
             raise HTTPException(status_code=400, detail="rename_base: a revision")
-        _, old_path = await asyncio.to_thread(_macro_path, rename_from)
+        _, old_path = await asyncio.to_thread(gw_files._macro_path, rename_from)
         if old_path == path:
             raise HTTPException(status_code=400, detail="A rename needs another name")
-        new_gate, old_gate = gate, _macro_write_gate(state, old_path, rename_base, x_conn_key)
+        new_gate, old_gate = gate, gw_files._macro_write_gate(state, old_path, rename_base, x_conn_key)
 
         def rename_gate():
             refusal = new_gate()
@@ -16270,16 +15587,16 @@ async def put_macro(request: Request, name: str = Query(...), base: str = Query(
             # the OLD name taken by a program is no reason to keep it
             return refusal if refusal and refusal["kind"] != "taken" else None
         gate = rename_gate
-        after = lambda: _unlink_renamed(old_path)  # noqa: E731
-    await _atomic_stream_write(request.stream(), path, MAX_MACRO_SIZE,
+        after = lambda: gw_files._unlink_renamed(old_path)  # noqa: E731
+    await gw_files._atomic_stream_write(request.stream(), path, gw_files.MAX_MACRO_SIZE,
                                replace=base != "new", gate=gate, after_publish=after)
     if rename_from is not None:
         _trace.emit("macros.renamed", name=name, previous=rename_from)
-        _macros_changed("renamed")
+        gw_files._macros_changed("renamed")
     else:
         _trace.emit("macros.saved", name=name, created=base == "new")
-        _macros_changed("saved")
-    return {"ok": True, "macro": await gw_state._beside(_macro_entry, state, name, *await _macro_read_or_raise(state, path))}
+        gw_files._macros_changed("saved")
+    return {"ok": True, "macro": await gw_state._beside(gw_files._macro_entry, state, name, *await gw_files._macro_read_or_raise(state, path))}
 
 
 @app.post("/macro-upload", dependencies=[Depends(require_token)])
@@ -16291,33 +15608,33 @@ async def upload_macro(file: UploadFile = File(...), replace: Optional[str] = Qu
     fname = os.path.basename(file.filename or "")
     if not fname.endswith(".ngc"):
         raise HTTPException(status_code=400, detail="A macro is a .ngc file")
-    state, path = await asyncio.to_thread(_macro_path, fname[:-4])
+    state, path = await asyncio.to_thread(gw_files._macro_path, fname[:-4])
     if replace is not None and not re.fullmatch(r"[0-9a-f]{64}", replace):
         raise HTTPException(status_code=400, detail="replace: a revision")
     if replace is None:
         # the ask (Replace?) before the upload, in the gate's own shape
-        current = await asyncio.to_thread(_file_revision, state, path)
+        current = await asyncio.to_thread(gw_files._file_revision, state, path)
         if current is not None:
             raise HTTPException(status_code=409, detail={
                 "error": "refused", "kind": "exists", "reason": "A macro of that name exists — reload",
                 "name": fname[:-4], "revision": current})
-    await _atomic_stream_upload(file, path, MAX_MACRO_SIZE, replace=replace is not None,
-                                gate=_macro_write_gate(state, path, replace or "new", x_conn_key))
+    await gw_files._atomic_stream_upload(file, path, gw_files.MAX_MACRO_SIZE, replace=replace is not None,
+                                gate=gw_files._macro_write_gate(state, path, replace or "new", x_conn_key))
     _trace.emit("macros.imported", name=fname[:-4], replaced=replace is not None)
-    _macros_changed("imported")
-    return {"ok": True, "macro": await gw_state._beside(_macro_entry, state, fname[:-4], *await _macro_read_or_raise(state, path))}
+    gw_files._macros_changed("imported")
+    return {"ok": True, "macro": await gw_state._beside(gw_files._macro_entry, state, fname[:-4], *await gw_files._macro_read_or_raise(state, path))}
 
 
 @app.delete("/macro", dependencies=[Depends(require_token)])
 async def delete_macro(name: str = Query(...), base: str = Query(...),
                        x_conn_key: Optional[str] = Header(None)):
-    state, path = await asyncio.to_thread(_macro_path, name)
+    state, path = await asyncio.to_thread(gw_files._macro_path, name)
     if not re.fullmatch(r"[0-9a-f]{64}", base or ""):
         raise HTTPException(status_code=400, detail="base: a revision")
-    gate = _macro_write_gate(state, path, base, x_conn_key)
+    gate = gw_files._macro_write_gate(state, path, base, x_conn_key)
 
     def _delete():
-        effect = _file_publish_effect(path)   # its path reads before the admission (R471 MT-I35)
+        effect = gw_files._file_publish_effect(path)   # its path reads before the admission (R471 MT-I35)
         # admitted in the delete's own thread (button gates BG-14)
         refusal = gate()
         if refusal and refusal["kind"] != "taken":
@@ -16328,7 +15645,7 @@ async def delete_macro(name: str = Query(...), base: str = Query(...),
         # to its END under the lock, through a cancel (Codex R70 VP-I29)
         await gw_link._thread_to_end(asyncio.ensure_future(asyncio.to_thread(_delete)))
     _trace.emit("macros.deleted", name=name)
-    _macros_changed("deleted")
+    gw_files._macros_changed("deleted")
     return {"ok": True}
 
 
@@ -16551,7 +15868,7 @@ def get_tool_library_dir():
         if configured:
             path = Path(configured).expanduser()
             return path if path.is_absolute() else Path(ini_path).parent / path
-    return Path(get_nc_files_dir())
+    return Path(gw_files.get_nc_files_dir())
 
 
 @app.get('/tool-library-files', dependencies=[Depends(require_token)])
@@ -16593,7 +15910,7 @@ async def _search_token(request: Request, deep: bool = False) -> None:
 def list_files(subdir: str = "", deep: bool = False):
     """The G-code files of a folder in the program folder; `deep`: also of
     every folder under it (the browser's search), `whole` = that is all."""
-    nc_dir = get_nc_files_dir()
+    nc_dir = gw_files.get_nc_files_dir()
     browse_dir = os.path.join(nc_dir, subdir) if subdir else nc_dir
 
     if not validate_path_within(browse_dir, nc_dir):
@@ -16648,7 +15965,7 @@ def get_gcode(path: str):
     NC dir allow-list (same as program_open). Uvicorn's file-sendfile path
     runs separately from the WS writer, so bulk reads don't stall heartbeats.
     """
-    nc_dir = get_nc_files_dir()
+    nc_dir = gw_files.get_nc_files_dir()
     abs_path = os.path.abspath(path)
     if not validate_path_within(abs_path, nc_dir):
         raise HTTPException(status_code=403, detail="Path outside NC dir")
@@ -17920,12 +17237,12 @@ async def ws_endpoint(ws: WebSocket):
 
             gw_phase._set_phase(f"status_loop.entry client#{client_id}")
             global _fb_scale, _spindle_load_pin
-            _last_settings_ver = _settings_store.version
-            _last_macros_ver = _macros_version
+            _last_settings_ver = gw_settings._settings_store.version
+            _last_macros_ver = gw_files._macros_version
             _last_gen = 0  # tracks which _status_gen we last processed
             _consec_fails = 0  # consecutive status_loop exceptions — bail after 10
             # Spindle feedback scale: 60 if pin outputs RPS (default), 1 if RPM
-            _ss_init = await _in_page_pool(load_settings)  # file read off the loop (B3)
+            _ss_init = await _in_page_pool(gw_settings.load_settings)  # file read off the loop (B3)
             _machine_s = _ss_init.get("machine", {})
             _fb_scale = 1 if _machine_s.get("spindleFeedbackUnit") == "rpm" else 60
             _slp = _machine_s.get("spindleLoadPin", "")
@@ -17961,7 +17278,7 @@ async def ws_endpoint(ws: WebSocket):
                     # hidden tab computing a check. ONE settings path; a
                     # terminal send outcome has ended the connection.
                     if await settings_reconcile(
-                            client, version=lambda: _settings_store.version,
+                            client, version=lambda: gw_settings._settings_store.version,
                             read_view=lambda _dev: _read_connection_view(client),
                             enqueue=lambda m, on_sent: _queue_settings(client, m, on_sent),
                             end_connection=lambda why: _end_ws_connection(ws, client, client_id, _reader_task, why),
@@ -18360,18 +17677,18 @@ async def ws_endpoint(ws: WebSocket):
                             _log_timing({**status_msg["timing"], "send_ms": _prev_send_ms})
 
                     # Macro folder changed (package 5): the client reloads the list
-                    if _last_macros_ver != _macros_version:
-                        _last_macros_ver = _macros_version
-                        await _send_or_end({"type": "macros_changed", "version": _macros_version})
+                    if _last_macros_ver != gw_files._macros_version:
+                        _last_macros_ver = gw_files._macros_version
+                        await _send_or_end({"type": "macros_changed", "version": gw_files._macros_version})
 
                     # The machine side of a settings change (the spindle
                     # feedback scale, the spindle-load pin) under its own
                     # version mark, on the linked path. The connection's view
                     # goes out through the reconcile at the loop's top.
-                    if _last_settings_ver != _settings_store.version:
-                        _last_settings_ver = _settings_store.version
+                    if _last_settings_ver != gw_settings._settings_store.version:
+                        _last_settings_ver = gw_settings._settings_store.version
                         try:
-                            _ss = await _in_page_pool(load_settings)
+                            _ss = await _in_page_pool(gw_settings.load_settings)
                             _machine_s = _ss.get("machine", {})
                             _fb_scale = 1 if _machine_s.get("spindleFeedbackUnit") == "rpm" else 60
                             _slp = _machine_s.get("spindleLoadPin", "")
@@ -18386,7 +17703,7 @@ async def ws_endpoint(ws: WebSocket):
                     # The device list changed (a profile made, renamed,
                     # reset, deleted or switched; a device came or went): the
                     # device views fetch it again (GET /devices).
-                    _dv = (_settings_store.devices_version, _devices_presence)
+                    _dv = (gw_settings._settings_store.devices_version, _devices_presence)
                     if client.device_bound and client.devices_sent != _dv:
                         client.devices_sent = _dv
                         await _send_or_end({"type": "devices_changed"})
@@ -19132,7 +18449,7 @@ async def get_settings(x_device_token: Optional[str] = Header(None)):
     profile (unsaved, M8). A read: it never makes a profile (only the
     device's own "Save device" does)."""
     def view():
-        return settings_view(_settings_store.find_device(x_device_token))
+        return gw_settings.settings_view(gw_settings._settings_store.find_device(x_device_token))
     v = await _in_page_pool(view)
     return {"ok": True, "settings": v["settings"], "revs": v["revs"], "device": v["device"]}
 
@@ -19142,8 +18459,8 @@ async def get_devices(x_device_token: Optional[str] = Header(None)):
     """The device profiles of this machine configuration (settings split):
     name, public id, online with how many tabs, last seen and address,
     never changed — and which one is the asking device's. Never a token."""
-    devices = await _in_page_pool(_settings_store.list_devices)
-    me = await _in_page_pool(_settings_store.find_device, x_device_token)
+    devices = await _in_page_pool(gw_settings._settings_store.list_devices)
+    me = await _in_page_pool(gw_settings._settings_store.find_device, x_device_token)
     tabs: Dict[str, int] = {}
     for c in list(gw_state._clients.values()):
         if c.device_id:
@@ -19181,7 +18498,7 @@ async def put_settings_section(section: str, request: Request,
     device = None
     if section in _DEVICE_SECTIONS:
         token = x_device_token if isinstance(x_device_token, str) and x_device_token else body.get("device_token")
-        device = await _in_page_pool(_settings_store.find_device, token)
+        device = await _in_page_pool(gw_settings._settings_store.find_device, token)
         if device is None:
             # M8: a token the store does not know is an UNSAVED device — no
             # profile until its own "Save device"; still DEVICE_UNKNOWN's 403,
@@ -19192,7 +18509,7 @@ async def put_settings_section(section: str, request: Request,
             return JSONResponse({"ok": False, "error": DEVICE_UNSAVED if unsaved else DEVICE_UNKNOWN},
                                 status_code=403)
     try:
-        rev = await _save_settings(section, body["data"], _settings_admission(section, key), device=device,
+        rev = await _save_settings(section, body["data"], gw_settings._settings_admission(section, key), device=device,
                                    base_rev=body.get("base_rev"),
                                    writer=key if isinstance(key, str) and key else None)
     except _SettingsStale as st:
@@ -19223,7 +18540,7 @@ async def camera_stream(viewer: str = ""):
     a subscription or a stream of the older epoch ends at once — with
     frames or without (Codex R343 SS-I11)."""
     epoch = _camera_broker.epoch
-    off = await asyncio.to_thread(_feature_refusal, "camera")
+    off = await asyncio.to_thread(gw_settings._feature_refusal, "camera")
     if off:
         return JSONResponse({"error": off}, status_code=403)
     why = _camera_broker.unavailable()
@@ -19242,7 +18559,7 @@ async def camera_status(viewer: str = ""):
     nothing sent yet), active (with the age of its last completed send),
     gone (unknown, never booked or ended) — plan v3 §3."""
     label = viewer if viewer and _CAMERA_VIEWER.match(viewer) else None
-    off = await asyncio.to_thread(_feature_refusal, "camera")
+    off = await asyncio.to_thread(gw_settings._feature_refusal, "camera")
     if off:
         body: Dict[str, Any] = {"configured": bool(_camera_config().source), "state": "off", "error": off,
                                 "viewers": 0, "frame_age_s": None, "reader": None, "fps_cap": None}

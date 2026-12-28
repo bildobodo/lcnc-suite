@@ -26,6 +26,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_coords  # noqa: E402
 import gw_start  # noqa: E402
+import gw_settings  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import settings_store  # noqa: E402
@@ -597,7 +598,7 @@ class TestTheBasisReadComesBeforeTheImage(_StartCoord):
                 return value
 
             with link_fixture.replaced(**self.gates), \
-                    um.patch.object(gateway, "_settings_store", store), \
+                    um.patch.object(gw_settings, "_settings_store", store), \
                     um.patch.object(store, "load_section", section), \
                     um.patch.object(gw_state, "_resolve_var_file_path", return_value=None):
                 reply = self.send(self.start(action))

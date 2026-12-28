@@ -38,6 +38,7 @@ import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_settings  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -734,7 +735,7 @@ class TestTheChange(_Lease):
         r = self.change(1, [0], [{"axis": 0, "vel": -5.0}], armed=False)
         self.assertEqual(r, {"ok": False, "error": NOT_ARMED})
         self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)], "the stop half ran, nothing started")
-        with mock.patch.object(gateway, "_feature_refusal", side_effect=lambda f: "Gamepad switched off"
+        with mock.patch.object(gw_settings, "_feature_refusal", side_effect=lambda f: "Gamepad switched off"
                                if f == "gamepad" else None):
             self.jog(2, axis=1)
             r = self.change(2, [1], [{"axis": 1, "vel": -5.0}], via="gamepad")

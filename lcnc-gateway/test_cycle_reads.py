@@ -29,6 +29,8 @@ import gw_state  # noqa: E402
 import gw_machine  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_start  # noqa: E402
+import gw_settings  # noqa: E402
+import gw_files  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import settings_store  # noqa: E402
@@ -279,7 +281,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                     return fn(path, *a, **k)
                 return asks
             for obj, name, value in ((b, "surface_initialized", False), (b, "grid_initialized", False), (b, "caches_ini", None),
-                                     (gateway, "_cal_migrated", {}), (gateway, "_macro_seen", (-1, None)),
+                                     (gateway, "_cal_migrated", {}), (gw_files, "_macro_seen", (-1, None)),
                                      (gw_machine, "build_viewer_init", lambda *_a, **_k: {}),
                                      (gw_facts, "_link_facts", side_read.SideRead("link facts", gw_facts._read_link_facts)),
                                      (builtins, "open", held(real[0])), (os, "stat", held(real[1])), (linuxcnc, "ini", held(real[2]))):
@@ -412,7 +414,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         def is_status(f):
             return f.get("type") in ("status", "status_delta")
         with a_loaded_machine(), ws_worker.TestClient(gateway.app) as client, \
-                patch.object(gateway._settings_store, "version", gateway._settings_store.version):
+                patch.object(gw_settings._settings_store, "version", gw_settings._settings_store.version):
             client.portal.call(fill)
             # a fetch that waits for the pool ends with it, and is red below
             opener = threading.Timer(4, gate.set)
@@ -434,7 +436,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 self.assertTrue(any(f.get("conn_key") for f in got), "the key")
                 self.assertEqual(got[-1].get("type"), "settings_init")
                 ws_worker._drain(ws, 5, stop=is_status)
-                gateway._settings_store.version += 1
+                gw_settings._settings_store.version += 1
                 since = time.monotonic()
                 self.assertTrue([t for t, f in ws_worker._drain(ws, 1.5) if is_status(f) and t - since > 0.5],
                                 "an open page's status goes on")
@@ -462,7 +464,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         def put(section, rev):
             return client.put(f"/settings/{section}", json={"data": {}, "base_rev": rev},
                               headers={"X-Device-Token": token}).status_code
-        with a_loaded_machine(), patch.object(gateway, "_settings_store", store), \
+        with a_loaded_machine(), patch.object(gw_settings, "_settings_store", store), \
                 ws_worker.TestClient(gateway.app) as client:
             store.save_device(settings_store.token_hash(token), "test", None)
             store.migrate_calibration("mm", lambda: None, ini=gw_facts._current_ini_path())
@@ -486,7 +488,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             self.assertTrue([t for t, k in got if k in ("status", "status_delta") and t > 0.5], "and the page's picture")
 
     def test_a_command_waits_for_the_switches_beside_the_loop(self):
-        store = gateway._settings_store
+        store = gw_settings._settings_store
 
         async def check():
             seen = []
@@ -535,16 +537,16 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
 
     def test_a_macro_changed_outside_the_suite_is_seen(self):
         with a_loaded_machine() as d, ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"), \
-                patch.object(gateway, "_macro_dir_cache", (None, None)), \
-                patch.object(gateway, "_macro_folder", side_read.SideRead("m", lambda _v: gateway._macro_folder_sig(), 0.05)):
-            self.assertTrue(ws_worker._until(lambda: gateway._macro_seen == (
-                gateway._macros_version, gateway._macro_folder_sig())))
-            at = gateway._macros_version
+                patch.object(gw_files, "_macro_dir_cache", (None, None)), \
+                patch.object(gw_files, "_macro_folder", side_read.SideRead("m", lambda _v: gw_files._macro_folder_sig(), 0.05)):
+            self.assertTrue(ws_worker._until(lambda: gw_files._macro_seen == (
+                gw_files._macros_version, gw_files._macro_folder_sig())))
+            at = gw_files._macros_version
             with open(os.path.join(d, "macros", "two.ngc"), "w") as f:
                 f.write("o<two> sub\no<two> endsub\nM2\n")
-            self.assertTrue(ws_worker._until(lambda: gateway._macros_version == at + 1))
+            self.assertTrue(ws_worker._until(lambda: gw_files._macros_version == at + 1))
             time.sleep(0.3)
-            self.assertEqual(gateway._macros_version, at + 1, "one change, one version")
+            self.assertEqual(gw_files._macros_version, at + 1, "one change, one version")
 
     def test_the_wire_trips_in_both_places(self):
         """A read put into the poll's thread and one put into the poller's own

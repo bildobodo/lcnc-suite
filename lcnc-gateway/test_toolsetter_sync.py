@@ -18,6 +18,7 @@ import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_settings  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from linuxcnc import AUTO_RUN, AUTO_STEP, INTERP_IDLE, INTERP_PAUSED, INTERP_READING, MODE_AUTO  # noqa: E402
 from linuxcnc import MODE_MANUAL, MODE_MDI  # noqa: E402
@@ -72,7 +73,7 @@ class TestProgramStartSync(unittest.TestCase):
         def load_section(name):
             self.reads += 1
             return self.section.get(name)
-        p = unittest.mock.patch.object(gateway._settings_store, "load_section", load_section, create=True)
+        p = unittest.mock.patch.object(gw_settings._settings_store, "load_section", load_section, create=True)
         p.start()
         self.addCleanup(p.stop)
 
@@ -111,7 +112,7 @@ class TestProgramStartSync(unittest.TestCase):
                     if change is not None:
                         change(st)
                 return value
-            with unittest.mock.patch.object(gateway, "_settings_store", store), \
+            with unittest.mock.patch.object(gw_settings, "_settings_store", store), \
                     unittest.mock.patch.object(store, "load_section", section), \
                     unittest.mock.patch.object(gw_state, "_resolve_var_file_path", return_value=None):
                 out = send()
@@ -291,7 +292,7 @@ class TestProgramStartSync(unittest.TestCase):
             if self.reads > 1:
                 sec["touchZ"] = -150                          # saved by another client meanwhile
             return sec
-        with unittest.mock.patch.object(gateway._settings_store, "load_section", load_section, create=True):
+        with unittest.mock.patch.object(gw_settings._settings_store, "load_section", load_section, create=True):
             r = self._send({"cmd": "cycle_start"})
         self.assertFalse(r["ok"], r)
         self.assertIn("changed meanwhile", r["error"])

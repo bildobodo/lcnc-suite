@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 fake_linuxcnc.install()
 import file_listing
 import gateway
+import gw_files
 
 
 class ProgramFilesTest(unittest.TestCase):
@@ -35,8 +36,8 @@ class ProgramFilesTest(unittest.TestCase):
                     ini = SimpleNamespace(find=lambda *_: prefix)
                     with patch.dict(os.environ, {"HOME": str(base), "LCNC_INI_FILE": str(config / "machine.ini")}), \
                             patch.object(gateway.linuxcnc, "ini", return_value=ini), \
-                            patch.object(gateway, "_nc_files_dir", None), \
-                            patch.object(gateway, "_nc_files_ini", None):
+                            patch.object(gw_files, "_nc_files_dir", None), \
+                            patch.object(gw_files, "_nc_files_ini", None):
                         listing = gateway.list_files()
                         self.assertEqual(listing["nc_dir"], str(folder))
                         self.assertEqual([entry["name"] for entry in listing["entries"]],
@@ -62,7 +63,7 @@ class ProgramFilesTest(unittest.TestCase):
             (nc / "far-link.ngc").symlink_to(outside / "far.ngc")
             (nc / "inside-link").symlink_to(nc / "real", target_is_directory=True)
             (nc / "top.ngc").write_text("M2\n")
-            with patch.object(gateway, "get_nc_files_dir", return_value=str(nc)):
+            with patch.object(gw_files, "get_nc_files_dir", return_value=str(nc)):
                 listing = gateway.list_files()
                 self.assertEqual([(e["name"], e["type"]) for e in listing["entries"]],
                                  [("inside-link", "directory"), ("real", "directory"), ("top.ngc", "file")])
@@ -93,7 +94,7 @@ class ProgramFilesTest(unittest.TestCase):
             (nc / "a-loop").symlink_to(nc, target_is_directory=True)          # leads round
             (nc / "a-jobs").symlink_to(nc / "jobs", target_is_directory=True)  # a second name
             os.utime(nc / "jobs/plate.ngc", (1000, 1000))
-            with patch.object(gateway, "get_nc_files_dir", return_value=str(nc)):
+            with patch.object(gw_files, "get_nc_files_dir", return_value=str(nc)):
                 got = gateway.list_files(deep=True)
                 self.assertTrue(got["whole"])
                 self.assertEqual([(e["folder"], e["name"]) for e in got["entries"]],
@@ -111,7 +112,7 @@ class ProgramFilesTest(unittest.TestCase):
     def test_a_search_that_is_a_part_says_so(self):
         with tempfile.TemporaryDirectory() as directory:
             nc = self._tree(directory)
-            with patch.object(gateway, "get_nc_files_dir", return_value=str(nc)):
+            with patch.object(gw_files, "get_nc_files_dir", return_value=str(nc)):
                 for name, value, found in [("FOUND_MAX", 2, 2), ("DEPTH_MAX", 1, 2), ("SEEN_MAX", 2, 1)]:
                     with self.subTest(bound=name), patch.object(file_listing, name, value):
                         got = gateway.list_files(deep=True)
@@ -144,7 +145,7 @@ class ProgramFilesTest(unittest.TestCase):
     def test_a_search_needs_the_token_a_folder_does_not(self):
         with tempfile.TemporaryDirectory() as directory:
             nc = self._tree(directory)
-            with patch.object(gateway, "get_nc_files_dir", return_value=str(nc)), \
+            with patch.object(gw_files, "get_nc_files_dir", return_value=str(nc)), \
                     patch.object(gateway, "WEBUI_TOKEN", "the-token"):
                 page = TestClient(gateway.app)
                 self.assertEqual(page.get("/files").status_code, 200)
@@ -161,7 +162,7 @@ class ProgramFilesTest(unittest.TestCase):
                 if entry.name == "plate.ngc":
                     raise FileNotFoundError(path)
                 return real(entry, path)
-            with patch.object(gateway, "get_nc_files_dir", return_value=str(nc)), patch.object(file_listing, "_file", gone):
+            with patch.object(gw_files, "get_nc_files_dir", return_value=str(nc)), patch.object(file_listing, "_file", gone):
                 self.assertEqual([e["name"] for e in gateway.list_files("jobs")["entries"]], ["old"])
                 got = gateway.list_files(deep=True)
                 self.assertEqual([[e["name"] for e in got["entries"]], got["whole"]], [["top.ngc"], True])

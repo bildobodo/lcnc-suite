@@ -7,6 +7,7 @@ import httpx
 import fake_linuxcnc
 fake_linuxcnc.install()
 import gateway
+import gw_files
 
 
 class ToolFilesTest(unittest.IsolatedAsyncioTestCase):
@@ -55,7 +56,7 @@ class ToolFilesTest(unittest.IsolatedAsyncioTestCase):
     def test_ini_folder_resolves_relative_and_home_paths(self):
         from types import SimpleNamespace
         with patch.dict('os.environ', {'LCNC_INI_FILE': '/configs/machine.ini'}), \
-                patch.object(gateway, 'get_nc_files_dir', return_value='/programs'):
+                patch.object(gw_files, 'get_nc_files_dir', return_value='/programs'):
             for configured, expected in [('libraries', Path('/configs/libraries')),
                                          ('~/tools', Path.home() / 'tools'),
                                          ('/shared/tools', Path('/shared/tools')),
@@ -70,7 +71,7 @@ class ToolFilesTest(unittest.IsolatedAsyncioTestCase):
             (root / 'demo.ngc').write_text('M2\n')
             (root / 'fusion-freecad.json').write_text('{}')
             with patch.dict('os.environ', {}, clear=True), \
-                    patch.object(gateway, 'get_nc_files_dir', return_value=directory):
+                    patch.object(gw_files, 'get_nc_files_dir', return_value=directory):
                 tools = gateway.list_tool_library_files()
                 programs = gateway.list_files()
                 self.assertEqual(tools['directory'], programs['nc_dir'])

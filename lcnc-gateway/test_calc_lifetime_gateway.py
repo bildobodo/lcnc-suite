@@ -20,6 +20,7 @@ import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_sources  # noqa: E402
+import gw_files  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from calc_lifetime import ActionLedger, Generation  # noqa: E402
@@ -757,7 +758,7 @@ class TheFileWritersOwnTheirEnd(_Base):
             yield b"new macro\n"
 
         async def scenario():
-            task = asyncio.create_task(gateway._atomic_stream_write(chunks(), path, 1024, gate=lambda: None))
+            task = asyncio.create_task(gw_files._atomic_stream_write(chunks(), path, 1024, gate=lambda: None))
             await asyncio.to_thread(entered.wait, 5)
             self.clock.t += 2.1                       # well past the debounce, the file still old
             seen.update(busy=gw_lane._actions.busy(), quiet=gateway._actions_quiet(),
@@ -769,7 +770,7 @@ class TheFileWritersOwnTheirEnd(_Base):
                 await task
             except Exception as e:  # noqa: BLE001 - the writer's own error is the case
                 seen["error"] = type(e).__name__
-        with patch.object(gateway, "_macro_folder_path", return_value=folder), \
+        with patch.object(gw_files, "_macro_folder_path", return_value=folder), \
              patch.object(gateway.os, "replace", side_effect=blocked), \
              patch.object(gw_state._bulk, "unloading", False), \
              patch.object(gw_state._bulk, "reparse_pending_reason", None):
@@ -865,9 +866,9 @@ class TheRunningFileWriterHoldsToItsEnd(_Base):
             yield b"new macro\n"
 
         async def scenario():
-            task = asyncio.create_task(gateway._atomic_stream_write(
+            task = asyncio.create_task(gw_files._atomic_stream_write(
                 chunks(), dest, 1024, replace=kind != "rollback", gate=lambda: None,
-                after_publish=(lambda: gateway._unlink_renamed(old)) if kind == "rollback" else None))
+                after_publish=(lambda: gw_files._unlink_renamed(old)) if kind == "rollback" else None))
             await asyncio.to_thread(entered.wait, 5)
             if kind == "timeout":
                 self.poll(dt=301)
@@ -884,7 +885,7 @@ class TheRunningFileWriterHoldsToItsEnd(_Base):
                 await task
             except gateway.HTTPException as e:
                 seen["error"] = e.detail
-        with patch.object(gateway, "_macro_folder_path", return_value=folder), \
+        with patch.object(gw_files, "_macro_folder_path", return_value=folder), \
              patch.object(gateway.os, "replace", side_effect=blocked_replace), \
              patch.object(gateway.os, "unlink", side_effect=unlink), \
              patch.object(gw_state._bulk, "unloading", False), \

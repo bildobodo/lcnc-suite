@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
 import gw_state  # noqa: E402
+import gw_settings  # noqa: E402
 from settings_store import SettingsStore, token_hash  # noqa: E402
 from test_ws_command_worker import _Harness, _drain  # noqa: E402
 
@@ -54,7 +55,7 @@ class TestDeviceBinding(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.path = Path(d.name, "settings.json")
         self.store = SettingsStore(self.path, lambda: "dev.ini")
-        p = unittest.mock.patch.object(gateway, "_settings_store", self.store)
+        p = unittest.mock.patch.object(gw_settings, "_settings_store", self.store)
         p.start()
         self.addCleanup(p.stop)
         h = _Harness()
@@ -266,7 +267,7 @@ class _Connections(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.store = SettingsStore(Path(d.name, "settings.json"), lambda: "dev.ini")
-        p = unittest.mock.patch.object(gateway, "_settings_store", self.store)
+        p = unittest.mock.patch.object(gw_settings, "_settings_store", self.store)
         p.start()
         self.addCleanup(p.stop)
         saved = dict(gw_state._clients)
@@ -335,7 +336,7 @@ class TestBindAndDelete(_Connections):
         self.assertIsNone(c.device_id)
         self.assertEqual((c.device_unsaved_hash, c.device_unsaved_address), (token_hash(TOK_B), "10.0.0.7"))
         self.assertIsNone(self.store.find_device(TOK_B), "nothing is made on its own")
-        self.assertEqual(gateway.connection_settings_view(c)["device"],
+        self.assertEqual(gw_settings.connection_settings_view(c)["device"],
                          {"id": None, "name": "", "unsaved": True, "address": "10.0.0.7"})
 
     def test_a_connection_gone_during_its_bind_holds_nothing(self):
@@ -435,7 +436,7 @@ class TestDeviceSave(_Connections):
 
         async def run():
             await c2.settings_lock.acquire()           # the sibling's read in progress
-            template = gateway.connection_settings_view(c2)
+            template = gw_settings.connection_settings_view(c2)
             task = asyncio.ensure_future(gateway._ws_device_save(c1, {"cmd": "device_save", "name": "Panel"}))
             for _ in range(200):
                 if c2.device_id is not None:

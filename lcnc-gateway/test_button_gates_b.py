@@ -23,6 +23,8 @@ import gateway  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_sources  # noqa: E402
+import gw_settings  # noqa: E402
+import gw_files  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
 import settings_store  # noqa: E402
@@ -216,10 +218,10 @@ class TestProgramWriters(_Admission):
         super().setUp()
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        p = mock.patch.object(gateway, "get_nc_files_dir", lambda: self.tmp)
+        p = mock.patch.object(gw_files, "get_nc_files_dir", lambda: self.tmp)
         p.start()
         self.addCleanup(p.stop)
-        p = mock.patch.object(gateway, "_program_name_refusal", lambda _p: None)
+        p = mock.patch.object(gw_files, "_program_name_refusal", lambda _p: None)
         p.start()
         self.addCleanup(p.stop)
 
@@ -337,10 +339,10 @@ class TestSettingsWrites(_Clients):
             admit()   # the store calls admit under its lock
             self.saved.append((section, data, device))
             return 1
-        p = mock.patch.object(gateway, "save_settings_section", save)
+        p = mock.patch.object(gw_settings, "save_settings_section", save)
         p.start()
         self.addCleanup(p.stop)
-        p = mock.patch.object(gateway._settings_store, "find_device",
+        p = mock.patch.object(gw_settings._settings_store, "find_device",
                               lambda tok: "dev-1" if tok == self.TOKEN else None)
         p.start()
         self.addCleanup(p.stop)
@@ -397,7 +399,7 @@ class TestSettingsWrites(_Clients):
     def test_the_ws_save_rule(self):
         def refusal(section, key, foreign=False):
             try:
-                gateway._settings_admission(section, key, foreign=foreign)()
+                gw_settings._settings_admission(section, key, foreign=foreign)()
             except PermissionError as e:
                 return str(e)
             return None
@@ -436,7 +438,7 @@ class TestSettingsWrites(_Clients):
     def test_a_stale_save_answers_with_the_current_state(self):
         def stale(section, data, admit, *, device=None, base_rev=None, writer=None):
             raise settings_store.Stale(section, {"enabled": False}, 7)
-        with mock.patch.object(gateway, "save_settings_section", stale):
+        with mock.patch.object(gw_settings, "save_settings_section", stale):
             r = _run(gateway._ws_save_settings(self.armed, {"cmd": "save_settings", "section": "simulation",
                                                              "data": {"enabled": True}, "base_rev": 3,
                                                              "req_id": "s"}))
@@ -453,7 +455,7 @@ class TestDeviceCommands(_Clients):
         self.armed.device_id = "dev-armed"
         self.disarmed.device_id = "dev-disarmed"
         self.calls = []
-        store = gateway._settings_store
+        store = gw_settings._settings_store
         for name in ("rename_device", "reset_device", "delete_device"):
             def op(device, *a, _n=name):
                 admit = a[-1]

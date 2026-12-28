@@ -25,6 +25,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
+import gw_files  # noqa: E402
 from link_fixture import connect_fake, current, writes_no_toolsetter_value  # noqa: E402
 from command_policy import COMMAND_GATES  # noqa: E402
 from test_button_gates import _Handlers, _payload, _run, closing_at_thread_read, controller_reads  # noqa: E402
@@ -302,7 +303,7 @@ class TestLoadWithoutAuto(_Writer):
         self.addCleanup(self.tmp.cleanup)
         self.prog = os.path.join(self.tmp.name, "part.ngc")
         Path(self.prog).write_text("G0 X1\nM2\n")
-        p = mock.patch.object(gateway, "get_nc_files_dir", return_value=self.tmp.name)
+        p = mock.patch.object(gw_files, "get_nc_files_dir", return_value=self.tmp.name)
         p.start()
         self.addCleanup(p.stop)
 

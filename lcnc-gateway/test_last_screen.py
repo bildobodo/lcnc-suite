@@ -25,6 +25,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_settings  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import ws_fanout  # noqa: E402
@@ -374,7 +375,7 @@ class TestTheReceipt(_Screens):
         ws, let, heard = self.screen(), threading.Event(), []
         self.addCleanup(let.set)
         (client,) = gw_state._clients.values()
-        with unittest.mock.patch.object(gateway, "connection_settings_view", lambda _c: let.wait(10)), \
+        with unittest.mock.patch.object(gw_settings, "connection_settings_view", lambda _c: let.wait(10)), \
                 unittest.mock.patch.object(gateway.gw_halview, "_invalidate_halshow_topology", lambda: heard.append(1)):
             client.armed, client.armed_link = True, gw_link._link
             ws.send_json({"cmd": "get_settings"})
@@ -390,8 +391,8 @@ class TestTheReceipt(_Screens):
         ws, let = self.screen(), threading.Event()
         self.addCleanup(let.set)
         client = list(gw_state._clients.values())[-1]
-        real = gateway.connection_settings_view
-        p = unittest.mock.patch.object(gateway, "connection_settings_view", lambda c: let.wait(10) and real(c))
+        real = gw_settings.connection_settings_view
+        p = unittest.mock.patch.object(gw_settings, "connection_settings_view", lambda c: let.wait(10) and real(c))
         p.start()
         self.addCleanup(p.stop)
         self.alive(ws, seconds=0.1)

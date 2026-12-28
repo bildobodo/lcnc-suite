@@ -24,6 +24,7 @@ import gateway  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
+import gw_settings  # noqa: E402
 
 
 class _StubBridge:
@@ -43,16 +44,16 @@ class TestExtraPinsKinsGating(unittest.TestCase):
             return {"ok": True}
 
         orig = (gw_facts._parse_kins_decl, gw_state._hal_bridge,
-                gateway._reader_request, gateway.load_settings)
+                gateway._reader_request, gw_settings.load_settings)
         gw_facts._parse_kins_decl = lambda: kins_decl
         gw_state._hal_bridge = _StubBridge()
         gateway._reader_request = fake_request
-        gateway.load_settings = lambda: {}
+        gw_settings.load_settings = lambda: {}
         try:
             asyncio.run(gateway._reader_configure_extra_pins())
         finally:
             (gw_facts._parse_kins_decl, gw_state._hal_bridge,
-             gateway._reader_request, gateway.load_settings) = orig
+             gateway._reader_request, gw_settings.load_settings) = orig
         self.assertIn("set_extra_pins", pushed)
         self.last_pushed = pushed
         return pushed["set_extra_pins"].get("pins") or {}

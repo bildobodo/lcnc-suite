@@ -30,6 +30,8 @@ import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_settings  # noqa: E402
+import gw_files  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_fixture  # noqa: E402
 from link_fixture import (  # noqa: E402
@@ -150,7 +152,7 @@ def _ts_section(case, **over):
     import toolsetter_rules as tr
     sec = {"touchX": 150, "touchY": 10, "touchZ": -300, "fastFeed": 2000, "slowFeed": 20, "traverseFeed": 500,
            "maxZTravel": 180, "retractDist": 3, "spindleZeroHeight": 180, **over}
-    p = unittest.mock.patch.object(gateway._settings_store, "load_section",
+    p = unittest.mock.patch.object(gw_settings._settings_store, "load_section",
                                    lambda name: dict(sec) if name == "toolsetter" else None, create=True)
     p.start()
     case.addCleanup(p.stop)
@@ -1832,7 +1834,7 @@ class TestHandlerExecution(unittest.TestCase):
                 await task
         gw_link._cmd_lock = None
         with unittest.mock.patch.object(gw_state, "_status_runtime", rt), \
-                unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=tmp):
+                unittest.mock.patch.object(gw_files, "get_nc_files_dir", return_value=tmp):
             _run(scenario())
         gw_link._cmd_lock = None
         return cmd
@@ -1874,7 +1876,7 @@ class TestHandlerExecution(unittest.TestCase):
         self._answer(cmd, "program_open", rc)
         gw_link._cmd_lock = None
         with unittest.mock.patch.object(gw_state, "_status_runtime", rt), \
-                unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=tmp):
+                unittest.mock.patch.object(gw_files, "get_nc_files_dir", return_value=tmp):
             r = self._send({"cmd": "load_file", "path": path})
         gw_link._cmd_lock = None
         return r, cmd
@@ -1964,7 +1966,7 @@ class TestHandlerExecution(unittest.TestCase):
             cmd.program_open = program_open
             gw_link._cmd_lock = None
             with unittest.mock.patch.object(gw_state, "_status_runtime", rt), \
-                    unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=tmp):
+                    unittest.mock.patch.object(gw_files, "get_nc_files_dir", return_value=tmp):
                 r = self._send({"cmd": "load_file", "path": a})
             gw_link._cmd_lock = None
             self.assertEqual(_load_reply(r), {"ok": True, "path": a})        # the open went out
@@ -2027,7 +2029,7 @@ class TestHandlerExecution(unittest.TestCase):
                 return await task
             gw_link._cmd_lock = None
             with unittest.mock.patch.object(gw_state, "_status_runtime", rt), \
-                    unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=tmp):
+                    unittest.mock.patch.object(gw_files, "get_nc_files_dir", return_value=tmp):
                 r = _run(scenario())
             gw_link._cmd_lock = None
             self.assertFalse(r["ok"], r)
@@ -2162,7 +2164,7 @@ class TestHandlerExecution(unittest.TestCase):
             # The run's start claim ends when the poller sees the controller
             # through with it (_release_start_claims); no poller runs here.
             gw_start._source_claims.clear()
-            with unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=str(Path(self.prog).parent)):
+            with unittest.mock.patch.object(gw_files, "get_nc_files_dir", return_value=str(Path(self.prog).parent)):
                 load = await gateway.handle_command({"cmd": "load_file", "path": self.prog}, True, self.key)
             return r, load
         with unittest.mock.patch.object(gw_state._bulk, "preview_version", 7), \
@@ -2181,7 +2183,7 @@ class TestHandlerExecution(unittest.TestCase):
         running = SimpleNamespace(done=lambda: False)   # a sequence task still running
         for slot, says in (("_rfl_task", "starting"), ("_rfl_flag_task", "ending")):
             with self.subTest(slot=slot), unittest.mock.patch.object(link_fixture.home(slot), slot, running), \
-                    unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=str(Path(self.prog).parent)):
+                    unittest.mock.patch.object(gw_files, "get_nc_files_dir", return_value=str(Path(self.prog).parent)):
                 for msg in ({"cmd": "load_file", "path": self.prog}, {"cmd": "unload_file"}):
                     r = self._send(msg)
                     self.assertFalse(r["ok"], r)
@@ -2196,7 +2198,7 @@ class TestHandlerExecution(unittest.TestCase):
         current().stat.task_mode = linuxcnc.MODE_AUTO
         current().stat.interp_state = linuxcnc.INTERP_IDLE
         with unittest.mock.patch.object(gw_state._status_runtime, "withdraw_load_proof", return_value=False), \
-                unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=str(Path(self.prog).parent)):
+                unittest.mock.patch.object(gw_files, "get_nc_files_dir", return_value=str(Path(self.prog).parent)):
             for msg in ({"cmd": "load_file", "path": self.prog}, {"cmd": "unload_file"}):
                 r = self._send(msg)
                 self.assertFalse(r["ok"], r)
@@ -2215,7 +2217,7 @@ class TestHandlerExecution(unittest.TestCase):
             current().stat.interp_state = linuxcnc.INTERP_IDLE
             program = gw_state._status_runtime.program = gateway._status_runtime_mod.LoadedProgram()
             program.update(None, True, _time.monotonic())          # first sight: nothing open
-            with unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=nc):
+            with unittest.mock.patch.object(gw_files, "get_nc_files_dir", return_value=nc):
                 r = self._send({"cmd": "load_file", "path": str(prog)})
             self.assertTrue(r["ok"], r)
             self.assertEqual(self.cmd.args_of("program_open"), (str(prog),))
@@ -2426,7 +2428,7 @@ class TestStreamUpload(unittest.TestCase):
         import os
         dest = os.path.join(self.tmp, "prog.ngc")
         data = b"G1 X1\n" * 5000
-        n = _run(gateway._atomic_stream_upload(_FakeUpload(data), dest, 10 << 20, chunk_size=1024))
+        n = _run(gw_files._atomic_stream_upload(_FakeUpload(data), dest, 10 << 20, chunk_size=1024))
         self.assertEqual(n, len(data))
         with open(dest, "rb") as f:
             self.assertEqual(f.read(), data)
@@ -2437,7 +2439,7 @@ class TestStreamUpload(unittest.TestCase):
         from fastapi import HTTPException
         dest = os.path.join(self.tmp, "big.ngc")
         with self.assertRaises(HTTPException) as cm:
-            _run(gateway._atomic_stream_upload(_FakeUpload(b"x" * 5000), dest, 1000, chunk_size=256))
+            _run(gw_files._atomic_stream_upload(_FakeUpload(b"x" * 5000), dest, 1000, chunk_size=256))
         self.assertEqual(cm.exception.status_code, 413)
         self.assertFalse(os.path.exists(dest), "published a partial/oversized file")
         self.assertEqual(self._parts(), [], "left a .part temp behind after rejection")
@@ -2464,7 +2466,7 @@ class TestStreamUpload(unittest.TestCase):
 
         async def _drive():
             task = asyncio.ensure_future(
-                gateway._atomic_stream_upload(_SlowUpload(), dest, 10 << 20, chunk_size=512)
+                gw_files._atomic_stream_upload(_SlowUpload(), dest, 10 << 20, chunk_size=512)
             )
             await asyncio.sleep(0.05)          # let the first chunks land, then hang
             task.cancel()
@@ -2484,7 +2486,7 @@ class TestStreamUpload(unittest.TestCase):
         import threading
         dest = os.path.join(self.tmp, "midwrite.ngc")
         holder = {}
-        orig_opener = gateway._upload_file_opener
+        orig_opener = gw_files._upload_file_opener
 
         class _BlockingFile:
             def __init__(self, fd):
@@ -2527,7 +2529,7 @@ class TestStreamUpload(unittest.TestCase):
 
         async def _drive():
             task = asyncio.ensure_future(
-                gateway._atomic_stream_upload(_OneChunk(), dest, 10 << 20, chunk_size=256))
+                gw_files._atomic_stream_upload(_OneChunk(), dest, 10 << 20, chunk_size=256))
             while "f" not in holder:
                 await asyncio.sleep(0.005)
             bf = holder["f"]
@@ -2543,10 +2545,10 @@ class TestStreamUpload(unittest.TestCase):
             return bf.ops
 
         try:
-            gateway._upload_file_opener = _opener
+            gw_files._upload_file_opener = _opener
             ops = _run(_drive())
         finally:
-            gateway._upload_file_opener = orig_opener
+            gw_files._upload_file_opener = orig_opener
         self.assertIn("write_end", ops)
         self.assertIn("close", ops)
         self.assertLess(ops.index("write_end"), ops.index("close"),
@@ -3339,7 +3341,7 @@ class TestProgramText(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             prog = os.path.join(d, "a.ngc")
             Path(prog).write_bytes(b"G0 X1\nM2\n")
-            with unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=d):
+            with unittest.mock.patch.object(gw_files, "get_nc_files_dir", return_value=d):
                 r = gateway.get_gcode(prog)
         self.assertEqual(r.body, b"G0 X1\nM2\n")
         self.assertEqual(r.headers["x-program-source"], hashlib.sha256(b"G0 X1\nM2\n").hexdigest())

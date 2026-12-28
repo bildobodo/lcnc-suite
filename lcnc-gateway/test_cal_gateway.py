@@ -25,6 +25,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_settings  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import side_read  # noqa: E402
@@ -455,7 +456,7 @@ class TestTheCall(_Base):
 
     def test_without_a_migrated_record_nothing_starts(self):
         self.store = SettingsStore(self.dir / "empty.json", lambda: str(self.ini))
-        with unittest.mock.patch.object(gateway, "_settings_store", self.store):
+        with unittest.mock.patch.object(gw_settings, "_settings_store", self.store):
             self.assertEqual(self.start()["error"], "Calibration offset not read — try again")
         self.assertEqual(self.cmd.mdis(), [])
 
@@ -609,7 +610,7 @@ class TestApply(_Base):
                         rev = self.store.view_for(None)["revs"].get("features", 0)
                         off = {**{f: True for f in features.FEATURES}, "probing": False}
                         saves.append(asyncio.run_coroutine_threadsafe(
-                            gateway._save_settings("features", off, gateway._settings_admission("features", self.key),
+                            gateway._save_settings("features", off, gw_settings._settings_admission("features", self.key),
                                                    base_rev=rev, writer=self.key), box["loop"]).exception(5))
                     return self.unit
                 with unittest.mock.patch.object(gateway, "_apply_probe_vars_detail", detail), \
@@ -1368,7 +1369,7 @@ class TestTheMigration(_Base):
         path = self.dir / "m.json"
         path.write_text(json.dumps({str(self.ini): {"probe": probe}} if probe is not None else {}))
         s = SettingsStore(path, lambda: str(self.ini))
-        p = unittest.mock.patch.object(gateway, "_settings_store", s)
+        p = unittest.mock.patch.object(gw_settings, "_settings_store", s)
         p.start()
         self.addCleanup(p.stop)
         gateway._cal_migrated.clear()
@@ -1466,7 +1467,7 @@ class _TwoInis(_Base):
         """settings.json with these entries, read by a fresh store."""
         self.path.write_text(json.dumps({str(self.ini): mill, **({str(self.other): other} if other is not None else {})}))
         self.store = SettingsStore(self.path, gw_facts._current_ini_path)
-        p = unittest.mock.patch.object(gateway, "_settings_store", self.store)
+        p = unittest.mock.patch.object(gw_settings, "_settings_store", self.store)
         p.start()
         self.addCleanup(p.stop)
         gateway._cal_record_read = (None, None)
@@ -1663,7 +1664,7 @@ class TestAStorageJobBelongsToItsIni(_TwoInis):
         self.path.write_text(json.dumps(raw))
         self.store = SettingsStore(self.path, gw_facts._current_ini_path)
         self.link_to(None)
-        with unittest.mock.patch.object(gateway, "_settings_store", self.store):
+        with unittest.mock.patch.object(gw_settings, "_settings_store", self.store):
             gateway._cal_record_read = (None, None)
             self.assertEqual(self.wire()["probe_calibration"]["state"], "unread")
 

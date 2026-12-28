@@ -28,6 +28,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_settings  # noqa: E402
 import jog_lease  # noqa: E402
 import soft_limit as sl  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -130,7 +131,7 @@ class TestARefusedStartEndsItsGesture(_Lease):
             "gate": (start, mock.patch.object(gateway, "check_command", return_value="Homing in progress"), True),
             "class at the write": (start, mock.patch.object(
                 gw_state, "_gate_on", side_effect=[None, "Homing in progress"]), True),
-            "switch": (start, mock.patch.object(gateway, "_feature_refusal", side_effect=lambda f: (
+            "switch": (start, mock.patch.object(gw_settings, "_feature_refusal", side_effect=lambda f: (
                 "Gamepad switched off" if f == "gamepad" else None)), True),
             "arm": (start, mock.patch.object(gateway, "check_command", return_value=None), False),
             "payload": ({**start, "vel": "fast"}, mock.patch.object(gateway, "check_command", return_value=None), True),

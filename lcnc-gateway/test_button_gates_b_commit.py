@@ -32,6 +32,8 @@ import gw_state  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_start  # noqa: E402
 import gw_sources  # noqa: E402
+import gw_settings  # noqa: E402
+import gw_files  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current, without_connection  # noqa: E402
 from command_policy import NOT_ARMED, STATE_UNKNOWN  # noqa: E402
@@ -125,8 +127,8 @@ class TestNoControllerStatusIsNoKnownIdle(_Admission):
 
     def test_a_program_upload_publishes_nothing(self):
         with tempfile.TemporaryDirectory() as d, without_connection(), \
-                patch.object(gateway, "get_nc_files_dir", lambda: d), \
-                patch.object(gateway, "_program_name_refusal", lambda _: None):
+                patch.object(gw_files, "get_nc_files_dir", lambda: d), \
+                patch.object(gw_files, "_program_name_refusal", lambda _: None):
             gw_lane._source_lock = None
 
             async def run():
@@ -334,7 +336,7 @@ class TestSettingsDecideInsideTheStoreLock(_Admission):
             before, version = path.read_bytes(), store.version
             entered = threading.Event()
             store._lock.acquire()   # a preceding writer is still in the store
-            owner, name = (store, "reset_device") if kind == "device_reset" else (gateway, "save_settings_section")
+            owner, name = (store, "reset_device") if kind == "device_reset" else (gw_settings, "save_settings_section")
             original = getattr(owner, name)
 
             def blocked(*args, **kw):
@@ -362,7 +364,7 @@ class TestSettingsDecideInsideTheStoreLock(_Admission):
                 finally:
                     store._lock.release()
                 return await t
-            with patch.object(gateway, "_settings_store", store), \
+            with patch.object(gw_settings, "_settings_store", store), \
                     patch.object(store, "find_device", lambda tok: own if tok == self.TOKEN else None), \
                     patch.object(owner, name, blocked):
                 result = asyncio.run(run())

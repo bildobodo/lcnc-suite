@@ -46,6 +46,7 @@ import msgspec  # noqa: E402
 
 import gateway  # noqa: E402
 import gw_state  # noqa: E402
+import gw_settings  # noqa: E402
 from settings_store import SettingsStore, token_hash  # noqa: E402
 from test_ws_command_worker import _Harness  # noqa: E402
 
@@ -178,7 +179,7 @@ class TestAStalledPeerEndsItsConnection(unittest.TestCase):
         self.store = SettingsStore(Path(d.name, "settings.json"), lambda: "dev.ini")
         # a SAVED device (M8: a token without a profile binds nothing)
         self.store.save_device(token_hash(TOK), "Dev", None)
-        p = unittest.mock.patch.object(gateway, "_settings_store", self.store)
+        p = unittest.mock.patch.object(gw_settings, "_settings_store", self.store)
         p.start()
         self.addCleanup(p.stop)
         self.h = _Harness()
@@ -200,12 +201,12 @@ class TestAStalledPeerEndsItsConnection(unittest.TestCase):
         self.addCleanup(self.release.set)
         # the padded view (a big settings frame) once `pad` is set
         self.pad = False
-        real_view = gateway.settings_view
+        real_view = gw_settings.settings_view
 
         def view(dev):
             v = real_view(dev)
             return {**v, "settings": {**v["settings"], "pad": "x" * PAD}} if self.pad else v
-        p = unittest.mock.patch.object(gateway, "settings_view", view)
+        p = unittest.mock.patch.object(gw_settings, "settings_view", view)
         p.start()
         self.addCleanup(p.stop)
         # the status frames grow big once `status_pad` is set: the fake
@@ -293,7 +294,7 @@ class TestAStalledPeerEndsItsConnection(unittest.TestCase):
         self.assertTrue(self._wait(lambda: gw_state._clients[cid].hidden, 3))
         self._abort_accepted(ws)
         # from here the peer reads nothing and keeps its end open
-        rev = gateway.settings_view(dev)["revs"].get("simulation", 0)
+        rev = gw_settings.settings_view(dev)["revs"].get("simulation", 0)
         self.pad = True
         self.store.save_section("simulation", {"enabled": False}, device=dev, base_rev=rev, writer="t")
         self._assert_ended(cid, "settings_changed send ")

@@ -24,6 +24,8 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_settings  # noqa: E402
+import gw_files  # noqa: E402
 from link_fixture import current  # noqa: E402
 import features  # noqa: E402
 from linuxcnc import INTERP_READING  # noqa: E402
@@ -48,7 +50,7 @@ class _Store:
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.store = SettingsStore(Path(d.name, "settings.json"), lambda: "fs.ini")
-        p = unittest.mock.patch.object(gateway, "_settings_store", self.store)
+        p = unittest.mock.patch.object(gw_settings, "_settings_store", self.store)
         p.start()
         self.addCleanup(p.stop)
 
@@ -109,7 +111,7 @@ class TestTheChangeIsAdmitted(_Store, unittest.TestCase):
     def save(self, section, data, key=None):
         key = self.key if key is None else key
         rev = self.store.view_for(None)["revs"].get(section, 0)
-        return asyncio.run(gateway._save_settings(section, data, gateway._settings_admission(section, key),
+        return asyncio.run(gateway._save_settings(section, data, gw_settings._settings_admission(section, key),
                                                   base_rev=rev, writer=key))
 
     def refused(self, section, data, key=None):
@@ -153,7 +155,7 @@ class TestTheChangeIsAdmitted(_Store, unittest.TestCase):
         async def held():
             async with gw_link._get_cmd_lock():
                 await gateway._save_settings("features", off("probing"),
-                                             gateway._settings_admission("features", self.key),
+                                             gw_settings._settings_admission("features", self.key),
                                              base_rev=0, writer=self.key)
         gw_link._cmd_lock = None
         with self.assertRaises(PermissionError) as cm:
@@ -208,7 +210,7 @@ class TestEachSwitch(_Store, unittest.TestCase):
         td.TestHandlerExecution.setUp(self)
         self.make_store()
         self.cmd = td.TestHandlerExecution._rcs(self)
-        p = unittest.mock.patch.object(gateway, "get_probe_macros",
+        p = unittest.mock.patch.object(gw_files, "get_probe_macros",
                                        lambda: ["probe_cal_reset", "probe_z_minus_wco", "probe_cal_round_pocket"])
         p.start()
         self.addCleanup(p.stop)
@@ -310,7 +312,7 @@ class TestEachSwitch(_Store, unittest.TestCase):
         self.switch("macros")
         r = self._send({"cmd": "run_macro", "name": "m1", "args": [], "revision": "0" * 64})
         self.assertEqual(r["error"], "Macros are off — Settings › Features")
-        gate = gateway._macro_write_gate({"dir": "/nowhere"}, "/nowhere/m1.ngc", "new", self.key)
+        gate = gw_files._macro_write_gate({"dir": "/nowhere"}, "/nowhere/m1.ngc", "new", self.key)
         self.assertEqual(gate(), {"kind": "busy", "reason": "Macros are off — Settings › Features"})
         r = self._send({"cmd": "mdi", "text": "G0 X1"})
         self.assertTrue(r["ok"], r)
@@ -494,7 +496,7 @@ class TestTheJobs(_Store, unittest.TestCase):
         long_ = "\U0001d4cd" * 63                        # 63 characters (the schema's most), 252 bytes
         line = f"O<{long_}> CALL"
         self.assertGreater(len(line.encode()), 254)
-        with unittest.mock.patch.object(gateway, "get_probe_macros", lambda: [long_]):
+        with unittest.mock.patch.object(gw_files, "get_probe_macros", lambda: [long_]):
             gw_start._skip_flag_unknown = True
             r = self._send({"cmd": "probe_run", "routine": long_, "vars": self.PROBE})
         self.assertFalse(r["ok"], r)
@@ -682,7 +684,7 @@ class TestTheCameraEpochs(_Store, unittest.TestCase):
 
     async def save_features(self, data):
         rev = self.store.view_for(None)["revs"].get("features", 0)
-        return await gateway._save_settings("features", data, gateway._settings_admission("features", self.key),
+        return await gateway._save_settings("features", data, gw_settings._settings_admission("features", self.key),
                                             base_rev=rev, writer=self.key)
 
     def test_an_old_streams_late_end_leaves_the_new_epoch_alone(self):

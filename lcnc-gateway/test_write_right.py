@@ -38,6 +38,8 @@ import gw_coords  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_sources  # noqa: E402
+import gw_settings  # noqa: E402
+import gw_files  # noqa: E402
 import gateway_source  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
@@ -1144,7 +1146,7 @@ class _TwoPrograms:
         self.rt, self.record = rt, str(Path(nc) / "load.json")
         p = mod.LoadedProgram()
         p.gen_now = lambda: gw_start._calc_gen.snapshot()[0]
-        self.enterContext(mock.patch.object(gateway, "get_nc_files_dir", return_value=nc))
+        self.enterContext(mock.patch.object(gw_files, "get_nc_files_dir", return_value=nc))
         for name, value in (("program", p), ("_load_record_path", self.record), ("_get_instance", lambda: (9, 42)),
                             ("_record_read", False), ("_recorded", None)):
             self.enterContext(mock.patch.object(rt, name, value))
@@ -2494,9 +2496,9 @@ class TestBesideTheQueue(_Wire):
             admit()
             self.saved.append(section)
             return 3
-        self.enterContext(mock.patch.object(gateway, "save_settings_section", save))
+        self.enterContext(mock.patch.object(gw_settings, "save_settings_section", save))
         # … and another device's name, the same commit check
-        self.enterContext(mock.patch.object(gateway._settings_store, "rename_device",
+        self.enterContext(mock.patch.object(gw_settings._settings_store, "rename_device",
                                             lambda device, _name, admit: save(device, None, admit)))
 
     def test_an_arm_queued_before_it_opens_nothing(self):

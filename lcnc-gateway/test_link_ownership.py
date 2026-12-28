@@ -36,6 +36,7 @@ import gw_instance  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_files  # noqa: E402
 import gateway_source  # noqa: E402
 import linuxcnc  # noqa: E402
 import link_fixture  # noqa: E402
@@ -252,7 +253,7 @@ class TheLinkContracts(unittest.TestCase):
 
         def needs_it():
             raise gw_link.NotConnected()
-        with mock.patch.object(gateway, "get_nc_files_dir", needs_it):
+        with mock.patch.object(gw_files, "get_nc_files_dir", needs_it):
             r = TestClient(gateway.app).get("/files")
         self.assertEqual((r.status_code, r.json()), (503, {"ok": False, "error": "LinuxCNC not connected"}))
 
@@ -1866,13 +1867,13 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
         gw_facts._session.keep_viewer_init("ini", {"x": 1})
         gw_facts._session.prove(3, {"a": 0.0})
         gw_facts._session.rows_are_there("row")
-        gateway._nc_files_dir = "/the/old/one"
+        gw_files._nc_files_dir = "/the/old/one"
         gw_state._status_runtime._var_file_path_cache = (self.ini, "/the/old/one.var")
 
     def kept(self):
         caches = gw_facts._session
         out = {name: value for name in caches.__slots__ if (value := getattr(caches, name))}
-        paths = {"folder": gateway._nc_files_dir, "parameter file": gw_state._status_runtime._var_file_path_cache[1]}
+        paths = {"folder": gw_files._nc_files_dir, "parameter file": gw_state._status_runtime._var_file_path_cache[1]}
         return {**out, **{name: path for name, path in paths.items() if path}}
 
     def test_revoked_without_a_successor(self):
@@ -1997,7 +1998,7 @@ def test_what_the_gateway_keeps_of_a_connection_is_put_back_after_each_test():
 
     import conftest
     import session_caches
-    assert gw_link._on_link_change == (gw_facts._session.clear, gateway._forget_the_program_folder,
+    assert gw_link._on_link_change == (gw_facts._session.clear, gw_files._forget_the_program_folder,
                                        gw_state._status_runtime.invalidate_var_file_path)
     assert gw_instance._instance_told.let_go is gateway._forget_the_tool_table
     for forgets in ("_forget_the_program_folder", "_forget_the_tool_table"):

@@ -64,8 +64,7 @@ SUBJECTS: Dict[str, str] = {
                    "_start_reader_recv_loop _estop_loop_* _devices_presence _note_device_presence",
     "the camera": "_camera_*",
     "work zeros": "_coord_* _reserved_*",
-    "files and macros": "_nc_files_* get_nc_files_dir _forget_the_program_folder _macro_* _macros_* _check_macro_folder "
-                        "_var_file_lock _get_var_file_lock",
+    "the parameter file": "_var_file_lock _get_var_file_lock",
     "tools": "_tool_* get_tool_tbl_path _forget_the_tool_table _reload_tool_table _book_tool_*",
     "the toolsetter's values": "_ts_*",
     "run from line": "_rfl_* _skip_flag_* _apply_probe_vars_detail",

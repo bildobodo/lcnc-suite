@@ -22,6 +22,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_files  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
 
@@ -73,7 +74,7 @@ class TestUploadNoReplace(unittest.TestCase):
         return os.path.join(self.tmp, name)
 
     def _upload(self, data, replace, dest=None):
-        return _run(gateway._atomic_stream_upload(
+        return _run(gw_files._atomic_stream_upload(
             _FakeUpload(data), dest or self._dest(), 10 << 20, chunk_size=1024, replace=replace))
 
     def test_first_upload_publishes_without_flag(self):
@@ -105,8 +106,8 @@ class TestUploadNoReplace(unittest.TestCase):
 
         async def _both():
             return await asyncio.gather(
-                gateway._atomic_stream_upload(_FakeUpload(a), self._dest(), 10 << 20, chunk_size=256, replace=False),
-                gateway._atomic_stream_upload(_FakeUpload(b), self._dest(), 10 << 20, chunk_size=256, replace=False),
+                gw_files._atomic_stream_upload(_FakeUpload(a), self._dest(), 10 << 20, chunk_size=256, replace=False),
+                gw_files._atomic_stream_upload(_FakeUpload(b), self._dest(), 10 << 20, chunk_size=256, replace=False),
                 return_exceptions=True,
             )
 
@@ -126,7 +127,7 @@ class TestUploadNoReplace(unittest.TestCase):
 
         async def _drive():
             task = asyncio.ensure_future(
-                gateway._atomic_stream_upload(up, self._dest(), 10 << 20, chunk_size=512, replace=False))
+                gw_files._atomic_stream_upload(up, self._dest(), 10 << 20, chunk_size=512, replace=False))
             await asyncio.wait_for(up.first_read_done.wait(), 5)
             # Mid-stream: the destination name does not exist (only a .part temp).
             self.assertFalse(os.path.exists(self._dest()), "destination visible before publish")
@@ -161,7 +162,7 @@ class TestUploadNoReplace(unittest.TestCase):
                 return chunk
 
         with self.assertRaises(RuntimeError):
-            _run(gateway._atomic_stream_upload(_Boom(b"G1 X1\n" * 10), self._dest(), 10 << 20,
+            _run(gw_files._atomic_stream_upload(_Boom(b"G1 X1\n" * 10), self._dest(), 10 << 20,
                                                chunk_size=16, replace=False))
         self.assertFalse(os.path.exists(self._dest()))
         self.assertEqual(self._parts(), [])
@@ -176,7 +177,7 @@ class TestUploadRoute(unittest.TestCase):
         from writer_fixture import armed_writer   # button gates BG-14
         self.conn_key = armed_writer(self)
         self.tmp = tempfile.mkdtemp()
-        self._patch = mock.patch.object(gateway, "get_nc_files_dir", return_value=self.tmp)
+        self._patch = mock.patch.object(gw_files, "get_nc_files_dir", return_value=self.tmp)
         self._patch.start()
 
     def tearDown(self):

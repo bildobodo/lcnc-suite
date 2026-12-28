@@ -34,6 +34,7 @@ import gw_instance  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_sources  # noqa: E402
+import gw_files  # noqa: E402
 import link_fixture  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
@@ -402,7 +403,7 @@ class TestMTI35ProgramsAndMacros(_Folder):
         # which parse reads this file (its paths resolved) is asked before the
         # admission, not between it and the file
         order = []
-        real_admit, real_effect = gw_sources._write_admission_refusal, gateway._file_publish_effect
+        real_admit, real_effect = gw_sources._write_admission_refusal, gw_files._file_publish_effect
 
         def admit(*a, **k):
             order.append("admission")
@@ -416,7 +417,7 @@ class TestMTI35ProgramsAndMacros(_Folder):
                 before = self.disk()
                 order.clear()
                 with patch.object(gw_sources, "_write_admission_refusal", admit), \
-                        patch.object(gateway, "_file_publish_effect", effect):
+                        patch.object(gw_files, "_file_publish_effect", effect):
                     r = self.run_job(name)
                 self.put_back(before)
                 self.assertTrue(r.get("ok"), r)

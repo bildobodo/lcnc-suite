@@ -44,6 +44,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_settings  # noqa: E402
 import link_fixture  # noqa: E402
 import ws_fanout  # noqa: E402
 from settings_reconcile import settings_reconcile  # noqa: E402
@@ -345,7 +346,7 @@ def _frames_until(ws, done, timeout=5.0, *, tail=0.3, hb=0.5):
 
 
 def _save(store, dev, enabled):
-    rev = gateway.settings_view(dev)["revs"].get("simulation", 0)
+    rev = gw_settings.settings_view(dev)["revs"].get("simulation", 0)
     store.save_section("simulation", {"enabled": enabled}, device=dev, base_rev=rev, writer="t")
 
 
@@ -362,7 +363,7 @@ class _RouteCase(unittest.TestCase):
         # unsaved — its hello binds nothing)
         for tok in (TOK_A, TOK_B):
             self.store.save_device(token_hash(tok), "Dev", None)
-        p = unittest.mock.patch.object(gateway, "_settings_store", self.store)
+        p = unittest.mock.patch.object(gw_settings, "_settings_store", self.store)
         p.start()
         self.addCleanup(p.stop)
         self.h = _Harness()
@@ -438,7 +439,7 @@ class TestReconcileOnTheRoute(_RouteCase):
                 _frames(a2, 2.0)
                 a1.send_json({"cmd": "tab_visibility", "hidden": True})
                 with unittest.mock.patch.object(gw_link, "current_link", lambda: None):
-                    rev = gateway.settings_view(dev)["revs"].get("simulation", 0)
+                    rev = gw_settings.settings_view(dev)["revs"].get("simulation", 0)
                     a2.send_json({"cmd": "save_settings", "section": "simulation", "data": {"enabled": False},
                                   "base_rev": rev, "req_id": "off"})
                     # the first tab beats only while it is read: silent over a fixed wait it was ended
@@ -537,7 +538,7 @@ class TestSettingsOneOrder(_RouteCase):
             ws, lambda fs: c.settings_ver == self.store.version and ("settings_changed", False) in _settings_wire(fs))
         self.assertFalse(closed)
         self.assertEqual(c.settings_ver, self.store.version, "the reconcile booked the store's version")
-        self.assertFalse(gateway.settings_view(dev)["settings"]["simulation"]["enabled"])
+        self.assertFalse(gw_settings.settings_view(dev)["settings"]["simulation"]["enabled"])
         return after
 
     def test_a_first_hellos_init_waiting_in_the_outbox_cannot_follow_its_newer_off(self):
@@ -593,7 +594,7 @@ class TestSettingsOneOrder(_RouteCase):
         and queued while it was still reading, the ON queued last — the
         outbox alone would not stop that)."""
         held, release, arm = threading.Event(), threading.Event(), threading.Event()
-        real = gateway.settings_view
+        real = gw_settings.settings_view
 
         def reading(dev):
             view = real(dev)
@@ -609,7 +610,7 @@ class TestSettingsOneOrder(_RouteCase):
             on, _ = _frames_until(ws, _settings_wire)
             self.assertEqual(_settings_wire(on), [("settings_changed", True)])
             c = next(c for c in gw_state._clients.values() if c.device_id == dev)
-            with unittest.mock.patch.object(gateway, "settings_view", reading):
+            with unittest.mock.patch.object(gw_settings, "settings_view", reading):
                 arm.set()
                 ws.send_json({"cmd": "get_settings"})
                 self.assertTrue(held.wait(3), "the get_settings read its ON view and is held")

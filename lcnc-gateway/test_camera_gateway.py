@@ -15,6 +15,7 @@ import unittest.mock
 
 import test_command_dispatch as td  # noqa: F401  — the fake binding first, then gateway
 import gateway  # noqa: E402
+import gw_settings  # noqa: E402
 import camera_broker as cb  # noqa: E402
 import camera_source as cs  # noqa: E402
 from camera_broker import CameraBroker  # noqa: E402
@@ -23,7 +24,7 @@ from camera_fixture import AsgiCall, MjpegServer, ReaderFactory, config, jpeg  #
 
 def patched(test, broker):
     for target, value in ((gateway, ("_camera_broker", broker)),
-                          (gateway, ("_feature_refusal", lambda feature: None))):
+                          (gw_settings, ("_feature_refusal", lambda feature: None))):
         p = unittest.mock.patch.object(target, value[0], value[1])
         p.start()
         test.addCleanup(p.stop)
