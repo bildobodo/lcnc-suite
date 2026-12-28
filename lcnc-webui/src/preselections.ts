@@ -27,13 +27,14 @@ export interface Preselections<K extends string> {
   mirror: (k: K, v: number) => void;
 }
 
-function readKept(run: string): { values: Record<string, unknown>; pending: unknown[] } {
+/** What this tab kept in that run; null where it kept nothing in it. */
+function readKept(run: string): { values: Record<string, unknown>; pending: unknown[] } | null {
   try {
     const d = JSON.parse(sessionStorage.getItem(PRESELECT_KEY) ?? "null");
     if (d && d.run === run && d.values && typeof d.values === "object")
       return { values: d.values, pending: Array.isArray(d.pending) ? d.pending : [] };
   } catch { /* no value */ }
-  return { values: {}, pending: [] };
+  return null;
 }
 
 export function usePreselections<K extends string>(opts: {
@@ -57,7 +58,14 @@ export function usePreselections<K extends string>(opts: {
   // kept choice found among it was taken meanwhile, also when the machine has
   // gone on since (Codex R880 MT-I405).
   const reached = new Map<K, Set<number>>();
-  watch(opts.fresh, now => { if (!now) reached.clear(); });
+  // … and what a connection closed before the name had written: whose it was,
+  // only a run this tab knew before tells (Fable, the order beside MT-I403).
+  const nobodys = new Set<K>();
+  watch(opts.fresh, now => {
+    if (now) return;
+    for (const k of reached.keys()) nobodys.add(k);
+    reached.clear();
+  });
 
   function keep() {
     if (of === null || opts.run.value !== of) return;
@@ -75,11 +83,14 @@ export function usePreselections<K extends string>(opts: {
     if (of === null) {
       if (!reached.has(k)) reached.set(k, new Set());
       reached.get(k)!.add(v);
+      nobodys.delete(k);
     }
     put(k, v);
   }
   function choose(k: K, v: number) {
     own.add(k);
+    reached.delete(k);
+    nobodys.delete(k);
     put(k, v);
   }
 
@@ -90,7 +101,10 @@ export function usePreselections<K extends string>(opts: {
         for (const k of keys) pending[k].value = false;
       } else {
         const kept = readKept(run);
-        for (const k of keys) {
+        // a run this tab was in before is the one it was in all the while; any
+        // other may be a new one, and the old machine's speed is no choice in it
+        if (!kept) for (const k of nobodys) picked.delete(k);
+        else for (const k of keys) {
           const v = kept.values[k];
           if (typeof v !== "number" || !Number.isFinite(v) || v < 0) continue;
           const open = kept.pending.includes(k) && !reached.get(k)?.has(v);

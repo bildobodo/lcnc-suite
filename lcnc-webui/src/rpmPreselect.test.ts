@@ -219,6 +219,39 @@ describe("the preselections and the spindle field together (Codex R878 MT-I396)"
     await b.turns(1300); await b.init("1:1");
     expect(b.now()).toEqual([800, true]);
   });
+  it("a speed of a connection closed before the run was named is no choice in a new run (Fable)", async () => {
+    const lostUnnamed = async (b: ReturnType<typeof page>, run: string) => {
+      await b.turns(1300); await b.lost();
+      await b.init(run); await b.turns(0);
+      return [b.now(), JSON.parse(sessionStorage.getItem(PRESELECT_KEY)!).values];
+    };
+    sessionStorage.clear();
+    expect(await lostUnnamed(page(), "2:2"), "a new tab").toEqual([[2400, false], {}]);
+    expect(await lostUnnamed(await reloaded(), "2:2"), "after a restart").toEqual([[2400, false], {}]);
+    expect(await lostUnnamed(await reloaded(), "1:1"), "the same run: its waiting value").toEqual([[800, true], { rpm: 800 }]);
+    // chosen here, taken, and gone on since
+    const c = await reloaded();
+    c.set(1200); await c.turns(1200);
+    expect(await lostUnnamed(c, "2:2")).toEqual([[2400, false], {}]);
+    const d = await reloaded();
+    d.set(1200); await d.turns(1200);
+    expect(await lostUnnamed(d, "1:1"), "the same run: newer than the kept one").toEqual([[1300, false], { rpm: 1300 }]);
+    // chosen after the machine's: the operator's own
+    const e = await reloaded();
+    await e.turns(1300); e.set(1200); await e.lost();
+    await e.init("2:2");
+    expect(e.now()).toEqual([1200, true]);
+    // the new connection's speed is the new run's
+    const f = await reloaded();
+    await f.turns(1300); await f.lost(); await f.turns(1600); await f.turns(0);
+    await f.init("2:2");
+    expect(f.now()).toEqual([1600, false]);
+    // chosen while the connection is closed
+    const g = await reloaded();
+    await g.turns(1300); await g.lost(); g.set(1200);
+    await g.init("2:2");
+    expect(g.now()).toEqual([1200, true]);
+  });
   it("a value chosen on the new page is no reached one, and wins (Codex R880 MT-I405)", async () => {
     const b = await reloaded();
     await b.turns(1300);
