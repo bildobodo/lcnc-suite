@@ -9,11 +9,11 @@ type Starts = typeof BEFORE;
 
 /** One page: its own refs, as a load makes them. */
 function page() {
-  const run = ref<string | null>(null), starts = ref<Starts | null>(null);
-  const p = effectScope().run(() => usePreselections({ before: BEFORE, starts, run, connected: ref(true) }))!;
+  const run = ref<string | null>(null), starts = ref<Starts | null>(null), connected = ref(true), unit = ref("mm");
+  const p = effectScope().run(() => usePreselections({ before: BEFORE, starts, run, connected, unit, lengths: ["jogVel", "jogIncrement"] }))!;
   const now = () => ({ jogVel: p.values.jogVel.value, jogIncrement: p.values.jogIncrement.value, rpm: p.values.rpm.value });
   const init = async (r: string | null, s: Starts = STARTS) => { run.value = r; starts.value = { ...s }; await nextTick(); };
-  return { ...p, now, init };
+  return { ...p, now, init, connected, unit };
 }
 
 beforeEach(() => sessionStorage.clear());
@@ -173,6 +173,66 @@ describe("the preselections behave like the overrides (operator 2026-12-28)", ()
     b.turnsAt("rpm", 1500);
     await b.init("7:100");
     expect(b.now().rpm).toBe(1500);
+  });
+
+  it("a new LinuxCNC may have other units and limits: nothing chosen for the old one counts, whenever it was set (Codex R882 MT-I407)", async () => {
+    for (const unit of ["mm", "in"]) for (const when of ["before", "closed", "reconnected"]) {
+      sessionStorage.clear();
+      const a = page();
+      await a.init("7:100");
+      const set = () => { a.choose("jogVel", 0.5); a.choose("jogIncrement", 0.1); a.choose("rpm", 800, true); };
+      if (when === "before") set();
+      a.connected.value = false;
+      if (when === "closed") set();
+      a.connected.value = true;
+      if (when === "reconnected") set();
+      expect(a.now().jogIncrement, "shown until then").toBe(0.1);
+      a.unit.value = unit;
+      await a.init("9:555", { jogVel: 0.2, jogIncrement: 0, rpm: 2400 });
+      expect(a.now(), `${unit}, ${when}`).toEqual({ jogVel: 0.2, jogIncrement: 0, rpm: 2400 });
+      a.choose("jogVel", 0.3);
+      expect(a.now().jogVel, "set in the new one").toBe(0.3);
+    }
+    // the same run back: they stay
+    const b = page();
+    await b.init("7:100");
+    b.connected.value = false;
+    b.choose("jogVel", 0.5);
+    b.connected.value = true;
+    await b.init("7:100");
+    expect(b.now().jogVel).toBe(0.5);
+  });
+
+  it("a length set on a new page before its machine's unit was known ends if that is another; the rest stays (R882 MT-I407)", async () => {
+    for (const run of ["7:100", null]) for (const unit of ["mm", "in"]) {
+      sessionStorage.clear();
+      const p = page();
+      p.choose("jogVel", 5); p.choose("jogIncrement", 0.1); p.choose("rpm", 800);
+      p.unit.value = unit;
+      await p.init(run);
+      expect(p.now()).toEqual(unit === "mm" ? { jogVel: 5, jogIncrement: 0.1, rpm: 800 } : { ...STARTS, rpm: 800 });
+    }
+    // what this tab kept in that run is in its unit
+    const a = page();
+    a.unit.value = "in";
+    await a.init("7:100");
+    a.choose("jogVel", 0.5);
+    const b = page();
+    b.unit.value = "in";
+    await b.init("7:100");
+    expect(b.now().jogVel).toBe(0.5);
+    // a later viewer_init in the same unit takes nothing away
+    b.choose("jogIncrement", 0.01);
+    await b.init("7:100");
+    expect(b.now()).toMatchObject({ jogVel: 0.5, jogIncrement: 0.01 });
+    // set in mm on a connection that closed before its name: the kept inches stay
+    const c = page();
+    c.choose("jogVel", 30);
+    c.connected.value = false;
+    c.connected.value = true;
+    c.unit.value = "in";
+    await c.init("7:100");
+    expect(c.now()).toMatchObject({ jogVel: 0.5, jogIncrement: 0.01 });
   });
 
   it("damaged or missing storage is no value", async () => {

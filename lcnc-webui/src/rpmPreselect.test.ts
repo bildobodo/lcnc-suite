@@ -11,7 +11,7 @@ import { useRpmPreselect } from "./rpmPreselect";
 function setup(start = 1000) {
   const speed = ref<number | null>(0);
   const spinning = ref(false);
-  const kept = usePreselections({ before: { rpm: start }, starts: ref(null), run: ref(null), connected: ref(true) });
+  const kept = usePreselections({ before: { rpm: start }, starts: ref(null), run: ref(null), connected: ref(true), unit: ref("mm"), lengths: [] });
   const p = useRpmPreselect({ speed, spinning, fresh: ref(true), choose: (v, open) => kept.choose("rpm", v, open), turnsAt: v => kept.turnsAt("rpm", v) });
   return { speed, spinning, field: kept.values.rpm, pending: kept.pending.rpm, p };
 }
@@ -107,7 +107,7 @@ describe("the preselections and the spindle field together (Codex R878 MT-I396)"
     const speed = ref<number | null>(null), spinning = ref(false), fresh = ref(false), connected = ref(false);
     const scope = effectScope();
     const s = scope.run(() => {
-      const kept = usePreselections({ before: { rpm: 1000 }, starts, run, connected });
+      const kept = usePreselections({ before: { rpm: 1000 }, starts, run, connected, unit: ref("mm"), lengths: [] });
       return { kept, rpm: useRpmPreselect({ speed, spinning, fresh,
         choose: (v, open) => kept.choose("rpm", v, open), turnsAt: v => kept.turnsAt("rpm", v) }) };
     })!;
@@ -285,14 +285,17 @@ describe("the preselections and the spindle field together (Codex R878 MT-I396)"
     await a.init("2:2");
     expect(a.now()).toEqual([1300, false]);
   });
-  it("set in the moment the connection closes: of the next one", async () => {
-    sessionStorage.clear();
-    const a = page();
-    await a.init("1:1"); await a.turns(1500);
-    void a.lost(); a.set(900);
-    await nextTick();
-    await a.init("2:2");
-    expect(a.now()).toEqual([900, true]);
+  it("set while the connection is closed: kept in the same run, gone with it in a new one", async () => {
+    for (const run of ["1:1", "2:2"]) {
+      sessionStorage.clear();
+      const a = page();
+      await a.init("1:1"); await a.turns(1500);
+      void a.lost(); a.set(900);
+      await nextTick();
+      await a.init(run);
+      expect(a.now(), run).toEqual(run === "1:1" ? [900, true] : [2400, false]);
+      a.close();
+    }
   });
   it("the same run named again keeps what waits there; a speed seen on a connection closed since is nobody's", async () => {
     for (const run of ["1:1", "2:2"]) {
@@ -307,8 +310,8 @@ describe("the preselections and the spindle field together (Codex R878 MT-I396)"
       a.close();
     }
   });
-  it("what the operator sets on a connection before its run is named is a choice in that run, and none after it is lost", async () => {
-    for (const [then, want] of [["named", [900, true]], ["taken", [900, false]], ["gone on", [950, false]], ["closed", [2400, false]]] as [string, [number, boolean]][]) {
+  it("what the operator sets before the name is no choice in a new run; what its machine turned at is", async () => {
+    for (const [then, want] of [["named", 1600], ["taken", 900], ["gone on", 950], ["closed", 2400]] as [string, number][]) {
       sessionStorage.clear();
       const a = page();
       await a.init("1:1"); await a.turns(1500); await a.lost();
@@ -316,8 +319,9 @@ describe("the preselections and the spindle field together (Codex R878 MT-I396)"
       if (then === "taken" || then === "gone on") await a.turns(900);
       if (then === "gone on") await a.turns(950);
       if (then === "closed") await a.lost();
+      await a.turns(0);
       await a.init("2:2");
-      expect(a.now(), then).toEqual(want);
+      expect(a.now(), then).toEqual([want, false]);
       a.close();
     }
   });

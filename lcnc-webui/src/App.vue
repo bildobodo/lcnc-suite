@@ -1467,6 +1467,8 @@ const preselect = usePreselections({
   }),
   run: computed(() => viewerInit.value?.lcnc_run ?? null),
   connected,
+  unit: linearUnit,
+  lengths: ["jogVel", "jogIncrement"],
 });
 const minSpindleSpeed = computed(() => {
   const v = ini.value.min_spindle_speed;

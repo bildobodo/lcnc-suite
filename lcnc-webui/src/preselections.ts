@@ -11,22 +11,27 @@
 //
 // The choices belong to a LinuxCNC RUN (`viewer_init.lcnc_run`) and are kept
 // with its name for this tab in sessionStorage. The status and the operator
-// may come before a connection has named its run (Codex R879–R881). ONE rule
-// for all of that: what happens on a connection before the name is applied to
-// the page as it stands AND written down; if the name is another run than the
-// page's, what that run had is taken and the written applied to it. What an
-// earlier connection saw counts only in a run this tab was in before — then it
-// was that run all the while. A choice made while the connection is closed
-// belongs to the next one. A run nobody names keeps and restores nothing
-// (R878 MT-I397).
+// may come before a connection has named its run (Codex R879–R882): what
+// happens until then is applied to the page as it stands AND written down.
+// - The name is the page's own run: the page stands.
+// - It is another one: a new LinuxCNC, maybe another configuration (units,
+//   limits). Nothing chosen for the old one counts, whenever it was set; only
+//   what the new machine turned at on this connection does.
+// - A page just loaded had no run yet: what it was told is applied to what this
+//   tab kept in that run. What an earlier, unnamed connection saw counts only
+//   if the tab was in that run before — then it was all the while.
+// A run nobody names keeps and restores nothing (R878 MT-I397). A length is a
+// number in the unit shown when it was set: it ends where the unit turns out
+// to be another (R882 MT-I407).
 import { computed, shallowRef, watch, type ComputedRef, type Ref } from "vue";
 
 export const PRESELECT_KEY = "lcnc-preselections";
 
 interface Choice { value: number; pending: boolean }
 /** What happened to a value before the run had a name: the operator's last
- *  choice, and the machine's speeds since, in the order last seen. */
-interface Told { chosen: Choice | null; speeds: Set<number> }
+ *  choice, the machine's speeds since, in the order last seen, and its last
+ *  speed of all. */
+interface Told { chosen: Choice | null; speeds: Set<number>; last: Choice | null }
 type Log<K> = Map<K, Told>;
 
 export interface Preselections<K extends string> {
@@ -69,6 +74,9 @@ export function usePreselections<K extends string>(opts: {
   /** The page has a connection (`connected`). Not the status' age: a
    *  connection may name its run and close before its first status. */
   connected: Readonly<Ref<boolean>>;
+  /** The unit the page shows lengths in, and the values that are lengths. */
+  unit: Readonly<Ref<string>>;
+  lengths: readonly NoInfer<K>[];
 }): Preselections<K> {
   const keys = Object.keys(opts.before) as K[];
   const choices = {} as Record<K, Ref<Choice | null>>;
@@ -80,6 +88,7 @@ export function usePreselections<K extends string>(opts: {
     pending[k] = computed(() => choices[k].value?.pending ?? false);
   }
   let of: string | null = null;      // the run the choices belong to
+  let unit = opts.unit.value;        // the choices' lengths are in it
   let named = false;                 // this connection has named its run
   const here: Log<K> = new Map();    // told on this connection before the name
   const since: Log<K> = new Map();   // … and on those closed without one before it
@@ -87,7 +96,7 @@ export function usePreselections<K extends string>(opts: {
   function tell(k: K, what: (t: Told) => void) {
     if (named) return;
     for (const log of [here, since]) {
-      if (!log.has(k)) log.set(k, { chosen: null, speeds: new Set() });
+      if (!log.has(k)) log.set(k, { chosen: null, speeds: new Set(), last: null });
       what(log.get(k)!);
     }
   }
@@ -106,7 +115,7 @@ export function usePreselections<K extends string>(opts: {
     keep();
   }
   function turnsAt(k: K, v: number) {
-    tell(k, t => { t.speeds.delete(v); t.speeds.add(v); });
+    tell(k, t => { t.speeds.delete(v); t.speeds.add(v); t.last = met(null, v); });
     choices[k].value = met(choices[k].value, v);
     keep();
   }
@@ -115,6 +124,10 @@ export function usePreselections<K extends string>(opts: {
   watch(opts.connected, now => { if (!now) { named = false; here.clear(); } }, { flush: "sync" });
   // every viewer_init: a new `starts`
   watch([opts.run, opts.starts], ([run]) => {
+    if (opts.unit.value !== unit) {
+      unit = opts.unit.value;
+      for (const k of opts.lengths) { choices[k].value = null; here.delete(k); since.delete(k); }
+    }
     named = run !== null;
     if (run === null) return;
     if (run !== of) {
@@ -122,7 +135,8 @@ export function usePreselections<K extends string>(opts: {
       const log = kept ? since : here;
       for (const k of keys) {
         const t = log.get(k);
-        choices[k].value = [...t?.speeds ?? []].reduce<Choice | null>(met, t?.chosen ?? kept?.(k) ?? null);
+        choices[k].value = of !== null ? t?.last ?? null
+          : [...t?.speeds ?? []].reduce<Choice | null>(met, t?.chosen ?? kept?.(k) ?? null);
       }
       of = run;
     }
