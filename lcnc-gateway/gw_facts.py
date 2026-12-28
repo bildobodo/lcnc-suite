@@ -10,6 +10,7 @@ through a connection that is no longer the published one is kept by nobody
 (`_keep`).
 
 Used as `gw_facts.name`, never `from gw_facts import` (gateway_source.py)."""
+from pathlib import Path
 import asyncio
 import math
 import os
@@ -1100,3 +1101,6 @@ def _ini_dir_path(ini_path: str, raw: str) -> str:
     if not os.path.isabs(p):
         p = os.path.join(os.path.dirname(os.path.abspath(ini_path)), p)
     return os.path.realpath(p)
+
+
+BASE_DIR = Path(__file__).resolve().parent

@@ -8,6 +8,7 @@ import unittest.mock
 import test_command_dispatch as td  # noqa: F401 - the fake binding first, then gateway
 import gateway
 import gw_facts
+import gw_machine
 import rotary_sides
 from link_fixture import connect_fake, current
 
@@ -21,9 +22,9 @@ class TestTableAxes(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.dir, self.traces = Path(d.name), []
-        for target, name, value in ((gw_facts, "_table_joints", rotary_sides.TableJoints()), (gateway, "MACHINE_DIR", self.dir),
-                                    (gateway, "_machine_cfg", {}), (gateway, "_machine_cfg_mtime", None),
-                                    (gateway, "_config_warning_active", False), (gateway, "_config_warning_reason", ""),
+        for target, name, value in ((gw_facts, "_table_joints", rotary_sides.TableJoints()), (gw_machine, "MACHINE_DIR", self.dir),
+                                    (gw_machine, "_machine_cfg", {}), (gw_machine, "_machine_cfg_mtime", None),
+                                    (gw_machine, "_config_warning_active", False), (gw_machine, "_config_warning_reason", ""),
                                     (gw_facts._session, "axis_joint_map", None),
                                     (gateway._trace, "emit", lambda tag, **kw: self.traces.append((tag, kw)))):
             p = unittest.mock.patch.object(target, name, value)
@@ -52,7 +53,7 @@ class TestTableAxes(unittest.TestCase):
         model = {"groups": [{"id": "head", "parent": "root"}, {"id": "table", "parent": "root"}], "workGroup": "table", "toolGroup": "head",
                  "kinematics": [{"group": "table" if L in table else "head", "joint": j, "type": "rotate", "direction": "x" if L == "A" else "z"} for j, L in ((3, "A"), (4, "C"))]}
         (self.dir / "machine.json").write_text(json.dumps(model) if text is None else text)
-        gateway._load_machine_config()
+        gw_machine._load_machine_config()
 
     def said(self, tag):
         return [kw for t, kw in self.traces if t == tag]
@@ -124,7 +125,7 @@ class TestTableAxes(unittest.TestCase):
                     self.loads(text="{")
                 else:
                     (self.dir / "machine.json").unlink()
-                    gateway._load_machine_config()
+                    gw_machine._load_machine_config()
                 self.assertEqual(gw_facts._table_axes(), frozenset())
                 self.assertEqual(self.said("policy.table_joints")[-1]["joints"], [])
                 self.assertEqual(self.said("policy.table_joints")[-1]["level"], "warn")
@@ -137,7 +138,7 @@ class TestTableAxes(unittest.TestCase):
         self.loads()
         self.assertEqual(gw_facts._table_axes(), {"A", "C"})
         with unittest.mock.patch.object(gw_facts, "_ini_open", side_effect=AssertionError("a file")), \
-                unittest.mock.patch.object(gateway, "_load_machine_config", side_effect=AssertionError("a file")):
+                unittest.mock.patch.object(gw_machine, "_load_machine_config", side_effect=AssertionError("a file")):
             self.assertEqual(gw_facts._table_axes(), {"A", "C"})
 
 

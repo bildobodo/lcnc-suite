@@ -28,6 +28,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
 import gw_state  # noqa: E402
+import gw_machine  # noqa: E402
 import gateway_source  # noqa: E402
 import gateway_util  # noqa: E402
 import link_fixture  # noqa: E402
@@ -347,7 +348,7 @@ class EveryFrameCarriesItsTicksBasis(unittest.TestCase):
         are all the tick the frame started from."""
         self._path(wire, delta)
         seen = {}
-        real = gateway.build_viewer_init
+        real = gw_machine.build_viewer_init
 
         def switching(*a, **k):
             pub = gw_state._published
@@ -360,8 +361,8 @@ class EveryFrameCarriesItsTicksBasis(unittest.TestCase):
                 trip_basis={**pub.trip_basis, "gen": pub.gen + 1000, "reader_seq": 999})
             return real(*a, **k)
 
-        self.addCleanup(setattr, gateway, "build_viewer_init", real)
-        gateway.build_viewer_init = switching
+        self.addCleanup(setattr, gw_machine, "build_viewer_init", real)
+        gw_machine.build_viewer_init = switching
         [first] = self._frames(1)
         pub = seen["pub"]
         self.assertEqual(first["trip_basis"]["gen"], pub.gen, "the frame's tick, not the one published meanwhile")

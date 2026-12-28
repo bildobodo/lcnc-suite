@@ -46,6 +46,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import gateway  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_machine  # noqa: E402
 import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 from side_read import SideRead  # noqa: E402
@@ -363,20 +364,20 @@ class _Route(unittest.TestCase):
         self.addCleanup(self.h.__exit__)
         saved = (gw_state._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gw_state._quiet_from,
                  gateway._HB_STALL_SEC, gateway.load_tool_library_marked, gateway._tool_meta_version,
-                 gateway.get_machine_units, gw_state._quiet_tol, gw_facts._link_facts,
+                 gw_machine.get_machine_units, gw_state._quiet_tol, gw_facts._link_facts,
                  gateway._TOOL_META_RETRY_S)
 
         def restore():
             (gw_state._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gw_state._quiet_from,
              gateway._HB_STALL_SEC, gateway.load_tool_library_marked, gateway._tool_meta_version,
-             gateway.get_machine_units, gw_state._quiet_tol, gw_facts._link_facts,
+             gw_machine.get_machine_units, gw_state._quiet_tol, gw_facts._link_facts,
              gateway._TOOL_META_RETRY_S) = saved
         self.addCleanup(restore)
         gw_state._ADAPTIVE_POLL_ENABLED = True
         gw_state._quiet_from = 0.0
         # the fake binding has no INI: no unit is declared and the bound would
         # be 0 (every change counts — the safe default); a mm machine here
-        gateway.get_machine_units = lambda: "mm"
+        gw_machine.get_machine_units = lambda: "mm"
         gw_facts._link_facts = _declares("mm")
         gw_state._quiet_tol = (object(), 0.0)   # re-read on the first cycle
         if not type(self).real_rule:
@@ -1037,7 +1038,7 @@ class TheUnitBound(_Route):
 
     def bound_with(self, declared):
         gw_facts._link_facts = _declares(declared)
-        gateway.get_machine_units = lambda: "mm"
+        gw_machine.get_machine_units = lambda: "mm"
         gw_state._quiet_tol = (object(), 0.0)   # read again on the first cycle
         with TestClient(gateway.app) as client:
             with self.opened(client, "unit") as ws:

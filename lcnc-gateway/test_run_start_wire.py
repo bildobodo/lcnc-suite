@@ -13,8 +13,8 @@ import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
-import gateway  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_machine  # noqa: E402
 import link_fixture  # noqa: E402
 import ws_fanout  # noqa: E402
 
@@ -75,7 +75,7 @@ class TheDeclaredUnit(unittest.TestCase):
         for declared in ("mm", "in", None):
             gw_facts._session.viewer_init.clear()
             with mock.patch.object(gw_facts, "_declared_linear_unit", lambda *_a, _d=declared: _d):
-                out = gateway.build_viewer_init("/assets/")
+                out = gw_machine.build_viewer_init("/assets/")
             self.assertIn("linear_unit", out)
             self.assertEqual(out["linear_unit"], declared,
                              "the declared unit, None when unread — never a default mm")

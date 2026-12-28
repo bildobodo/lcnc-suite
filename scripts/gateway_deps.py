@@ -64,8 +64,7 @@ SUBJECTS: Dict[str, str] = {
     "the process": "_heartbeat_task _heartbeat_loop _hal_last_hb _lag_monitor_task _loop_tick_task _start_heartbeat _gc_* _read_rss_kb "
                    "_rss_read_warned _last_proc_stat _proc_stat_delta _message_task _start_message_reader _reader_task "
                    "_start_reader_recv_loop _estop_loop_* _devices_presence _note_device_presence",
-    "the machine's description": "_machine_cfg _machine_cfg_mtime get_machine_cfg _config_warning_* _load_machine_config "
-                                 "_units_fallback_* _set_units_fallback _viewer_config_warning build_viewer_init _camera_fps_*",
+    "the camera": "_camera_*",
     "work zeros": "_coord_* _take_coord_instance _reserved_*",
     "files and macros": "_nc_files_* get_nc_files_dir _forget_the_program_folder _source_lock _get_source_lock _macro_* _macros_* "
                         "_check_macro_folder _var_file_lock _get_var_file_lock",

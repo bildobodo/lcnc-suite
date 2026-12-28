@@ -29,6 +29,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_machine  # noqa: E402
 import gateway_source  # noqa: E402
 import linuxcnc  # noqa: E402
 import link_fixture  # noqa: E402
@@ -1327,20 +1328,20 @@ class TheViewerInitCacheIsTheLinks(unittest.TestCase):
 
     def test_an_old_build_never_publishes_for_the_new_link(self):
         connect_fake(self)
-        real_cfg = gateway.get_machine_cfg
+        real_cfg = gw_machine.get_machine_cfg
 
         def cfg_then_reconnect():
             out = real_cfg()
             link_fixture.publish(linuxcnc.stat())
             return out
-        with mock.patch.object(gateway, "get_machine_cfg", cfg_then_reconnect):
-            mine = gateway.build_viewer_init("/assets/")
+        with mock.patch.object(gw_machine, "get_machine_cfg", cfg_then_reconnect):
+            mine = gw_machine.build_viewer_init("/assets/")
         self.assertIsInstance(mine, dict)                  # its own answer
         self.assertEqual(gw_facts._session.viewer_init, {}, "an old build published for the new Link")
 
     def test_a_link_change_clears_it_and_a_current_build_stores(self):
         connect_fake(self)
-        gateway.build_viewer_init("/assets/")
+        gw_machine.build_viewer_init("/assets/")
         self.assertEqual(len(gw_facts._session.viewer_init), 1)
         link_fixture.publish(linuxcnc.stat())
         self.assertEqual(gw_facts._session.viewer_init, {}, "a Link change left the old Link's entries")

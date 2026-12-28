@@ -26,6 +26,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_machine  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import settings_store  # noqa: E402
@@ -245,13 +246,13 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         """machine.json on a share that is gone: the page shows the machine's
         state, and its model as soon as the file answers."""
         gone = threading.Event()
-        real = gateway._machine_json_mtime
+        real = gw_machine._machine_json_mtime
 
         def stands():
             gone.wait(20)
             return real()
         with a_loaded_machine(), ws_worker.TestClient(gateway.app) as client, \
-                patch.object(gateway, "_machine_json_mtime", stands), client.websocket_connect("/ws") as ws:
+                patch.object(gw_machine, "_machine_json_mtime", stands), client.websocket_connect("/ws") as ws:
             try:
                 kinds = [f.get("type") for _t, f in ws_worker._drain(ws, 1.5)]
                 self.assertGreater(sum(k in ("status", "status_delta") for k in kinds), 5, str(kinds))
@@ -275,7 +276,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 return asks
             for obj, name, value in ((b, "surface_initialized", False), (b, "grid_initialized", False), (b, "caches_ini", None),
                                      (gateway, "_cal_migrated", {}), (gateway, "_macro_seen", (-1, None)),
-                                     (gateway, "build_viewer_init", lambda *_a, **_k: {}),
+                                     (gw_machine, "build_viewer_init", lambda *_a, **_k: {}),
                                      (gw_facts, "_link_facts", side_read.SideRead("link facts", gw_facts._read_link_facts)),
                                      (builtins, "open", held(real[0])), (os, "stat", held(real[1])), (linuxcnc, "ini", held(real[2]))):
                 put.enter_context(patch.object(obj, name, value))
