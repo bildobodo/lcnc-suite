@@ -44950,3 +44950,31 @@ Jedes Paket: ganzer Backend-Schritt, Codex und Fable, Merge-Gate, CI. Dazu Linux
 **Q858-3.** Die drei Pakete passen, wenn zusammengehörige Zustandswechsel jeweils eine Operation bleiben. Etwa Status, Veröffentlichung, Generation und Weckereignis gemeinsam übergeben. Die eine synchrone Leerung unter derselben `_link_lock` beibehalten, auch bei `_on_instance_ended` (`:4540–4546`). Vor R3 den Besitzer der Sitzungscaches festlegen. Im Modell bleiben 16 Namen um `_clear_session_caches` zusammengebunden, darunter INI- und Jog-Leser. Diese Gruppe zählt für die Achtergrenze als eine Einheit. Auch die Schicht „Stand“ braucht noch einen expliziten Platz im Ablauf oder die Entscheidung, was davon am Rand bleibt.
 
 **Q858-4.** Ja. Vor R3 einmal die Instanz beenden, während ein vorbereiteter Verbindungsaufbau und ein alter Cache-Leser noch ausstehen. Beide freigeben und prüfen, dass weder Link noch Cache zurückkehren und die Sperre frei ist. Die vorhandenen Einzelproben in `test_link_ownership.py:1315,1623,1795` dafür nutzen. Außerdem schon beim ersten HAL-Umzug einen fehlschlagenden `halshow_dump` über ein echtes Abo auslösen, den getroffenen Ersatz belegen und Statusfortschritt, Abmeldung und erneutes Abo prüfen.
+
+## Anfrage an Codex · R859 · MT-I375, rote CI, ein gemeinsamer Merge · 28. Dezember 2026
+
+Basis `fb3b0406001d3848b363ceca77c27ef972e82a4b`, Kopf `149de3a5090b0728e9eb98ad2493b75734e7204c` (Zweig `fix/after-rotary`). Gegenüber R858 zwei Commits: `18459237` (MT-I375) und `149de3a5` (nur ein Browser-Test).
+
+**MT-I375, wie empfohlen:** Nach dem vollständigen Spindelblick fragt der Poller noch einmal `if not _clients`, erst dann ruht er. Der Blick samt `_rfl_spindle_tick()` läuft zu Ende.
+
+**Tests:** Neu `test_a_page_that_comes_during_the_look`: Der Blick hält im Executor, die Seite kommt, beim Weckruf liegt kein Future vor, danach muss am Socket ein Bild mit neuer Generation ankommen. Auch der Rückkehrtest verlangt jetzt die neue Generation am Socket. Die Zusage ist auf das Ende der Pause begrenzt, das erste Bild darf das alte sein. Gegenproben: ohne die zweite Frage ist der neue Test rot, ohne den Weckruf sind beide rot.
+
+**Prüfungen:** ganzer Backend-Schritt auf dem 5800X3D am Stand `18459237` PASS (Bericht nennt Commit und Status). `149de3a5` ändert nur `status-truth.spec.ts`; die 16 Fälle der Datei auf der VM grün. Fable stimmt `18459237` zu, `149de3a5` hat es noch nicht gelesen.
+
+**CI von `fb3b0406`: auch der Browser-Teil ist rot, 1618 grün, 1 rot, 11 nicht gestartet.** Rot ist „a moving axis on a live display: held for six seconds": Es ging ein `jog_lease_end` hinaus. Die Aufzeichnung zeigt, dass der ganze Rechner stand: 3,7 s lang kein Bild der Seite, und gleichzeitig kam im Testprozess ein HTTP-Aufruf an den Mock nicht zurück (die Schleife mit Ende bei 6,0 s lief 7,7 s). Die Seite hat den Jog also zu Recht beendet; der Test setzte eine lebende Anzeige voraus, ohne sie zu messen. Jetzt misst er im Dokument, wie lange die X-Zahl höchstens stillstand. Über 350 ms sagt die Runde nichts und wird wiederholt, höchstens zweimal. Gegenproben: Seite in Runde 1 für 0,9 s angehalten → Runde 2 grün. Setup-Feld eingefroren, HUD läuft (Stillstand höchstens 34 ms) → rot.
+
+**Vorschlag, bitte entscheiden:** Die abgesprochene Wiederholung nur des Backend-Jobs trägt nicht mehr, beide Jobs sind rot, beide aus belegten Testgründen. Statt beide zu wiederholen möchte ich **das Drehachsen-Paket und dieses Folgepaket zusammen mergen**, Kopf `149de3a5`, Basis `aa05002dceddaf8c53ba2cba5b47cdea28f1d516`. Beide Testkorrekturen sind dann im Kopf. Dafür laufen an genau diesem Stand Merge-Gate, CI und die nativen Läufe (Hauptlauf, `right`, `last-screen`). Kein roter Lauf wird wiederholt.
+
+**Echtes LinuxCNC (VM), `last-screen` am Kopf:** PASS, auch `last-screen-back` kommt bis zur Prüfung. Davor am Stand `a0c8b9e6`: zweimal PASS, einmal FAIL schon beim Sitzungsstart.
+
+**Der eine FAIL, Zusammenhang offen gelassen und dann gemessen:** Beim ersten Reset der Sitzung dauerte der NML-Aufruf `state reset` 522 ms und hielt die Schleife, der Herzschlag riss, der Latch fiel. Meine erste Einordnung „hat nichts mit dem Paket zu tun" war nicht belegt. Darum eine Serie reiner Sitzungsstarts, verschränkt, sonst nichts auf der VM:
+
+| Stand | Starts | erster `state reset` | bestätigt |
+|---|---|---|---|
+| mit dem Paket (`18459237`) | 15 | 72–126 ms | 15 |
+| ohne (`fb3b0406`) | 6 | 51–129 ms | 6 |
+| 88 ältere Starts auf der Platte | 88 | 41–167 ms | 88 |
+
+Das Paket verschiebt den Zeitpunkt messbar: Die erste Seite bekommt ihren Kinematikmodus jetzt immer nach 62–84 ms, ohne es nach 63–531 ms. Den Aufruf selbst verlängert es in dieser Serie nicht. Der Ausreisser ist damit nicht erklärt, nur nicht wiederholt. Unabhängig davon gilt: Ein einzelner wartender NML-Aufruf kann das Herzschlagbudget von 500 ms aufbrauchen. Das ist die bekannte Klasse (die Binding hält das GIL) und steht für die Trennung des HAL- und NML-Zugriffs im Backlog.
+
+**Zum Plan:** Alle Punkte aus R858 sind angenommen und in Plan v2 nachgetragen (Importrichtung und Modulliste in R0, Gleichstand nach Namen, HAL-Pilot zuerst nur Parser und Topologie, eine Operation je zusammengehörigem Wechsel, Besitzer der Sitzungscaches und Platz von „Stand" vor R3, die beiden Ausfallproben). R0 habe ich begonnen, es kommt als eigenes Paket.
