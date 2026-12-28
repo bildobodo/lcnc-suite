@@ -50,12 +50,14 @@ class _Moved(unittest.TestCase):
         self.enterContext(mock.patch.object(gs, "LAYERS", (*gs.LAYERS, CORE)))
 
     def run_guard(self, case, name, source):
-        """The guard's failures on `source`."""
+        """The guard's failures on `source`; a source it cannot read is no find
+        (Codex R863 MT-I384)."""
         with mock.patch.object(gs, "sources", lambda: source):
             result = unittest.TestResult()
             unittest.TestSuite([case(name)]).run(result)
         self.assertEqual(result.testsRun, 1)
-        return [text for _t, text in result.failures + result.errors]
+        self.assertFalse(result.errors, result.errors)
+        return [text for _t, text in result.failures]
 
     def beside(self, text, part="gateway.py"):
         return {**self.after, part: self.after[part] + "\n\n" + textwrap.dedent(text)}
@@ -109,8 +111,8 @@ class TestTheGuardsAfterAMove(_Moved):
         for b in ("gen=_gen, status=await asyncio.sleep(0, result=st),", "gen=_gen, status=[x async for x in st],"):
             with self.subTest(b):
                 self.assertTrue(self.run_guard(*guard, self.changed(call, b)))
-        for b in ("async with st:\n            pass\n        _t_pub = time.monotonic()",
-                  "async for _x in st:\n            pass\n        _t_pub = time.monotonic()"):
+        for b in ("async with st:\n                pass\n            _t_pub = time.monotonic()",
+                  "async for _x in st:\n                pass\n            _t_pub = time.monotonic()"):
             with self.subTest(b):
                 self.assertTrue(self.run_guard(*guard, self.changed("_t_pub = time.monotonic()", b)))
 
@@ -154,9 +156,13 @@ class TestTheGuardsAfterAMove(_Moved):
     def test_a_part_owes_the_live_checks_the_gateway_owes(self):
         with mock.patch.object(sys, "path", [str(ROOT), *sys.path]):
             from scripts.test_select.rules import decide
-        whole, part = decide("lcnc-gateway/gateway.py"), decide(f"lcnc-gateway/{CORE}")
+        whole = decide("lcnc-gateway/gateway.py")
         self.assertTrue(whole.live)
-        self.assertEqual((part.live, part.backend, part.unmatched), (whole.live, whole.backend, False))
+        # session_caches: the facts the gateway kept itself (Codex R863 MT-I383)
+        for name in (CORE, "session_caches.py"):
+            with self.subTest(name):
+                part = decide(f"lcnc-gateway/{name}")
+                self.assertEqual((part.live, part.backend, part.unmatched), (whole.live, whole.backend, False))
 
 
 class TestAReplacementGoesWhereTheNameLives(unittest.TestCase):

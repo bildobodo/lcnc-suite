@@ -2,11 +2,12 @@
 not change while LinuxCNC runs (the INI's settings, the kinematics, the axes'
 joints), the viewer's start data, and the touch-off angles proven on it.
 
-An owner of values, no rule of its own about WHEN: every call here is made by
-the gateway under its `_link_lock` — `clear` in the step that changes the Link,
-the others through `_owned_store`, which compares the Link they were read
-through (Codex R360 VM-I08: an old reader published its result into the new
-Link's caches). Read without the lock: one reference each, taken ONCE per
+An owner of values, no rule of its own about WHEN: the gateway changes the
+Link and takes over what was read through one under its `_link_lock` — `clear`
+in the step that changes it, a take-over through `_owned_store`, which compares
+the Link it was read through (Codex R360 VM-I08: an old reader published its
+result into the new Link's caches). A proof that no longer holds is dropped
+(`prove(…, None)`) without the lock. Read without the lock: one reference each, taken ONCE per
 question (a Link change may clear it meanwhile); the exception is a question
 of one certain Link (`_axis_joint_kept`, `_ini_config_of`).
 
