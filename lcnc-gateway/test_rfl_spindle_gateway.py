@@ -1149,9 +1149,7 @@ class TestTheMachineAtEachStep(_Spin):
         self.changes_after, self.change = None, {}
         self.at_entry = {}                  # what else is so once the entry line went out
         self.at_measure = {}                # … once the measurement did
-        p = link_fixture.replaced(**START_ADMISSION, _rfl_wait_interp_idle=lambda t: asyncio.sleep(0, (True, "")))
-        p.start()
-        self.addCleanup(p.stop)
+        self.enterContext(link_fixture.replaced(**START_ADMISSION, _rfl_wait_interp_idle=lambda t: asyncio.sleep(0, (True, ""))))
         p = mock.patch.multiple(gw_facts, _kins_is_switchable=lambda: False, _kins_are_read=lambda: True,
                                 _declared_linear_unit=lambda: "mm")
         p.start()
