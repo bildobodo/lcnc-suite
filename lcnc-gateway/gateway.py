@@ -1032,7 +1032,7 @@ gw_state._the_bulk_is(_bulk_mod.BulkPipeline(
     # like the worker's __WCSOFF__ line — the in-flight supersede compares
     # a touch-off against exactly what the running parse was seeded with.
     get_wcs_off_flat=lambda: wcs_offset_flat_from_table(
-        _wcs_cache, getattr(gw_link._stat_now(), "g92_offset", None)),
+        gw_state._status_runtime.wcs_cache, getattr(gw_link._stat_now(), "g92_offset", None)),
     # the toolsetter values the routine reads (M600 plan, section 2)
     get_toolsetter_ctx=lambda: gw_toolsetter._toolsetter_parse_ctx(),
     before_ctx=lambda: gw_toolsetter._ts_ensure(),
@@ -3154,7 +3154,6 @@ _seed_wcs_cache = gw_state._status_runtime.seed_wcs_cache
 
 
 
-_wcs_cache = gw_state._status_runtime.wcs_cache  # stable list — handlers mutate rows in place
 to_float_list = _status_runtime_mod.to_float_list
 _read_var_file = _status_runtime_mod.read_var_file
 _write_var_file_updates = _status_runtime_mod.write_var_file_updates
@@ -4731,7 +4730,7 @@ def _wcs_link_lost(owner: gw_link.Link) -> Optional[Dict[str, Any]]:
 
 def _wcs_lost_answer(owner: gw_link.Link) -> Dict[str, Any]:
     _trace.emit("wcs.link_changed", level="warn", seq=owner.seq)
-    return {"ok": False, "error": WCS_TXT_LINK_CHANGED, "table": [row.copy() for row in _wcs_cache]}
+    return {"ok": False, "error": WCS_TXT_LINK_CHANGED, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache]}
 
 
 def _wcs_file_identity() -> Optional[Tuple[str, int]]:
@@ -4826,7 +4825,7 @@ async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: gw_link.Lin
     # concurrent writer of another field (the poller's var-file seed, a
     # touch-off's g5x read-back) keeps its value, and a holder of the row
     # object never writes into a dropped one (no whole-row replacement).
-    cells = [(n - 1, field, value) for n, fields in got.items() if 1 <= n <= len(_wcs_cache)
+    cells = [(n - 1, field, value) for n, fields in got.items() if 1 <= n <= len(gw_state._status_runtime.wcs_cache)
              for field, value in fields.items()]
 
     def adopt() -> None:
@@ -11332,7 +11331,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         return _sim_trip_reply(out)
 
     if cmd == "get_wcs_table":
-        return {"ok": True, "table": [row.copy() for row in _wcs_cache]}
+        return {"ok": True, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache]}
     return _UNHANDLED
 
 
@@ -11412,12 +11411,12 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": (_wcs_outcome_text(f"{_WCS_NAMES[failed_at - 1]} clear", failed_rc)
                                            + (f" ({done} cleared)" if done else "")
                                            + ("; connection changed" if lost else "")),
-                    "table": [row.copy() for row in _wcs_cache], **_wcs_record_note([*written, failed_at])}
+                    "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note([*written, failed_at])}
         why = await _wcs_read_back("clear_wcs", written, owner)
         only = f"Only {', '.join(_WCS_NAMES[q - 1] for q in written)} cleared — {cut}" if cut is not None else None
         if why:
             return {"ok": False, "error": f"{only}; {why}" if only else why,
-                    "table": [row.copy() for row in _wcs_cache], **_wcs_record_note(written)}
+                    "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note(written)}
         lost = _wcs_link_lost(owner)       # no stamp for a Link that is gone (R520)
         if lost:
             return lost
@@ -11428,10 +11427,10 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # write, so the mixed-angle decision always stamps.)
         await _wcs_records_cleared(written, owner)
         if only:                       # disarmed between two rows: the rows before it are read and stamped
-            return {"ok": False, "error": only, "table": [row.copy() for row in _wcs_cache], **_wcs_record_note(written)}
+            return {"ok": False, "error": only, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note(written)}
         # the stamp catches its own errors: the Link is judged once more
         # before the answer, as _g30_synch_read does (R520)
-        return _wcs_link_lost(owner) or {"ok": True, "table": [row.copy() for row in _wcs_cache],
+        return _wcs_link_lost(owner) or {"ok": True, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache],
                                          **_wcs_record_note(written)}
 
     if cmd == "touchoff":
@@ -11678,11 +11677,11 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             _trace.emit("touchoff.fixture_changed_after_write", level="warn",
                         wrote=p, active=_p_after, words=words)
             return {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
-                    "table": [row.copy() for row in _wcs_cache], **_wcs_record_note([p])}
+                    "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note([p])}
         if not cells:
             _trace.emit("touchoff.no_readback", level="warn", index=p)
             return {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
-                    "table": [row.copy() for row in _wcs_cache], **_wcs_record_note([p])}
+                    "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note([p])}
         # Stamp the RESULTING triple (a Z-only touch-off leaves X/Y as
         # they were) — same contract as set_wcs.
         prov = {} if not named_xyz else await _stamp_wcs_provenance(
@@ -11694,7 +11693,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         _trace.emit("touchoff.mdi", level="info", index=p, words=words,
                     provenance=prov.get(p))
         resp = {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
-                "table": [row.copy() for row in _wcs_cache], **_wcs_record_note([p])}
+                "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note([p])}
         if prov.get(p) == "unknown":
             resp["provenance"] = {"index": p, "action": prov[p]}
         return resp
@@ -11922,7 +11921,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": _wcs_outcome_text("Work offset write", rc), **_wcs_record_note([p])}
         why = await _wcs_read_back("set_wcs", [p], owner)
         if why:
-            return {"ok": False, "error": why, "table": [row.copy() for row in _wcs_cache], **_wcs_record_note([p])}
+            return {"ok": False, "error": why, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note([p])}
         lost = _wcs_link_lost(owner)       # no stamp for a Link that is gone (R520)
         if lost:
             return lost
@@ -11932,7 +11931,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # to carry the RESULTING triple or the staleness check compares
         # against something that was never the offset.
         prov = {} if not named else await _stamp_wcs_provenance(
-            [p], {p: [finite_float(_wcs_cache[ci].get(k, 0.0))
+            [p], {p: [finite_float(gw_state._status_runtime.wcs_cache[ci].get(k, 0.0))
                       for k in ("x", "y", "z")]},
             named=named, prior_by_index=prior,
             # Typed values are fixture-frame statements, not measurements
@@ -11944,7 +11943,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         lost = _wcs_link_lost(owner)       # the stamp catches its own errors (R520, as _g30_synch_read)
         if lost:
             return lost
-        resp = {"ok": True, "table": [row.copy() for row in _wcs_cache], **_wcs_record_note([p])}
+        resp = {"ok": True, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note([p])}
         if prov.get(p) == "unknown":
             # Surface it: the operator mixed table poses in one fixture, so
             # no angle describes it — unknown until a Clear or a full touch-off
@@ -12563,7 +12562,7 @@ def _wcs_angle_shown(p: int) -> bool:
     unknown, or a stamp the row's own X/Y/Z refute: no."""
     rec = gw_facts._session.prov.get(p)
     return rec is not None and rec is not WCS_REFUTED and (not rec or wcs_record_fits(
-        rec, {k: finite_float(_wcs_cache[p - 1].get(k)) for k in ("x", "y", "z")}))
+        rec, {k: finite_float(gw_state._status_runtime.wcs_cache[p - 1].get(k)) for k in ("x", "y", "z")}))
 
 
 def _wcs_record_note(rows: Sequence[int]) -> Dict[str, Any]:
@@ -13526,24 +13525,24 @@ def _build_wcs_rotation_patches() -> Dict[str, str]:
     is patched today.
 
     UNITS, settled by experiment 2026-08-20 (the previous note here claimed the
-    var file held "interpreter-internal units" and that _wcs_cache therefore
+    var file held "interpreter-internal units" and that the runtime's wcs_cache therefore
     mixed units — it does not, and that claim blocked patching axis offsets):
     on a stock INCH sim (LINEAR_UNITS=inch), `G10 L2 P1 X2.5` persisted as
     `#5221 = 2.500000` alongside `STAT.g5x_offset[0] = 2.5`; and with G21 in
     force — PROGRAM units millimetres — `G10 L2 P2 X63.5` persisted as
     `#5241 = 2.500000`. The var file stores MACHINE units, independent of
-    program units. So _wcs_cache is uniform (var-file seed and STAT agree) and
+    program units. So the runtime's wcs_cache is uniform (var-file seed and STAT agree) and
     patching axis offsets is safe; see docs/decisions.md.
     """
     patches: Dict[str, str] = {}
-    if not _wcs_cache:
+    if not gw_state._status_runtime.wcs_cache:
         return patches
     for i, base in enumerate(_WCS_BASES):
-        row = _wcs_cache[i]
+        row = gw_state._status_runtime.wcs_cache[i]
         if not row:
             continue
         # Axis offsets (base+1 .. base+9) and rotation (base+10). Both in
-        # MACHINE units on disk and in _wcs_cache — settled by experiment, see
+        # MACHINE units on disk and in the runtime's wcs_cache — settled by experiment, see
         # the docstring. Patching the axis offsets too means the parse sees the
         # LIVE table, so a touch-off no longer leaves the preview parsed
         # against a stale on-disk value until LinuxCNC's next shutdown.

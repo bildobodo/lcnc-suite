@@ -98,14 +98,14 @@ class _Machine(_Base):
         self._show()
         self._save()
         prov, ens = dict(gw_facts._session.prov), set(gw_facts._session.prov_rows_ensured)
-        rows = [dict(r) for r in gateway._wcs_cache]
+        rows = [dict(r) for r in gw_state._status_runtime.wcs_cache]
 
         def restore():
             gw_facts._session.prov.clear()
             gw_facts._session.prov.update(prov)
             gw_facts._session.prov_rows_ensured.clear()
             gw_facts._session.prov_rows_ensured.update(ens)
-            for r, old in zip(gateway._wcs_cache, rows):
+            for r, old in zip(gw_state._status_runtime.wcs_cache, rows):
                 r.clear()
                 r.update(old)
         self.addCleanup(restore)
@@ -225,7 +225,7 @@ class _Machine(_Base):
         """A gateway without a memory."""
         gw_facts._session.prov.clear()
         gw_facts._session.prov_rows_ensured.clear()
-        for i, r in enumerate(gateway._wcs_cache):
+        for i, r in enumerate(gw_state._status_runtime.wcs_cache):
             r.update({k: self.params[5221 + 20 * i + j] for j, k in enumerate("xyz")})
         _run(gateway._ensure_prov_var_rows())
 
@@ -692,7 +692,7 @@ class TestAForeignG10(_Machine):
         self.params[5223] = 7.0
         self.assertEqual(current().stat.g5x_offset[2], 0.0)
         self.assertUnknown(why=WCS_RECORD_REFUTED)
-        self.assertEqual(gateway._wcs_cache[0]["z"], 0.0)
+        self.assertEqual(gw_state._status_runtime.wcs_cache[0]["z"], 0.0)
 
     def test_the_offset_changes_after_the_file_was_saved(self):
         """The live offset is compared besides, up to the write."""
@@ -709,7 +709,7 @@ class TestAForeignG10(_Machine):
     def test_the_page_drops_an_angle_its_offset_no_longer_has(self):
         self.assertReturnsTo(30.0)
         self.assertEqual(self.shown(), (30.0, False))
-        gateway._wcs_cache[0]["z"] = 7.0                 # the status saw the change
+        gw_state._status_runtime.wcs_cache[0]["z"] = 7.0                 # the status saw the change
         self.assertEqual(self.shown(), (None, True))
 
     def test_a_partial_one_does_not_confirm_the_foreign_axis(self):
@@ -726,7 +726,7 @@ class TestAForeignG10(_Machine):
                     self.gateway_starts()
                     self.params[5221] = 7.0
                     if not behind:
-                        gateway._wcs_cache[0]["x"] = 7.0
+                        gw_state._status_runtime.wcs_cache[0]["x"] = 7.0
                     self._show()
                     self.assertEqual(self._send(msg)["record"], "G54: record not confirmed")
                     self.assertEqual((self.params[5221], self.params[P1["kins"]]), (7.0, -1.0))
@@ -969,7 +969,7 @@ class TestPlane(_Machine):
         self.assertTrue(r["ok"], r)
         self.assertNotIn("record", r)
         self.assertEqual(gw_facts._session.prov[1], {"kins": 0.0, "a": 0.0, "x": 4.0, "y": 5.0, "z": 6.0})
-        self.assertEqual([gateway._wcs_cache[0][k] for k in "xyz"], [4.0, 5.0, 6.0])
+        self.assertEqual([gw_state._status_runtime.wcs_cache[0][k] for k in "xyz"], [4.0, 5.0, 6.0])
         self.assertReturnsTo(0.0)
 
     def test_a_datum_that_never_settles_is_no_word_on_the_record(self):

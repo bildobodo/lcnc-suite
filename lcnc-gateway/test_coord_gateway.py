@@ -913,11 +913,11 @@ class TestR518NamedRows(_Base):
         super().setUp()
         _touchoff_setup(self)
         import copy
-        old = copy.deepcopy(gateway._wcs_cache)
+        old = copy.deepcopy(gw_state._status_runtime.wcs_cache)
 
         def restore():
             for i, r in enumerate(old):
-                gateway._wcs_cache[i] = r
+                gw_state._status_runtime.wcs_cache[i] = r
         self.addCleanup(restore)
         self.stamps = []
 
@@ -932,21 +932,21 @@ class TestR518NamedRows(_Base):
         for msg, wanted in (({"cmd": "set_wcs", "target": "G54", "x": 7}, 7.0),
                             ({"cmd": "clear_wcs", "target": "G54"}, 0.0)):
             with self.subTest(cmd=msg["cmd"]):
-                gateway._wcs_cache[0]["x"] = 3.0
+                gw_state._status_runtime.wcs_cache[0]["x"] = 3.0
                 self.ctl.force_rc = linuxcnc.RCS_ERROR
                 r = self._send(msg)
                 self.ctl.force_rc = None
                 self.assertFalse(r["ok"], r)
-                self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+                self.assertEqual(gw_state._status_runtime.wcs_cache[0]["x"], 3.0)
                 self.assertEqual(self.stamps, [])
 
     def test_an_unknown_completion_is_no_success(self):
-        gateway._wcs_cache[0]["x"] = 3.0
+        gw_state._status_runtime.wcs_cache[0]["x"] = 3.0
         self.ctl.force_rc = -1
         r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
         self.ctl.force_rc = None
         self.assertFalse(r["ok"])
-        self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+        self.assertEqual(gw_state._status_runtime.wcs_cache[0]["x"], 3.0)
 
     def test_a_partial_clear_is_no_success(self):
         orig = self.ctl.conn.cmd.wait_complete
@@ -974,7 +974,7 @@ class TestR518NamedRows(_Base):
     def test_a_done_takes_the_row_from_the_full_read(self):
         """R519 Rest A: the table and its stamp from ONE bound result — on a
         PYTHON path the read's stored row, never the request nor old cache."""
-        gateway._wcs_cache[0]["x"] = 3.0
+        gw_state._status_runtime.wcs_cache[0]["x"] = 3.0
         self._applies_g10(6.5)                           # the controller holds 6.5, the request said 7
         synchs = []
         orig = self.ctl.conn.cmd.task_plan_synch
@@ -982,7 +982,7 @@ class TestR518NamedRows(_Base):
         r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
         self.assertTrue(r["ok"], r)
         self.assertEqual(synchs, [1])
-        self.assertEqual(gateway._wcs_cache[0]["x"], 6.5, "the controller's value, not the request's 7")
+        self.assertEqual(gw_state._status_runtime.wcs_cache[0]["x"], 6.5, "the controller's value, not the request's 7")
         self.assertEqual(self.stamps[0][1][1][0], 6.5)
 
     def _detector_file(self, kind, value=7.0):
@@ -1023,26 +1023,26 @@ class TestR518NamedRows(_Base):
     def test_detector_needs_a_fresh_complete_file(self):
         for kind in ("absent", "unchanged", "partial"):
             with self.subTest(kind=kind):
-                gateway._wcs_cache[0]["x"] = 3.0
+                gw_state._status_runtime.wcs_cache[0]["x"] = 3.0
                 self.stamps.clear()
                 self._detector_file(kind)
                 r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
                 self.assertFalse(r["ok"], r)
                 self.assertEqual(r["error"], "Work offset written — table not read back")
                 self.assertEqual(self.stamps, [])
-        gateway._wcs_cache[0]["x"] = 3.0
+        gw_state._status_runtime.wcs_cache[0]["x"] = 3.0
         self.stamps.clear()
         self._detector_file("fresh")
         r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
         self.assertTrue(r["ok"], r)
-        self.assertEqual(gateway._wcs_cache[0]["x"], 7.0)
+        self.assertEqual(gw_state._status_runtime.wcs_cache[0]["x"], 7.0)
         self.assertEqual(self.stamps[0][1][1][0], 7.0)
 
     def test_a_new_but_incomplete_file_is_no_table(self):
         """R520 (test note): a FRESH inode that lacks a row reaches the
         completeness check — not the freshness one."""
         import unittest.mock as um
-        gateway._wcs_cache[0]["x"] = 3.0
+        gw_state._status_runtime.wcs_cache[0]["x"] = 3.0
         self._detector_file("fresh_partial")
         with um.patch.object(gateway._trace, "emit", wraps=gateway._trace.emit) as emit:
             r = self._send({"cmd": "set_wcs", "target": "G54", "x": 7})
@@ -1051,7 +1051,7 @@ class TestR518NamedRows(_Base):
         self.assertEqual(r["error"], "Work offset written — table not read back")
         self.assertIn("wcs.read_back_file_incomplete", seen)
         self.assertNotIn("wcs.read_back_file_not_fresh", seen)
-        self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+        self.assertEqual(gw_state._status_runtime.wcs_cache[0]["x"], 3.0)
         self.assertEqual(self.stamps, [])
 
     # R520 MT-I57 Rest A: the read-back belongs to the Link its write went
@@ -1091,28 +1091,28 @@ class TestR518NamedRows(_Base):
             return {"ok": False, "error": str(exc)}
 
     def _file_case(self, cmd, change):
-        gateway._wcs_cache[0]["x"] = 3.0
+        gw_state._status_runtime.wcs_cache[0]["x"] = 3.0
         value = 7.0 if cmd == "set_wcs" else 0.0
         self._detector_file("fresh", value)
         reads = self._lose_link_after("read_var_snapshot", change)
-        row = gateway._wcs_cache[0]
+        row = gw_state._status_runtime.wcs_cache[0]
         row["a"] = 1.25                       # a field the read-back does not carry (3 axes)
         msg = {"cmd": cmd, "target": "G54", **({"x": 7} if cmd == "set_wcs" else {})}
         r = self._send_any(msg)
         self.assertEqual(len(reads), 1)
         if change == "none":
             self.assertTrue(r["ok"], r)
-            self.assertEqual(gateway._wcs_cache[0]["x"], value)
+            self.assertEqual(gw_state._status_runtime.wcs_cache[0]["x"], value)
             self.assertEqual(len(self.stamps), 1)
             # the adoption writes its cells IN PLACE (fg5x-15: assignments only
             # under _link_lock) — the row object and its other fields stay
-            self.assertIs(gateway._wcs_cache[0], row)
+            self.assertIs(gw_state._status_runtime.wcs_cache[0], row)
             self.assertEqual(row["a"], 1.25)
         else:
             self.assertFalse(r["ok"], r)
             self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
             self.assertNotIn("not written", r["error"])         # the G10 may have taken effect
-            self.assertEqual(gateway._wcs_cache[0]["x"], 3.0, "a read of a gone Link adopts nothing")
+            self.assertEqual(gw_state._status_runtime.wcs_cache[0]["x"], 3.0, "a read of a gone Link adopts nothing")
             self.assertEqual(self.stamps, [])
 
     def test_set_file_read_back_control(self):
@@ -1139,7 +1139,7 @@ class TestR518NamedRows(_Base):
         reads = self._lose_link_after("_coord_read_safe", "replace")
         for cmd, x in (("set_wcs", 6.5), ("clear_wcs", 0.0)):
             with self.subTest(cmd=cmd):
-                gateway._wcs_cache[0]["x"] = 3.0
+                gw_state._status_runtime.wcs_cache[0]["x"] = 3.0
                 self.stamps.clear()
                 reads.clear()
                 self._applies_g10(x)
@@ -1153,7 +1153,7 @@ class TestR518NamedRows(_Base):
                 self.assertTrue(reads[0][0], "the read itself adopted")
                 self.assertFalse(r["ok"], r)
                 self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
-                self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+                self.assertEqual(gw_state._status_runtime.wcs_cache[0]["x"], 3.0)
                 self.assertEqual(self.stamps, [])
 
     def test_a_partial_clear_names_the_changed_connection(self):
@@ -1167,7 +1167,7 @@ class TestR518NamedRows(_Base):
                 return linuxcnc.RCS_ERROR
             return orig(t)
         self.ctl.conn.cmd.wait_complete = wait
-        gateway._wcs_cache[0]["x"] = 3.0
+        gw_state._status_runtime.wcs_cache[0]["x"] = 3.0
         self._applies_g10(0.0)
         reads = self._lose_link_after("_coord_read_safe", "replace")
         r = self._send_any({"cmd": "clear_wcs", "target": "all"})
@@ -1175,7 +1175,7 @@ class TestR518NamedRows(_Base):
         self.assertFalse(r["ok"], r)
         self.assertIn("G55 clear failed", r["error"])
         self.assertIn("connection changed", r["error"])
-        self.assertEqual(gateway._wcs_cache[0]["x"], 3.0)
+        self.assertEqual(gw_state._status_runtime.wcs_cache[0]["x"], 3.0)
         self.assertEqual(self.stamps, [])
 
     def test_a_link_lost_during_the_stamp_is_no_success(self):
@@ -1230,15 +1230,15 @@ class TestR521RealStamp(_Base):
         _touchoff_setup(self)
         coord_fixture.without_records(self)
         import copy
-        wcs, prov = copy.deepcopy(gateway._wcs_cache), copy.deepcopy(gw_facts._session.prov)
+        wcs, prov = copy.deepcopy(gw_state._status_runtime.wcs_cache), copy.deepcopy(gw_facts._session.prov)
 
         def restore():
             for i, r in enumerate(wcs):
-                gateway._wcs_cache[i] = r
+                gw_state._status_runtime.wcs_cache[i] = r
             gw_facts._session.prov.clear()
             gw_facts._session.prov.update(prov)
         self.addCleanup(restore)
-        gateway._wcs_cache[0]["x"] = 3.0
+        gw_state._status_runtime.wcs_cache[0]["x"] = 3.0
         gw_facts._session.prov.clear()
         gw_facts._session.prov[1] = dict(self.BEFORE)
         self.newer = None
@@ -1350,11 +1350,11 @@ class TestF1OwnParamWrites(_Base):
         _touchoff_setup(self)
         coord_fixture.without_records(self)
         import copy
-        wcs, prov = copy.deepcopy(gateway._wcs_cache), copy.deepcopy(gw_facts._session.prov)
+        wcs, prov = copy.deepcopy(gw_state._status_runtime.wcs_cache), copy.deepcopy(gw_facts._session.prov)
 
         def restore():
             for i, r in enumerate(wcs):
-                gateway._wcs_cache[i] = r
+                gw_state._status_runtime.wcs_cache[i] = r
             gw_facts._session.prov.clear()
             gw_facts._session.prov.update(prov)
         self.addCleanup(restore)

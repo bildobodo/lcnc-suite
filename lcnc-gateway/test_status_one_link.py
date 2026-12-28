@@ -233,7 +233,7 @@ class TestOneLinkOnePicture(unittest.TestCase):
         def on_read(name):
             if name == "poll":
                 swap_connection(second)
-                gateway._wcs_cache[0]["x"] = -9.0
+                gw_state._status_runtime.wcs_cache[0]["x"] = -9.0
         polled = gw_link._link
         object.__setattr__(polled, "status", _Counted(raw_status(polled.status), on_read))
         with patch.object(gw_facts, "_in_status_cycle", lambda: True):
@@ -242,7 +242,7 @@ class TestOneLinkOnePicture(unittest.TestCase):
         self.assertEqual((status.g5x_index, status.tool_number, status.enabled, status.estop, status.joint_pos[0]),
                          (1, 4, True, False, 11.0))
         self.assertEqual((status.homed, status.spindle_override, status.spindle_override_enabled), (True, 0.5, True))
-        self.assertEqual(gateway._wcs_cache[0]["x"], -9.0, "the next connection's row stands")
+        self.assertEqual(gw_state._status_runtime.wcs_cache[0]["x"], -9.0, "the next connection's row stands")
 
     def test_replaced_or_lost_in_a_later_part(self):
         with self.running():

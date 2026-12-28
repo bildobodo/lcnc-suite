@@ -1700,9 +1700,9 @@ class TestHandlerExecution(unittest.TestCase):
                           snap["tool_table_z"]), (13, 8.0, 48.2, -48.2))
         self.assertEqual(snap["rotation_xy"], 15.0)
         self.assertEqual(snap["rotary"], {"A": 10.0, "C": 20.0})
-        self.assertEqual(snap["wcs_table"], [r.copy() for r in gateway._wcs_cache])
+        self.assertEqual(snap["wcs_table"], [r.copy() for r in gw_state._status_runtime.wcs_cache])
         snap["wcs_table"][0]["x"] = 12345.0
-        self.assertNotEqual(gateway._wcs_cache[0].get("x"), 12345.0, "a copy")
+        self.assertNotEqual(gw_state._status_runtime.wcs_cache[0].get("x"), 12345.0, "a copy")
         # no table row: the length from the applied offset, as the status does
         st.tool_table = []
         snap = gw_start._start_snapshot(st)
@@ -3173,10 +3173,10 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
     def test_the_offsets_read_back_are_the_touched_rows(self):
         gw_facts._kins_is_switchable = lambda: True
         gw_facts._twp_capable = lambda: True
-        rows = [row.copy() for row in gateway._wcs_cache]
+        rows = [row.copy() for row in gw_state._status_runtime.wcs_cache]
 
         def restore():
-            for row, was in zip(gateway._wcs_cache, rows):
+            for row, was in zip(gw_state._status_runtime.wcs_cache, rows):
                 row.clear()
                 row.update(was)
         self.addCleanup(restore)
@@ -3186,8 +3186,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         stat.g5x_offset = [11.0, 12.0, 13.0]
         r = self._send({"cmd": "touchoff", "axes": {"X": 1.5}}, kins_type=0, g5x_index=3)
         self.assertTrue(r["ok"], r)
-        self.assertEqual([gateway._wcs_cache[2][k] for k in "xyz"], [11.0, 12.0, 13.0])
-        self.assertEqual([row for i, row in enumerate(gateway._wcs_cache) if i != 2],
+        self.assertEqual([gw_state._status_runtime.wcs_cache[2][k] for k in "xyz"], [11.0, 12.0, 13.0])
+        self.assertEqual([row for i, row in enumerate(gw_state._status_runtime.wcs_cache) if i != 2],
                          [row for i, row in enumerate(rows) if i != 2])
 
     def test_touchoff_does_not_adopt_a_readback_from_a_different_row(self):
@@ -3196,7 +3196,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         gw_facts._kins_is_switchable = lambda: True
         gw_facts._twp_capable = lambda: True
         current().stat.g5x_index = 1
-        before = [row.copy() for row in gateway._wcs_cache]
+        before = [row.copy() for row in gw_state._status_runtime.wcs_cache]
 
         class _FlippingStat:
             """Answers G54 until the G10 has been sent, G55 from then on."""
@@ -3217,7 +3217,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["index"], 1)
         self.assertEqual(self._mdi_lines(), ["G10 L20 P1 X1.500000"])
-        self.assertEqual([row.copy() for row in gateway._wcs_cache], before)
+        self.assertEqual([row.copy() for row in gw_state._status_runtime.wcs_cache], before)
 
     def test_touchoff_g59_on_plain_mill_dispatches_g10_l20(self):
         # TWP-08a: a trivkins mill sitting in G59 touches off with a plain
