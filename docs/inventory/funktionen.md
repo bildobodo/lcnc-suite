@@ -4,10 +4,10 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1301 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1305 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
-- **Familien mit offenen Varianten:** 49 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
+- **Familien mit offenen Varianten:** 50 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
 - **Anzeigen** (was die Oberfläche zusagt, etwa „Kompensation bestätigt aktiv“) haben keine Quelle mit Atomen; ihr Katalog sichtbarer Zusagen folgt als eigener Schritt.
 - **Belegt** heißt hier: ein benannter Test existiert mit diesem Titel. Ob er lief und bestand, zeigt die Abdeckung eines Laufs: der Schritt `coverage` des Merge-Gates (scripts/inventory/coverage.py, `coverage.md` in seinen Logs).
 
@@ -278,7 +278,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Programm laden, neu laden, entladen** `F-LOAD` | Banner, Tab „Program“, Tab „Program“ › Dateien | 17 | 3 | 3 | 0 |
+| **Programm laden, neu laden, entladen** `F-LOAD` | Banner, Tab „Program“, Tab „Program“ › Dateien | 19 | 3 | 3 | 0 |
 | **Programm hochladen (mit Umbenennen oder Ersetzen)** `F-UPLOAD` | Tab „Program“ | 8 | 2 | 2 | 0 |
 | **Programm bearbeiten und speichern** `F-EDIT` | Editor, Tab „Program“ | 10 | 2 | 2 | 0 |
 | **Programm herunterladen** `F-PROGDOWNLOAD` | Tab „Program“ | 2 | 0 | 0 | Aussagen noch nicht formuliert |
@@ -513,7 +513,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 |---|---|---|---|---|---|
 | **Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut** `F-PROBE` | Einstellungen › Probing, Tab „Probing“, Tab „Probing“ › Surface | 88 | 9 | 9 | 0 |
 | **Taster kalibrieren** `F-PROBECAL` | Tab „Probing“ | 19 | 10 | 10 | 0 |
-| **Fläche abtasten (Surface-Scan)** `F-SURFACE` | Tab „Probing“, Tab „Probing“ › Surface | 22 | 5 | 5 | 0 |
+| **Fläche abtasten (Surface-Scan)** `F-SURFACE` | Tab „Probing“, Tab „Probing“ › Surface | 23 | 5 | 5 | 0 |
 | **Flächenkompensation ein/aus und Interpolation umschalten** `F-COMP` | Dialog, Tab „Probing“, Tab „Probing“ › Surface | 19 | 5 | 5 | 0 |
 | **Frage der Flächenkompensation: vor und nach dem Vermessen eines Werkzeugs, am Programmende und nach einem Abbruch** `F-COMPASK` | Kompensationsfrage (Werkzeugwechsel, Programmende, Abbruch) | 8 | 6 | 6 | 0 |
 
@@ -654,7 +654,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Funktionen abschalten (Antasten, Toolsetter, Surface-Map, Kamera, Makros, Gamepad)** `F-FEATURES` | Einstellungen | 8 | 4 | 4 | 0 |
 | **Darstellung: Farbschema, Vollbild, Bildschirm wach halten** `F-DISPLAY` | Einstellungen, Kopfzeile | 13 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Meldungen: Nachrichtenzentrale, Filter, Kopieren, Löschen** `F-MESSAGES` | Banner, Dialog, Kopfzeile, Meldungen | 15 | 0 | 0 | Aussagen noch nicht formuliert |
-| **Navigation: Tabs und Seitenleiste** `F-TABS` | Tabs | 3 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Navigation: Tabs und Seitenleiste** `F-TABS` | Tabs | 4 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Diagnose: HAL-Anzeige, Timing, Telemetrie** `F-DIAG` | Banner, Einstellungen › Debug, Einstellungen › HAL | 26 | 0 | 0 | Aussagen noch nicht formuliert |
 
 ### Einstellungen öffnen, speichern, verwerfen, zurücksetzen
@@ -756,7 +756,7 @@ Je Schalter (Einstellungen › Features) die Funktionen und was mit ihren Atomen
 | probing | Taster kalibrieren `F-PROBECAL` | geschaltet 19 | — |
 | surfaceMap | Flächenkompensation ein/aus und Interpolation umschalten `F-COMP` | geschaltet 2, nach Inhalt 5, bleibt lesbar 9, bleibt 3 | Kompensation AUS ist immer zugelassen; EIN und die Methode gehören zum Schalter |
 | surfaceMap | Frage der Flächenkompensation: vor und nach dem Vermessen eines Werkzeugs, am Programmende und nach einem Abbruch `F-COMPASK` | nach Inhalt 5, bleibt 3 | nur die Antwort EIN gehört zum Schalter; jede andere ist immer zugelassen |
-| surfaceMap | Fläche abtasten (Surface-Scan) `F-SURFACE` | geschaltet 20, bleibt lesbar 2 | — |
+| surfaceMap | Fläche abtasten (Surface-Scan) `F-SURFACE` | geschaltet 21, bleibt lesbar 2 | — |
 | toolsetter | Werkzeuglänge messen (M600) und Werkzeug entladen `F-TOOLMEASURE` | geschaltet 6, bleibt lesbar 3, bleibt 3 | Unload bleibt: mit Toolsetter aus ist der Werkzeugwechsel M6 G43 (ein gespeichertes M600 verweigert das Ausschalten) |
 | toolsetter | Toolsetter einrichten (Werkzeuglängen-Messung) `F-TOOLSETTER` | geschaltet 13, bleibt lesbar 23 | — |
 

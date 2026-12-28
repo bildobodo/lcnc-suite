@@ -302,6 +302,71 @@ test("Grid: a dragged corner is saved once at the release; a cancelled press cha
   expect((await cmds("set_params")).length).toBeLessThanOrEqual(1);
 });
 
+test("Grid: a side's handle moves that side alone, inside the frame the whole of it goes, a tap moves nothing", async ({ page }) => {
+  await open(page, { tool_number: 99 }, { scanX0: 10, scanX1: 50, scanY0: 10.25, scanY1: 40.5, scanXProbes: 5, scanYProbes: 4 });
+  await step(page, "3 Grid").click();
+  await settleLayout(page);
+  const field = async (n: string) => Number(await side(page).getByLabel(n, { exact: true }).inputValue());
+  const all = async () => [await field("X Min"), await field("X Max"), await field("Y Min"), await field("Y Max")];
+  const middle = async (grip: string) => { const b = (await side(page).locator(`[data-grip="${grip}"] .knob, .frame[data-grip="${grip}"]`).boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+  const pull = async (grip: string, dx: number, dy: number) => {
+    const [x, y] = await middle(grip);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 6 });
+    await page.mouse.up();
+  };
+  await pull("x1", -40, 30);
+  await expect.poll(() => field("X Max")).toBeLessThan(50);
+  const x1 = await field("X Max");
+  expect(await all(), "Y as it was typed").toEqual([10, x1, 10.25, 40.5]);
+  await pull("y1", 30, 25);
+  await expect.poll(() => field("Y Max")).toBeLessThan(40);
+  const y1 = await field("Y Max");
+  expect(await all()).toEqual([10, x1, 10.25, y1]);
+  // the whole frame, taken between its points and on one
+  await pull("body", 30, -20);
+  await expect.poll(() => field("X Min")).toBeGreaterThan(10);
+  const [a, b, c, d] = await all() as [number, number, number, number];
+  expect(b - a, "as wide as before").toBeCloseTo(x1 - 10, 6);
+  expect(d - c, "as deep as before").toBeCloseTo(y1 - 10.25, 6);
+  expect(c).toBeGreaterThan(10.25);
+  expect([await field("X Probes"), await field("Y Probes")]).toEqual([5, 4]);
+  await expect.poll(async () => (await cmds("save_settings")).length).toBe(3);
+  // a tap, and a finger that trembles
+  await pull("body", 0, 0);
+  await pull("x1y1", 2, 2);
+  await pull("y0", 1, -2);
+  await page.waitForTimeout(400);
+  expect(await all()).toEqual([a, b, c, d]);
+  expect((await cmds("save_settings")).length).toBe(3);
+});
+
+test("Grid: held at the picture's edge the picture opens up, and the side goes on without letting go", async ({ page }) => {
+  await open(page, { tool_number: 99 }, { scanX0: 10, scanX1: 50, scanY0: 10, scanY1: 40, scanXProbes: 5, scanYProbes: 4 });
+  await step(page, "3 Grid").click();
+  await settleLayout(page);
+  const said = async () => Number((await side(page).locator(".gridPicture text").filter({ hasText: /^X / }).last().textContent())!.replace(/[^\d.−-]/g, "").replace("−", "-"));
+  const pic = (await side(page).locator(".gridPicture").boundingBox())!, knob = (await side(page).locator('[data-grip="x1"] .knob').boundingBox())!;
+  const y = knob.y + knob.height / 2;
+  await page.mouse.move(knob.x + knob.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(pic.x + pic.width - 4, y, { steps: 8 });
+  // the finger stands still; what the picture ended at before is passed
+  await expect.poll(said, { timeout: 15_000 }).toBeGreaterThan(200);
+  expect(await cmds("save_settings"), "nothing while it is held").toEqual([]);
+  // back inside it stands
+  await page.mouse.move(pic.x + pic.width * 0.7, y, { steps: 4 });
+  const at = await said();
+  await page.waitForTimeout(400);
+  expect(await said()).toBe(at);
+  await page.mouse.up();
+  await expect.poll(async () => (await cmds("save_settings")).length).toBe(1);
+  await expect(side(page).getByLabel("X Max", { exact: true })).toHaveValue(String(at));
+  await expect(side(page).getByLabel("X Min", { exact: true })).toHaveValue("10");
+  await expect(side(page).getByLabel("Y Max", { exact: true })).toHaveValue("40");
+});
+
 test("Grid: Fit to Program frames the loaded program's cuts; without one it says why", async ({ page }) => {
   await open(page, { tool_number: 99, g5x_offset: Array(9).fill(0) });
   await step(page, "3 Grid").click();

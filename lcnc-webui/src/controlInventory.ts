@@ -147,7 +147,11 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   // ── FileBrowser.vue ──
   "FileBrowser.vue|MachineBtn:inline|@click=browse(subdir.split('/').slice(0, -1).join('/'))":
     ["read", "folder navigation / retry: reading (BG-02)"],
-  "FileBrowser.vue|MachineBtn:retry|@click=browse(failedDirectory)":
+  "FileBrowser.vue|MachineInput:search|v-model=search":
+    ["local", "chooses among the listed files"],
+  "FileBrowser.vue|button|@click=sortBy(k.key)":
+    ["local", "the list's order, kept with this device's display settings (panels)"],
+  "FileBrowser.vue|MachineBtn:retry|@click=again":
     ["read", "folder navigation / retry: reading (BG-02)"],
   "FileBrowser.vue|button|@click=select(entry) @pointerdown=entry.type === 'file' && fileBlock && explainAt($event, fileBlock) :disabled=busy || (entry.type === 'file' && !!fileBlock)":
     ["gatedInHandler", "a folder row browses (reading, BG-02); a FILE row carries the parent's gate (fileGate: Program `setup` load, Tools a free preview) — disabled with its reason, select() re-checks"],
@@ -401,8 +405,10 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["stop", "a stop: open without arm (BG-08 / BG-18); the backend's state decides"],
   "ProbePanel.vue|MachineBtn:dialogCancel|@click=resetAsk = false":
     ["nav", "closes, cancels, navigates or switches a view — no effect beyond the screen"],
-  "GridPicture.vue|g|@lostpointercapture=end($event, false) @pointercancel=end($event, false) @pointerdown=down($event, k.c) @pointermove=move @pointerup=end($event, true)":
-    ["gatedInHandler", "a corner is drawn and dragged only under the scan fields' own gate (armed)"],
+  "GridPicture.vue|g|@lostpointercapture=end($event, false) @pointercancel=end($event, false) @pointerdown=down($event, k.g) @pointermove=move @pointerup=end($event, true)":
+    ["gatedInHandler", "a handle is drawn and dragged only under the scan fields' own gate (armed)"],
+  "GridPicture.vue|rect|@lostpointercapture=end($event, false) @pointercancel=end($event, false) @pointerdown=down($event, GRID_BODY) @pointermove=move @pointerup=end($event, true)":
+    ["gatedInHandler", "the frame is moved only under the scan fields' own gate (armed)"],
   "SurfaceGuide.vue|MachineBtn:guideNext|@click=step = 'zero'":
     ["nav", "opens a step of the guided surface map"],
   "SurfaceGuide.vue|MachineBtn:guideNext|@click=keepZero":

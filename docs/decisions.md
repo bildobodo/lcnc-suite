@@ -13715,3 +13715,15 @@ A measurement routine of one's own must leave the work frame as it found it: end
 **Limit.** Over MDI or from a program the routines run as before; the interpreter does not know which axis carries the head.
 
 **Tests.** `test_rotary_sides.py` (the shipped and broken models, both orders of two models), `test_table_axes_gateway.py`, `test_command_policy.py`, `test_status_runtime.py`, `test_cal_gateway.py` (an axis turned, a model changed between two writes), `probe-calibration.spec.ts`.
+
+## 2026-12-28 — Wishes from the acceptance: messages, files, the scan grid
+
+The operator, after the acceptance on the mill.
+
+**Messages.** The banner's button counts what the message center holds, until it is cleared, and never goes away. Rejected: counting the unread ones (they are gone once read, and the button with them — taken for a fault twice).
+
+**Files.** One search field over the folder and all folders below it, a Date column, sorting at the heads. The search reads the tree once and is bounded; links that lead round or out are followed at most once or not at all. The order is kept per device, not per machine: it is how a screen is read.
+
+**The scan grid.** One side alone, the whole grid, and no end at the picture's edge. The picture opens up (everything smaller) instead of moving along: the zero and the program stay in sight, which is what the frame is laid by. The grid's six fields lost their "?" to stand in one row; the picture above says what they are.
+
+**Tests.** `surfaceGrid.test.ts`, `guideHeights.test.ts`, `fileRows.test.ts`, `test_program_files.py`, `test_tool_files.py`, `surface-guide.spec.ts`, `file-browser.spec.ts`, `feedback-channels.spec.ts`.

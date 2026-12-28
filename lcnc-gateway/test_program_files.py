@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import fake_linuxcnc
 fake_linuxcnc.install()
+import file_listing
 import gateway
 
 
@@ -74,3 +75,69 @@ class ProgramFilesTest(unittest.TestCase):
                             gateway.list_files(refused)
                         self.assertEqual(ctx.exception.status_code, 400)
 
+    def _tree(self, directory):
+        nc = Path(directory) / "nc_files"
+        for f in ["top.ngc", "jobs/plate.ngc", "jobs/old/plate.ngc", "jobs/old/note.pdf", ".git/x.ngc", "jobs/.hidden.ngc"]:
+            (nc / f).parent.mkdir(parents=True, exist_ok=True)
+            (nc / f).write_text("M2\n")
+        return nc
+
+    def test_the_search_finds_every_program_under_the_folder_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            nc = self._tree(directory)
+            outside = Path(directory) / "outside"
+            outside.mkdir()
+            (outside / "far.ngc").write_text("M2\n")
+            (nc / "a-far").symlink_to(outside, target_is_directory=True)      # leads out
+            (nc / "a-loop").symlink_to(nc, target_is_directory=True)          # leads round
+            (nc / "a-jobs").symlink_to(nc / "jobs", target_is_directory=True)  # a second name
+            os.utime(nc / "jobs/plate.ngc", (1000, 1000))
+            with patch.object(gateway, "get_nc_files_dir", return_value=str(nc)):
+                got = gateway.list_files(deep=True)
+                self.assertTrue(got["whole"])
+                self.assertEqual([(e["folder"], e["name"]) for e in got["entries"]],
+                                 [("", "top.ngc"), ("jobs", "plate.ngc"), ("jobs/old", "plate.ngc")])
+                self.assertEqual(got["entries"][1]["path"], str(nc / "jobs/plate.ngc"))
+                self.assertEqual(got["entries"][1]["modified"], 1000)
+                # from a folder: what lies under it, its place still told from the top
+                got = gateway.list_files("jobs", deep=True)
+                self.assertEqual([e["folder"] for e in got["entries"]], ["jobs", "jobs/old"])
+                for refused in ["a-far", "../outside"]:
+                    with self.assertRaises(gateway.HTTPException) as ctx:
+                        gateway.list_files(refused, deep=True)
+                    self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_a_search_that_is_a_part_says_so(self):
+        with tempfile.TemporaryDirectory() as directory:
+            nc = self._tree(directory)
+            with patch.object(gateway, "get_nc_files_dir", return_value=str(nc)):
+                for name, value, found in [("FOUND_MAX", 2, 2), ("DEPTH_MAX", 1, 2), ("SEEN_MAX", 3, 1)]:
+                    with self.subTest(bound=name), patch.object(file_listing, name, value):
+                        got = gateway.list_files(deep=True)
+                        self.assertFalse(got["whole"])
+                        self.assertEqual(len(got["entries"]), found)
+                with patch.object(file_listing, "FOUND_MAX", 3):
+                    self.assertTrue(gateway.list_files(deep=True)["whole"], "exactly as many as there are")
+                scandir = os.scandir
+
+                def closed(path):
+                    if str(path).endswith("old"):
+                        raise PermissionError(path)
+                    return scandir(path)
+                with patch.object(file_listing.os, "scandir", closed):
+                    got = gateway.list_files(deep=True)
+                self.assertEqual([len(got["entries"]), got["whole"]], [2, False])
+
+    def test_a_file_gone_while_the_folder_is_read_is_left_out(self):
+        with tempfile.TemporaryDirectory() as directory:
+            nc = self._tree(directory)
+            real = file_listing._file
+
+            def gone(entry, path):
+                if entry.name == "plate.ngc":
+                    raise FileNotFoundError(path)
+                return real(entry, path)
+            with patch.object(gateway, "get_nc_files_dir", return_value=str(nc)), patch.object(file_listing, "_file", gone):
+                self.assertEqual([e["name"] for e in gateway.list_files("jobs")["entries"]], ["old"])
+                got = gateway.list_files(deep=True)
+                self.assertEqual([[e["name"] for e in got["entries"]], got["whole"]], [["top.ngc"], True])

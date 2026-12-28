@@ -148,6 +148,16 @@ export function fmtSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** When a file was saved (seconds): its day with the time, or with the year
+ *  once that is another than this one. */
+export function fmtFileDate(s: number | null | undefined, now = new Date()): string {
+  if (s == null || !Number.isFinite(s)) return NO_VALUE;
+  const d = new Date(s * 1000);
+  return d.getFullYear() === now.getFullYear()
+    ? `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${fmtClock(s * 1000)}`
+    : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
 /** A wall-clock time of day, "14:05" — when a stored value was last written. */
 export function fmtClock(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms)) return NO_VALUE;

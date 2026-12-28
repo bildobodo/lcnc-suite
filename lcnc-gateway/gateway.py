@@ -152,6 +152,7 @@ from settings_store import (SettingsStore, VALID_SECTIONS as _VALID_SETTINGS_SEC
                             UnknownDevice as _UnknownDevice, DeviceExists as _DeviceExists,
                             valid_token as _valid_device_token)
 import features as _features
+import file_listing
 import start_ask as _sa
 from cal_runs import (CAL_ROUTINES, COUNTER_FILE, NOT_SETTLED, CalRun, CalState, CounterError, Cycle, DrainRequest,
                       WHY_ABORT, WHY_ESTOP, WHY_OFF, reserve_run, size_of)
@@ -16783,9 +16784,9 @@ def get_tool_library_dir():
 
 
 @app.get('/tool-library-files', dependencies=[Depends(require_token)])
-def list_tool_library_files(subdir: str = ''):
+def list_tool_library_files(subdir: str = '', deep: bool = False):
     try:
-        return list_tool_files(get_tool_library_dir(), subdir)
+        return list_tool_files(get_tool_library_dir(), subdir, deep)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except (FileNotFoundError, NotADirectoryError):
@@ -16812,8 +16813,9 @@ def get_tool_library_file(path: str):
 
 
 @app.get("/files")
-def list_files(subdir: str = ""):
-    """List G-code files in the NC files directory."""
+def list_files(subdir: str = "", deep: bool = False):
+    """The G-code files of a folder in the program folder; `deep`: also of
+    every folder under it (the browser's search), `whole` = that is all."""
     nc_dir = get_nc_files_dir()
     browse_dir = os.path.join(nc_dir, subdir) if subdir else nc_dir
 
@@ -16823,37 +16825,19 @@ def list_files(subdir: str = ""):
     if not os.path.isdir(browse_dir):
         raise HTTPException(status_code=404, detail="Directory not found")
 
-    entries = []
+    # The listing offers only what opening allows (UI-K15): a symlink whose
+    # target lies outside the program folder (nc_files ships links to
+    # /usr/share/linuxcnc/ncfiles) was listed — is_dir() follows links — and
+    # then refused as "Invalid directory" on the way in; a linked file would
+    # be refused by load_file the same way. Same rule, applied per child.
+    def allowed(path: str) -> bool:
+        return validate_path_within(path, nc_dir)
+
     try:
-        for entry in sorted(os.scandir(browse_dir), key=lambda e: (not e.is_dir(), e.name.lower())):
-            if entry.name.startswith("."):
-                continue
-            # The listing offers only what opening allows (UI-K15): a symlink
-            # whose target lies outside the program folder (nc_files ships
-            # links to /usr/share/linuxcnc/ncfiles) was listed — is_dir()
-            # follows links — and then refused as "Invalid directory" on the
-            # way in; a linked file would be refused by load_file the same
-            # way. Same rule as the open/load checks, applied per child (the
-            # tool-library browser already filters this way, tool_files.py).
-            if not validate_path_within(entry.path, nc_dir):
-                continue
-            if entry.is_dir():
-                entries.append({
-                    "name": entry.name,
-                    "type": "directory",
-                    "path": os.path.relpath(entry.path, nc_dir),
-                })
-            elif entry.is_file():
-                _, ext = os.path.splitext(entry.name)
-                if ext.lower() in ALLOWED_EXTENSIONS:
-                    stat = entry.stat()
-                    entries.append({
-                        "name": entry.name,
-                        "type": "file",
-                        "path": entry.path,
-                        "size": stat.st_size,
-                        "modified": stat.st_mtime,
-                    })
+        if deep:
+            entries, whole = file_listing.found_rows(nc_dir, browse_dir, ALLOWED_EXTENSIONS, allowed, absolute=True)
+            return {"ok": True, "nc_dir": nc_dir, "subdir": subdir, "entries": entries, "whole": whole}
+        entries = file_listing.folder_rows(nc_dir, browse_dir, ALLOWED_EXTENSIONS, allowed, absolute=True)
     except PermissionError:
         raise HTTPException(status_code=403, detail="Permission denied")
 

@@ -269,14 +269,23 @@
     {
      "id": "control:FileBrowser.vue|button|@click=select(entry) @pointerdown=entry.type === 'file' && fileBlock && explainAt($event, fileBlock) :disabled=busy || (entry.type === 'file' && !!fileBlock)",
      "family": [
-      "entry in files"
+      "entry in rows"
+     ]
+    },
+    {
+     "id": "control:FileBrowser.vue|button|@click=sortBy(k.key)",
+     "family": [
+      "k in FILE_SORT_KEYS"
      ]
     },
     {
      "id": "control:FileBrowser.vue|MachineBtn:inline|@click=browse(subdir.split('/').slice(0, -1).join('/'))"
     },
     {
-     "id": "control:FileBrowser.vue|MachineBtn:retry|@click=browse(failedDirectory)"
+     "id": "control:FileBrowser.vue|MachineBtn:retry|@click=again"
+    },
+    {
+     "id": "control:FileBrowser.vue|MachineInput:search|v-model=search"
     },
     {
      "id": "control:FloatingOverlays.vue|button|@click=inputGlyph.open?.() @pointerdown.prevent="
@@ -454,10 +463,13 @@
      "id": "control:GcodeReferenceDialog.vue|MachineSelect:filter|v-model=filterGroup"
     },
     {
-     "id": "control:GridPicture.vue|g|@lostpointercapture=end($event, false) @pointercancel=end($event, false) @pointerdown=down($event, k.c) @pointermove=move @pointerup=end($event, true)",
+     "id": "control:GridPicture.vue|g|@lostpointercapture=end($event, false) @pointercancel=end($event, false) @pointerdown=down($event, k.g) @pointermove=move @pointerup=end($event, true)",
      "family": [
-      "k in corners"
+      "k in grips"
      ]
+    },
+    {
+     "id": "control:GridPicture.vue|rect|@lostpointercapture=end($event, false) @pointercancel=end($event, false) @pointerdown=down($event, GRID_BODY) @pointermove=move @pointerup=end($event, true)"
     },
     {
      "id": "control:HalshowTab.vue|MachineBtn:inline|@click=collapseAllHal"
@@ -1849,7 +1861,12 @@
     {
      "file": "FileBrowser.vue",
      "form": "v-for family",
-     "expr": "entry in files"
+     "expr": "entry in rows"
+    },
+    {
+     "file": "FileBrowser.vue",
+     "form": "v-for family",
+     "expr": "k in FILE_SORT_KEYS"
     },
     {
      "file": "GamepadTab.vue",
@@ -1874,7 +1891,7 @@
     {
      "file": "GridPicture.vue",
      "form": "v-for family",
-     "expr": "k in corners"
+     "expr": "k in grips"
     },
     {
      "file": "HalshowTab.vue",
@@ -3564,6 +3581,9 @@
     },
     {
      "id": "setting:mdi.history"
+    },
+    {
+     "id": "setting:panels.files"
     },
     {
      "id": "setting:panels.tabs"

@@ -45,7 +45,10 @@ export interface FileEntry {
   type: "file" | "directory";
   path: string;
   size?: number;
+  /** seconds */
   modified?: number;
+  /** a search's row: the folder it lies in, from the top ("" = the top) */
+  folder?: string;
 }
 
 export interface FilesResponse {
@@ -53,12 +56,15 @@ export interface FilesResponse {
   nc_dir: string;
   subdir: string;
   entries: FileEntry[];
+  whole?: boolean;
 }
 
 export interface DirectoryListing {
   directory: string;
   subdir: string;
   entries: FileEntry[];
+  /** a search's answer: false = more lies there than was listed */
+  whole?: boolean;
 }
 
 export interface UploadResponse {
@@ -68,16 +74,18 @@ export interface UploadResponse {
   size: number;
 }
 
-export async function listFiles(subdir: string = "", signal?: AbortSignal): Promise<FilesResponse> {
+/** `deep`: every file under the folder too (the browser's search). */
+export async function listFiles(subdir: string = "", signal?: AbortSignal, deep = false): Promise<FilesResponse> {
   const url = new URL(`${getBaseUrl()}/files`);
   if (subdir) url.searchParams.set("subdir", subdir);
+  if (deep) url.searchParams.set("deep", "true");
   const resp = await fetch(url.toString(), { signal });
   if (!resp.ok) await throwHttpError(resp);
   return resp.json();
 }
 
-export async function listToolLibraries(subdir = "", signal?: AbortSignal): Promise<DirectoryListing> {
-  const resp = await fetch(`/tool-library-files?subdir=${encodeURIComponent(subdir)}`, { headers: authHeaders(), signal });
+export async function listToolLibraries(subdir = "", signal?: AbortSignal, deep = false): Promise<DirectoryListing> {
+  const resp = await fetch(`/tool-library-files?subdir=${encodeURIComponent(subdir)}${deep ? "&deep=true" : ""}`, { headers: authHeaders(), signal });
   if (!resp.ok) await throwHttpError(resp);
   return resp.json();
 }

@@ -1,6 +1,8 @@
 """Read-only browsing of the configured server tool-library directory."""
 from pathlib import Path
 
+import file_listing
+
 EXTENSIONS = {'.json', '.zip', '.fctb', '.fctl'}
 
 
@@ -12,14 +14,14 @@ def resolve_entry(root, relative):
     return root, path
 
 
-def list_entries(root, subdir=''):
+def list_entries(root, subdir='', deep=False):
     root, directory = resolve_entry(root, subdir)
-    entries = []
-    for path in sorted(directory.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
-        if path.name.startswith('.') or not path.resolve().is_relative_to(root):
-            continue
-        if path.is_dir():
-            entries.append(dict(name=path.name, type='directory', path=path.relative_to(root).as_posix()))
-        elif path.is_file() and path.suffix.lower() in EXTENSIONS:
-            entries.append(dict(name=path.name, type='file', path=path.relative_to(root).as_posix(), size=path.stat().st_size))
-    return dict(ok=True, directory=str(root), subdir='' if directory == root else directory.relative_to(root).as_posix(), entries=entries)
+
+    def allowed(path):
+        return Path(path).resolve().is_relative_to(root)
+
+    answer = dict(ok=True, directory=str(root), subdir='' if directory == root else directory.relative_to(root).as_posix())
+    if deep:
+        entries, whole = file_listing.found_rows(str(root), str(directory), EXTENSIONS, allowed, absolute=False)
+        return dict(answer, entries=entries, whole=whole)
+    return dict(answer, entries=file_listing.folder_rows(str(root), str(directory), EXTENSIONS, allowed, absolute=False))

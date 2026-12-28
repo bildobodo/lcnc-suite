@@ -34,6 +34,10 @@ class ToolFilesTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(listing['subdir'], '')
                     listing = (await client.get('/tool-library-files', params={'subdir': 'subfolder'})).json()
                     self.assertEqual(listing['entries'][0]['path'], 'subfolder/tools.json')
+                    self.assertGreater(listing['entries'][0]['modified'], 0)
+                    found = (await client.get('/tool-library-files', params={'deep': 'true'})).json()
+                    self.assertEqual([(e['folder'], e['path']) for e in found['entries']], [('subfolder', 'subfolder/tools.json')])
+                    self.assertTrue(found['whole'])
                     response = await client.get('/tool-library-file', params={'path': listing['entries'][0]['path']})
                     self.assertEqual(response.content, raw)
                     for url, param, value in [('/tool-library-files', 'subdir', '../'),

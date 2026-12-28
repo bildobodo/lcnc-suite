@@ -1,4 +1,5 @@
 import { computed, ref } from "vue";
+import { FILE_SORT, fileSortOf, type FileSort } from "./fileRows";
 import { TOOLSETTER_FALLBACK } from "./toolsetterSetup";
 import { PROBE_FALLBACK } from "./probeVars";
 import { withToken } from "./auth";
@@ -646,12 +647,14 @@ export const MAX_PANELS = 3;
 
 export interface PanelsDefaults {
   tabs: string[];
+  /** the file browsers' order (operator 2026-12-28) */
+  files: FileSort;
 }
 
-registerSection<PanelsDefaults>("panels", { tabs: ["viewer", "manual"] }, (saved, fb) => {
+registerSection<PanelsDefaults>("panels", { tabs: ["viewer", "manual"], files: { ...FILE_SORT } }, (saved, fb) => {
   if (!saved) return { ...fb };
-  const tabs = saved.tabs;
-  if (!Array.isArray(tabs) || tabs.length === 0) return { ...fb };
+  const tabs = saved.tabs, files = fileSortOf(saved.files);
+  if (!Array.isArray(tabs) || tabs.length === 0) return { ...fb, files };
 
   // Migration: replace old/removed tabs with "manual"
   const OLD_TABS = new Set(["dro", "jog", "mdi", "overrides", "spindle", "messages", "settings"]);
@@ -666,7 +669,7 @@ registerSection<PanelsDefaults>("panels", { tabs: ["viewer", "manual"] }, (saved
     }
   }
 
-  return { tabs: result.slice(0, MAX_PANELS) };
+  return { tabs: result.slice(0, MAX_PANELS), files };
 });
 
 /** Load panels defaults (typed convenience wrapper). */

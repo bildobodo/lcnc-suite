@@ -268,15 +268,30 @@ test("the banner has two tiers, its why opens with a tap, and every way out of t
   // machine messages; only quiet entries stay off it).
   await delta({ errors: [[2, "Probe tripped before contact"]] });
   await expect(banner).toContainText("Probe tripped before contact");
-  const count = page.locator(".bannerActions").getByRole("button", { name: /^1 message$/ });
-  await expect(count).toBeVisible();
+  const count = page.locator(".bannerActions").getByRole("button", { name: /^1 message/ });
+  await expect(count).toHaveAccessibleName("1 message, 1 unread");
+  await expect(count).toHaveClass(/warn/);
+  const place = (await count.boundingBox())!;
   // The count opens the message center; the BACKDROP closes it and marks read.
   await count.click();
   const overlay = page.locator(".dialogOverlay").last();
   await expect(overlay.locator(".msgText").first()).toContainText("Probe tripped before contact");
   await overlay.click({ position: { x: 4, y: 4 } });
   await expect(overlay).toHaveCount(0);
-  await expect(count).toHaveCount(0);
+  // Read, not gone: the number stays until the messages are cleared, the
+  // button keeps its place, only the mark goes (operator 2026-12-28).
+  await expect(count).toHaveAccessibleName("1 message");
+  await expect(count).not.toHaveClass(/warn/);
+  expect(await count.boundingBox()).toEqual(place);
+  await delta({ errors: [[2, "Second"], [2, "Third"]] });
+  const three = page.locator("[data-banner-messages]");
+  await expect(three).toHaveAccessibleName("3 messages, 2 unread");
+  expect(await three.boundingBox(), "a message that comes moves nothing").toEqual(place);
+  await three.click();
+  await page.getByRole("dialog", { name: /^Messages/ }).getByRole("button", { name: "Clear All", exact: true }).click();
+  await page.getByRole("button", { name: "Close messages", exact: true }).click();
+  await expect(three).toHaveAccessibleName("Messages");
+  expect(await three.boundingBox()).toEqual(place);
 
   // Error tier: safety, machine, connection.
   await delta({ reader_stale: true });

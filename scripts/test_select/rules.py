@@ -318,9 +318,9 @@ RULES: tuple[Rule, ...] = (
          "the start question (start message): every start from idle — the buttons, Space, the gamepad, "
          "run from line — its one attempt and its dialog, held through the press",
          browser=PROGRAM + ("dialogs", "press-release", "touch-hold")),
-    Rule(src("FileBrowser.vue", "browseFailure.ts", "download.ts"),
+    Rule(src("FileBrowser.vue", "fileRows.ts", "browseFailure.ts", "download.ts"),
          "the file browser: programs, macros and tool import",
-         browser=PROGRAM + ("macros", "tool-import", "example-tool-library")),
+         browser=PROGRAM + ("file-browser", "macros", "tool-import", "example-tool-library")),
     Rule(src("GcodeReferenceDialog.vue", "gcodeRefView.ts", "gcodeReference.ts"),
          "the G-code reference", browser=("gcode-reference", "editor-guards")),
     Rule(src("MessagesDialog.vue", "messageView.ts"), "the message center", browser=MESSAGES),
@@ -328,7 +328,7 @@ RULES: tuple[Rule, ...] = (
              "CornerGlyph.vue", "axisColors.ts", "calibrationView.ts", "probeMachine.ts",
              "probeJob.ts", "ProbeSettings.vue", "surfaceMapView.ts",
              "surfaceGuide.ts", "surfaceGrid.ts", "surfaceProgram.ts", "surfaceCoverage.ts", "surfaceKept.ts", "SurfaceGuide.vue",
-             "GridPicture.vue", "GuideScene.vue", "GuideGlyph.vue", "JobGlyph.vue", "ToolGlyph.vue"),
+             "GridPicture.vue", "GuideScene.vue", "guideHeights.ts", "GuideGlyph.vue", "JobGlyph.vue", "ToolGlyph.vue"),
          "the probing panel and its glyphs", browser=PROBING, firefox=True,
          live=("probe-live",)),
     Rule(src("CompAskDialog.vue"),
@@ -445,6 +445,8 @@ RULES: tuple[Rule, ...] = (
          "what the parse writes and the committed payloads the client and page guards read: the backend's "
          "freshness guard writes P6-a's again from the worker under test and compares the bytes "
          "(test_start_dep_worker TestTheBelievedStartPayloadsAreFresh, Codex R459)", backend=True),
+    Rule(("lcnc-gateway/file_listing.py", "lcnc-gateway/tool_files.py"),
+         "what the file browsers list and find", browser=("file-browser",), backend=True),
     Rule(("lcnc-gateway/macro_files.py",), "macro files", live=("macro-live",)),
     Rule(("lcnc-gateway/camera_source.py", "lcnc-gateway/camera_broker.py", "lcnc-gateway/camera_fixture.py"),
          "the camera source, its slot and the stream response (CAM): owed on the machine — kiosk F5, the "

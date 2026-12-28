@@ -709,9 +709,9 @@ function toggleBrowser() {
   showBrowser.value = !showBrowser.value;
 }
 
-async function browsePrograms(subdir: string, signal: AbortSignal) {
-  const data = await listFiles(subdir, signal);
-  return { directory: data.nc_dir, subdir: data.subdir, entries: data.entries };
+async function browsePrograms(subdir: string, signal: AbortSignal, deep?: boolean) {
+  const data = await listFiles(subdir, signal, deep);
+  return { directory: data.nc_dir, subdir: data.subdir, entries: data.entries, whole: data.whole };
 }
 
 function selectFile(entry: FileEntry) {
