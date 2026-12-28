@@ -185,7 +185,12 @@ class TheObserverOwnsTheAction(_Base):
         self.poll(echo_serial_number=1)
         self.assertEqual(a.outcome, "done")
         self.assertFalse(gateway._actions_quiet(), "the debounce from the observed end")
-        self.clock.t += gateway.ACTION_QUIET_S
+        # a ms on either side: (t + 2.0) - t is less than 2.0 where the clock
+        # passes a power of two in between (CI, about 128 s after its boot)
+        end = self.clock.t
+        self.clock.t = end + gateway.ACTION_QUIET_S - 0.001
+        self.assertFalse(gateway._actions_quiet())
+        self.clock.t = end + gateway.ACTION_QUIET_S + 0.001
         self.assertTrue(gateway._actions_quiet())
 
     def test_abort_after_the_return_is_aborted(self):
