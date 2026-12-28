@@ -116,6 +116,7 @@ class _Part:
                 others.add(n.name)
             elif isinstance(n, ast.ExceptHandler) and n.name:
                 others.add(n.name)
+            others |= set(_in_a_pattern(n))
         for name in sorted(set(modules) & others):
             self._fault(scope, f"`{name}` is a part and something else in one scope")
         here = {**{k: v for k, v in outer.items() if k not in others}, **modules}
@@ -158,6 +159,14 @@ def _word(n: Union[ast.Name, ast.Attribute, ast.alias]) -> str:
     return n.id if isinstance(n, ast.Name) else n.attr if isinstance(n, ast.Attribute) else n.name
 
 
+def _in_a_pattern(n: ast.AST) -> List[str]:
+    """The name a `case` binds here: it stands as text, not as a Name
+    (Codex R873 MT-I389)."""
+    kind = {"MatchAs": "name", "MatchStar": "name", "MatchMapping": "rest"}.get(type(n).__name__)
+    name = getattr(n, kind) if kind else None
+    return [name] if name else []
+
+
 def imported(stmt: ast.stmt) -> Dict[str, str]:
     """{name: what it is} of an import statement."""
     if isinstance(stmt, ast.Import):
@@ -182,6 +191,7 @@ def bound(stmt: ast.stmt) -> List[str]:
             continue
         if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
             out.append(n.id)
+        out += _in_a_pattern(n)
         todo.extend(ast.iter_child_nodes(n))
     return out
 
@@ -229,6 +239,7 @@ def _binds(scope: ast.AST) -> Tuple[Set[str], Set[str], List[ast.AST], List[ast.
                 own |= {(x.asname or x.name).split(".")[0] for x in n.names}
             if isinstance(n, ast.ExceptHandler) and n.name:
                 own.add(n.name)
+            own |= set(_in_a_pattern(n))
             todo += list(ast.iter_child_nodes(n))
     return own - declared, declared, inner, names
 

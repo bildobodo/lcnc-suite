@@ -4,6 +4,7 @@ the guards that must go on seeing what they saw (Codex R857 MT857-01, R858).
 Every guard here is the real one, run against the gateway's real source with a
 part moved out of it: as moved it is as before, and what comes in beside the
 move is found."""
+import ast
 import fnmatch
 import sys
 import textwrap
@@ -547,6 +548,44 @@ class TestASmallMove(unittest.TestCase):
                 self.assertIn("imported twice: gw_core.py: join", gm.proof(before, by_hand, {}))
         before = files(gateway=head, gw_core="if True:\n    from os.path import join\n")
         self.assertEqual(gm.proof(before, gm.move(before, ["f"], CORE), {}), [])
+
+    def test_a_name_a_pattern_binds_is_the_functions_own(self):
+        """Codex R873 MT-I389: `case {"x": gw_core}` binds it as an assignment does."""
+        for pattern in ("{'x': gw_core}", "[*gw_core]", "{**gw_core}", "[1, gw_core]", "{'x': _} as gw_core"):
+            with self.subTest(pattern=pattern):
+                before = files(gateway=f"import gw_core\ndef f(data):\n    match data:\n        case {pattern}: return gw_core.step\n",
+                               gw_core="step = 7\n")
+                after = gm.move(before, ["f"], "gw_core.py")
+                self.assertIn("return gw_core.step", after["gw_core.py"])
+                self.assertEqual(gm.proof(before, after, {}), [])
+        for pattern in ("{'x': step}", "[*step]", "{**step}", "{'x': _} as step"):
+            with self.subTest(pattern=pattern):
+                before = files(gateway=f"import gw_core\ndef f(data):\n    match data:\n        case {pattern}: return gw_core.step\n",
+                               gw_core="step = 7\n")
+                with self.assertRaisesRegex(gm.Refused, "another one's where it moves to: step"):
+                    gm.move(before, ["f"], "gw_core.py")
+                by_hand = files(gateway="import gw_core\n", gw_core="step = 7\n\n\n" + before["gateway.py"].split("\n", 1)[1].replace("gw_core.", ""))
+                self.assertRegex("\n".join(gm.proof(before, by_hand, {})), "view before: .*beside a local `step`")
+        # a name bound so by the file itself is the file's
+        self.assertEqual(gs.bound(ast.parse("match data:\n    case {'x': a, **b}: pass\n    case [*c]: pass").body[0]), ["c", "b", "a"])
+
+    def test_an_f_string_that_shows_how_a_name_is_written_stays(self):
+        """Codex R873 MT-I390: `f"{gw_core.step=}"` says "gw_core.step=7"."""
+        there = files(gateway="import gw_core\ndef f(): return f'{gw_core.step=}'\n", gw_core="step = 7\n")
+        with self.assertRaisesRegex(gm.Refused, "an f-string would say something else: 'gw_core.step='"):
+            gm.move(there, ["f"], "gw_core.py")
+        back = files(gateway="step = 7\ndef f(): return f'{step=}'\n", gw_core="")
+        with self.assertRaisesRegex(gm.Refused, "an f-string would say something else: 'step='"):
+            gm.move(back, ["step"], "gw_core.py")
+        by_hand = files(gateway="import gw_core\n", gw_core="step = 7\ndef f(): return f'{step=}'\n")
+        self.assertIn("an f-string says something else: f: 'step='", gm.proof(there, by_hand, {}))
+        other = files(gateway="import gw_core\ndef f(): return f'{gw_core.step=}'\n", gw_core="step = 7\n")
+        self.assertIn("an f-string says something else: f: 'gw_core.step='", gm.proof(back, other, {}))
+        # without the `=` it says the value alone
+        plain = files(gateway="import gw_core\ndef f(): return f'at {gw_core.step:>3} mm'\n", gw_core="step = 7\n")
+        after = gm.move(plain, ["f"], "gw_core.py")
+        self.assertIn("f'at {step:>3} mm'", after["gw_core.py"])
+        self.assertEqual(gm.proof(plain, after, {}), [])
 
     def test_a_value_taken_at_the_import_is_named(self):
         before = files(gateway="now = 1\ndef tick():\n    global now\n    now = 2\ndef ask(x=now):\n    return x\n")

@@ -49,6 +49,20 @@ def _span(lines: List[str], stmt: ast.stmt) -> Tuple[int, int]:
     return first, stmt.end_lineno or stmt.lineno
 
 
+def _f_texts(tree: ast.Module) -> "collections.Counter[Tuple[str, Tuple[str, ...]]]":
+    """What the f-strings of each statement say beside their values: the `x=`
+    of `f"{x=}"` is text, and shows how `x` was written (Codex R873 MT-I390)."""
+    return collections.Counter(
+        ((gd._source().bound(s) or [""])[0], tuple(str(c.value) for c in f.values if isinstance(c, ast.Constant)))
+        for s in tree.body for f in ast.walk(s) if isinstance(f, ast.JoinedStr))
+
+
+def _same_f_texts(before: str, after: str) -> None:
+    b, a = _f_texts(ast.parse(before)), _f_texts(ast.parse(after))
+    if a != b:
+        raise Refused(f"an f-string would say something else: {', '.join(sorted(repr(''.join(t)) for _n, t in b - a))}")
+
+
 def _qualified(text: str, tree: ast.AST, names: Set[str], part: str) -> str:
     lines = text.splitlines(keepends=True)
     at: Dict[int, Set[int]] = {}
@@ -60,6 +74,7 @@ def _qualified(text: str, tree: ast.AST, names: Set[str], part: str) -> str:
         for c in sorted(cols, reverse=True):
             raw = raw[:c] + f"{part}.".encode() + raw[c:]
         lines[line - 1] = raw.decode()
+    _same_f_texts(text, "".join(lines))
     return "".join(lines)
 
 
@@ -82,6 +97,7 @@ def _at_home(text: str, part: str) -> str:
         raise Refused(f"names {part} itself, not only what is in it")
     if of_them(now) != of_them(tree) + len(found):
         raise Refused(f"a name of {part} is another one's where it moves to: {', '.join(sorted(names))}")
+    _same_f_texts(text, out)
     return out
 
 
@@ -511,6 +527,8 @@ def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) 
     gs = gd._source()
     b, a = gs.Joined(before), gs.Joined(after)
     out = [f"view: {f}" for f in a.faults()]
+    # what was two names before and is one in the joined text cannot be told apart below
+    out += [f"view before: {f}" for f in b.faults() if "as one text they are the same" in f]
 
     means = {id(j): _meanings(j.tree) for j in (b, a)}
 
@@ -534,6 +552,10 @@ def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) 
     out += [f"new: {n}" for n in sorted(set(na) - set(nb))]
     out += [f"changed: {n}" for n in sorted(set(na) & set(nb)) if na[n] != nb[n]]
     out += [f"statement gone: {sb[k]}" for k in (ob - oa)] + [f"statement new: {sa[k]}" for k in (oa - ob)]
+    # as one text a part's name is cut everywhere, so what an f-string says is
+    # compared file by file
+    fb, fa = (sum((_f_texts(ast.parse(t)) for t in files.values()), collections.Counter()) for files in (before, after))
+    out += [f"an f-string says something else: {n or 'a statement'}: {''.join(t)!r}" for n, t in fa - fb]
     # what runs at the import, in its order
     runs = [_running(j.tree.body, gs) for j in (b, a)]
     order = [[_plain(s, means[id(j)]) for s in r] for j, r in zip((b, a), runs)]
