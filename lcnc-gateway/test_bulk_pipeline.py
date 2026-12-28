@@ -9,6 +9,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 import types
 import unittest
 from pathlib import Path
@@ -348,6 +349,38 @@ class TestFileReaders(unittest.TestCase):
         self.assertIsNone(b.read_comp_grid_file(self.ini))   # corrupt → None, loud trace
         os.unlink(path)
         self.assertIsNone(b.read_comp_grid_file(self.ini))   # absent → None
+
+
+class TestTheDriftLooksOwnMemory(unittest.TestCase):
+    def setUp(self):
+        self.b = _pipeline()
+
+    def test_a_wait_is_news_once(self):
+        self.assertEqual([self.b.wait_is_news() for _ in range(3)], [True, False, False])
+        self.b.wait_is_over()
+        self.assertTrue(self.b.wait_is_news())
+
+    def test_the_pose_and_the_offsets_seen_last(self):
+        self.b.pose_seen([1.0, 0.0, 0.0])
+        self.b.offsets_seen([2.0])
+        self.assertEqual((self.b.rotary_check_prev, self.b.wcsoff_check_prev), ([1.0, 0.0, 0.0], [2.0]))
+
+    def test_a_schema_is_tried_once_per_file_and_time(self):
+        self.b.last_file, self.b.last_mtime = "/a.ngc", 5.0
+        self.b.schema_reparse_tried()
+        self.assertEqual(self.b.schema_reparse_attempted, ("/a.ngc", 5.0))
+
+    def test_a_look_starts_the_debounce(self):
+        before = time.monotonic()
+        self.b.inputs_looked_at()
+        self.assertGreaterEqual(self.b.tlo_check_ts, before)
+
+    def test_a_pose_that_holds_keeps_its_time(self):
+        self.b.hold_pose([1.0, 0.0, 0.0], 10.0)
+        self.b.hold_pose([1.0, 0.0, 0.0], 11.0)
+        self.assertEqual(self.b.rotary_hold["since"], 10.0)
+        self.b.hold_pose([2.0, 0.0, 0.0], 12.0)
+        self.assertEqual(self.b.rotary_hold["since"], 12.0)
 
 
 if __name__ == "__main__":

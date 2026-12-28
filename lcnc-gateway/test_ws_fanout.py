@@ -190,5 +190,47 @@ class TestHiddenFlagAndRegistry(unittest.TestCase):
         self.assertEqual(c2.probe_results, {})
 
 
+class TestTheTicksCost(unittest.TestCase):
+    """What the [STATUS] outlier line reads of the tick before."""
+
+    def setUp(self):
+        self.fan = WsFanout(set_phase=_noop_phase)
+        self.fan.tick_begins(7, expected=2)
+
+    def of(self, *names):
+        return tuple(self.fan.tick_stats[n] for n in names)
+
+    def test_sends_add_up_and_the_worst_stays(self):
+        self.fan.tick_sent(7, 1.0, 5.0, 100, False)
+        self.fan.tick_sent(7, 2.0, 3.0, 40, True)
+        self.assertEqual(self.of("done", "encode_sum", "send_sum", "send_max", "bytes_sum", "bytes_max", "tool_meta_count"),
+                         (2, 3.0, 8.0, 5.0, 140, 100, 1))
+
+    def test_a_skipped_client_is_done_with_the_tick(self):
+        self.fan.tick_skipped(7)
+        self.assertEqual(self.of("done", "skipped", "bytes_sum"), (1, 1, 0))
+
+    def test_another_ticks_client_counts_for_nothing(self):
+        before = dict(self.fan.tick_stats)
+        self.fan.tick_sent(6, 1.0, 5.0, 100, True)
+        self.fan.tick_skipped(6)
+        self.assertEqual(self.fan.tick_stats, before)
+
+    def test_a_new_tick_counts_anew_in_the_same_object(self):
+        stats = self.fan.tick_stats
+        self.fan.tick_sent(7, 1.0, 5.0, 100, True)
+        self.fan.tick_begins(8, expected=1)
+        self.assertIs(self.fan.tick_stats, stats)
+        self.assertEqual(self.of("gen", "expected", "done", "send_max", "bytes_max", "tool_meta_count", "skipped"), (8, 1, 0, 0.0, 0, 0, 0))
+
+    def test_who_joins_is_in_the_registry_until_it_leaves(self):
+        c, registry = ClientState(ip="x", ws=None), self.fan.clients
+        self.assertIs(self.fan.join(3, c), c)
+        self.assertEqual(registry, {3: c})
+        self.assertIs(self.fan.leave(3), c)
+        self.assertIsNone(self.fan.leave(3))
+        self.assertEqual(registry, {})
+
+
 if __name__ == "__main__":
     unittest.main()

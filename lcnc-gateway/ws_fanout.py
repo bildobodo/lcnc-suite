@@ -704,6 +704,43 @@ class WsFanout:
             "bytes_sum": 0, "bytes_max": 0, "tool_meta_count": 0,
         }
 
+    def join(self, client_id: int, client: ClientState) -> ClientState:
+        self.clients[client_id] = client
+        return client
+
+    def leave(self, client_id: int) -> Optional[ClientState]:
+        return self.clients.pop(client_id, None)
+
+    def tick_begins(self, gen: int, expected: int) -> None:
+        """A tick was published: what its sends cost counts from here."""
+        self.tick_stats.update({
+            "gen": gen, "tick_start": time.monotonic(), "expected": expected,
+            "done": 0, "encode_sum": 0.0, "send_sum": 0.0, "send_max": 0.0,
+            "bytes_sum": 0, "bytes_max": 0, "tool_meta_count": 0, "skipped": 0,
+        })
+
+    def tick_skipped(self, gen: int) -> None:
+        """A client had nothing to be told of tick `gen`: done with it."""
+        t = self.tick_stats
+        if t["gen"] == gen:
+            t["done"] += 1
+            t["skipped"] = t.get("skipped", 0) + 1
+
+    def tick_sent(self, gen: int, encode_ms: float, send_ms: float, size: int, tool_meta: bool) -> None:
+        """A client was sent tick `gen`. Only the current one counts: a slow
+        client that rolls into the next tick is not counted twice."""
+        t = self.tick_stats
+        if t["gen"] != gen:
+            return
+        t["done"] += 1
+        t["encode_sum"] += encode_ms
+        t["send_sum"] += send_ms
+        t["send_max"] = max(t["send_max"], send_ms)
+        t["bytes_sum"] += size
+        t["bytes_max"] = max(t["bytes_max"], size)
+        if tool_meta:
+            t["tool_meta_count"] += 1
+
     def ws_hidden_flag(self, ws: WebSocket) -> bool:
         """Look up the `hidden` state of the client owning `ws` by identity.
         Used by the slow-send probes so a single trace event tells us whether

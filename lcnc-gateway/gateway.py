@@ -140,7 +140,7 @@ from gateway_util import (
     evaluate_kins_drift,
     wcs_offset_flat_from_table,
     evaluate_wcs_offset_drift, evaluate_limits_drift,
-    inflight_doomed_reason, pinned_parse_outlived, rotary_hold_update, rotary_hold_settled, preview_hold_reasons,
+    inflight_doomed_reason, pinned_parse_outlived, rotary_hold_settled, preview_hold_reasons,
     unwritten_estop_signal,
     kins_marker_policy,
     kins_pivot_warning,
@@ -3182,7 +3182,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
     # in-flight parse (or any Reparse — the flag is the request,
     # the cache keys are no longer cleared for it).
     _now = time.monotonic()
-    _bulk.rotary_hold = rotary_hold_update(_bulk.rotary_hold, st.rotary_abc, _now)
+    _bulk.hold_pose(st.rotary_abc, _now)
     # M1 (R584 rest A): a failed attempt of this program at this file
     # time still standing — its full attempt key read from the LIVE
     # inputs, publication or not — is no file edge: one failure, one
@@ -3199,8 +3199,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         # A restart (reparse_pending) waits for the input actions'
         # observed end and the debounce, a discarded one for idle too
         # (P2b-3); a new file never waits
-        if not _bulk.reparse_wait_noted:
-            _bulk.reparse_wait_noted = True
+        if _bulk.wait_is_news():
             _trace.emit("gcode.parse_waits_for_actions", why=_rw, reason=_bulk.reparse_pending_reason)
         _fe = None
     if _fe == "schedule" and not rotary_hold_settled(_bulk.rotary_hold, st.rotary_abc, _now):
@@ -3208,15 +3207,14 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         # on the next tick (inflight_doomed_reason below): the START
         # waits for the rotary pose to hold still for 1 s. Linear
         # motion never defers — the payload does not depend on XYZ.
-        if not _bulk.reparse_wait_noted:
-            _bulk.reparse_wait_noted = True
+        if _bulk.wait_is_news():
             _trace.emit("gcode.parse_waits_for_settle", live=st.rotary_abc)
         _fe = None
     # (`and st.active_file`: what preview_file_edge_action already
     # requires for any action — said here for the type check)
     if _fe is not None and st.active_file:
         if _fe == "schedule":
-            _bulk.reparse_wait_noted = False
+            _bulk.wait_is_over()
             if _bulk.schedule_refresh(
                     st.active_file,
                     _bulk.reparse_pending_reason or ("file" if file_changed else "reparse"),
@@ -3292,14 +3290,14 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
             st.interp_state == linuxcnc.INTERP_IDLE, st.current_vel,
             time.monotonic() - _bulk.tlo_check_ts)
     ):
-        _bulk.tlo_check_ts = time.monotonic()
+        _bulk.inputs_looked_at()
         _wflat = wcs_offset_flat_from_table(st.wcs_table, st.g92_offset)
         _stale = inflight_stale_reason(
             _bulk.inflight, st.rotary_abc, _bulk.rotary_check_prev,
             st.kins_type, _live_kins_frame_of(st), _wflat,
             _bulk.wcsoff_check_prev, live_start=_bulk.live_start(st))
-        _bulk.rotary_check_prev = st.rotary_abc
-        _bulk.wcsoff_check_prev = _wflat
+        _bulk.pose_seen(st.rotary_abc)
+        _bulk.offsets_seen(_wflat)
         if _stale:
             _bulk.ask_reparse(_stale)
             _bulk.cancel_inflight(_stale)
@@ -3319,7 +3317,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         and _bulk.published_schema != PREVIEW_SCHEMA
         and _bulk.schema_reparse_attempted != (_bulk.last_file, _bulk.last_mtime)
     ):
-        _bulk.schema_reparse_attempted = (_bulk.last_file, _bulk.last_mtime)
+        _bulk.schema_reparse_tried()
         _trace.emit("gcode.schema_stale_reparse", level="warn",
                     published=_bulk.published_schema, expected=PREVIEW_SCHEMA)
         _bulk.schedule_refresh(st.active_file, "schema", _spawn_preview_task, program_id=st.program_id)
@@ -3337,7 +3335,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         st.interp_state == linuxcnc.INTERP_IDLE,
         time.monotonic() - _bulk.tlo_check_ts,
     ):
-        _bulk.tlo_check_ts = time.monotonic()
+        _bulk.inputs_looked_at()
         _mdrift = None
         if _bulk.published_tlo is not None:
             _tt_cur, _rows = _tool_table_now(_bulk.published_tlo)
@@ -3383,7 +3381,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         # the debounce from its OBSERVED end
         and _actions_quiet()
     ):
-        _bulk.tlo_check_ts = time.monotonic()
+        _bulk.inputs_looked_at()
         _drift = None
         _dd_unsettled = False   # an edge still settling decides nothing yet (P2b-2)
         _tlo_meta = _bulk.published_tlo
@@ -3418,7 +3416,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
                 and rotary_drift_settled(
                     _bulk.rotary_check_prev, st.rotary_abc)
             )
-            _bulk.rotary_check_prev = st.rotary_abc
+            _bulk.pose_seen(st.rotary_abc)
             _dd_unsettled = bool(_rdrift and not _rsettled)
             if _rdrift and _rsettled:
                 _trace.emit("gcode.reparse_rotary_drift",
@@ -3461,7 +3459,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
                         _bulk.published_wcs_off, _wflat)
                     _wsettled = (_wflat is not None
                                  and _wflat == _bulk.wcsoff_check_prev)
-                    _bulk.wcsoff_check_prev = _wflat
+                    _bulk.offsets_seen(_wflat)
                     _dd_unsettled = bool(_wdrift and not _wsettled)
                     if _wdrift and _wsettled:
                         _trace.emit("gcode.reparse_wcsoff_drift",
@@ -3906,13 +3904,7 @@ async def _status_poller():
             # every tick as an outlier and spam the log. send_pending peers
             # stay in the count: if a send actually wedges across ticks, the
             # outlier log should still fire.
-            _status_tick_stats.update({
-                "gen": _status_gen,
-                "tick_start": time.monotonic(),
-                "expected": sum(1 for c in _clients.values() if not c.hidden),
-                "done": 0, "encode_sum": 0.0, "send_sum": 0.0, "send_max": 0.0,
-                "bytes_sum": 0, "bytes_max": 0, "tool_meta_count": 0, "skipped": 0,
-            })
+            _ws_fanout.tick_begins(_status_gen, sum(1 for c in _clients.values() if not c.hidden))
 
         except Exception as e:
             if _open_batch is not None:
@@ -6456,6 +6448,15 @@ class _StartClaim:
 _source_lock: Optional[asyncio.Lock] = None
 _source_claims: List[_StartClaim] = []
 
+
+def _claim_start(what: str) -> _StartClaim:
+    """A start holds the sources from here until it is proven through
+    (_release_start_claims) or was never sent. Under the source lock."""
+    claim = _StartClaim(what)
+    _source_claims.append(claim)
+    return claim
+
+
 # ---- The lifetime of a calculation (P2b-3, plan v4, Codex R439–R442) ----
 # The parse inputs' generation (program, inputs): every input write's BEGIN
 # bumps it in the write's own thread, right before the effect; a parse
@@ -8069,8 +8070,7 @@ async def _cmd_blocking(conn: Link, command: CmdOp, wait: Optional[float] = _CMD
     try:
         if claim is None and kind:
             async with _file_turn(_get_source_lock()):
-                claim = _StartClaim(kind)
-                _source_claims.append(claim)
+                claim = _claim_start(kind)
     except BaseException:
         if run_basis is not None:
             run_basis["state"] = "unsent"   # cancelled before the write: no run
@@ -15772,8 +15772,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             why = admit()      # the class once more, under the lock
             if why:
                 return {"ok": False, "error": why}
-            claim = _StartClaim("run_macro")
-            _source_claims.append(claim)
+            claim = _claim_start("run_macro")
         try:
             seq0 = _mode_ignored_seq
             await set_mode(linuxcnc.MODE_MDI, force=True, admit=admit)
@@ -23015,13 +23014,13 @@ async def ws_endpoint(ws: WebSocket):
         client_id = _next_client_id
         _next_client_id += 1
         client_ip = ws.client.host if ws.client else "unknown"
-        _clients[client_id] = ClientState(
+        # M3 de-closure: per-connection state object
+        client = _ws_fanout.join(client_id, ClientState(
             ip=client_ip,
             ws=ws,
             last_hb=time.time(),
             last_hb_mono=time.monotonic(),
-        )
-        client = _clients[client_id]  # M3 de-closure: per-connection state object
+        ))
         _screen_lives(client)
         _start_heartbeat()
         _start_status_poller()
@@ -23453,9 +23452,7 @@ async def ws_endpoint(ws: WebSocket):
                         # Skipped: the tick counts as done for its generation;
                         # no bytes, no times, no timing log, the connection open,
                         # the heartbeat answer kept for the next sent frame (v3.2 §5).
-                        if _status_tick_stats["gen"] == _last_gen:
-                            _status_tick_stats["done"] += 1
-                            _status_tick_stats["skipped"] = _status_tick_stats.get("skipped", 0) + 1
+                        _ws_fanout.tick_skipped(_last_gen)
                     else:
                         # Delta encoding of the `data` field against the data of the
                         # last SENT frame (one diff: the quiet compare's, when it ran).
@@ -23477,7 +23474,7 @@ async def ws_endpoint(ws: WebSocket):
                         # Two exact sums:
                         #   RT = Network + Server  (client-side, by construction)
                         #   Cycle = Poll + Errors + Parse + Overhead  (server-side)
-                        hb_mono = _clients[client_id].hb_mono if client_id in _clients else 0.0
+                        hb_mono = client.hb_mono if client_id in _clients else 0.0
                         if hb_mono > 0:
                             # ONE stamp for the hold time and `g_mono_ms`: taken
                             # after the heartbeat's receipt and before this reply
@@ -23508,10 +23505,10 @@ async def ws_endpoint(ws: WebSocket):
                             }
                             if client_id in _clients:
                                 # the heartbeat this answers, by the client's own number
-                                if _clients[client_id].hb_seq is not None:
-                                    status_msg["timing"]["hb_seq"] = _clients[client_id].hb_seq
-                                _clients[client_id].hb_mono = 0.0
-                                _clients[client_id].hb_seq = None
+                                if client.hb_seq is not None:
+                                    status_msg["timing"]["hb_seq"] = client.hb_seq
+                                client.hb_mono = 0.0
+                                client.hb_seq = None
 
                         pre_send = time.monotonic()
                         # Mark the client as having an in-flight send. Cleared in
@@ -23520,7 +23517,7 @@ async def ws_endpoint(ws: WebSocket):
                         # client). The skip check at the top of the loop reads this
                         # flag to bound outstanding work to one send per peer.
                         if client_id in _clients:
-                            _clients[client_id].send_pending = True
+                            client.send_pending = True
                         _send_why = None
                         # noted before the send's await: the page may name it
                         # before this loop runs again
@@ -23535,7 +23532,7 @@ async def ws_endpoint(ws: WebSocket):
                             _send_why = f"status send raised {type(_send_e).__name__}"
                         finally:
                             if client_id in _clients:
-                                _clients[client_id].send_pending = False
+                                client.send_pending = False
                         if _bytes_sent <= 0:
                             # A terminal outcome (R516 rest A, R555 on deviation
                             # 10, measured on a real uvicorn socket): the send gave
@@ -23574,20 +23571,9 @@ async def ws_endpoint(ws: WebSocket):
                             _client_hold_until = _q_now + _ws_fanout_mod.QUIET_HOLD_S
 
                         # Contribute to per-tick aggregate stats (logged by poller on
-                        # next cycle). Only record for the current generation to avoid
-                        # double-counting if a client is slow and rolls into next tick.
-                        if _status_tick_stats["gen"] == _last_gen:
-                            _status_tick_stats["done"] += 1
-                            _status_tick_stats["encode_sum"] += _prev_encode_ms
-                            _status_tick_stats["send_sum"] += _prev_send_ms
-                            if _prev_send_ms > _status_tick_stats["send_max"]:
-                                _status_tick_stats["send_max"] = _prev_send_ms
-                            # === STATUS-PAYLOAD DIAGNOSTICS === wire-size accounting.
-                            _status_tick_stats["bytes_sum"] += _bytes_sent
-                            if _bytes_sent > _status_tick_stats["bytes_max"]:
-                                _status_tick_stats["bytes_max"] = _bytes_sent
-                            if "tool_meta" in status_msg:
-                                _status_tick_stats["tool_meta_count"] += 1
+                        # next cycle).
+                        _ws_fanout.tick_sent(_last_gen, _prev_encode_ms, _prev_send_ms, _bytes_sent,
+                                             "tool_meta" in status_msg)
 
                         # Log timing to file if enabled
                         if _timing_log_enabled and "timing" in status_msg:
@@ -24062,7 +24048,7 @@ async def ws_endpoint(ws: WebSocket):
                         continue
                     on = msg["on"]
                     if client_id in _clients:
-                        _clients[client_id].halshow_live = on
+                        client.halshow_live = on
                     if not on:
                         _halshow_topology_sent.pop(client_id, None)
                     else:
@@ -24231,7 +24217,7 @@ async def ws_endpoint(ws: WebSocket):
         _connection_ends(client, "disconnect")
         _finally_t0 = time.monotonic()
         _set_phase(f"ws_endpoint.finally.entry client#{client_id}")
-        _dropped = _clients.pop(client_id, None)
+        _dropped = _ws_fanout.leave(client_id)
         # the connection's jog leases end with it (P1b): nothing starts under
         # them any more; the jog stop is owed since _connection_ends (_revoke)
         _end_client_leases(client.conn_key, why="disconnect", drop=True)

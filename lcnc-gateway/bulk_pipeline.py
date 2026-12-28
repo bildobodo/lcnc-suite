@@ -43,7 +43,7 @@ from side_read import NotYet
 from tool_import import decode_tool_blob
 from gateway_util import (AXIS_LETTERS, PIN_UNSUPPORTED_EXIT, evaluate_limits_drift,
                           evaluate_start_drift, evaluate_tlo_drift, evaluate_wcs_offset_drift,
-                          program_source, rotary_seed_values, start_tlo_seed, coordinate_state_contradiction,
+                          program_source, rotary_hold_update, rotary_seed_values, start_tlo_seed, coordinate_state_contradiction,
                           live_joint_limits)
 import select
 
@@ -809,6 +809,31 @@ class BulkPipeline:
         self.table_stale = None
         self.rotary_check_prev = None
         self.wcsoff_check_prev = None
+
+    # ---- what the poller's drift look keeps from one look to the next ----
+    def hold_pose(self, rotary_abc: Optional[list], now: float) -> None:
+        self.rotary_hold = rotary_hold_update(self.rotary_hold, rotary_abc, now)
+
+    def wait_is_news(self) -> bool:
+        """A (re)parse has to wait: True the first time, once per wait."""
+        news, self.reparse_wait_noted = not self.reparse_wait_noted, True
+        return news
+
+    def wait_is_over(self) -> None:
+        self.reparse_wait_noted = False
+
+    def inputs_looked_at(self) -> None:
+        self.tlo_check_ts = time.monotonic()
+
+    def pose_seen(self, rotary_abc: Optional[list]) -> None:
+        self.rotary_check_prev = rotary_abc
+
+    def offsets_seen(self, flat: Optional[list]) -> None:
+        self.wcsoff_check_prev = flat
+
+    def schema_reparse_tried(self) -> None:
+        """Once per file and its time: a persistent mismatch does not loop."""
+        self.schema_reparse_attempted = (self.last_file, self.last_mtime)
 
     def forget_the_publication(self) -> None:
         """An unload was answered: the payload goes and the version rises, so
