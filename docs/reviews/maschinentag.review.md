@@ -44782,3 +44782,57 @@ Basis `aa05002dceddaf8c53ba2cba5b47cdea28f1d516`, Kopf `fb3b0406001d3848b363ceca
 `record()` hat den nächsten Aufnahmerückruf bereits eingetragen, wenn `frames()` seinen Rückruf anmeldet. Die Aufnahme erfasst dadurch noch ein Bild. Anschließend storniert `frames()` den neu geplanten Folgerückruf. Alle drei Aufrufstellen behalten die bisherigen Prüfungen bei, auch die Kontrolle verspäteter Antworten.
 
 **[Gegenprobe](maschinentag.r856.codex-probes.md).** Mit den Originalfunktionen und einer simulierten Bildfolge unter Node fiel die alte Fassung bei „C's own path drawn once shown“ aus. Die neue bestand. Ein dauerhaft fehlender C-Pfad, A2-Text oder A2-Version unter C und ein Pfad ohne angezeigte Vorschau wurden in beiden Fassungen erkannt. Kein eigener Browser- oder VM-Lauf.
+
+## Anfrage an Codex · R857 · Plan für die Refaktorierung · 28. Dezember 2026
+
+Stand `fb3b0406001d3848b363ceca77c27ef972e82a4b`. Nur ein Plan, kein Code. Bitte prüfe Reihenfolge, Regeln und die vier Fragen am Ende. Das Drehachsen-Paket hat am selben Stand das Merge-Gate bestanden, es wartet nur noch auf seine CI.
+
+Auftrag des Nutzers (24.12.): „ja trennung und klare hierarchien machen sinn". Eigener Schritt nach „feature complete", vor der Leistungsarbeit. Grundlage: die Karte der Rust-Instanz (Bericht 6 in `.review-handshake/rust/`), am Stand `69f538ba` neu erzeugt (die drei grossen Dateien sind seither unverändert), dazu eine eigene Auszählung nach den Überschriften in `gateway.py`.
+
+### Ausgangslage, gemessen an `fb3b0406`
+- `gateway.py`: 24'834 Zeilen, 811 Funktionen und Klassen auf Modulebene, rund 50 Abschnitte. Die Fachregeln liegen grossteils schon in eigenen reinen Modulen (`command_policy`, `status_runtime`, `rfl_spindle`, `cal_runs` …). Was in `gateway.py` steht, ist die Verdrahtung: Zustand, Lesen, Schreiben.
+- Alles hängt an einem Kern: der Abschnitt „Link" (777 Zeilen) wird 610-mal von anderen Abschnitten benutzt.
+- An 56 Stellen (Wert und Abschnitt) wird ein Wert ausserhalb des Abschnitts neu gebunden, der ihn anlegt.
+- Die Tests nennen 742 verschiedene Namen aus `gateway` an rund 6'700 Stellen, meist als Ersatz (`patch.object(gateway, "_x", …)`). **Das ist das grösste Risiko:** Ein Ersatz am alten Ort wirkt nach dem Verschieben nicht mehr, und der Test bleibt trotzdem grün.
+- `ThreeViewer.vue` 7'436 und `App.vue` 3'925 Zeilen: Besitzer wie in Bericht 6.
+- **Zweites Risiko derselben Art:** Rund 30 Testdateien und Werkzeuge lesen `gateway.py` als Text oder Syntaxbaum (Schreibstellen, Stopps ohne Dateizugriff, Teile des Statuszyklus, Regeln unter `_link_lock`, Funktionsinventar, Testauswahl). Code, der auszieht, verlässt ihr Blickfeld, und sie bleiben grün.
+
+### Ziel
+Schichten, Import nur nach unten:
+1. **Kern** `lcnc_link.py`: Verbindung, Schreibfenster, `_cmd_blocking`, Befehls- und Var-Datei-Sperre
+2. **Stand**: Status, HAL-Leser, Leseurteil am Controller (`_controller_read`, Klassen)
+3. **Fachteile**, die einander nicht importieren: Jog und Softlimit · Programm und Start · Lauf ab Zeile · Werkzeug (Tabelle, Dateien, Setter) · Antasten und Kalibrierung · Nullpunkte und G30 · Makros und Dateien · Einstellungen · Vorschau
+4. **Rand** `gateway.py`: App, Lebensdauer, Routen, WebSocket, Verteiler. Er setzt zusammen und rechnet nichts.
+
+Fertig, wenn (a) jeder veränderliche Wert genau einen Besitzer hat und nur dort neu gebunden wird, (b) ein Test die Importrichtung hält, (c) die Tests jeden Ersatz beim Besitzer machen. Keine Zeilenzahl als Ziel.
+
+### Regeln für jeden Schritt
+1. **Verschieben ohne Änderung.** Ein Werkzeug `move_proof.py` vergleicht vor und nach dem Schritt die Syntaxbäume aller Funktionen und Werte: gleich bis auf den Besitzer vor dem Namen. Jede andere Abweichung steht einzeln in der Anfrage. Verhaltensänderungen bekommen einen eigenen Schritt.
+2. **Keine Fassade im Gateway.** Abweichung von Bericht 6: Bleibt der alte Name als Weiterleitung stehen, läuft ein `patch.object(gateway, …)` ins Leere und der Test ist aus falschem Grund grün. Ohne Weiterleitung wirft er. Die Tests zieht ein Umschreiber nach der Besitzerliste nach. Ein Wächter findet direkte Zuweisungen `gateway._x = …` auf Namen, die es dort nicht gibt.
+3. **Gegenproben behalten ihre Kraft.** Für jeden verschobenen Teil laufen die vorhandenen Gegenproben am neuen Ort noch einmal und müssen anschlagen wie vorher.
+4. **Kein Wächter verliert Code aus den Augen.** Jeder Wächter, der `gateway.py` liest, liest ab R0 die ganze Modulmenge aus EINER Liste, und die Zahl seiner Fundstellen ist festgeschrieben: Nach einem Umzug muss sie gleich sein.
+5. Getter statt Momentaufnahme bei Werten, die neu gebunden werden. Neue Module wirken beim Import nicht nach aussen.
+6. Ein Schritt = ein Paket = ein Merge-Gate, Suite danach benutzbar. Währenddessen keine neuen Funktionen.
+
+### Reihenfolge
+| Schritt | Inhalt | Warum hier |
+|---|---|---|
+| **R0** | `move_proof.py`, Umschreiber, Wächter für Importrichtung und Besitzer (mit der heutigen Ausnahmeliste, die nur kürzer werden darf), die lesenden Wächter auf die gemeinsame Modulliste umgestellt, WCS-Importkreis im Frontend | ohne Beweis kein Verschieben |
+| **R1** | Blätter: HAL-Ansicht, CAM-Import, Kamera, Endpunkte der Einstellungen, Messzähler, Diagnose (rund 1'000 Zeilen) | geben fast nichts an andere; prüfen das Verfahren selbst |
+| **R2** | Kern: Link, Schreibfenster, `_cmd_blocking`, Sperren, unverändert verschoben. `_clear_session_caches` fragt danach jeden Besitzer (eigener kleiner Schritt R2b, weil Verhalten) | erst danach können Fachteile ohne Rückimport heraus |
+| **R3** | Stand: Status-Poller, HAL-Leser, Leseurteil | |
+| **R4–R10** | je ein Fachteil: Werkzeug · Nullpunkte und G30 · Antasten und Kalibrierung · Makros und Dateien · Lauf ab Zeile · Programm und Start · Jog und Softlimit | vom lockersten zum engsten; Jog zuletzt |
+| **R11** | Verteiler: `_cmds_*` (heute sieben Funktionen, 2'300 Zeilen) zu ihren Fachteilen; `ws_endpoint` (1'312 Zeilen) in Leser, Arbeiter, Statusschleife | braucht alle Besitzer |
+| **V1–V6** | Frontend nach der Tabelle in Bericht 6: `PageLayout`/`PageBulkReads`, `SceneRuntime`, `PartFrameWorker`/`ReachController`, `CollisionSession`, `ScrubSession` | unabhängig vom Gateway, läuft im Wechsel |
+
+### Was nicht angefasst wird
+HAL-Kette und die beiden Hilfsprozesse. Der Weg der Stopps (Stoppbahn, Ankunft, Vorrang) und die Prüfung am Schreibort ändern ihren Ablauf nicht. Sie ziehen höchstens als Ganzes um, mit Beweis aus Regel 1.
+
+### Abnahme
+Je Schritt: ganzer Backend-Schritt, Runden-Gate, Codex und Fable, Merge-Gate, CI. Nach R2, R3, R10 und R11 dazu die Läufe am echten LinuxCNC und der Lasttest. Nach R3 und R11 je ein kurzer Test an der Fräse.
+
+### Fragen
+- **Q-1:** Kern (R2) als Ganzes verschieben, obwohl der geschützte Schreibweg darin liegt? Meine Empfehlung ist ja: Sonst brauchen alle Fachteile Übergaben für jede Operation, und das ist mehr neuer Code als der Umzug.
+- **Q-2:** Einverstanden mit „keine Fassade"?
+- **Q-3:** Soll die Stoppbahn in `gateway.py` bleiben oder am Ende ein eigenes Modul über dem Kern werden?
+- **Q-4:** Fehlt eine Probe, die einen einzelnen Teil ausfallen lässt, bevor er umzieht?
