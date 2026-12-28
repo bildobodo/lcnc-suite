@@ -74,18 +74,13 @@ class _Part:
         `locals_` are the names the functions around it bind."""
         own: List[ast.AST] = []
         inner: List[ast.AST] = []
-        todo = list(ast.iter_child_nodes(scope))
+        todo = _inside(scope)
         while todo:
             n = todo.pop()
             own.append(n)
-            if isinstance(n, (*_Fn, ast.Lambda)):
+            if isinstance(n, (*_Fn, ast.Lambda, *_Comp)):
                 inner.append(n)
-                # its defaults, decorators and annotations run out here
-                g = n.args
-                outside = [*g.defaults, *[d for d in g.kw_defaults if d], *getattr(n, "decorator_list", []),
-                           *[x.annotation for x in (*g.posonlyargs, *g.args, *g.kwonlyargs, g.vararg, g.kwarg) if x and x.annotation],
-                           *([n.returns] if not isinstance(n, ast.Lambda) and n.returns else [])]
-                todo.extend(outside)
+                todo.extend(_out_here(n))
                 continue
             todo.extend(ast.iter_child_nodes(n))
         modules: Dict[str, str] = {}
@@ -118,7 +113,11 @@ class _Part:
                 others.add(n.name)
             elif isinstance(n, ast.ExceptHandler) and n.name:
                 others.add(n.name)
+            elif isinstance(n, _Comp):
+                others |= _through_a_comprehension(n)
             others |= set(_in_a_pattern(n))
+        if isinstance(scope, _Comp):
+            others -= _through_a_comprehension(scope)
         for name in sorted(set(modules) & others):
             self._fault(scope, f"`{name}` is a part and something else in one scope")
         here = {**{k: v for k, v in outer.items() if k not in others}, **modules}
@@ -139,6 +138,9 @@ class _Part:
                     n.value.split(".")[0]) not in (None, ROOT_PART):
                 self._fault(n, "a part named in a string")
         for n in inner:
+            if isinstance(n, _Comp):
+                self._look(n, here, locals_)
+                continue
             within: Any = n.body  # type: ignore[attr-defined]  # a lambda's is one expression
             body = ast.Module(body=within if isinstance(within, list) else [ast.Expr(within)], type_ignores=[])
             holder = _Scope(n, body)
@@ -172,6 +174,30 @@ def _in_a_pattern(n: ast.AST) -> List[str]:
 _Comp = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 
 
+def _out_here(n: ast.AST) -> List[ast.AST]:
+    """What of a function, a class or a comprehension runs in the scope around
+    it: defaults, decorators, annotations, bases — and the first `in …`."""
+    if isinstance(n, _Comp):
+        return [n.generators[0].iter]
+    out: List[ast.AST] = list(getattr(n, "decorator_list", []))
+    if isinstance(n, ast.ClassDef):
+        return [*out, *n.bases, *[k.value for k in n.keywords]]
+    assert isinstance(n, (*_Fn, ast.Lambda))
+    g = n.args
+    return [*out, *g.defaults, *[d for d in g.kw_defaults if d],
+            *[x.annotation for x in (*g.posonlyargs, *g.args, *g.kwonlyargs, g.vararg, g.kwarg) if x and x.annotation],
+            *([n.returns] if not isinstance(n, ast.Lambda) and n.returns else [])]
+
+
+def _inside(scope: ast.AST) -> List[ast.AST]:
+    """… and what runs in it."""
+    if not isinstance(scope, _Comp):
+        return list(ast.iter_child_nodes(scope))
+    first, *more = scope.generators
+    said = [scope.key, scope.value] if isinstance(scope, ast.DictComp) else [scope.elt]
+    return [*said, first.target, *first.ifs, *more]
+
+
 def _through_a_comprehension(comp: ast.AST) -> Set[str]:
     """What a `:=` in a comprehension binds: a name of the scope around it."""
     out: Set[str] = set()
@@ -180,8 +206,7 @@ def _through_a_comprehension(comp: ast.AST) -> Set[str]:
         n = todo.pop()
         if isinstance(n, ast.NamedExpr):
             out.add(n.target.id)
-        if not isinstance(n, ast.Lambda):
-            todo.extend(ast.iter_child_nodes(n))
+        todo.extend(_out_here(n) if isinstance(n, ast.Lambda) else ast.iter_child_nodes(n))
     return out
 
 
@@ -196,18 +221,16 @@ def imported(stmt: ast.stmt) -> Dict[str, str]:
 
 def bound(stmt: ast.stmt) -> List[str]:
     """The names a module's statement binds (imports are no definitions)."""
-    if isinstance(stmt, (*_Fn, ast.ClassDef)):
-        return [stmt.name]
     out: List[str] = []
     todo: List[ast.AST] = [stmt]
     while todo:
         n = todo.pop()
         if isinstance(n, (*_Fn, ast.ClassDef)):
             out.append(n.name)
-            continue
         if isinstance(n, _Comp):
             out += sorted(_through_a_comprehension(n))
-        if isinstance(n, (ast.Lambda, *_Comp)):
+        if isinstance(n, (*_Fn, ast.ClassDef, ast.Lambda, *_Comp)):
+            todo.extend(_out_here(n))
             continue
         if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
             out.append(n.id)
@@ -230,25 +253,16 @@ def _binds(scope: ast.AST) -> Tuple[Set[str], Set[str], List[ast.AST], List[ast.
     elif isinstance(scope, ast.Lambda):
         todo = [scope.body]
     else:
-        todo = list(ast.iter_child_nodes(scope))
+        todo = _inside(scope)
     while todo:
         n = todo.pop()
-        if isinstance(n, (*_Fn, ast.ClassDef, ast.Lambda)):
+        if isinstance(n, (*_Fn, ast.ClassDef, ast.Lambda, *_Comp)):
             inner.append(n)
-            if not isinstance(n, ast.Lambda):
+            if isinstance(n, (*_Fn, ast.ClassDef)):
                 own.add(n.name)
-            out: List[ast.AST] = list(getattr(n, "decorator_list", []))
-            if isinstance(n, ast.ClassDef):
-                out += [*n.bases, *[k.value for k in n.keywords]]
-            else:
-                g = n.args
-                out += [*g.defaults, *[d for d in g.kw_defaults if d],
-                        *[x.annotation for x in (*g.posonlyargs, *g.args, *g.kwonlyargs, g.vararg, g.kwarg)
-                          if x and x.annotation], *([n.returns] if not isinstance(n, ast.Lambda) and n.returns else [])]
-            todo += out
-        elif isinstance(n, _Comp):
-            inner.append(n)
-            own |= _through_a_comprehension(n)
+            if isinstance(n, _Comp):
+                own |= _through_a_comprehension(n)
+            todo += _out_here(n)
         elif isinstance(n, ast.Global):
             declared |= set(n.names)
         elif isinstance(n, ast.Name):

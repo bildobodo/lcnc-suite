@@ -6,6 +6,7 @@ part moved out of it: as moved it is as before, and what comes in beside the
 move is found."""
 import ast
 import fnmatch
+import symtable
 import sys
 import textwrap
 import types
@@ -588,6 +589,69 @@ class TestASmallMove(unittest.TestCase):
                     self.assertIn("gw_core.step", gm.move(there, ["f"], "gw_core.py")["gw_core.py"])
                 except gm.Refused as e:
                     self.assertIn("another one's where it moves to: step", str(e))
+
+    def test_the_first_iterable_runs_in_the_scope_around(self):
+        """Codex R874 MT-I391: `[y for y in range(y)]` reads the outer `y`."""
+        for use in ("[y for y in range(y)]", "{y for y in range(y)}", "{y: 1 for y in range(y)}",
+                    "list(y for y in range(y))", "[z for z in [y for y in range(y)]]",
+                    "[[y for y in range(y)] for _ in (1,)]"):
+            with self.subTest(use=use):
+                before = files(gateway=f"y = 2\ndef read(): return {use}\n", gw_core="")
+                after = gm.move(before, ["y"], "gw_core.py")
+                self.assertIn("in range(gw_core.y)", after["gateway.py"])
+                self.assertEqual(gm.proof(before, after, {}), [])
+                self.assertEqual(gs.Joined(after).faults(), [])
+                back = gm.move(after, ["read"], "gw_core.py")
+                self.assertIn(f"return {use}", back["gw_core.py"])
+        # the second one runs inside: there `y` is the target
+        inside = files(gateway="y = 2\ndef read(): return [y for y in (1,) for z in range(y)]\n", gw_core="")
+        self.assertIn("for z in range(y)]", gm.move(inside, ["y"], "gw_core.py")["gateway.py"])
+        # a forgotten one is seen
+        forgot = files(gateway="import gw_core\ndef read(): return [y for y in range(y)]\n", gw_core="y = 2\n")
+        self.assertNotEqual(gm.proof(files(gateway="y = 2\ndef read(): return [y for y in range(y)]\n", gw_core=""), forgot, {}), [])
+
+    def test_a_default_value_runs_where_the_function_is_made(self):
+        """Codex R874 MT-I392: `lambda v=(y := x): v` in a comprehension binds
+        `y` in the scope around the comprehension."""
+        for text, names in (("r = [(lambda v=(y := x): v)() for x in (1, 2)]", ["r", "y"]),
+                            ("r = [(lambda *, v=(y := x): v)() for x in (1, 2)]", ["r", "y"]),
+                            ("r = [(lambda *, u, v=(y := x): v)(u=1) for x in (1, 2)]", ["r", "y"]),
+                            ("r = [(lambda: (y := 3))() for x in (1, 2)]", ["r"]),
+                            ("r = lambda v=(y := 1): v", ["r", "y"]),
+                            ("def r(v=(y := 1)): pass", ["r", "y"]),
+                            ("def r(v: (y := 1)) -> (z := 2): pass", ["r", "y", "z"]),
+                            ("@(y := print)\ndef r(): pass", ["r", "y"]),
+                            ("class r((y := object)): a = 1", ["r", "y"])):
+            with self.subTest(text=text):
+                self.assertEqual(sorted(gs.bound(ast.parse(text).body[0])), names)
+        before = files(gateway="r = [(lambda v=(y := x): v)() for x in (1, 2)]\ndef read(): return y\n", gw_core="")
+        with self.assertRaisesRegex(gm.Refused, "in one statement with another name"):
+            gm.move(before, ["r"], "gw_core.py")
+        after = gm.move(before, ["r", "y"], "gw_core.py")
+        self.assertIn("return gw_core.y", after["gateway.py"])
+        self.assertEqual(gm.proof(before, after, {}), [])
+
+    def test_the_names_are_read_as_python_reads_them(self):
+        """The oracle is Python's own table of names, at every kind of scope."""
+        def by_python(text: str) -> set:
+            def look(table: symtable.SymbolTable) -> set:
+                out = {s.get_name() for s in table.get_symbols() if s.is_global() and (s.is_referenced() or s.is_assigned())}
+                return out.union(*[look(c) for c in table.get_children()])
+            return look(symtable.symtable(text, "x", "exec").get_children()[0])
+        for body in ("return [y for y in range(y)]", "return [a for a in b if c]", "return [y for a in b for y in y]",
+                     "return [(y := a) for a in b], y", "return [[(y := a) for a in b] for c in d], y",
+                     "return [(lambda v=(y := a): v)() for a in b], y", "return [(lambda: (y := a))() for a in b], y",
+                     "return lambda y=y: y", "return lambda *, y=y: [y for a in y]", "return (lambda: y)()",
+                     "g = lambda a=[y for y in y]: a\n    return g", "return {y: a for y, a in y.items()}",
+                     "return list(y for y in y if a)", "return [a for a in (lambda y: y)(y)]",
+                     "return [lambda: y for y in a], [lambda: a for y in a]",
+                     "def g(y=y, *, a: b = c) -> d: return y, e\n    return g",
+                     "class C(y, metaclass=a):\n        b = c\n        def g(self): return b\n    return C",
+                     "global y\n    y = 1\n    return [y for y in range(y)]"):
+            text = f"def f():\n    {body}\n"
+            with self.subTest(body=body):
+                tree = ast.parse(text)
+                self.assertEqual({n.id for n in gs.of_the_module(tree)}, by_python(text))
 
     @unittest.skipIf(sys.version_info < (3, 12), "the syntax is Python 3.12's")
     def test_type_parameters_are_refused(self):
