@@ -82,6 +82,7 @@ class TheDeclaredUnit(unittest.TestCase):
 
     def test_what_is_wrong_with_the_model_reaches_the_banner(self):
         """Both words, joined; and gone again once nothing is wrong."""
+        self.addCleanup(setattr, gw_machine, "_viewer_config_warning", gw_machine._viewer_config_warning)
         for pivot, rotary, said in (("no pivot", "no rotary", "no pivot; no rotary"), ("no pivot", None, "no pivot"),
                                     (None, "no rotary", "no rotary"), (None, None, "")):
             gw_facts._session.viewer_init.clear()

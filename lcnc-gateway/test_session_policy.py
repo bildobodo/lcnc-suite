@@ -35,6 +35,8 @@ def looked():
 class _Policy(unittest.TestCase):
     def setUp(self):
         restore_after(self)   # the connection the tests make through try_connect_lcnc
+        rt = gateway._status_runtime
+        self.addCleanup(setattr, rt, "_wcs_var_file_mtime", rt._wcs_var_file_mtime)
         self.saved = {k: getattr(link_fixture.home(k), k) for k in (
             "_bound_instance", "_instance_ended", "_shutdown_requested",
             "_lcnc_pid", "_get_lcnc_pid", "_nml_connectable",
@@ -142,8 +144,7 @@ class TestBindOnce(_Policy):
         self.assertEqual((rt._machine_pos_warned, rt._spindle_warned, rt._err_poll_warned), (False, False, False))
 
     def test_another_pid_has_the_work_zeros_read_anew(self):
-        rt, was = gateway._status_runtime, gateway._status_runtime._wcs_var_file_mtime
-        self.addCleanup(setattr, rt, "_wcs_var_file_mtime", was)
+        rt = gateway._status_runtime
         gw_instance._lcnc_pid, rt._wcs_var_file_mtime = 1, 12.0
         self.assertTrue(looked())
         self.assertIsNone(rt._wcs_var_file_mtime)
@@ -199,7 +200,7 @@ class TestBindOnce(_Policy):
         self.assertTrue(gw_instance.try_connect_lcnc())
         Answer = side_read.Answer
         looks = [Answer(False), Answer(False, None, "the read failed"), Answer(True, False, "the latest read failed"),
-                 Answer(True, True)]
+                 Answer(True, None), Answer(True, True)]
 
         class Look:
             asked = 0
