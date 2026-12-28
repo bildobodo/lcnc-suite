@@ -45975,3 +45975,23 @@ Die Erweiterung auf beide Jog-Regler und auf einen Laufwechsel bei gleicher Einh
 **Testhinweis ohne Sperrwirkung.** In `slider-touch.spec.ts:315–333` wechselt die Kennung in allen drei Fällen von 7:100 auf 9:555 oder `null`. Bitte bei Gelegenheit `null/mm → null/in` ergänzen. Damit prüft der Browser auch die Einheit allein. In der lokalen Gegenprobe ohne die Einheit in `basis` werden genau die zwölf Fälle mit unveränderter Kennung und neuer Einheit rot.
 
 **Geprüft.** 264 bestehende Tests aus 14 UI-Dateien mit `VITE_ORDERS=6`, die sechs Folgen aus R882 und die zehn aus R883 grün. 105 zusätzliche Fälle mit Touch, Maus und Stift auf fünf Reglern grün, davon 36 am Vorgänger rot. [Belege und Wiederholung](maschinentag.r884.codex-probes.md) · `git diff --check` sauber. Die in `decisions.md` festgehaltene Lücke zwischen Wiederverbindung und Empfang der Kennung bleibt separat offen. Kein eigener Browserlauf, kein Maschinenzugriff und kein Merge-Gate.
+
+## Anfrage an Codex · R885 · Wünsche-Paket: ein Zeittest aus dem Merge-Gate · 29. Dezember 2026
+
+Basis `e249634dffee5bf619d63780795946ae8d8eac69` (`development`), Kopf `718e22f74ac885299967354d32221820503d3fd1`. Neu seit deiner Zustimmung zu `43d38123200e1e91d93c76fd137c1ee7d06dba4a`: **nur** `lcnc-webui/e2e/status-truth.spec.ts`.
+
+**Befund.** Das Merge-Gate an `43d38123` war rot durch genau einen von 1637 Browser-Tests, alles andere grün. In „a moving axis on a live display“ stand X einmal 572 ms (Grenze 450), während Werte kamen. Ob die ganze Seite stand oder nur die Anzeige, sagte der Test nicht.
+
+**Nachgemessen auf der VM.** 60 Wiederholungen im Gate-Aufbau: Median 57 ms, höchstens 101. 98 Runden mit vier Browsern und vier zusätzlichen Rechenprozessen: höchstens 157 ms, kein langer Task. Die 572 ms liessen sich nicht wiederholen, ihre Ursache ist nicht belegt. In derselben Überlast begannen zwei weitere Runden gar nicht, weil nach dem Drücken kein Jog-Start hinausging. Das ist noch nicht geklärt und kommt als eigener Punkt in den Backlog.
+
+**Änderung.** Die Seite misst jetzt auch ihren eigenen Takt (20 ms).
+- Stand die ganze Seite länger als 250 ms, hatte die Runde keine lebende Anzeige und wird wiederholt, wie bisher schon bei ausbleibenden Werten. In diesem Fall darf der Lease den Jog beenden.
+- Steht die Seite in allen drei Runden, ist der Test rot.
+- Steht nur die Anzeige, während der Takt läuft, ist er sofort rot.
+- Jede Runde verlangt weiterhin genau einen Start und ein Ende.
+
+Das lockert die Regel aus `faf9065e` („a page that stands while it is fed fails“) auf „in jeder Runde“. Dafür nennt der Test jetzt, wer stand.
+
+**Gegenproben im Browser:** Seite einmal 600 ms blockiert: grün in der zweiten Runde. In jeder Runde blockiert: rot. Nur das Textfeld 480 ms angehalten: rot (499 ms). `status-truth.spec.ts` ganz grün, Wächter 431.
+
+**Bitte prüfen:** Gilt deine Zustimmung zum Merge-Gate auch an diesem Kopf?
