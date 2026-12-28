@@ -420,6 +420,36 @@ def test_lost_ends_are_counted_when_none_was_slow(gw):
     assert rows(got, "write.unseen") == [{"tag": "write.unseen", "writes": 4, "seen": 1, "unseen": 3}]
 
 
+def _said(got):
+    return [(r["tag"], r["writes"]) for r in got if r["tag"] in ("write.unseen", "write.slow", "stall.notes_lost")]
+
+
+def test_a_loss_is_said_before_the_write_it_hid(gw):
+    """A stand between a lost begin and its lost end: the record is missing
+    already, the write is not over — its line is the next stand's."""
+    r = Reader()
+    r.read(gw.flow(0))
+    gw.begin(49 * MS, lose=True)
+    assert _said(r.read(gw.stand(50 * MS))) == [("stall.notes_lost", 1)]
+    gw.end(51 * MS, lose=True)
+    assert _said(r.read(gw.stand(100 * MS))) == [("write.unseen", 1), ("stall.notes_lost", 1)]
+
+
+def test_a_loss_behind_an_unread_count_is_said_as_records_only(gw):
+    """The last stand before the jam met the writer inside a note: how many
+    writes went unseen since then is not known, now or later."""
+    r = Reader()
+    r.read(gw.flow(0))
+    gw.clear = [1, 0]
+    r.read(gw.stand(50 * MS))
+    gw.clear = [1, 1]
+    for t in (51, 53, 55):
+        gw.begin(t * MS, lose=True)
+        gw.end((t + 1) * MS, lose=True)
+    assert _said(r.read(gw.stand(100 * MS))) == [("stall.notes_lost", 6)]
+    assert _said(r.read(gw.stand(150 * MS))) == []
+
+
 def test_records_lost_beside_an_unread_count_leave_every_unknown(gw):   # Fable F1
     r = Reader()
     r.read(gw.flow(0))

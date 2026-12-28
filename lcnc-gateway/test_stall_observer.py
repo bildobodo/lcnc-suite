@@ -197,8 +197,9 @@ def test_the_observer_stopped_until_the_pipe_is_full(stage):   # 4, 7
     stage.tell("write mdi 0")
     assert time.monotonic() - t < 7       # the gateway never waited
     os.kill(p.pid, signal.SIGCONT)
-    stage.until(lambda: stage.rows("stall.notes_lost"))
-    stage.until(lambda: stage.rows("write.unseen", "write.slow"))    # may be of a later stand
+    # that writes are missing is said — in which line, and at which stand, hangs on where the last
+    # stand before the jam met the writer (test_stall_logic: a loss is said before the write it hid)
+    stage.until(lambda: any(r["writes"] for r in stage.rows("stall.notes_lost")))
     assert stage.rows("stall.observer_gap") and not stage.rows("stall.begin")
     stage.tell("write mdi 60")            # from here on it is complete again
     stage.until(lambda: [w for w in stage.rows("write.slow") if w["complete"]])
