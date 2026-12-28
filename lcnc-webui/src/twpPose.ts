@@ -194,7 +194,7 @@ export function fixtureOffDatum(
   return Math.abs(liveA - s) > TWP_PROV_A_EPS ? { stampA: s, liveA, stamped } : null;
 }
 
-import { g5xName } from "./viewer/programZero";
+import { g5xLabel as g5xName } from "./wcs";
 
 const DATUM_MOVED_HELP = "G54 was touched off after the plane was defined — Clear plane and Capture again, or re-run G68.2.";
 
