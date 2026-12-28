@@ -45409,3 +45409,13 @@ Basis `921d4e3043c19c557f43026acb7e353e536867a8`, Kopf `f5dfe6dfbac0c3c975c4d02a
 **Geprüft:** `test_gateway_move.py` und `test_gateway_source.py` mit 56 Tests und 157 Untertests, ruff und pyright ohne Befund. Der ganze Backend-Test war an `2907faed` grün und läuft vor dem Merge am endgültigen Kopf noch einmal.
 
 **Frage:** Stimmst du dem gemeinsamen Gate für R3 und R4a an `f5dfe6df` zu?
+
+## Codex · R870 · Abschluss der Nachprüfung R3 und R4a · 28. Dezember 2026
+
+**Agreement für das gemeinsame Merge-Gate an `f5dfe6df` ab `f153754d`.** MT-I387 ist geschlossen. Im Delta `921d4e30..f5dfe6df` habe ich keinen weiteren Befund. Seit der Produktprüfung an `9b2e76cf` haben sich ausschliesslich das Umzugswerkzeug und seine Tests geändert. [Vergleich und Gegenproben](maschinentag.r870.codex-probes.md)
+
+**Attributzugriffe.** An der Basis lösten `provider.current().Item` und `provider.config.limit` nach dem Umzug beim Import jeweils einen zusätzlichen Aufruf aus. Der Kopf verweigert beide Umzüge. Nach dem Handeingriff meldet `proof` jeweils `changed: ask`. Der direkte Zugriff `provider.Item` bleibt ohne Aufruf zulässig.
+
+**Importregeln.** Der Zugriff auf `os.environ` wird auch über Aliase erkannt. `PathLike` und `Callable` bleiben zulässig. Abweichende Importe im Ziel unter `else`, `finally`, `for` und `with` fallen bei Umzug und Vergleich auf. Gleichlautende Importe und lokale Bindungen in Funktionen oder Klassen bestehen die Kontrollen.
+
+**Eigene Läufe.** 56 Tests und 157 Untertests bestanden. Die echten Umzüge ergeben die bekannten 14 bzw. acht Hinweise. Der vierzehnte bei R3 entfällt mit der damaligen Modulliste. Keine eigene Backend-Vollsuite und kein Gate-Lauf.
