@@ -971,3 +971,6 @@ _NO_DECL_FACTS: Dict[str, Any] = {
 
 #: the gates of the stops (always, abort, pause, spindleStop)
 _STOP_COMMAND_GATES = frozenset(COMMAND_GATES[c] for c in STOP_COMMANDS)
+
+
+_reader_request = _hal_bridge.reader_request

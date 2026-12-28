@@ -27,6 +27,7 @@ import gw_settings  # noqa: E402
 import gw_files  # noqa: E402
 import gw_turn  # noqa: E402
 import gw_params  # noqa: E402
+import gw_cal  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import test_cal_gateway as cal  # noqa: E402
@@ -829,8 +830,8 @@ class TestTheStops(unittest.TestCase):
                 client.armed_link = gw_link.link()
 
                 async def go(cmd=stop, page=client):
-                    gw_link._cmd_lock = gw_params._var_file_lock = gw_lane._source_lock = gateway._cal_lock = None
-                    held = (gw_params._get_var_file_lock(), gw_lane._get_source_lock(), gateway._get_cal_lock())
+                    gw_link._cmd_lock = gw_params._var_file_lock = gw_lane._source_lock = gw_cal._cal_lock = None
+                    held = (gw_params._get_var_file_lock(), gw_lane._get_source_lock(), gw_cal._get_cal_lock())
                     for one in held:
                         await one.acquire()
                     lock = gw_link._get_cmd_lock()

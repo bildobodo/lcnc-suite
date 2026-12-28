@@ -27,6 +27,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_preview  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_util  # noqa: E402
 from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, MACHINE_BUSY  # noqa: E402
@@ -857,9 +858,9 @@ class TestNotDue(unittest.TestCase):
             for name, change, _why in self.UNREST:
                 with self.subTest(name):
                     self.rest(change)
-                    self.assertFalse(gateway._ts_read_back_due(st))
+                    self.assertFalse(gw_preview._ts_read_back_due(st))
             self.rest({})
-            self.assertTrue(gateway._ts_read_back_due(st))
+            self.assertTrue(gw_preview._ts_read_back_due(st))
 
 
 class TestTheSkipFlagsClear(unittest.TestCase):

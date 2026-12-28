@@ -9,7 +9,6 @@ import math
 import time
 import os
 import subprocess
-import uuid
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import itertools
@@ -74,7 +73,6 @@ from gateway_util import (
     home_admission,
     unhome_admission,
     ALLOWED_EXTENSIONS,
-    read_var_snapshot,
     FILE_UNREAD,
     LOAD_RECORD_NAME,
     canonical_path,
@@ -91,30 +89,21 @@ from gateway_util import (
     HeartbeatLife,
     trip_latch_input,
     evaluate_safety_chain,
-    PREVIEW_SCHEMA,
-    evaluate_tlo_drift, evaluate_start_drift,
-    TOOLSETTER_BASIS_KEYS, toolsetter_basis_view, toolsetter_ctx,
+    TOOLSETTER_BASIS_KEYS, toolsetter_ctx,
     controller_done,
     CONTROLLER_BUSY,
     CONTROLLER_ERROR,
-    controller_rest_refusal,
     controller_settling,
     serial_reached,
     toolsetter_inputs_equal,
-    evaluate_rotary_drift, drift_gate_open, inflight_stale_reason, preview_file_changed, preview_file_edge_action,
-    midrun_table_gate_open, midrun_table_action,
-    rotary_drift_settled,
-    evaluate_kins_drift,
     wcs_offset_flat_from_table,
-    evaluate_wcs_offset_drift, evaluate_limits_drift,
-    inflight_doomed_reason, pinned_parse_outlived, rotary_hold_settled, preview_hold_reasons,
     unwritten_estop_signal,
     kins_marker_policy,
     parse_telemetry_batch,
     TELEMETRY_BODY_MAX,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import HOMING_UNKNOWN, needs_rest, command_effect, NOT_ARMED, MOTION_UNKNOWN, motion_still_of, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, CALIBRATION_GATE, COMMAND_GATES, STATELESS_GATES, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons
+from command_policy import HOMING_UNKNOWN, needs_rest, command_effect, NOT_ARMED, MOTION_UNKNOWN, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, CALIBRATION_GATE, COMMAND_GATES, STATELESS_GATES, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons
 from tool_table import (
     parse_tool_table,
     tool_table_bytes,
@@ -122,21 +111,19 @@ from tool_table import (
     ToolTableUnwritable,
     _TOOL_META_FIELDS,
 )
-from settings_store import (VALID_SECTIONS as _VALID_SETTINGS_SECTIONS, DEVICE_SECTIONS as _DEVICE_SECTIONS, NO_INI as _NO_INI, Stale as _SettingsStale,
+from settings_store import (VALID_SECTIONS as _VALID_SETTINGS_SECTIONS, DEVICE_SECTIONS as _DEVICE_SECTIONS, Stale as _SettingsStale,
                             UnknownDevice as _UnknownDevice, DeviceExists as _DeviceExists,
                             valid_token as _valid_device_token)
 import features as _features
 import file_listing
 import start_ask as _sa
-from cal_runs import (CAL_ROUTINES, COUNTER_FILE, NOT_SETTLED, CalRun, CalState, CounterError, Cycle, DrainRequest,
-                      WHY_ABORT, WHY_ESTOP, WHY_OFF, reserve_run, size_of)
-from probe_book import OFFSET_KEY, PROBE_KEYS, machine_outcome, routine_effect, routine_reads_offset
+from cal_runs import (CAL_ROUTINES, COUNTER_FILE, NOT_SETTLED, CalRun, CounterError, WHY_ABORT, WHY_ESTOP, WHY_OFF, reserve_run, size_of)
+from probe_book import OFFSET_KEY, PROBE_KEYS, routine_effect, routine_reads_offset
 import arming as _arming
 from rfl_spindle import Image as SpindleImage, Record as SpindleRecord, image_of as spindle_image_of
 import jog_lease as _jog_lease_mod
 import soft_limit as _sl
 import surface_map as _surface_map
-import scan_run as _scan_runs
 import comp_ask as _comp_ask
 import comp_proof as _comp_proof
 from jog_lease import Shown, JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK, JOG_NOT_SHOWN
@@ -144,7 +131,7 @@ import status_runtime as _status_runtime_mod
 from status_runtime import PollFailed
 import bulk_pipeline as _bulk_mod
 from cycle_parts import PARTS as _PARTS
-from calc_lifetime import Action as _Action, inflight_outdated
+from calc_lifetime import Action as _Action
 from tool_proof import (spindle_read as _spindle_read)
 from tool_import import initial_z_offset
 from tool_files import list_entries as list_tool_files, resolve_entry as resolve_tool_file, EXTENSIONS as TOOL_LIBRARY_EXTENSIONS
@@ -628,6 +615,9 @@ import gw_files
 import gw_drift
 import gw_params
 import gw_g30
+import gw_preview
+import gw_scan
+import gw_cal
 
 _hal_last_hb = False
 # How long the HAL heartbeat outlives the last sign of life of any screen
@@ -808,13 +798,13 @@ async def _reader_configure_extra_pins() -> None:
         pins["twp_pose_b"] = "twp-helper-comp.twp-pose-b"
         pins["twp_pose_c"] = "twp-helper-comp.twp-pose-c"
     try:
-        await _reader_request("set_extra_pins", pins=pins)
+        await gw_state._reader_request("set_extra_pins", pins=pins)
     except Exception as e:
         _trace.emit("reader.configure_extra_pins_failed", level="warn",
                     exc=type(e).__name__, msg=str(e))
     # SL (plan v5 §1.3): the servo witness bracket over every joint's pins
     try:
-        await _reader_request("set_servo_read", joints=int(_njoints) if isinstance(_njoints, int) else 0)
+        await gw_state._reader_request("set_servo_read", joints=int(_njoints) if isinstance(_njoints, int) else 0)
     except Exception as e:
         _trace.emit("reader.configure_servo_read_failed", level="warn",
                     exc=type(e).__name__, msg=str(e))
@@ -974,30 +964,8 @@ async def _heartbeat_loop():
 
 
 
-# ---- M4 bulk pipeline instance ----
-# Versioned immutable cached payloads (preview/surface/grid) + the parse
-# subprocess lifecycle. Reassigned-scalar state lives as instance ATTRIBUTES
-# (not rebinds — rebinding wouldn't track reassignment), so call sites read
-# _bulk.<attr> directly. Deps late-bound: STAT rebinds on reconnect, and
-# get_machine_units/_build_wcs_rotation_patches are defined further down.
-def _live_kins_for_parse():
-    """(live switchkins type, live plane frame [p,t1,t2]) for the parse ctx
-    — the fifth freshness input. Reader-sourced, same pins the status
-    snapshot carries; None on untracked configs / absent snapshot (the
-    worker then seeds nothing, honestly)."""
-    kt = gw_state._reader_get("kins_type")
-    fr = (gw_state._reader_get("kins_pre_rot"), gw_state._reader_get("kins_primary_angle"),
-          gw_state._reader_get("kins_secondary_angle"))
-    read = [v for v in fr if v is not None]
-    frame = [float(v) for v in read] if len(read) == len(fr) else None   # all three, or none
-    return (int(round(kt)) if kt is not None else None, frame)
 
 
-def _live_kins_frame_of(st):
-    """Status-snapshot view of the live plane frame — all three pins or
-    nothing (a partial frame makes no claim)."""
-    f = (st.kins_pre_rot, st.kins_primary_angle, st.kins_secondary_angle)
-    return [float(v) for v in f] if all(v is not None for v in f) else None
 
 
 
@@ -1010,7 +978,7 @@ gw_state._the_bulk_is(_bulk_mod.BulkPipeline(
     get_stat=lambda: gw_link._stat_now(),
     get_machine_units=lambda: gw_machine.get_machine_units(),
     build_wcs_rotation_patches=lambda: gw_zeros._build_wcs_rotation_patches(),
-    get_live_kins=lambda: _live_kins_for_parse(),
+    get_live_kins=lambda: gw_preview._live_kins_for_parse(),
     # The fixture cache + g92 the var-file patches come from, flattened
     # like the worker's __WCSOFF__ line — the in-flight supersede compares
     # a touch-off against exactly what the running parse was seeded with.
@@ -1084,7 +1052,6 @@ def _compensation_reply(event: str, delivered: Optional[bool], **fields) -> dict
         return {"ok": False, "error": "Compensation not sent — try again"}
     return {"ok": False, "error": "Compensation unclear — check the display"}
 _reader_recv_loop = gw_state._hal_bridge.reader_recv_loop
-_reader_request = gw_state._hal_bridge.reader_request
 _reader_state_now = gw_state._hal_bridge.reader_state
 
 
@@ -1637,12 +1604,11 @@ def _surface_step() -> None:
             gw_state._bulk.surface_read(got.value)
 
 
-_surface_scans = 0      # finished scans: each one's file is another
 
 
 def _surface_key(ini: str) -> Tuple[str, Optional[int], int]:
     lk = gw_link.current_link()
-    return (ini, lk.seq if lk is not None else None, _surface_scans)
+    return (ini, lk.seq if lk is not None else None, gw_scan._surface_scans)
 
 
 def _read_surface(asked: Tuple[str, Optional[int], int]) -> Optional[Tuple[list, bytes]]:
@@ -1654,222 +1620,27 @@ def _read_surface(asked: Tuple[str, Optional[int], int]) -> Optional[Tuple[list,
 _surface_side: SideRead[Optional[Tuple[list, bytes]]] = SideRead("surface points", _read_surface)
 
 
-# The scan → the map (surface map stage 1, surface_map.py). The scan's file is
-# looked at when the interpreter comes to rest — after a scan that ended or was
-# aborted, whoever started it — and once per connection; what is no complete
-# scan leaves the map as it is. Whether its heights were read under the
-# compensation stands in the file, point by point: nothing seen here decides it.
-_SCAN_SESSION = uuid.uuid4().hex[:12]   # this gateway's life
-_homings = 0                            # how often it saw the machine become homed
-_was_homed: Optional[bool] = None
-_scan_link: Optional[int] = None        # the connection the next three belong to
-#: the file there when the connection, or the newest run, began (id): no end
-#: seen since is its end, so the homing it was made under is not known.
-#: ANY_SCAN: whichever is there (that look failed, or an end was missed)
-_scan_there: Optional[str] = None
-_scan_seen: Optional[str] = None        # the file last looked at (id)
-_scan_idle: Optional[bool] = None
-#: the session at the OLDEST rest the file was not looked at since; None: none.
-#: Taken there, not at the look: a homing between them is a later one
-_scan_owed: Optional[str] = None
-#: a new, whole scan that waits for the compensation to be off: its id and session
-_scan_waits: Optional[Tuple[Optional[str], str]] = None
-_scan_begins = False    # a run began: which file is there is still to be asked
-_scan_looks = False     # a look runs
 
 
-def _map_session() -> str:
-    """What a map was made under. Machine coordinates are those of ONE homing:
-    under another session the part, or the machine's zero, may lie elsewhere.
-    Another connection is another session: nobody watched between them."""
-    lk = gw_link.current_link()
-    return f"{_SCAN_SESSION}.{lk.seq if lk is not None else '-'}.{_homings}"
 
 
-def _homing_sent() -> None:
-    """Home went out from here. Counted at the command too: a machine that
-    homes in place is unhomed for less than a status cycle."""
-    global _homings, _scan_there
-    _homings += 1
-    if _scan_idle is False:     # nothing homes under a run: its end was missed, and the next one is another's
-        _scan_there = _surface_map.ANY_SCAN
 
 
-# The scan that runs now, or ran last on this connection (scan_run.py): what
-# its file shows of it while it grows. A display alone: nothing is decided by it.
-_scan_run: Optional[_scan_runs.ScanRun] = None
-_scan_run_count = 0
-#: what the newest file looked at came to (its reason is told only once)
-_scan_took: Optional[_surface_map.Taken] = None
-#: the looks that opened the scan's file so far, and how many of them did before
-#: the newest scan's CALL: what one of those finds is of an earlier scan
-_scan_look_count = 0
-_scan_looks_before = 0
-
-_scan_side: SideRead[Optional[_scan_runs.Seen]] = SideRead("scan points", lambda k: _scan_runs.read_file(k[0]), refresh_s=0.4)
 
 
-def _scan_run_watch(conn: gw_link.Link, values: Mapping[str, Any]) -> Dict[str, Callable[..., None]]:
-    """The hooks of a scan's CALL, in its write's thread. The file there
-    before is known when it was looked at since the last run's end; no file is
-    read here (the command lock is held)."""
-    grid = _scan_runs.grid_of(values)
-    if grid is None:
-        return {}
-    made: List[_scan_runs.ScanRun] = []
-
-    def began() -> None:
-        global _scan_run_count, _scan_took, _scan_looks_before
-        _scan_run_count += 1
-        _scan_took, _scan_looks_before = None, _scan_look_count
-        looked = _scan_link == conn.seq and not _scan_looks and _scan_owed is None
-        before = _scan_runs.UNKNOWN if not looked else _scan_waits[0] if _scan_waits is not None else _scan_seen
-        made.append(_scan_runs.ScanRun(f"{_SCAN_SESSION}.{_scan_run_count}", conn.seq, grid, before))
-
-    def written(*_a: Any) -> None:
-        global _scan_run
-        run = made[0]
-        run.serial, run.sent_t = gw_link._cmd_serial(conn.cmd), time.monotonic()
-        _scan_run = run
-    return {"began": began, "written": written, "raised": written}
 
 
-def _scan_run_step(polled_at: float, polled_link: Optional[gw_link.Link]) -> None:
-    """Once per status cycle, before _scan_step."""
-    global _scan_run, _scan_owed
-    run, lk, ini = _scan_run, gw_link.current_link(), getattr(gw_link._stat_now(), "ini_filename", None)
-    if run is None:
-        return
-    if lk is None or lk.seq != run.link:
-        _scan_run = None        # nobody saw how it went on
-        return
-    if (run.state == "running" and polled_link is lk and polled_at > run.sent_t
-            and serial_reached(gw_link.safe_get("echo_serial_number", None), run.serial)
-            and gw_link.safe_get("interp_state", None) == linuxcnc.INTERP_IDLE
-            and gw_link.safe_get("state", None) in (linuxcnc.RCS_DONE, linuxcnc.RCS_ERROR)):
-        # what became of it is said by a look of AFTER its rest: one still
-        # running, or done, may have found the scan before it, or half of this one
-        run.rests(_scan_look_count)
-        if _scan_owed is None:
-            _scan_owed = _map_session()
-    if run.open and ini:
-        # the scan it came to is in the key: what was read before that is known
-        # is a point short of it, not another scan's file (Codex R830 MT-I333)
-        got = gw_state._look(_scan_side, (os.path.dirname(ini), run.n, run.result.scan_id if run.result else None))
-        if got.ready:
-            run.look(got.value, time.monotonic())
 
 
-def _scan_run_took(got: _surface_map.Taken, look: int) -> None:
-    """What the look number `look` came to."""
-    global _scan_took
-    if look <= _scan_looks_before:
-        return
-    if _scan_took is None or got.scan_id != _scan_took.scan_id or got.made or got.why:
-        _scan_took = got
-    run = _scan_run
-    if run is not None and _scan_link == run.link:
-        run.taken(_scan_took, look)
 
 
-def _scan_step(idle: bool, homed: Optional[bool]) -> None:
-    """Once per status cycle."""
-    global _was_homed, _scan_idle, _scan_owed, _scan_begins, _scan_looks
-    if homed is True and _was_homed is not True:    # not read is not seen: it may have been homed there
-        _homing_sent()
-    _was_homed = homed
-    if idle and _scan_idle is False and _scan_owed is None:
-        _scan_owed = _map_session()
-    if not idle and _scan_idle is not False:
-        _scan_begins = True
-    _scan_idle = idle
-    lk, ini = gw_link.current_link(), getattr(gw_link._stat_now(), "ini_filename", None)
-    if lk is None or not ini or _scan_looks:
-        return
-    if not (_scan_link != lk.seq or _scan_begins or (idle and (_scan_owed is not None or (
-            _scan_waits is not None and _comp_is_off())))):
-        return
-    _scan_looks = True
-    gw_state.register_bg_task(asyncio.create_task(_look_at_scan(lk, os.path.dirname(ini), idle)))
 
 
-async def _look_at_scan(lk: gw_link.Link, folder: str, idle: bool) -> None:
-    global _scan_link, _scan_there, _scan_seen, _scan_owed, _scan_waits, _scan_begins, _scan_looks, _scan_look_count
-    silent, look = True, 0
-    try:
-        if _scan_link != lk.seq:
-            _scan_link, _scan_seen, _scan_waits, _scan_owed, _scan_begins = lk.seq, None, None, None, True
-        # (an end not looked at yet: the file is judged by the run before this one)
-        begins, _scan_begins = _scan_begins and _scan_owed is None, False
-        if begins:
-            _scan_there = _surface_map.ANY_SCAN
-            there = await asyncio.to_thread(_surface_map.scan_id_in, folder)
-            # a scan that waits keeps the session of its own end
-            _scan_there = None if _scan_waits is not None and there == _scan_waits[0] else there
-            if not idle:
-                return      # … and looked into at the next rest
-        # the oldest of the rests it may be from: which one made it is not known
-        owed, waited = _scan_owed, _scan_waits
-        _scan_owed = None
-        look = _scan_look_count = _scan_look_count + 1      # with the owed one taken: an end owed from here on gets a look of its own
-        session = waited[1] if waited is not None else owed if owed is not None else ""
-        silent = waited is None and owed is None
-        unit = gw_link.safe_get("linear_units", None)
-        if not unit:
-            raise RuntimeError("machine unit not read")
-        got = await asyncio.to_thread(_surface_map.take_scan, folder, float(unit), session, _scan_seen, time.time(),
-                                      there=_scan_there, hold=not _comp_is_off())
-        if got.waits:
-            _scan_waits = got.scan_id, "" if got.found else session
-            return
-        _scan_seen, _scan_waits = got.scan_id, None
-        _scan_run_took(got, look)
-        silent = silent or got.found      # nobody just scanned
-        if _scan_there == _surface_map.ANY_SCAN:
-            _scan_there = got.scan_id
-        if got.made:
-            _trace.emit("surface.map_made", points=got.made, scan=got.scan_id)
-            gw_state._err_notes.message(f"Surface scan complete — {got.made} points")
-            _surface_scan_ended()
-        elif got.why:
-            _trace.emit("surface.scan_refused", level="warn", why=got.why, scan=got.scan_id, found=got.found)
-            if not silent:
-                gw_state._err_notes.error(got.why)
-    except Exception as e:  # noqa: BLE001 - named; the map stands as it was
-        _scan_there = _surface_map.ANY_SCAN     # its rest is over: a later look no longer knows whose it was
-        _trace.emit_exc("surface.scan_look_failed", e)
-        _scan_run_took(_surface_map.Taken(_surface_map.ANY_SCAN, why="Surface scan not read — map unchanged"), look)
-        if not silent:
-            gw_state._err_notes.error("Surface scan not read — map unchanged")
-    finally:
-        _scan_looks = False
 
 
-def _surface_scan_ended() -> None:
-    """There is a new map: it is read for the clients, and — whatever becomes
-    of that — the compensation hears of it."""
-    global _surface_scans
-    _surface_scans += 1
-    gw_state._bulk.surface_is_another()
-    # the scan's own connection, taken before anything waits (stage 3a)
-    gw_state.register_bg_task(asyncio.create_task(_comp_reload(gw_link.current_link())))
 
 
-async def _comp_reload(scan_lk: Optional[gw_link.Link]) -> None:
-    """compensation.py told to load the file. It may not be loaded in all configs."""
-    try:
-        with gw_state._follow_up("comp_reload", scan_lk, gw_lane._CALL_COMP_RELOAD):
-            why_reload = gw_state._write_refusal(gw_lane._CALL_COMP_RELOAD)
-        if why_reload:
-            raise gw_state._WriteRefused(why_reload)
-        gw_state._note_write()   # the reload bump is a HAL write (Q-F16-1 v3.1 A)
-        await _reader_request("set_p", pin="compensation.reload-req", value=str(int(time.time())))
-    except Exception as e:
-        _trace.emit("comp.reload_req_failed", level="warn",
-                    exc=type(e).__name__, msg=str(e),
-                    hint="compensation.py not loaded?")
-    finally:
-        gw_state._note_write()   # …and from the write's end (Codex R653 MT-I119)
+
 
 
 def _read_comp_grid(asked: Tuple[str, Optional[int], Any]) -> Optional[Tuple[dict, bytes]]:
@@ -1911,7 +1682,7 @@ def _surface_map_status() -> Optional[Dict[str, Any]]:
     if got is None:
         return None
     return {"id": got["id"], "at": got["at"], "points": got["points"], "fixture": got["fixture"], "zero_z": got["zero"][2],
-            "z": got["z"], "corners": got["corners"], "earlier": got["session"] != _map_session()}
+            "z": got["z"], "corners": got["corners"], "earlier": got["session"] != gw_scan._map_session()}
 
 
 _surface_map_now: Dict[str, Any] = {"v": None}    # the cycle's, as every frame carries it
@@ -1947,12 +1718,6 @@ def _comp_none() -> float:
     return _comp_proof.none_in(gw_link.safe_get("linear_units", None))
 
 
-def _comp_is_off() -> bool:
-    """Z takes no map and no ON is on its way: another map may lie there now.
-    Not read is not off."""
-    snap = gw_state._reader_fresh_snapshot()
-    return (gw_state._comp_open is None and gw_state._comp_owed is None and snap is not None
-            and snap.get("z_eoffset_enable") is False and snap.get("comp_map_on") == 0)
 
 
 
@@ -1968,7 +1733,7 @@ def _surface_map_refusal(want: int, asked: bool) -> Optional[str]:
     saw is the one every client is shown, and none is on its way. `asked`: the
     dialog asked for the part of an earlier homing. No file is read under the
     command lock; compensation.py applies the file of this name or none."""
-    return _MAP_COMES if _scan_looks or _scan_owed is not None or _scan_waits is not None else _map_refusal(want, asked)
+    return _MAP_COMES if gw_scan._scan_looks or gw_scan._scan_owed is not None or gw_scan._scan_waits is not None else _map_refusal(want, asked)
 
 
 def _map_refusal(want: int, asked: bool) -> Optional[str]:
@@ -1985,383 +1750,12 @@ def _map_refusal(want: int, asked: bool) -> Optional[str]:
 
 
 
-_program_time_side: SideRead[Optional[float]] = SideRead("program time", gw_state._file_time, refresh_s=0.1)
-
-
-def _program_time(path: str) -> side_read.Answer[Optional[float]]:
-    """The program file's time, bound to the latest parse: that one looked at
-    the file itself, a time read before it is no edit after it."""
-    asked = (path, gw_state._bulk.last_scheduled_job)
-    return gw_state._look(_program_time_side, asked)
 
 
 
 
-def _preview_step(st: Any) -> Tuple[bool, float]:
-    """The preview's decision of the cycle: parse, cancel, re-parse or leave.
-    Answers whether the program file changed, and the time it decided at."""
-    # Gcode preview: parse once (in subprocess) on file change, share
-    # to all clients via version counter. Single-flight via
-    # _bulk.refresh_running so rapid-fire loads don't stack
-    # subprocesses. Parse output is WCS-invariant (worker un-rotates
-    # and un-offsets), so rotation edits and WCS switches never
-    # trigger a re-parse — frontend re-applies LIVE origin+rotation
-    # as scene-graph updates.
-    # Edge on either the path OR the file's mtime: re-loading the same
-    # path after an in-place edit (web editor Save, or an external
-    # edit) keeps active_file constant, so without the mtime check the
-    # preview would never re-parse and the UI would show stale content.
-    if gw_state._bulk.published_tlo is not None:
-        gw_tools._tool_table_time(gw_state._bulk.published_tlo)     # (asked every cycle: at a drift check it is of now)
-    if st.active_file:
-        _read = _program_time(st.active_file)
-        if not _read.ready:
-            return False, time.monotonic()        # nothing is decided on a file not looked at yet
-        # File momentarily absent (e.g. mid atomic-write swap):
-        # leave _bulk.last_mtime as-is; next tick re-checks.
-        _cur_mtime = _read.value if _read.value is not None else gw_state._bulk.last_mtime
-    else:
-        _cur_mtime = None
-    # The edge is the program IDENTITY (P2b-F1-1, Codex R449/R450 C1):
-    # a reload of the same path and A→B→A are new loads, each parses
-    # its own; within ONE program the file's path/mtime edge stays.
-    # No edge while no program is proven (the load window, an
-    # unresolved change): a parse there would read the old path under
-    # the new generation and turn the real load into a restart.
-    _pid = st.program_id
-    _pub_active = bool(_pid) and _pid == gw_state._bulk.published_program
-    file_changed = preview_file_changed(st.active_file, _cur_mtime, gw_state._bulk.last_file, gw_state._bulk.last_mtime,
-                                        _pid, gw_state._bulk.published_program)
-    # reparse_pending: an operator Reparse that arrived during an
-    # in-flight parse (or any Reparse — the flag is the request,
-    # the cache keys are no longer cleared for it).
-    _now = time.monotonic()
-    gw_state._bulk.hold_pose(st.rotary_abc, _now)
-    # M1 (R584 rest A): a failed attempt of this program at this file
-    # time still standing — its full attempt key read from the LIVE
-    # inputs, publication or not — is no file edge: one failure, one
-    # attempt. A changed input clears it here and the edge plans.
-    # (one statement: the file edge's chain is read from here on —
-    # test_calc_lifetime_gateway's `_file_edge_chain`)
-    _fe = preview_file_edge_action(
-        file_changed, gw_state._bulk.reparse_pending, gw_state._bulk.refresh_running,
-        gw_state._bulk.inflight, st.active_file if st.program_id else None, _cur_mtime,
-        failed_hold=(file_changed and gw_state._bulk.failed_attempt is not None
-                     and gw_state._bulk.failed_holds(st.program_id, st.active_file, _cur_mtime)))
-    _rw = _restart_wait(st, file_changed) if _fe == "schedule" else None
-    if _rw is not None:
-        # A restart (reparse_pending) waits for the input actions'
-        # observed end and the debounce, a discarded one for idle too
-        # (P2b-3); a new file never waits
-        if gw_state._bulk.wait_is_news():
-            _trace.emit("gcode.parse_waits_for_actions", why=_rw, reason=gw_state._bulk.reparse_pending_reason)
-        _fe = None
-    if _fe == "schedule" and not rotary_hold_settled(gw_state._bulk.rotary_hold, st.rotary_abc, _now):
-        # A parse spawned mid-jog seeds the moving pose and is doomed
-        # on the next tick (inflight_doomed_reason below): the START
-        # waits for the rotary pose to hold still for 1 s. Linear
-        # motion never defers — the payload does not depend on XYZ.
-        if gw_state._bulk.wait_is_news():
-            _trace.emit("gcode.parse_waits_for_settle", live=st.rotary_abc)
-        _fe = None
-    # (`and st.active_file`: what preview_file_edge_action already
-    # requires for any action — said here for the type check)
-    if _fe is not None and st.active_file:
-        if _fe == "schedule":
-            gw_state._bulk.wait_is_over()
-            if gw_state._bulk.schedule_refresh(
-                    st.active_file,
-                    gw_state._bulk.reparse_pending_reason or ("file" if file_changed else "reparse"),
-                    _spawn_preview_task, program_id=st.program_id):
-                gw_drift._dd_decide("parse", gw_state._bulk.last_scheduled_job)
-        else:
-            # The running parse is for another file/mtime, or the
-            # operator asked for a fresh one: its result is stale
-            # before it lands. Cancel it; this branch re-fires as
-            # soon as the flag clears (cancel_inflight is idempotent
-            # per parse). A running parse for THIS file+mtime is
-            # left alone (preview_file_edge_action) — file_changed
-            # holds until it publishes.
-            gw_state._bulk.cancel_inflight(_fe.split(":", 1)[1])
-    elif (
-        # Doomed in-flight parse (2026-09-12): the rotary pose has
-        # ALREADY left the running parse's seed — its result is wrong
-        # whatever happens next, so cancel NOW (every tick, no settle,
-        # no debounce) instead of letting it run through the whole
-        # jog. reparse_pending restarts it, and the settle gate above
-        # holds that restart until the pose has come to rest.
-        gw_state._bulk.refresh_running
-        and gw_state._bulk.inflight is not None
-        and bool(st.active_file)
-        and (_doom := inflight_doomed_reason(gw_state._bulk.inflight, st.rotary_abc)) is not None
-    ):
-        _trace.emit("gcode.inflight_doomed", reason=_doom,
-                    seed=gw_state._bulk.inflight.get("rotary_seed"), live=st.rotary_abc)
-        gw_state._bulk.ask_reparse(_doom)
-        gw_state._bulk.cancel_inflight(_doom)
-    elif (
-        # P2b-3: a running parse of an older generation — an input
-        # write began after its snapshot, or another program: its
-        # publication is banned already; its process ends too (its
-        # load on the machine is the point). Under the same program
-        # the restart is asked for; it waits for the actions' end
-        # and idle (_restart_wait).
-        gw_state._bulk.refresh_running
-        and gw_state._bulk.inflight is not None
-        and inflight_outdated(gw_state._bulk.inflight.get("gen"), gw_start._calc_gen.snapshot())
-    ):
-        if gw_start._calc_gen.snapshot()[0] == gw_state._bulk.inflight["gen"][0]:
-            gw_state._bulk.ask_reparse(f"discarded:{gw_start._calc_gen.last_why() or 'input'}")
-        gw_state._bulk.cancel_inflight("generation")
-    elif (
-        # A pinned (mid-run) parse whose run has ended (operator
-        # 2026-10-20): its preview is for no run any more, and the
-        # idle edges below re-parse from the machine's state now —
-        # cancel it at once, they decide (one parse, not two).
-        gw_state._bulk.refresh_running
-        and gw_state._bulk.inflight is not None
-        and (_ended := pinned_parse_outlived(
-            gw_state._bulk.inflight, st.interp_state == linuxcnc.INTERP_IDLE)) is not None
-    ):
-        gw_state._bulk.cancel_inflight(_ended)
-    elif (
-        # In-flight supersede (2026-09-05): the drift edges below are
-        # gated on `not refresh_running`, so an edge raised DURING a
-        # parse — a touch-off while the rotary-drift parse from
-        # → Zero still runs, i.e. every zeroing sequence live — was
-        # not even evaluated until that parse published, and then
-        # queued a second full parse behind it (41–167 s to a
-        # correct preview on the 1.18 M-line program). Evaluate the
-        # same edges against the RUNNING parse's input snapshot and
-        # cancel it when one fires; reparse_pending restarts it with
-        # fresh inputs. Same idle gate, settle guards and 2 s
-        # debounce (inflight_stale_reason, pure).
-        gw_state._bulk.refresh_running
-        and gw_state._bulk.inflight is not None
-        and bool(st.active_file)
-        and drift_gate_open(
-            st.active_file, False, True,
-            st.interp_state == linuxcnc.INTERP_IDLE, st.current_vel,
-            time.monotonic() - gw_state._bulk.tlo_check_ts)
-    ):
-        gw_state._bulk.inputs_looked_at()
-        _wflat = wcs_offset_flat_from_table(st.wcs_table, st.g92_offset)
-        _stale = inflight_stale_reason(
-            gw_state._bulk.inflight, st.rotary_abc, gw_state._bulk.rotary_check_prev,
-            st.kins_type, _live_kins_frame_of(st), _wflat,
-            gw_state._bulk.wcsoff_check_prev, live_start=gw_state._bulk.live_start(st))
-        gw_state._bulk.pose_seen(st.rotary_abc)
-        gw_state._bulk.offsets_seen(_wflat)
-        if _stale:
-            gw_state._bulk.ask_reparse(_stale)
-            gw_state._bulk.cancel_inflight(_stale)
-    elif (
-        # Schema edge (P1): the published payload's wire-format stamp
-        # disagrees with the schema this gateway was started with —
-        # the cache key (file+mtime) can't see a code upgrade, so the
-        # stamp is the missing key component. Latched per (file,
-        # mtime): if the mismatch survives one reparse (the worker on
-        # disk genuinely emits a different schema than this process
-        # imported — a half-upgraded install), respawning every tick
-        # fixes nothing; the client banner carries the signal instead.
-        bool(st.active_file)
-        and _pub_active   # (the active program's own publication — P2b-F1-1)
-        and not gw_state._bulk.refresh_running
-        and gw_state._bulk.preview_available()
-        and gw_state._bulk.published_schema != PREVIEW_SCHEMA
-        and gw_state._bulk.schema_reparse_attempted != (gw_state._bulk.last_file, gw_state._bulk.last_mtime)
-    ):
-        gw_state._bulk.schema_reparse_tried()
-        _trace.emit("gcode.schema_stale_reparse", level="warn",
-                    published=gw_state._bulk.published_schema, expected=PREVIEW_SCHEMA)
-        gw_state._bulk.schedule_refresh(st.active_file, "schema", _spawn_preview_task, program_id=st.program_id)
-    elif st.active_file and _pub_active and midrun_table_gate_open(   # (the file, and its own publication — P2b-F1-1)
-        # Mid-run tool-table edge (operator 2026-09-29): the program
-        # measured a tool (T13 M600 → G10 L1) and goes on cutting —
-        # the idle edge below never gets its turn before M2, so the
-        # preview stayed muted on the old length for the whole run.
-        # Re-parse NOW with the published parse's start state
-        # PINNED (bulk_pipeline.pinned_ctx) and the table read live,
-        # niced; only the table signals count (evaluate_tlo_drift
-        # table_only) — the run's own G43 / M6 are no drift.
-        st.active_file, gw_state._bulk.refresh_running, gw_state._bulk.preview_available(),
-        st.task_mode == linuxcnc.MODE_AUTO,
-        st.interp_state == linuxcnc.INTERP_IDLE,
-        time.monotonic() - gw_state._bulk.tlo_check_ts,
-    ):
-        gw_state._bulk.inputs_looked_at()
-        _mdrift = None
-        if gw_state._bulk.published_tlo is not None:
-            _tt_cur, _rows = gw_tools._tool_table_now(gw_state._bulk.published_tlo)
-            _mdrift = evaluate_tlo_drift(
-                gw_state._bulk.published_tlo, _tt_cur, None,
-                table_rows=_rows, table_only=True)
-        _mact, _mwhy = midrun_table_action(
-            _mdrift,
-            bool(gw_state._bulk.published_ctx) and gw_state._bulk.published_ctx.get("file") == st.active_file and _pub_active,
-            bool(gw_state._bulk.published_params) and gw_state._bulk.published_params.get("text") is not None,
-            gw_state._bulk.pin_unsupported)
-        # (an action only with a drift — midrun_table_action — and a
-        # "stale" one always with its reason: said for the type check)
-        if (_mact == "pinned" and _mdrift and gw_state._bulk.failed_attempt is not None
-                and gw_state._bulk.failed_holds(st.program_id, st.active_file, _cur_mtime, pinned=True)):
-            pass    # the pinned attempt failed on this table: no new one (M1, Fable on R590)
-        elif _mact == "pinned" and _mdrift:
-            _trace.emit("gcode.reparse_table_midrun", reason=_mdrift,
-                        tool=st.tool_number)
-            gw_state._bulk.schedule_refresh(st.active_file, "midrun:" + _mdrift,
-                                   _spawn_preview_task, pinned=True,
-                                   run=_run_for_pin(st.active_file), program_id=st.program_id)
-        elif _mact == "stale" and _mdrift and _mwhy:
-            # No faithful re-parse before idle: the viewer keeps the
-            # path muted and says why (MR-I04).
-            gw_state._bulk.mark_table_stale(_mdrift, _mwhy)
-    elif (
-        # TLO drift edge (W2 P4): the per-line limit flags bake the
-        # parse-time tool table, so a toolsetter re-measure after
-        # load leaves them stale (11,532 false Z-max flags live).
-        # Idle-gated — never reparse under a run (the client's
-        # parse_tlos hint covers that window) — and debounced to one
-        # check per 2 s so MDI/touch-off sequences settle first.
-        # The rotary / kins / WCS-offset edges below share this
-        # gate. They used to sit under `published_tlo is not None`
-        # too, so a payload whose __TLO__ line was absent or
-        # malformed never re-seeded its rotary pose at all.
-        st.active_file and _pub_active and drift_gate_open(   # (drift of the active program's own publication — P2b-F1-1)
-            st.active_file, gw_state._bulk.refresh_running, gw_state._bulk.preview_available(),
-            st.interp_state == linuxcnc.INTERP_IDLE, st.current_vel,
-            time.monotonic() - gw_state._bulk.tlo_check_ts)
-        # P2b-3: no input action held or observed, all clients, and
-        # the debounce from its OBSERVED end
-        and _actions_quiet()
-    ):
-        gw_state._bulk.inputs_looked_at()
-        _drift = None
-        _dd_unsettled = False   # an edge still settling decides nothing yet (P2b-2)
-        _tlo_meta = gw_state._bulk.published_tlo
-        if _tlo_meta is not None:
-            _tt_cur, _rows = gw_tools._tool_table_now(_tlo_meta)
-            _drift = evaluate_tlo_drift(
-                _tlo_meta, _tt_cur, st.tool_number, table_rows=_rows)
-            if _drift is None:
-                # The START tool state (VP-I20): the next run starts
-                # under the live applied offset — any actual change
-                # is VERIFIED by a parse at it, published only when
-                # a consumer would see a difference (bulk_pipeline).
-                _drift = evaluate_start_drift(
-                    _tlo_meta, gw_state._bulk.tool_basis, gw_state._bulk.live_start(st))
-        if _drift is None:
-            # Rotary-pose drift (W6): the payload poses every
-            # uncommanded-rotary segment at the PARSE-time pose; a
-            # run that parks the table tilted makes that stale (the
-            # sim then shows an orient sweep the next run will not
-            # perform — the arc-vs-plunge class). Same idle gate and
-            # debounce; reparse re-seeds from the current pose.
-            # SETTLE GUARD: interp is IDLE while jogging, so drift
-            # alone would reparse every 2 s DURING a rotary jog and
-            # the preview chases the head in laggy snaps (operator-
-            # caught). Fire only once the pose has held still for a
-            # full debounce interval, and never while the trajectory
-            # reports motion.
-            _rdrift = evaluate_rotary_drift(
-                gw_state._bulk.published_rotary_seed, st.rotary_abc)
-            _rsettled = (
-                not st.current_vel
-                and rotary_drift_settled(
-                    gw_state._bulk.rotary_check_prev, st.rotary_abc)
-            )
-            gw_state._bulk.pose_seen(st.rotary_abc)
-            _dd_unsettled = bool(_rdrift and not _rsettled)
-            if _rdrift and _rsettled:
-                _trace.emit("gcode.reparse_rotary_drift",
-                            reason=_rdrift,
-                            seed=gw_state._bulk.published_rotary_seed,
-                            live=st.rotary_abc)
-                _drift = _rdrift
-            elif _rdrift is None:
-                # Switchkins drift (fifth freshness input): the
-                # payload's segment modes start from the PARSE-time
-                # switchkins type (and, in TOOL kins, its plane
-                # frame). An M428/M430 or G53.x/G69 issued after
-                # load — or a program parking the machine in TOOL
-                # kins — makes that stale (the 855-unit class). A
-                # type/frame change is a discrete step (no settle
-                # needed); same idle gate and 2 s debounce.
-                _kdrift = evaluate_kins_drift(
-                    gw_state._bulk.published_kins_seed, st.kins_type,
-                    _live_kins_frame_of(st))
-                if _kdrift:
-                    _trace.emit("gcode.reparse_kins_drift",
-                                reason=_kdrift,
-                                seed=gw_state._bulk.published_kins_seed,
-                                live=st.kins_type)
-                    _drift = _kdrift
-                else:
-                    # WCS-offset drift: a touch-off changes the
-                    # offsets the payload's abc peel and soft-limit
-                    # flags were baked with, with NO pose change —
-                    # no other edge sees it (live-caught: Zero All
-                    # on a tilted head wrote the rotary pose into
-                    # G54's rotary offsets; the client re-added
-                    # them onto the payload's unpeeled values and
-                    # the sim posed A at double the real angle).
-                    # Burst-settled: a multi-G10 Zero All reparses
-                    # once, after the last write.
-                    _wflat = wcs_offset_flat_from_table(
-                        st.wcs_table, st.g92_offset)
-                    _wdrift = evaluate_wcs_offset_drift(
-                        gw_state._bulk.published_wcs_off, _wflat)
-                    _wsettled = (_wflat is not None
-                                 and _wflat == gw_state._bulk.wcsoff_check_prev)
-                    gw_state._bulk.offsets_seen(_wflat)
-                    _dd_unsettled = bool(_wdrift and not _wsettled)
-                    if _wdrift and _wsettled:
-                        _trace.emit("gcode.reparse_wcsoff_drift",
-                                    reason=_wdrift)
-                        _drift = _wdrift
-                    elif _wdrift is None or not _wsettled:
-                        # Soft-limit window drift (2026-09-12): the
-                        # payload's per-line records and per-vertex
-                        # outside flags were checked against the
-                        # LIVE joint window at parse time; a runtime
-                        # window change (ini.N.* pins) makes both
-                        # stale. Fires only for a live-sourced
-                        # window, so it cannot loop.
-                        _ldrift = evaluate_limits_drift(
-                            gw_state._bulk.published_limits, st.joint_limits,
-                            gw_facts._axes_from_mask(int(getattr(st, "axis_mask", 0) or 0)))
-                        if _ldrift:
-                            _trace.emit("gcode.reparse_limits_drift",
-                                        reason=_ldrift)
-                            _drift = _ldrift
-        elif _drift:
-            _trace.emit("gcode.reparse_tlo_drift", reason=_drift,
-                        tool=st.tool_number)
-        # The toolsetter basis (M600 plan, section 2): read the values
-        # back once while unconfirmed, re-parse when they changed.
-        _ts_reason = _ts_poll(st)
-        if not _drift and _ts_reason:
-            _drift = _ts_reason
-            _trace.emit("gcode.reparse_toolsetter", version=gw_toolsetter._ts_basis_version)
-        if _drift:
-            _de = _drift_edge(st, st.active_file, _drift, _ts_reason)
-            if _de == "scheduled":
-                gw_drift._dd_decide("parse", gw_state._bulk.last_scheduled_job)
-            elif _de == "failed":
-                gw_drift._dd_decide("none")   # no parse comes: the attempt failed on these inputs (M1)
-        elif not _dd_unsettled and _ts_hold_reason(st) is None:
-            gw_drift._dd_decide("none")   # a complete evaluation: no edge (P2b-2)
-    elif not st.active_file and (gw_state._bulk.last_file is not None
-                                 or gw_state._bulk.preview_available()):
-        # Unload: one contract (clear_preview — it was dead code
-        # diverged from an inline copy here). The preview_available
-        # term keeps the branch reachable when the keys were cleared
-        # by something other than an unload.
-        gw_start._calc_gen.new_program("unload")   # P2b-3: a late parse end publishes nothing
-        gw_state._bulk.cancel_inflight("unload")
-        gw_state._bulk.clear_preview()
-        gw_state._bulk.no_reparse()
-    return file_changed, _now
+
+
 
 
 def _tick_outlier_print(poll_ms: float, errors_ms: float, parse_ms: float, overhead_ms: float,
@@ -2548,7 +1942,7 @@ async def _status_poller():
             raw_errs = batch.messages
             with _PARTS.part("calibration record"):
                 _cal_migrate_step(polled_link)
-            cal_step = _cal_consume(t0, polled_link, cal_fields, st.estop, st.enabled, raw_errs)
+            cal_step = gw_cal._cal_consume(t0, polled_link, cal_fields, st.estop, st.enabled, raw_errs)
             raw_errs = cal_step.out
             # F-G5X step 1: the coordinate basis's step of the cycle — the ONE
             # reader's replies to a read, the effects without an own write,
@@ -2579,13 +1973,13 @@ async def _status_poller():
             # (v2 §2.5, v4 §1)
             not_drained = _err_settle(msg_src, batch)
             _open_batch = None
-            _cal_decide(cal_step, polled_link, not_drained)
+            gw_cal._cal_decide(cal_step, polled_link, not_drained)
             _coord_serve_drains(polled_link, not_drained)
 
             with _PARTS.part("surface data"):
                 gw_state._comp_open_step()
-                _scan_run_step(t0, polled_link)
-                _scan_step(st.interp_state == linuxcnc.INTERP_IDLE, st.homed)
+                gw_scan._scan_run_step(t0, polled_link)
+                gw_scan._scan_step(st.interp_state == linuxcnc.INTERP_IDLE, st.homed)
                 _surface_step()
             with _PARTS.part("compensation data"):
                 _surface_map_now["v"] = _surface_map_status()
@@ -2597,9 +1991,9 @@ async def _status_poller():
                 if gw_state._bulk.unloading and not st.active_file:
                     gw_state._bulk.unload_is(False)   # the unload settled (P2b-3)
             with _PARTS.part("preview"):
-                file_changed, _now = _preview_step(st)
+                file_changed, _now = gw_preview._preview_step(st)
                 # the wait for the active program's own preview, named (P2b-F1-3)
-                _preview_wait_tick(st, file_changed, _now)
+                gw_preview._preview_wait_tick(st, file_changed, _now)
 
             # A reserved TWP fixture (G59..G59.3) active on identity kins at
             # boot — the previous session shut down (or aborted) in Plane
@@ -2866,11 +2260,6 @@ def _start_message_reader() -> None:
 
 
 
-def _err_consumer_failed(consumer: str, tag: str, e: BaseException) -> None:
-    """A message consumer of the status cycle failed: said, and its
-    messages unsecured at the cycle's settle (MT-I67)."""
-    _trace.emit_exc(tag, e)
-    gw_state._err_notes.consumer_failed(consumer)
 
 
 
@@ -2962,7 +2351,7 @@ def _err_on_loss(why: str) -> None:
     # delivery returned (DrainRequest.answer, R537); one that raised stays
     # owed and is delivered again at the catch-up, until it went through or
     # its waiter ended (the request leaves _cal_drains with its waiter)
-    for creq in list(_cal_drains):
+    for creq in list(gw_cal._cal_drains):
         step("calibration drain", lambda creq=creq: creq.answer(_errc.LOST))
     for dreq in list(gw_zeros._coord_drains):
         def coord_drain(dreq: Any = dreq) -> None:
@@ -2973,7 +2362,7 @@ def _err_on_loss(why: str) -> None:
         def coord_read(rreq: Any = rreq) -> None:
             rreq.lost = True
         step("coordinate read", coord_read)
-    step("calibration run", lambda: _cal.note_messages_lost(why))
+    step("calibration run", lambda: gw_cal._cal.note_messages_lost(why))
     if failed:
         raise RuntimeError(f"loss consequences failed: {', '.join(sorted(set(failed)))}")
 
@@ -3637,16 +3026,8 @@ def _observe_actions(polled_at: float, owner: gw_link.Link) -> None:
     gw_drift._trace_ended_actions()
 
 
-#: the debounce after an input action's observed end (the drift gate's 2 s)
-ACTION_QUIET_S = 2.0
 
 
-def _actions_quiet() -> bool:
-    """No input action held or observed (all clients) and ACTION_QUIET_S
-    since the last one's observed end — the idle parse's restart condition
-    (P2b-3). The handler's return is no end: its observers own the action."""
-    q = gw_lane._actions.quiet_s()
-    return q is not None and q >= ACTION_QUIET_S
 
 
 
@@ -3673,112 +3054,22 @@ def _drift_decision_status() -> Optional[Dict[str, Any]]:
     return dict(d)
 
 
-def _restart_wait(st, file_changed: bool) -> Optional[str]:
-    """Why a parse restart (reparse_pending) waits this tick — None: it may
-    start (P2b-3). A real LOAD — a new program generation whose parse has not
-    been spawned yet — never waits. Every RESTART (a schedule of the same
-    program generation again, whatever reason cancelled it) waits for the
-    input actions' observed end and the debounce, then for the interpreter
-    idle and the machine still: it reads live inputs, and an unpinned parse
-    never starts under a run (a program start's switch to AUTO begins a
-    generation). `file_changed` alone is no load (Codex R446/R447 MT-I28): it
-    compares with the last PUBLISHED path and stays true through a first load
-    whose parse was cancelled unpublished — by a discard or a rotary edge
-    alike (the preview waits, named; Cycle Start is not blocked)."""
-    if gw_state._bulk.unloading:
-        return "unloading"
-    # a real LOAD: a new program generation whose parse has not been spawned
-    # yet — bound to the program's identity, never to a reason's text
-    # (Codex R447 MT-I28 A: a rotary cancel of the first load's parse
-    # carried "rotary:A" and the restart ran under the program). Only a
-    # load THIS process wrote (P2b-F1-1: a restored record is a restart), and
-    # it skips the actions' quiet window only — never the run or a move
-    # (Codex R450 MT450-01: a first parse held by the rotary settle, then
-    # Cycle Start, read its live basis under the run).
-    if not (file_changed and _own_load_unparsed()) and not _actions_quiet():
-        return gw_lane._actions.busy() or "debounce"
-    if not (st.interp_state == linuxcnc.INTERP_IDLE and not st.current_vel):
-        return "not_idle"   # a parse reads live inputs: never under a run or a move
-    return None
-
-
-# ---- The wait for a program's own preview (P2b-F1-3, Codex R449 MT449-03) ----
-# While the active program has no publication of its own and no parse of it
-# is scheduled or running, the status names EVERY reason that holds it, every
-# frame — recomputed each poll tick from the conditions themselves (no
-# deadline, no countdown); a new load replaces it (another identity), its
-# job's schedule ends it (`preview_refresh` names that job from then on), an
-# unload ends it. The record decides nothing; the page's guard ends only
-# with matching data.
-_preview_wait: Optional[Dict[str, Any]] = None
-
-
-def _preview_wait_tick(st, file_changed: bool, now: float) -> None:
-    global _preview_wait
-    pid = st.program_id
-    if not pid or not st.active_file or gw_state._bulk.published_program == pid:
-        _preview_wait = None
-        return
-    inf, sch = gw_state._bulk.inflight, gw_state._bulk.scheduled
-    if gw_state._bulk.refresh_running and ((inf is not None and gw_state._bulk.program_id_of(inf.get("gen")) == pid)
-                                  or (inf is None and sch is not None and sch.get("program_id") == pid)):
-        _preview_wait = None   # its parse is scheduled or running: preview_refresh names it
-        return
-    reasons = preview_hold_reasons(
-        unloading=gw_state._bulk.unloading, skip_quiet=bool(file_changed) and _own_load_unparsed(),
-        busy=gw_lane._actions.busy_all(), quiet=_actions_quiet(),
-        interp_idle=st.interp_state == linuxcnc.INTERP_IDLE, current_vel=st.current_vel,
-        rotary_settled=rotary_hold_settled(gw_state._bulk.rotary_hold, st.rotary_abc, now))
-    prev = _preview_wait
-    end = gw_state._bulk.last_unpublished_end
-    _preview_wait = {
-        "program_id": pid, "file": os.path.basename(st.active_file), "reasons": reasons,
-        "since_ms": prev["since_ms"] if prev is not None and prev.get("program_id") == pid else int(time.time() * 1000),
-        **({"last_end": {"job": end["job"], "why": end["why"]}}
-           if end is not None and end.get("program_id") == pid else {}),
-    }
-
-
-def _preview_wait_status() -> Optional[Dict[str, Any]]:
-    """The status wire's `preview_wait` (P2b-F1-3): the record, in every
-    frame while it holds."""
-    w = _preview_wait
-    return dict(w) if w is not None else None
 
 
 
 
-def _own_load_unparsed() -> bool:
-    """The active program is a load THIS process wrote whose program
-    generation has not spawned a parse yet (P2b-F1-1)."""
-    prog = gw_state._status_runtime.program.view
-    return prog.own and prog.program_id(gw_state._TRIP_EPOCH) is not None and gw_state._bulk.spawned_program_gen != prog.gen
 
 
-def _parse_begin_refusal() -> Optional[str]:
-    """The begin admission of an unpinned parse (P2b-F1-1 V5a, Codex R450
-    MT450-01; R451: the fresh-read pattern of _controller_capture_state): a
-    CURRENT controller read — the interpreter idle and the machine standing,
-    else why not. A poll that failed, or a field it did not deliver, is no
-    read: refused ("unread") — never the last poll's values."""
-    try:
-        gw_link.link().stat.poll()
-    except Exception as e:  # noqa: BLE001 - no poll: no begin
-        _trace.emit_exc("gcode.begin_poll_failed", e)
-        return "unread"
-    interp = gw_link.safe_get("interp_state", None)
-    still = motion_still_of(gw_link.safe_get("inpos", None), gw_link.safe_get("current_vel", None))
-    if interp is None or still is None:
-        return "unread"
-    if interp != linuxcnc.INTERP_IDLE:
-        return "running"
-    if not still:
-        return "moving"
-    return None
+
+
+
+
+
+
 
 
 gw_state._bulk.get_active_program = gw_start._active_program_id
-gw_state._bulk.admit_begin = _parse_begin_refusal
+gw_state._bulk.admit_begin = gw_preview._parse_begin_refusal
 
 
 
@@ -3823,20 +3114,6 @@ def _handler_end(task: "asyncio.Task[Any]") -> str:
 
 
 
-def _run_for_pin(file: Optional[str]) -> Optional[Dict[str, Any]]:
-    """The run a pinned parse of `file` belongs to: the run basis when it is
-    verified, sent and of that program — else None (the parse is no run's)."""
-    rb = gw_start._run_basis
-    if rb is None or not rb.get("verified") or rb.get("state") != "sent" or not file:
-        return None
-    # (both are the loaded program's path as its view gives it: compared as
-    # they are — the status cycle asks, no file is resolved there)
-    if rb.get("file") != file:
-        return None
-    # the run's program identity is the active one's (P2b-F1-1)
-    if rb.get("program_id") is None or rb.get("program_id") != gw_start._active_program_id():
-        return None
-    return rb
 
 
 
@@ -4044,16 +3321,6 @@ async def _start_entry(sctx: gw_start._StartCtx, basis: Dict[str, Any]) -> Optio
 
 
 
-def _due_refusal(conn: Optional[gw_link.Link], still: bool = False) -> Optional[str]:
-    """Why a write nobody asked for just now (a read-back, the boot heal, the
-    skip flag's clear) is not due — None: due (3b-2 A). On the status as last
-    polled by the caller, before any lock is taken: at an error, with work
-    under way or a state not read such a write does not begin, and stays due.
-    `still`: the machine must stand too (a synch, a switch)."""
-    if conn is None:
-        return gw_link.LINK_CHANGED
-    return (controller_rest_refusal(gw_lane._rest_fields(conn.stat), gw_link._cmd_serial(conn.cmd), gw_lane._CONTROLLER_CONSTS)
-            or (gw_lane._still_refusal(conn.stat) if still else None))
 
 
 
@@ -4225,7 +3492,7 @@ def _coord_consume(polled: Optional[gw_link.Link], messages: list) -> list:
                 req.link_changed = True
         return out
     except Exception as e:  # noqa: BLE001 - never stops the status loop; the messages pass on, UNSECURED
-        _err_consumer_failed("coordinates", "coord.cycle_failed", e)
+        gw_cal._err_consumer_failed("coordinates", "coord.cycle_failed", e)
         return messages
 
 
@@ -5429,12 +4696,6 @@ async def _stop_cut_start(cmd: str, begun: Dict[int, Tuple[Any, ...]], cut: Exce
 
 
 
-def _spawn_preview_task(coro):
-    """spawn callable for BulkPipeline.schedule_refresh — the gateway's
-    background-task registry + loop, kept out of bulk_pipeline."""
-    task = asyncio.create_task(coro)
-    gw_state.register_bg_task(task)
-    return task
 
 
 def _trace_jog(cmd: str, axis: int, jf: int, arg: int, **extra) -> None:
@@ -6960,7 +6221,7 @@ def _rfl_clear_flag() -> None:
                     why, idle_since = "the spindle stop is not through", None
                     await asyncio.sleep(0.05)
                     continue
-                rest = _due_refusal(gw_link.link(), still=True)
+                rest = gw_lane._due_refusal(gw_link.link(), still=True)
                 if rest is not None:       # an error, a waiting line, motion: no write begins (3b-2 A)
                     why, idle_since = rest, None
                     await asyncio.sleep(0.05)
@@ -7039,7 +6300,7 @@ async def _rfl_wait_interp_idle(timeout_s: float, grace_s: float = 2.0):
             return False, f"STAT.poll failed: {e}"
         if gw_link.safe_get("task_state", None) != linuxcnc.STATE_ON:
             return False, "machine left ON state (estop/off)"
-        rest = _due_refusal(gw_link.link())
+        rest = gw_lane._due_refusal(gw_link.link())
         if rest is not None and rest != CONTROLLER_BUSY:
             return False, rest          # an error, seen once; a state not read proves nothing
         if gw_link.safe_get("interp_state", None) != linuxcnc.INTERP_IDLE:
@@ -7181,7 +6442,7 @@ def _rfl_frame() -> Optional[_RflFrame]:
     """The work frame on the caller's read; None: a part of it is not read —
     never a zero in its place."""
     fixture, turn, spindle, raw = (gw_link.safe_get(n, None) for n in ("g5x_index", "rotation_xy", "tool_in_spindle", "program_units"))
-    unit = _PROGRAM_UNITS.get(raw) if isinstance(raw, int) else None
+    unit = gw_cal._PROGRAM_UNITS.get(raw) if isinstance(raw, int) else None
     g5x, g92, tool = (_finite_vector(n, 2) for n in ("g5x_offset", "g92_offset", "tool_offset"))
     if (fixture is None or turn is None or not math.isfinite(turn) or spindle is None or not _spindle_read(spindle)
             or g5x is None or g92 is None or tool is None or unit is None):
@@ -7676,9 +6937,6 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             _rfl_clear_flag()
 
 
-#: the longest the toolsetter edge waits for its read-back (P2a-2): a read-back
-#: that is not admitted may retry, the hold ends this long after the booking
-TS_HOLD_MAX_S = 30.0
 
 
 
@@ -7721,163 +6979,6 @@ def _ts_fill_soon() -> None:
 
 
 
-async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[gw_link.Link]) -> None:
-    """A confirmed read of the toolsetter values (the G30 contract): the
-    interpreter writes every line of the parameter file from its own values
-    at a synch (_synch_interp_params; rs274ngc_pre.cc save_parameters), a
-    NEW inode proves the fresh file (a failed write keeps it). Nothing is
-    written to the machine. Under _cmd_lock then _var_file_lock; an abort cancels it
-    (_preempt_inflight). A failure leaves the basis as it was, said. `lk`: the
-    Link the poll planned it on — it synchs there or not at all (stage 3a)."""
-    # the same synch confirms the probe's values (P5), and the offset records
-    # the page shows (3b-2 D)
-    records = range(1, 10) if gw_zeros._records_an_angle() else range(0)
-    keys = [str(k) for k in (*sorted(gw_lane._REMAP_KEYS), *gw_zeros._wcs_record_keys(records))]
-    if attempt is None:
-        attempt = gw_toolsetter._ts_attempt_key()   # a direct call; the poll passes the one it created
-    try:
-        async with gw_turn._errand_turn():
-            async with gw_lane._file_turn(gw_params._get_var_file_lock()):
-                # the parameter file, the synch's mode check, the synch, its
-                # wait, the file read AND the booking on ONE Link (package 2b,
-                # Codex R359 / R360 VM-I06): a completion whose Link was
-                # replaced meanwhile books nothing
-                if lk is None or not gw_link._link_is_current(lk):
-                    raise gw_link.NotConnected(gw_link.LINK_CHANGED)
-                with gw_link._pinned_link(), gw_state._follow_up("toolsetter_read_back", lk, gw_lane._CALL_SYNCH):
-                    path = await gw_state._beside(gw_state._resolve_var_file_path)
-                    if not path:
-                        _trace.emit("toolsetter.read_back_failed", level="warn", why="no parameter file")
-                        gw_toolsetter._ts_readback_ended(attempt, "failed")
-                        return
-                    ino0, _ = await gw_params._var_file_thread(read_var_snapshot, path, keys)
-                    rc, how = await gw_params._synch_interp_params()
-                    if rc != getattr(linuxcnc, "RCS_DONE", 1):
-                        _trace.emit("toolsetter.read_back_failed", level="warn", why="not synched", rc=rc, how=how)
-                        gw_toolsetter._ts_readback_ended(attempt, "failed")
-                        return
-                    ino1, vals = await gw_params._var_file_thread(read_var_snapshot, path, keys)
-                    if ino1 == ino0:
-                        _trace.emit("toolsetter.read_back_failed", level="warn", why="not saved")
-                        gw_toolsetter._ts_readback_ended(attempt, "failed")
-                        return
-                    owner = gw_link.link()     # the owner, admitted again for the booking (no await between)
-                    gw_toolsetter._ts_book({k: vals.get(str(k)) for k in TOOLSETTER_BASIS_KEYS}, "read")
-                    gw_lane._probe_book.book({k: vals.get(str(k)) for k in PROBE_KEYS}, "read", owner.seq, "read")
-                    gw_zeros._wcs_records_adopt(owner, records, vals)
-                    gw_toolsetter._ts_readback_ended(attempt, "confirmed")
-    except gw_lane._NOT_WRITTEN as e:
-        # no connection, or its Link changed: the synch's own write refused
-        # (_WriteRefused) — nothing synched and nothing booked; due again on
-        # the next idle poll (the latch that keeps it to once per version and
-        # program is released). Only for THESE: a file PermissionError is the
-        # file's (below) and keeps the latch (Fable's check of f4ba0f31).
-        gw_toolsetter._ts_readback_due_again()
-        gw_toolsetter._ts_readback_ended(attempt, "not_admitted")
-        _trace.emit("toolsetter.read_back_failed", level="warn", why="link", exc=type(e).__name__, msg=str(e))
-        return
-    except OSError as e:
-        gw_toolsetter._ts_readback_ended(attempt, "failed")
-        _trace.emit("toolsetter.read_back_failed", level="warn", why="file", exc=type(e).__name__, msg=str(e))
-        return
-    except asyncio.CancelledError:
-        # an abort ended it (_preempt_inflight): this attempt confirmed nothing
-        gw_toolsetter._ts_readback_ended(attempt, "aborted")
-        raise
-    _trace.emit("toolsetter.read_back", file=os.path.basename(file), version=gw_toolsetter._ts_basis_version,
-                state=toolsetter_basis_view(gw_toolsetter._ts_basis)["state"])
-
-
-def _machine_on_in_auto(st) -> bool:
-    """The machine ON in AUTO, as the STATUS PAYLOAD says it (Fable's merge
-    check of P2a): `enabled` is STAT.enabled — task state ON, the payload
-    carries no task_state — and `task_mode`. The payload's `state` is
-    STAT.state, the RCS execution status (DONE / EXEC / ERROR), never
-    STATE_ON: a test on it was dead. LinuxCNC takes no synch there (Codex
-    R118); the synch itself stays the authority (_synch_interp_params)."""
-    return getattr(st, "enabled", None) is True and getattr(st, "task_mode", None) == linuxcnc.MODE_AUTO
-
-
-def _ts_read_back_due(st) -> bool:
-    """Read the values back now? A loaded program that runs the routine, a
-    basis not confirmed, once per (basis version, program), the machine
-    standing with no command in flight (idle gate: the caller)."""
-    pts = gw_state._bulk.published_toolsetter
-    if not pts or not pts.get("routine") or gw_state._bulk.last_file != st.active_file or not gw_state._bulk.published_is_active():
-        return False
-    if toolsetter_basis_view(gw_toolsetter._ts_basis)["state"] == "confirmed":
-        return False
-    if gw_toolsetter._ts_readback_tried == gw_toolsetter._ts_attempt_key():
-        return False
-    if gw_toolsetter._ts_readback_task is not None and not gw_toolsetter._ts_readback_task.done():
-        return False
-    # Machine ON in AUTO, LinuxCNC takes no synch (Codex R118 VP-I71): not due
-    # there — it becomes due once the task leaves AUTO, not tried in vain
-    if _machine_on_in_auto(st):
-        return False
-    if _due_refusal(gw_link.current_link(), still=True) is not None:
-        return False           # not begun at an error: due again once the controller rests
-    return not (gw_link._get_cmd_lock().locked() or gw_start._rfl_busy() or gw_lane._jogs.rows or st.current_vel)
-
-
-def _ts_poll(st) -> Optional[str]:
-    """The idle drift block's toolsetter step: start the read-back when it is
-    due; the re-parse reason when the published parse read another input —
-    unless the edge is HELD for the read-back (P2a-2): the tick that starts
-    the read-back never reports the drift it is about to confirm away."""
-    if _ts_read_back_due(st):
-        # the attempt and its identity taken HERE, at the task's creation
-        # (Codex R430 MT-I15): a cancel before its first step still ends it
-        attempt = gw_toolsetter._ts_attempt_key()
-        gw_toolsetter._ts_readback_begins(attempt, _ts_read_back(st.active_file, attempt, gw_link.current_link()))
-    reason = gw_toolsetter._ts_drift_reason()
-    if reason is None or _ts_hold_reason(st) is not None:
-        return None
-    return reason
-
-
-def _drift_edge(st, active_file: str, drift: str, ts_reason: Optional[str]) -> str:
-    """An idle drift edge fired: "held" or "scheduled" (or "busy": a parse
-    runs). The 30 s hold for EVERY idle edge (P2b-2, Codex R439 answer 3):
-    owned by the one open confirmation — the read-back of the booking that
-    left the toolsetter basis assumed, its anchor; another edge firing again
-    and again never moves it; past it the edge parses, the basis named
-    assumed. The toolsetter's own reason is held in _ts_poll already."""
-    if drift != "toolsetter" and _ts_hold_reason(st) is not None:
-        gw_toolsetter._ts_hold_note(gw_toolsetter._ts_attempt_key(), "edge_held", drift)
-        return "held"
-    # M1 (Fable on R590): a failed attempt of this program on the same live
-    # inputs still stands — the drift against the publication is that
-    # failure's, no new attempt. Asked BEFORE scheduling: the job-start check
-    # comes after the schedule and the source hash, so a level edge would
-    # hash the file and flip `preview_refresh` every debounce period.
-    if gw_state._bulk.failed_attempt is not None:
-        if gw_state._bulk.failed_holds(getattr(st, "program_id", None), active_file, _program_time(active_file).value):
-            return "failed"
-    # The specific edge ("wcsoff:G54:x", "rotary:A", "kins:type", "tlo:…") is
-    # the reason the trace and the operator's banner carry — not the bare
-    # "drift" it used to be.
-    return "scheduled" if _schedule_drift_refresh(active_file, drift, ts_reason,
-                                                  program_id=getattr(st, "program_id", None)) else "busy"
-
-
-def _schedule_drift_refresh(active_file: str, drift: str, ts_reason: Optional[str],
-                            program_id: Optional[str] = None) -> bool:
-    """Schedule the idle drift re-parse for `drift`. A toolsetter reason
-    books its attempt (once per revision and program); when ANOTHER edge
-    takes the parse while the toolsetter input differs too, that parse
-    reads the current toolsetter input as well — the reason is said
-    (`gcode.reparse_toolsetter_masked`, never hidden behind the other edge)
-    and its attempt booked (P2a, Codex R428). `program_id`: the status's
-    identity of `active_file` — the job is bound to it (Codex R452 MT-I29)."""
-    if not gw_state._bulk.schedule_refresh(active_file, drift, _spawn_preview_task, program_id=program_id):
-        return False
-    if drift == "toolsetter":
-        gw_toolsetter._ts_reparse_asked()
-    elif ts_reason:
-        _trace.emit("gcode.reparse_toolsetter_masked", by=drift, version=gw_toolsetter._ts_basis_version)
-        gw_toolsetter._ts_reparse_asked()
-    return True
 
 
 
@@ -7890,35 +6991,16 @@ def _schedule_drift_refresh(active_file: str, drift: str, ts_reason: Optional[st
 
 
 
-def _ts_hold_reason(st) -> Optional[str]:
-    """Why the toolsetter edge waits now, or None (P2a-2, Codex R427/R428):
-    the basis is ASSUMED and the one read-back of this attempt (revision,
-    program) has not ended — whether it runs, or is not due for a passing
-    reason (a write, a jog, motion, RFL). Its booked outcome ends the hold:
-    failed or aborted → one parse; not_admitted retries, but the hold ends
-    TS_HOLD_MAX_S after the booking that left the basis assumed (the anchor
-    never moves with polls or retries). Not held: a confirmed basis, an
-    unknown or unset one (nothing a read-back confirms), the machine ON in
-    AUTO (no synch there, Codex R118)."""
-    if toolsetter_basis_view(gw_toolsetter._ts_basis)["state"] != "assumed":
-        return None
-    if _machine_on_in_auto(st):
-        return None
-    key = gw_toolsetter._ts_attempt_key()
-    outcome = gw_toolsetter._ts_readback_outcomes.get(key)
-    if outcome in ("failed", "aborted", "confirmed"):
-        gw_toolsetter._ts_hold_note(key, "ended", outcome)
-        return None
-    anchor = gw_toolsetter._ts_hold_anchor
-    if anchor is None or anchor[0] != gw_toolsetter._ts_basis_version:
-        gw_toolsetter._ts_hold_note(key, "ended", "no_anchor")
-        return None
-    if time.monotonic() - anchor[1] >= TS_HOLD_MAX_S:
-        gw_toolsetter._ts_hold_note(key, "ended", "cap")
-        return None
-    why = "not_admitted" if outcome == "not_admitted" else "read_back"
-    gw_toolsetter._ts_hold_note(key, "held", why)
-    return why
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -8081,7 +7163,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
     in_form_unit = purpose in _features.UNIT_PURPOSES
     if in_form_unit:
         gw_link.link().stat.poll()
-        why = _probe_unit_refusal()         # by name, before anything goes out
+        why = gw_cal._probe_unit_refusal()         # by name, before anything goes out
         if why:
             return {"ok": False, "error": why}
     effect: Union[gw_lane._ByText, Optional[FrozenSet[int]]] = gw_lane._BY_TEXT
@@ -8109,7 +7191,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
         basis_why = _basis_refusal(basis) if basis else None
         form = gw_facts._declared_linear_unit() if in_form_unit else None
         return (feature_why or gw_state._controller_gate_refusal(job_gate, armed) or basis_why
-                or gw_lane._interp_idle_refusal() or (_probe_unit_refusal(form) if in_form_unit else None))
+                or gw_lane._interp_idle_refusal() or (gw_cal._probe_unit_refusal(form) if in_form_unit else None))
     if purpose == "calibration" and routine is not None:
         return await _calibration_job(routine, vars_to_set, armed, conn_key, admit, effect)
     try:
@@ -8127,7 +7209,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
             watch = {"began": lambda: gw_lane._probe_turn_begins(conn, measures), "written": lambda: gw_lane._probe_turn_written(conn),
                      "raised": lambda _e: gw_lane._probe_turn_written(conn)}
         elif cmd == "surface_scan_run":
-            watch = _scan_run_watch(conn, vars_to_set)
+            watch = gw_scan._scan_run_watch(conn, vars_to_set)
         # the CALL goes with wait=None: the reply comes long before the
         # routine ends — its observer owns the action past this return (P2b-3)
         await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=None, admit=admit,
@@ -8139,36 +7221,14 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
     return {"ok": True, "persisted": persisted, "mdi_set": True, "line": line}
 
 
-# ---- The probe calibration: its runs, its candidate, the active offset ----
-# (P5-1, plan v6 — Codex R439–R444; operator 2026-11-23/24). The routine
-# measures and reports (cal_runs), the active offset is the gateway's own
-# record (settings_store `probeCalibration`), #3032 has one writer: the
-# gateway. One decision lock around every await of Apply, Discard, Reset and a
-# calibration start (always inside _cmd_lock — the dispatcher's); the status
-# poller steps the run synchronously and takes no lock of the loop.
-_cal_lock: Optional[asyncio.Lock] = None
 _cal_last_reserved = 0          # the last run token this process reserved
-_cal_writing = False            # Apply's / Reset's own #3032 write is under way
-_cal_drains: List[DrainRequest] = []
 
 
 
 
-#: the record as last read, with what it was read under (store version, INI)
-_cal_record_read: Tuple[Optional[Tuple[int, str]], Optional[Dict[str, Any]]] = (None, None)
-_cal_migrated: Dict[str, float] = {}    # INI → when its migration last failed (0: done)
-#: how long a calibration start waits for the controller to rest
-CAL_SETTLE_S = 2.0
-
-_cal = CalState(emit=_trace.emit, proof_window_s=gw_start._CLAIM_ERROR_PROOF_S, consts=gw_lane._CONTROLLER_CONSTS,
-                on_old_routine=lambda: gw_lane._probe_book.invalidate([OFFSET_KEY], "old calibration routine"))
 
 
-def _get_cal_lock() -> asyncio.Lock:
-    global _cal_lock
-    if _cal_lock is None:
-        _cal_lock = asyncio.Lock()
-    return _cal_lock
+
 
 
 def _cal_fields(owner: Optional[gw_link.Link]) -> Dict[str, Any]:
@@ -8181,8 +7241,6 @@ def _cal_fields(owner: Optional[gw_link.Link]) -> Dict[str, Any]:
             "exec_state": getattr(stat, "exec_state", None)}
 
 
-_PROGRAM_UNITS = {1: "in", 2: "mm", 3: "cm"}
-_UNIT_WORDS = {"in": "inch (G20)", "mm": "mm (G21)", "cm": "cm"}
 _WORD_UNITS = {"G20": "in", "G21": "mm"}
 _MM_IN = {"in": 25.4, "mm": 1.0, "cm": 10.0}
 
@@ -8195,30 +7253,8 @@ _MM_IN = {"in": 25.4, "mm": 1.0, "cm": 10.0}
 
 
 
-#: _probe_unit_refusal's default: the declared unit is read there
-_UNIT_READ_HERE = object()
 
 
-def _probe_unit_refusal(form: Any = _UNIT_READ_HERE) -> Optional[str]:
-    """The probing form's values are in the machine's unit and no routine
-    commands G20 / G21: the interpreter's PROGRAM unit must be that one —
-    read from the status polled just before (each write's admission polls).
-    Never converted (P5-1 c, MT440-01). `form`: the declared unit as a
-    write's decision read it BEFORE its image (_declared_linear_unit — an
-    INI read: after the image it aged it, Codex R749 MT-I209)."""
-    if form is _UNIT_READ_HERE:
-        form = gw_facts._declared_linear_unit()
-    if form is None:
-        return "Machine unit not read — set [TRAJ] LINEAR_UNITS"
-    raw = gw_link.safe_get("program_units", None)
-    unit = _PROGRAM_UNITS.get(raw) if isinstance(raw, int) else None
-    if unit is None:
-        return "Program unit not read — try again"
-    if unit != form:
-        want = "G21" if form == "mm" else "G20"
-        return (f"Probing values are in {'mm' if form == 'mm' else 'inch'} — the interpreter is in "
-                f"{_UNIT_WORDS[unit]}: switch to {want}")
-    return None
 
 
 def _oword_search() -> Optional[Tuple[Optional[str], str, List[str]]]:
@@ -8268,68 +7304,20 @@ def _routine_facts(name: str) -> Tuple[Optional[FrozenSet[int]], bool]:
     return effect, reads
 
 
-@dataclass(frozen=True)
-class _CalOrigin:
-    """Where a calibration's storage job belongs: the Link it was decided on
-    and that Link's INI — the settings' key, and the file its unit is
-    declared in. Read ONCE: the store writes exactly this INI, admitted while
-    the Link still is the connection and still names it (Codex R470 MT-I38:
-    an INI resolved again at the commit was another machine's, or 'default')."""
-    link: gw_link.Link
-    ini: str
 
 
-class _OriginGone(Exception):
-    """A migration whose origin went before its commit."""
 
 
-def _cal_origin() -> Optional[_CalOrigin]:
-    """The origin of a job that begins now — None without a connection or
-    without its INI's absolute path (the linuxcnc script makes it one): no
-    job has anything else as its key."""
-    owner = gw_link.current_link()
-    ini = gw_facts._ini_of(owner)
-    return _CalOrigin(owner, ini) if owner is not None and os.path.isabs(ini) else None
 
 
-def _no_origin() -> str:
-    return gw_link.LINK_CHANGED if gw_link.current_link() is None else "Machine INI not read — try again"
 
 
-def _cal_origin_refusal(origin: _CalOrigin) -> Optional[str]:
-    """None while the job's origin holds: its Link is the connection (a
-    command's pinned one) and names the same INI."""
-    return None if gw_link.current_link() is origin.link and gw_facts._ini_of(origin.link) == origin.ini else gw_link.LINK_CHANGED
 
 
-def _cal_record(ini: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """The active calibration's record of `ini` (else of the connection's),
-    None before its migration (or when the settings cannot be read, or with
-    no INI). Read once per settings version and INI — a status cycle asks
-    for it every time; what is kept is what was read under that INI."""
-    global _cal_record_read
-    if ini is None:
-        ini = gw_facts._ini_of(gw_link.current_link())
-    if ini == _NO_INI:
-        return None
-    key = (gw_settings._settings_store.version, ini)
-    if _cal_record_read[0] != key:
-        try:
-            rec = gw_settings._settings_store.calibration(ini)
-        except Exception as e:  # noqa: BLE001 - unread: no value, said
-            _trace.emit_exc("cal.record_unread", e)
-            rec = None
-        _cal_record_read = (key, rec)
-    return _cal_record_read[1]
 
 
-def _cal_rev_of(rec: Optional[Dict[str, Any]]) -> Optional[int]:
-    rev = rec.get("rev") if rec else None
-    return rev if isinstance(rev, int) and not isinstance(rev, bool) else None
 
 
-def _cal_base_rev(owner: Optional[gw_link.Link]) -> Optional[int]:
-    return _cal_rev_of(_cal_record(gw_facts._ini_of(owner)))
 
 
 _cal_migrating: Optional["asyncio.Task[None]"] = None
@@ -8340,52 +7328,14 @@ def _cal_migrate_step(polled: Optional[gw_link.Link]) -> None:
     only once that connection's INI was read — a unit nobody read is no unit
     to keep an old value in."""
     global _cal_migrating
-    if polled is None or not _cal_migration_due() or (_cal_migrating is not None and not _cal_migrating.done()):
+    if polled is None or not gw_cal._cal_migration_due() or (_cal_migrating is not None and not _cal_migrating.done()):
         return
     if gw_facts._link_facts.ask(polled.seq).ready:
-        _cal_migrating = gw_state.register_bg_task(asyncio.create_task(_cal_migrate_once()))
+        _cal_migrating = gw_state.register_bg_task(asyncio.create_task(gw_cal._cal_migrate_once()))
 
 
-def _cal_migration_due() -> bool:
-    origin = _cal_origin()
-    return (origin is not None and _cal_migrated.get(origin.ini) != 0
-            and time.monotonic() - _cal_migrated.get(origin.ini, -10.0) >= 5.0)
 
 
-async def _cal_migrate_once() -> None:
-    """The record's one migration per INI (settings_store.migrate_calibration),
-    at the first status cycle that knows it: the old form value with the
-    DECLARED machine unit — never the program unit in force now. It migrates
-    and marks exactly the INI it began with; one whose connection went before
-    the commit stores nothing and is open again at that INI's next cycle. A
-    failed write is tried again after 5 s, and so is an INI not read (it would
-    keep the value without its unit for good); until then nothing is known of
-    it."""
-    origin = _cal_origin()
-    if origin is None or not _cal_migration_due():
-        return
-    ini = origin.ini
-
-    def admit() -> None:
-        why = _cal_origin_refusal(origin)
-        if why:
-            raise _OriginGone(why)
-
-    def migrate() -> Tuple[Dict[str, Any], bool]:
-        return gw_settings._settings_store.migrate_calibration(gw_facts._read_linear_unit(ini), admit, ini=ini)
-    try:
-        rec, made = await asyncio.to_thread(migrate)
-    except _OriginGone as e:        # nothing stored, nothing marked: its next cycle tries again
-        _trace.emit("cal.migration_refused", level="warn", ini=ini, why=str(e))
-        return
-    except Exception as e:  # noqa: BLE001 - the settings file's failure: named, tried again
-        _cal_migrated[ini] = time.monotonic()
-        _trace.emit_exc("cal.migration_failed", e)
-        return
-    _cal_migrated[ini] = 0
-    if made:
-        _trace.emit("cal.migrated", value=rec.get("value"), unit=rec.get("unit"), state=rec.get("state"),
-                    unit_basis=rec.get("unit_basis"), migrated=rec.get("migrated"))
 
 
 _CAL_NONE = "No calibration offset — calibrate or Reset"
@@ -8396,7 +7346,7 @@ def _active_offset() -> Tuple[Optional[float], Optional[str]]:
     a value the record holds, in the machine's unit — which the job's own
     unit check holds against the program's."""
     ini = gw_facts._ini_of(gw_link.current_link())           # one INI: its record, its unit
-    rec = _cal_record(ini)
+    rec = gw_cal._cal_record(ini)
     if rec is None:
         return None, "Calibration offset not read — try again"
     value = rec.get("value")
@@ -8413,27 +7363,6 @@ def _active_offset() -> Tuple[Optional[float], Optional[str]]:
     return canonical_param(float(value)), None
 
 
-def _cal_wire(link_seq: Optional[int], ini: Optional[str] = None, declared: Any = _UNIT_READ_HERE) -> Dict[str, Any]:
-    """The status wire's `probe_calibration`: the active value, its unit and
-    what the machine holds of it (the booking of #3032) — of ONE machine:
-    `ini`'s record, judged by `ini`'s unit (`declared`, else read here),
-    booked on that Link."""
-    if ini is None:
-        ini = gw_facts._ini_of(gw_link.current_link())
-    rec = _cal_record(ini)
-    if rec is None:
-        return {"value": None, "unit": None, "state": "unread", "rev": None, "at": None, "machine": None}
-    state, unit, value = rec.get("state"), rec.get("unit"), rec.get("value")
-    if state == "active" and unit is None:
-        state = "unit_unknown"
-    elif state == "active":
-        machine_unit = gw_facts._declared_linear_unit(ini) if declared is _UNIT_READ_HERE else declared
-        if unit != machine_unit:
-            state = "unit_other" if machine_unit is not None else "machine_unit_unread"
-    machine = (machine_outcome(canonical_param(float(value)), gw_lane._probe_book.entry(OFFSET_KEY, link_seq), _cal_writing)
-               if state == "active" and isinstance(value, (int, float)) else None)
-    return {"value": value, "unit": unit, "state": state, "rev": rec.get("rev"), "at": rec.get("at"),
-            "machine": machine}
 
 
 def _probe_state_for(client) -> Optional[Dict[str, Any]]:
@@ -8444,7 +7373,7 @@ def _probe_state_for(client) -> Optional[Dict[str, Any]]:
     sent without it (the INI does not answer) is followed by one with it."""
     owner = gw_link.current_link()
     seq, ini = (owner.seq if owner is not None else None), gw_facts._ini_of(owner)
-    key = (_cal.version, gw_lane._probe_book.version, gw_settings._settings_store.version, ini, seq, _cal_writing)
+    key = (gw_cal._cal.version, gw_lane._probe_book.version, gw_settings._settings_store.version, ini, seq, gw_cal._cal_writing)
     sent = client.probe_state_sent
     if sent == (*key, True):
         return None
@@ -8453,100 +7382,26 @@ def _probe_state_for(client) -> Optional[Dict[str, Any]]:
         return None
     client.probe_state_sent = (*key, read.ready)
     unit = read.value.unit if read.value is not None else None
-    return {"probe_calibration": _cal_wire(seq, ini, unit), "cal_candidate": _cal.wire(),
+    return {"probe_calibration": gw_cal._cal_wire(seq, ini, unit), "cal_candidate": gw_cal._cal.wire(),
             "probe_booking": gw_lane._probe_book.wire(seq)}
 
 
 def _cal_wants_drain(fields: Dict[str, Any], polled: Optional[gw_link.Link]) -> bool:
     """Must this status cycle read the error channel until it is empty — a
     calibration start asks for the proof, or the open run may be through?"""
-    return bool(_cal_drains) or _cal.wants_drain(fields, polled.seq if polled is not None else None)
+    return bool(gw_cal._cal_drains) or gw_cal._cal.wants_drain(fields, polled.seq if polled is not None else None)
 
 
-@dataclass
-class _CalStep:
-    """The calibration's half of a status cycle between its two steps: the
-    cycle's facts (None: the consumer failed — nothing to decide) and the
-    messages it passes on."""
-    cycle: Optional[Cycle]
-    out: list
 
 
-def _cal_consume(polled_at: float, polled: Optional[gw_link.Link], fields: Dict[str, Any], estop: Optional[bool],
-                 enabled: Optional[bool], messages: list) -> _CalStep:
-    """The calibration as a CONSUMER (F-FLOOD v2 §2.5): its result lines
-    taken, a run's error noted; the rest comes back. Its decisions wait for
-    the cycle's settled proof (_cal_decide)."""
-    try:
-        c = Cycle(polled_at=polled_at, link_seq=polled.seq if polled is not None else None, fields=fields, estop=estop,
-                  enabled=enabled, messages=tuple((k, str(x)) for k, x in messages), drained=None)
-        return _CalStep(c, _cal.consume(c))
-    except Exception as e:  # noqa: BLE001 - a calibration's fault never stops the status loop: said, nothing
-        # offered — and its messages UNSECURED at the cycle's settle (MT-I67)
-        _err_consumer_failed("calibration", "cal.cycle_failed", e)
-        return _CalStep(None, messages)
 
 
-def _cal_decide(step: _CalStep, polled: Optional[gw_link.Link], not_drained: Optional[str]) -> None:
-    """The calibration's decisions of the cycle — the open run, the
-    candidate, the waiting drain proofs — on the proof settled after EVERY
-    consumer (F-FLOOD v2 §2.5). A Link replaced while it was read proves
-    nothing."""
-    if step.cycle is None:
-        return
-    if polled is None or gw_link.current_link() is not polled:
-        not_drained = "the connection changed"
-    try:
-        c = _dc_replace(step.cycle, drained=not_drained)
-        _cal.decide(c, _cal_base_rev(polled))           # the record of the machine just polled
-        _serve_cal_drains(c)
-    except Exception as e:  # noqa: BLE001 - a calibration's fault never stops the status loop: said, nothing offered
-        _trace.emit_exc("cal.cycle_failed", e)
 
 
-def _cal_status_cycle(polled_at: float, polled: Optional[gw_link.Link], fields: Dict[str, Any], estop: Optional[bool],
-                      enabled: Optional[bool], messages: list, not_drained: Optional[str]) -> list:
-    """The calibration's step of one status cycle with NO other consumer
-    between its two halves (the tests' cycle): its messages (the result
-    lines consumed; the rest comes back), the open run, the candidate, the
-    waiting drain proofs. The poller runs the halves apart (_cal_consume …
-    every consumer … _cal_decide)."""
-    step = _cal_consume(polled_at, polled, fields, estop, enabled, messages)
-    _cal_decide(step, polled, not_drained)
-    return step.out
 
 
-def _serve_cal_drains(c: Cycle) -> None:
-    """Answer the calibration starts waiting for a drain proof from this
-    cycle (one that BEGAN after their question); an open start claim is work
-    not through yet."""
-    if not _cal_drains:
-        return
-    now = time.monotonic()
-    if gw_start._source_claims:
-        c = _dc_replace(c, fields={**c.fields, "queued": None})     # not at rest
-    for req in list(_cal_drains):
-        req.serve(gw_state._poll_cycle, c, now, gw_lane._CONTROLLER_CONSTS)
 
 
-async def _cal_drain_proof(conn: gw_link.Link) -> Optional[str]:
-    """None: the controller rests on `conn` and its error channel was then
-    read until it was empty — no message of an earlier run can still come
-    (P5-1 b). Else why not. Asked of the status poller, the channel's one
-    reader; only a cycle that begins after the question answers it."""
-    fut: "asyncio.Future[Optional[str]]" = asyncio.get_running_loop().create_future()
-
-    def done(why: Optional[str]) -> None:
-        if not fut.done():
-            fut.set_result(why)
-    req = DrainRequest(cycle=gw_state._poll_cycle, link_seq=conn.seq, done=done, deadline=time.monotonic() + CAL_SETTLE_S)
-    _cal_drains.append(req)
-    try:
-        return await asyncio.wait_for(fut, CAL_SETTLE_S + 1.0)
-    except asyncio.TimeoutError:
-        return "no status cycle"
-    finally:
-        _cal_drains.remove(req)
 
 
 async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: bool, conn_key: Optional[str],
@@ -8569,9 +7424,9 @@ async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: boo
         # the writer again AFTER the base's own poll: the event loop disarms
         # or unregisters it while this thread reads (Codex R471 MT-I35)
         return gw_state._writer_refusal(conn_key) or base_admit() or gw_state._writer_refusal(conn_key)
-    async with _get_cal_lock():
-        rec = _cal_record(ini_path)
-        base_rev = _cal_rev_of(rec)
+    async with gw_cal._get_cal_lock():
+        rec = gw_cal._cal_record(ini_path)
+        base_rev = gw_cal._cal_rev_of(rec)
         if rec is None or base_rev is None:
             return {"ok": False, "error": "Calibration offset not read — try again"}
         unit = gw_facts._declared_linear_unit(ini_path)
@@ -8583,7 +7438,7 @@ async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: boo
                 # said before the drain and the run's number: only the
                 # operator's Manual ends an error (3b-2 A, Codex R748 Q748-1)
                 return {"ok": False, "error": CONTROLLER_ERROR}
-            why = await _cal_drain_proof(conn)
+            why = await gw_cal._cal_drain_proof(conn)
             if why:
                 _trace.emit("cal.not_settled", level="warn", why=why)
                 return {"ok": False, "error": NOT_SETTLED}
@@ -8614,14 +7469,14 @@ async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: boo
                          was=rec.get("value"))
             try:
                 await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=None, admit=admit,
-                                    began=lambda: _cal.call_began(run),
-                                    written=lambda: _cal.call_sent(run, getattr(conn.cmd, "serial", None)),
+                                    began=lambda: gw_cal._cal.call_began(run),
+                                    written=lambda: gw_cal._cal.call_sent(run, getattr(conn.cmd, "serial", None)),
                                     probe_effect=effect, probe_job="calibration")
             except BaseException:
                 # the write ran to its end, a cancel too (_thread_to_end) —
                 # which takes the write's own exception with it (R704 MT-I160)
                 if run.opened_t and run.state != "sent":
-                    _cal.call_failed(run)       # its effect is unknown: nothing is offered
+                    gw_cal._cal.call_failed(run)       # its effect is unknown: nothing is offered
                 raise
         except gw_lane._NOT_WRITTEN as refused:
             gw_lane._actions.stopped_short(gw_lane._current_action.get())
@@ -8630,182 +7485,16 @@ async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: boo
     return {"ok": True, "persisted": r["persisted"], "mdi_set": True, "line": line, "run": n}
 
 
-def _cal_commit_admit(conn_key: Optional[str], run: Optional[int],
-                      origin: _CalOrigin) -> Callable[[Optional[Dict[str, Any]], Dict[str, bool]], None]:
-    """Apply's / Reset's admission inside the settings store's lock, right
-    before its write (it must not call back into the store): the connection
-    registered and armed NOW, the probing switch on, the job's origin still
-    holding (_cal_origin_refusal), and for Apply — before that — the
-    candidate `run` still open on this Link and on the record it stood on —
-    then reserved, so the status cycle leaves it alone until it is decided."""
-    def admit(record: Optional[Dict[str, Any]], switches: Dict[str, bool]) -> None:
-        why = gw_state._writer_refusal(conn_key)
-        if not why and not switches["probing"]:
-            why = _features.off_reason("probing")
-        if not why and run is not None:
-            owner = gw_link.current_link()
-            why = _cal.refusal(run, _cal_rev_of(record), owner.seq if owner is not None else None)
-        why = why or _cal_origin_refusal(origin)
-        if why:
-            raise PermissionError(why)
-        if run is not None:
-            _cal.deciding(run)
-    return admit
 
 
-async def _cal_store(record: Dict[str, Any], admit, origin: _CalOrigin) -> Dict[str, Any]:
-    """The record's write into the job's INI, in a thread, to its END through
-    a cancel — what it did is known before anything propagates: {"record"} or
-    {"error"}."""
-    out: Dict[str, Any] = {}
-
-    def write() -> None:
-        try:
-            out["record"] = gw_settings._settings_store.write_calibration(record, admit, ini=origin.ini)
-        except PermissionError as e:
-            out["error"] = str(e)
-        except Exception as e:  # noqa: BLE001 - the file's own failure, named
-            _trace.emit_exc("cal.store_failed", e)
-            out["error"] = "settings file not written"
-    try:
-        await gw_state._beside(write)
-    except asyncio.CancelledError:
-        out["cancelled"] = True
-    return out
 
 
-async def _cal_write_machine(record: Dict[str, Any], conn_key: Optional[str], job: str,
-                             origin: _CalOrigin, *, gate: str) -> Dict[str, Any]:
-    """The second step of Apply and Reset: #3032 into the machine — only
-    when its class `gate` is open (Apply `ready`; Reset `probe`, as its
-    command — the compensation known off, Codex R687 MT-I138), admitted at
-    the write again (arm NOW, the switch, the origin, its record unchanged,
-    the program unit — and what the event loop changes once more after the
-    reads, the writer last). The
-    machine's outcome is the booking's (probe_book.machine_outcome):
-    `write_pending` from here to the end, whatever ends it. The record is
-    stored: a machine step that raises is an OUTCOME with its reason, never
-    an error for the whole (Codex R471 MT-I42's class)."""
-    global _cal_writing
-    value, rev = canonical_param(float(record["value"])), _cal_rev_of(record)
-
-    def admit() -> Optional[str]:
-        # what may WAIT first — the switch and the record (the store's lock),
-        # the declared unit (the INI) — then the terms on ONE image, each
-        # reason in its place (3b-2 B, Codex R749 MT-I208/209). The switch is
-        # not read again at the end: a save refuses to change it while a
-        # command runs (_features_change_refusal) — the store's lock after
-        # the image aged it; the Link and the writer once more (memory)
-        feature_why = gw_settings._feature_refusal("probing")
-        record_why = (None if _cal_rev_of(gw_settings._settings_store.calibration(origin.ini)) == rev
-                      else "The active offset changed meanwhile")
-        form = gw_facts._declared_linear_unit()
-        return (gw_state._writer_refusal(conn_key) or feature_why or _cal_origin_refusal(origin)
-                or gw_state._controller_gate_refusal(gate, True) or _probe_unit_refusal(form)
-                or record_why or _cal_origin_refusal(origin) or gw_state._writer_refusal(conn_key))
-    why: Optional[str]
-    try:
-        why = gw_start._held_back() or admit()      # a stop may have come in while the record was written
-    except gw_link.NotConnected as e:
-        why = str(e)
-    if why:
-        gw_lane._probe_book.refused({OFFSET_KEY: value}, why)
-        _trace.emit("cal.machine_not_tried", why=why)
-        return {"outcome": "saved_not_written", "why": why}
-    progress: List[Dict[str, Any]] = []
-    failed: Optional[str] = None
-    _cal_writing = True
-    try:
-        r = await gw_params._apply_probe_vars_detail({str(OFFSET_KEY): value}, True, admit=admit, job=job, progress=progress)
-        if not r["mdi_set"]:
-            gw_lane._actions.stopped_short(gw_lane._current_action.get())
-    except Exception as e:  # noqa: BLE001 - a cancel propagates; the rest is this step's outcome, named
-        _trace.emit_exc("cal.machine_write_failed", e)
-        gw_lane._actions.stopped_short(gw_lane._current_action.get())
-        failed = str(e) or type(e).__name__
-    finally:
-        # the write has ended (_cmd_blocking waits for it through a cancel):
-        # what it did is in the chunk's state and in the booking
-        _cal_writing = False
-        owner = gw_link.current_link()
-        out = machine_outcome(value, gw_lane._probe_book.entry(OFFSET_KEY, owner.seq if owner is not None else None), False)
-        _trace.emit("cal.machine_write", value=value, chunks=progress, outcome=out["outcome"])
-    return out if failed is None else {**out, "why": out.get("why") or failed}
 
 
-async def _cal_apply(msg: Dict[str, Any], conn_key: Optional[str]) -> Dict[str, Any]:
-    """Apply the calibration candidate `run` (P5-1 d): one decision under
-    _cal_lock in two steps. The record first — refused, nothing changed and
-    the result stays open; stored, the candidate is APPLIED, whatever follows
-    (a repeat answers "Already applied"). Then #3032 into the machine, with
-    its own outcome (the booking's). A cancel (abort, disconnect) ends after
-    the write under way did, and books what it did."""
-    run, value = finite_int(msg["run"], lo=1), canonical_param(finite_float(msg["value"]))   # required
-    async with _get_cal_lock():
-        origin = _cal_origin()
-        rec = _cal_record(origin.ini) if origin is not None else None
-        why = _cal.refusal(run, _cal_rev_of(rec), origin.link.seq if origin is not None else None)
-        if why or origin is None:
-            return {"ok": False, "error": why or _no_origin()}
-        cand = _cal.candidate
-        if cand is None or cand.value is None or canonical_param(cand.value) != value:
-            return {"ok": False, "error": "Another value than the result — reload the page"}
-        out = await _cal_store({"value": value, "unit": cand.unit, "state": "active", "unit_basis": "measured",
-                                "source": {"run": run, "routine": cand.routine, "axis": cand.axis,
-                                           "basis": cand.basis, "measured_at": cand.at}},
-                               _cal_commit_admit(conn_key, run, origin), origin)
-        stored = out.get("record")
-        if stored is None:
-            _cal.undecided(run)
-            if out.get("cancelled"):
-                raise asyncio.CancelledError()
-            return {"ok": False, "error": out.get("error") or "not saved"}
-        _cal.decided(run, "applied")
-        if out.get("cancelled"):
-            gw_lane._probe_book.refused({OFFSET_KEY: value}, "cancelled")
-            raise asyncio.CancelledError()
-        machine = await _cal_write_machine(stored, conn_key, "cal_apply", origin, gate="ready")
-        return {"ok": True, "run": run, "machine": machine}
 
 
-async def _cal_discard(msg: Dict[str, Any], conn_key: Optional[str]) -> Dict[str, Any]:
-    """Discard the candidate `run`: any armed client (operator O-2), its
-    connection armed NOW and the switch on; nothing is stored, the active
-    offset stays."""
-    run = finite_int(msg["run"], lo=1)   # required
-    async with _get_cal_lock():
-        owner = gw_link.current_link()
-        why = (gw_state._writer_refusal(conn_key) or gw_settings._feature_refusal("probing")
-               or _cal.refusal(run, _cal_base_rev(owner), owner.seq if owner is not None else None))
-        if why:
-            return {"ok": False, "error": why}
-        _cal.decided(run, "discarded")
-        return {"ok": True, "run": run}
 
 
-async def _cal_reset(conn_key: Optional[str]) -> Dict[str, Any]:
-    """The active offset to 0, in the machine's unit — Apply's two steps; an
-    open candidate is superseded with the record it stood on."""
-    async with _get_cal_lock():
-        origin = _cal_origin()
-        if origin is None:
-            return {"ok": False, "error": _no_origin()}
-        unit = gw_facts._declared_linear_unit(origin.ini)
-        if unit is None:
-            return {"ok": False, "error": "Machine unit not read — set [TRAJ] LINEAR_UNITS"}
-        out = await _cal_store({"value": 0.0, "unit": unit, "state": "active", "unit_basis": "reset",
-                                "source": {"reset": True}}, _cal_commit_admit(conn_key, None, origin), origin)
-        stored = out.get("record")
-        if stored is None:
-            if out.get("cancelled"):
-                raise asyncio.CancelledError()
-            return {"ok": False, "error": out.get("error") or "not saved"}
-        _cal.supersede("reset")
-        if out.get("cancelled"):
-            gw_lane._probe_book.refused({OFFSET_KEY: 0.0}, "cancelled")
-            raise asyncio.CancelledError()
-        machine = await _cal_write_machine(stored, conn_key, "cal_reset", origin, gate=COMMAND_GATES["cal_reset"])
-        return {"ok": True, "machine": machine}
 
 
 _SIM_TRIP_RESETS = 2          # attempts to put probe-in back to 0
@@ -9053,7 +7742,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         # the HAL chain goes down at its turn's end, whatever became of this
         # (_handle_locked)
         await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.state, linuxcnc.STATE_ESTOP), wait=None,
-                            began=lambda: _cal.note_end_of_machine(WHY_ESTOP))
+                            began=lambda: gw_cal._cal.note_end_of_machine(WHY_ESTOP))
         _settle_leases_ended_by(("estop", "abort"))   # written: every motion stops (MT-I08)
         gw_lane._actions.end_all("aborted")   # task flushed its queues: no proof follows (P2b-3)
         gw_drift._trace_ended_actions()
@@ -9152,7 +7841,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
             # nothing back
             if place is not None:
                 gw_state._arrivals.stopped(_arming.POWER, place)
-            _cal.note_end_of_machine(WHY_OFF)
+            gw_cal._cal.note_end_of_machine(WHY_OFF)
         await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.state, linuxcnc.STATE_OFF), wait=None, began=off_began)
         return {"ok": True}
 
@@ -9203,7 +7892,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         sl_began, sl_written, sl_raised = gw_lane._sl_record_stop_hooks(None, "abort", ab_lk)
 
         def ab_began() -> None:
-            _cal.note_end_of_machine(WHY_ABORT)
+            gw_cal._cal.note_end_of_machine(WHY_ABORT)
             sl_began()
         try:
             await gw_lane._cmd_blocking(ab_lk, gw_link.op(linuxcnc.command.abort), wait=None,
@@ -10493,13 +9182,13 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
     # each one decision under _cal_lock, admitted at its commit.
     if cmd == "cal_apply":
         require_armed(armed)
-        return await _cal_apply(msg, conn_key)
+        return await gw_cal._cal_apply(msg, conn_key)
     if cmd == "cal_discard":
         require_armed(armed)
-        return await _cal_discard(msg, conn_key)
+        return await gw_cal._cal_discard(msg, conn_key)
     if cmd == "cal_reset":
         require_armed(armed)
-        return await _cal_reset(conn_key)
+        return await gw_cal._cal_reset(conn_key)
 
     # F-G5X step 1: Offsets → Read from LinuxCNC — the deliberate read (a
     # full read on a PYTHON path, the DETECTOR elsewhere; `error` tried once
@@ -10551,10 +9240,10 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             # INI — Codex R749 MT-I209), the terms on one image after them
             feature_why = next((w for w in map(gw_settings._feature_refusal, feats) if w), None)
             form = gw_facts._declared_linear_unit() if in_form_unit else None
-            return feature_why or gw_lane._interp_idle_refusal() or (_probe_unit_refusal(form) if in_form_unit else None)
+            return feature_why or gw_lane._interp_idle_refusal() or (gw_cal._probe_unit_refusal(form) if in_form_unit else None)
         if in_form_unit:
             gw_link.link().stat.poll()
-            why = _probe_unit_refusal()     # before any effect, by name (P5-1 c, MT440-01)
+            why = gw_cal._probe_unit_refusal()     # before any effect, by name (P5-1 c, MT440-01)
             if why:
                 return {"ok": False, "error": why}
         r = await gw_params._apply_probe_vars_detail(_features.merged_sets(sets), armed, admit=admit, job="set_params")
@@ -11591,7 +10280,7 @@ def _reserved_fixture_heal_tick(st, polled_link: Optional[gw_link.Link] = None) 
         return
     if time.monotonic() - _reserved_heal_last_try < 5.0:
         return
-    if _due_refusal(owner, still=True) is not None:
+    if gw_lane._due_refusal(owner, still=True) is not None:
         return                 # not begun at an error: due again once the controller rests
     # the heal judges on them, on this Link and in no thread: asked for beside
     # the cycle here, and not begun before they are all in memory
@@ -12117,7 +10806,7 @@ def _comp_map_now() -> Optional[Tuple[int, Any]]:
     """The map that moves Z and the homing it does so under; None: not read,
     or none does."""
     which = gw_state._reader_fresh_get("comp_map_on")
-    return (which, _map_session()) if which else None
+    return (which, gw_scan._map_session()) if which else None
 
 
 def _comp_ask_step(st: Any) -> None:
@@ -12152,7 +10841,7 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
         """The one that moved Z when the program stopped; its part was
         confirmed for the homing it was switched on under — asked for at every
         write, not once before the waits (Codex R825 MT-I317)."""
-        return _MAP_EARLIER if session != _map_session() else _surface_map_refusal(want, True)
+        return _MAP_EARLIER if session != gw_scan._map_session() else _surface_map_refusal(want, True)
 
     if ask.kind == _comp_ask.END:
         if choice == "keep":
@@ -12354,10 +11043,10 @@ async def _manual_command(gate: str, armed: bool, *writes: Tuple[gw_link.CmdOp, 
         return {"ok": False, "error": str(refused)}
     except BaseException:       # cut off: it may have gone out
         if homing:
-            _homing_sent()
+            gw_scan._homing_sent()
         raise
     if homing:
-        _homing_sent()
+        gw_scan._homing_sent()
     return {"ok": True}
 
 
@@ -13650,7 +12339,7 @@ def get_surface_scan(n: str, v: Optional[int] = None) -> JSONResponse:
     """The points of the scan run `n` as far as they are seen (`v`: a hint, as
     above; the body names its own): a few KB while the probe goes from point to
     point. Another run's points are never sent."""
-    run = _scan_run
+    run = gw_scan._scan_run
     if run is None or run.n != n:
         raise HTTPException(status_code=404, detail="No such scan")
     return JSONResponse(run.points(), headers={"Cache-Control": "no-store"})
@@ -13696,7 +12385,7 @@ async def _halshow_value_snapshot() -> dict:
     Values arrive as halcmd-formatted strings so they merge cleanly with the topology snapshot."""
     out: Dict[str, str] = {}
     try:
-        result = await _reader_request("halshow_dump", timeout=3.0)
+        result = await gw_state._reader_request("halshow_dump", timeout=3.0)
         for name, value in result.get("pins", {}).items():
             out[f"pins/{name}"] = value
         for name, value in result.get("signals", {}).items():
@@ -14797,7 +13486,7 @@ async def ws_endpoint(ws: WebSocket):
                         preview_tool_basis=gw_state._bulk.tool_basis_status(),
                         preview_origin=gw_state._bulk.preview_origin_status(),
                         drift_decision=_drift_decision_status(),
-                        preview_wait=_preview_wait_status(),
+                        preview_wait=gw_preview._preview_wait_status(),
                         run_basis=gw_start._run_basis_status(),
                         config_warning=(
                             {
@@ -14820,7 +13509,7 @@ async def ws_endpoint(ws: WebSocket):
                     # every frame — the DRO, strip, Offsets and Sim marks)
                     status_msg["coord_basis"] = _coord_wire_now["v"]
                     status_msg["surface_map"] = _surface_map_now["v"]
-                    status_msg["surface_scan"] = _scan_run.shown() if _scan_run is not None else None
+                    status_msg["surface_scan"] = gw_scan._scan_run.shown() if gw_scan._scan_run is not None else None
                     status_msg["comp_ask"] = gw_state._comp_asks.shown(_status_runtime_mod.interp_terms(st.interp_state, st.paused)["is_paused"])
                     status_msg["comp_unanswered"] = _comp_unanswered()
                     # The toolsetter booking: on the connection's first frame and

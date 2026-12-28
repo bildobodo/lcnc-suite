@@ -25,6 +25,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
+import gw_scan  # noqa: E402
 import gateway_source  # noqa: E402
 import status_runtime  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
@@ -189,12 +190,12 @@ class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
 
         async def request(*a, **k):
             asked.append(k.get("pin"))
-        with patch.object(gateway, "_reader_request", request), patch.object(gw_state, "_write_refusal", lambda *_a: None):
-            scans = gateway._surface_scans
-            gateway._surface_scan_ended()
+        with patch.object(gw_state, "_reader_request", request), patch.object(gw_state, "_write_refusal", lambda *_a: None):
+            scans = gw_scan._surface_scans
+            gw_scan._surface_scan_ended()
             await asyncio.gather(*[t for t in gw_state._bg_tasks if t.get_coro().__name__ == "_comp_reload"])
         self.assertEqual(asked, ["compensation.reload-req"])
-        self.assertEqual((gateway._surface_scans, self.b.surface_initialized), (scans + 1, False), "its file is read anew")
+        self.assertEqual((gw_scan._surface_scans, self.b.surface_initialized), (scans + 1, False), "its file is read anew")
 
 
 class TestThePollItself(unittest.TestCase):

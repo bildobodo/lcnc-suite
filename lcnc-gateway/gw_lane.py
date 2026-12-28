@@ -1191,3 +1191,15 @@ def _cut_short(refused: BaseException) -> str:
     why = str(refused)
     return {NOT_ARMED: "disarmed", _arming.DISARMED_MEANWHILE: "disarmed", gw_link.LINK_CHANGED: "connection changed",
             NOT_SENT: "LinuxCNC did not take it"}.get(why, why)
+
+
+def _due_refusal(conn: Optional[gw_link.Link], still: bool = False) -> Optional[str]:
+    """Why a write nobody asked for just now (a read-back, the boot heal, the
+    skip flag's clear) is not due — None: due (3b-2 A). On the status as last
+    polled by the caller, before any lock is taken: at an error, with work
+    under way or a state not read such a write does not begin, and stays due.
+    `still`: the machine must stand too (a synch, a switch)."""
+    if conn is None:
+        return gw_link.LINK_CHANGED
+    return (controller_rest_refusal(_rest_fields(conn.stat), gw_link._cmd_serial(conn.cmd), _CONTROLLER_CONSTS)
+            or (_still_refusal(conn.stat) if still else None))

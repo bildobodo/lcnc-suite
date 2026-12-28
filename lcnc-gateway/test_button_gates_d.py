@@ -28,6 +28,7 @@ import gw_start  # noqa: E402
 import gw_files  # noqa: E402
 import gw_params  # noqa: E402
 import gw_g30  # noqa: E402
+import gw_scan  # noqa: E402
 from link_fixture import connect_fake, current, writes_no_toolsetter_value  # noqa: E402
 from command_policy import COMMAND_GATES  # noqa: E402
 from test_button_gates import _Handlers, _payload, _run, closing_at_thread_read, controller_reads  # noqa: E402
@@ -592,23 +593,23 @@ class TestHomeOnTheCurrentRead(_Writer):
         for msg in self.CMDS:
             with self.subTest(cmd=msg["cmd"]):
                 self.cmd.calls.clear()
-                before = gateway._homings
+                before = gw_scan._homings
                 r = self.send(msg, controller={"task_mode": linuxcnc.MODE_MDI})
                 self.assertFalse(r.get("ok"), r)
                 self.assertEqual(self.issued(), ["mode"])
-                self.assertEqual(gateway._homings, before, "nothing homed")
+                self.assertEqual(gw_scan._homings, before, "nothing homed")
 
     def test_the_current_read_admits(self):
         self.takes_the_mode()
         for msg, then in zip(self.CMDS, (["home"], ["home"], ["teleop_enable", "unhome"], ["teleop_enable", "unhome"])):
             with self.subTest(cmd=msg["cmd"]):
                 self.cmd.calls.clear()
-                before = gateway._homings
+                before = gw_scan._homings
                 r = self.send(msg, controller={"task_mode": linuxcnc.MODE_MDI})
                 self.assertTrue(r["ok"], r)
                 self.assertEqual(self.issued(), ["mode"] + then)
                 # a surface map from before is said to be from before a homing
-                self.assertEqual(gateway._homings - before, int("home" in then))
+                self.assertEqual(gw_scan._homings - before, int("home" in then))
 
 
 class TestStartOnTheCurrentRead(_Writer):

@@ -41,13 +41,13 @@ def files(**parts):
 
 
 class _Moved(unittest.TestCase):
-    """The calibration's lock in a part of its own."""
+    """Who is there of the devices, in a part of its own."""
 
     @classmethod
     def setUpClass(cls):
         cls.before = gs.sources()
         with mock.patch.object(gs, "LAYERS", (*gs.LAYERS, CORE)):
-            cls.after = gm.move(cls.before, ["_cal_lock", "_get_cal_lock"], CORE)
+            cls.after = gm.move(cls.before, ["_devices_presence", "_note_device_presence"], CORE)
 
     def setUp(self):
         self.enterContext(mock.patch.object(gs, "LAYERS", (*gs.LAYERS, CORE)))
@@ -199,17 +199,17 @@ class TestAReplacementGoesWhereTheNameLives(unittest.TestCase):
 class TestTheMove(_Moved):
     def test_a_move_is_nothing_but_a_move(self):
         self.assertEqual(gm.proof(self.before, self.after, {}), [])
-        self.assertEqual(gs.Joined(self.after).owners()["_get_cal_lock"], [CORE])
-        self.assertNotIn("def _get_cal_lock", self.after["gateway.py"])
+        self.assertEqual(gs.Joined(self.after).owners()["_note_device_presence"], [CORE])
+        self.assertNotIn("def _note_device_presence", self.after["gateway.py"])
 
     def test_the_graph_is_what_it_was(self):
         self.assertEqual(gd.Deps(self.after).numbers(), gd.Deps(self.before).numbers())
 
     def test_a_test_that_replaces_it_at_the_old_place_is_named(self):
-        tests = {"t.py": "gateway._cal_lock = None\nmock.patch.object(gateway, '_get_cal_lock', f)\n"
-                         "gw_core._cal_lock = None\n"}
+        tests = {"t.py": "gateway._devices_presence = None\nmock.patch.object(gateway, '_note_device_presence', f)\n"
+                         "gw_core._devices_presence = None\n"}
         self.assertEqual(gm.proof(self.before, self.after, tests),
-                         ["t.py: gateway._cal_lock lives in gw_core", "t.py: gateway._get_cal_lock lives in gw_core"])
+                         ["t.py: gateway._devices_presence lives in gw_core", "t.py: gateway._note_device_presence lives in gw_core"])
 
 
     def test_the_part_is_imported_before_it_is_asked(self):

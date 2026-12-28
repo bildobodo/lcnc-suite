@@ -32,6 +32,9 @@ import gw_start  # noqa: E402
 import gw_settings  # noqa: E402
 import gw_files  # noqa: E402
 import gw_tools  # noqa: E402
+import gw_preview  # noqa: E402
+import gw_scan  # noqa: E402
+import gw_cal  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import settings_store  # noqa: E402
@@ -154,7 +157,7 @@ def a_loaded_machine():
             with patch.object(run, "program", program), patch.object(gw_instance, "_bound_instance", (424242, 7)), \
                     patch.object(run, "_load_record_path", os.path.join(d, "loaded.json")), \
                     patch.object(run, "_recorded", object()), \
-                    patch.object(gateway, "_spawn_preview_task", _no_parse):
+                    patch.object(gw_preview, "_spawn_preview_task", _no_parse):
                 yield d
 
 
@@ -200,14 +203,14 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 pid = gw_state._published.status.program_id
                 failed = {"program_id": pid, "file": file, "mtime": os.path.getmtime(file), "key": "k", "job": 1}
                 for name, value in (("last_file", file), ("last_mtime", os.path.getmtime(file)),
-                                    ("published_schema", gateway.PREVIEW_SCHEMA), ("preview_bytes", b"x"),
+                                    ("published_schema", gw_preview.PREVIEW_SCHEMA), ("preview_bytes", b"x"),
                                     ("published_tlo", {"table_path": os.path.join(d, "tool.tbl"), "table_mtime": 1.0, "tlos": []}),
                                     ("failed_attempt", failed if what == "failed" else None), ("reparse_pending", False),
                                     ("schedule_refresh", lambda _f, why, *_a, **_k: asked.append(why)),
                                     ("published_program", pid),
                                     ("refresh_running", False)):    # (the load's own parse never runs here)
                     put.enter_context(patch.object(b, name, value))
-                put.enter_context(patch.object(gateway, "_actions_quiet", lambda: True))
+                put.enter_context(patch.object(gw_preview, "_actions_quiet", lambda: True))
                 with tripwire() as seen:
                     self.assertTrue(ws_worker._until(lambda: "table_mtime" in asked, 8), asked)
                 self.assertEqual({_of_the_product(k) for k in seen}, set(), seen)
@@ -223,7 +226,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             st = gw_state._published.status
             run = {"verified": True, "state": "sent", "file": file, "program_id": st.program_id}
             for obj, name, value in ((b, "last_file", file), (b, "last_mtime", os.path.getmtime(file)),
-                                     (b, "published_schema", gateway.PREVIEW_SCHEMA), (b, "preview_bytes", b"x"),
+                                     (b, "published_schema", gw_preview.PREVIEW_SCHEMA), (b, "preview_bytes", b"x"),
                                      (b, "published_tlo", {"table_path": os.path.join(d, "tool.tbl"), "table_mtime": 1.0,
                                                            "tlos": []}),
                                      (b, "published_ctx", {"file": file}), (b, "published_params", {"text": ""}),
@@ -282,7 +285,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                     return fn(path, *a, **k)
                 return asks
             for obj, name, value in ((b, "surface_initialized", False), (b, "grid_initialized", False), (b, "caches_ini", None),
-                                     (gateway, "_cal_migrated", {}), (gw_files, "_macro_seen", (-1, None)),
+                                     (gw_cal, "_cal_migrated", {}), (gw_files, "_macro_seen", (-1, None)),
                                      (gw_machine, "build_viewer_init", lambda *_a, **_k: {}),
                                      (gw_facts, "_link_facts", side_read.SideRead("link facts", gw_facts._read_link_facts)),
                                      (builtins, "open", held(real[0])), (os, "stat", held(real[1])), (linuxcnc, "ini", held(real[2]))):
@@ -292,11 +295,11 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 self.assertTrue(ws_worker._until(lambda: gw_state._published is not before, 3))
                 at = gw_state._published.gen
                 self.assertTrue(ws_worker._until(lambda: gw_state._published.gen > at + 40, 4))
-                self.assertEqual((b.surface_version, b.grid_version, gateway._cal_migrated), (surface, grid, {}))
+                self.assertEqual((b.surface_version, b.grid_version, gw_cal._cal_migrated), (surface, grid, {}))
                 self.assertEqual(gw_state._published.status.home_axes, [], "what the INI would say is closed")
                 gate.set()
                 self.assertTrue(ws_worker._until(lambda: b.surface_version > surface and b.grid_version > grid
-                                                 and gateway._cal_migrated and gw_state._published.status.active_file
+                                                 and gw_cal._cal_migrated and gw_state._published.status.active_file
                                                  and len(gw_state._published.status.home_axes) == 3, 5))
                 self.assertEqual((b.surface_pending, b.grid_pending), ([[1.0, 2.0, 3.0]], {"nx": 1}))
                 self.assertEqual([r["joint"] for r in gw_state._published.status.home_axes], [0, 1, 2])
@@ -581,7 +584,7 @@ class TestTheUnitTheOffsetIsJudgedBy(unittest.TestCase):
             if (section, option) == ("TRAJ", "LINEAR_UNITS"):
                 raise OSError("gone")
             return find(ini, section, option, *a)
-        with a_loaded_machine(), patch.object(gateway, "_cal_record", return_value=rec), patch.object(
+        with a_loaded_machine(), patch.object(gw_cal, "_cal_record", return_value=rec), patch.object(
                 gw_facts, "_link_facts", side_read.SideRead("link facts", gw_facts._read_link_facts, 2.0, lambda: now[0])):
             seq = gw_link.current_link().seq
 
@@ -623,14 +626,14 @@ class TestWhatAnAnswerIsBoundTo(unittest.TestCase):
 
         async def run():
             with patch.object(b, "read_probe_results_file", lambda _ini: points[0]), \
-                    patch.object(gateway, "_comp_reload", lambda _lk: asyncio.sleep(0)), \
-                    patch.object(gateway, "_surface_scans", 0):
+                    patch.object(gw_scan, "_comp_reload", lambda _lk: asyncio.sleep(0)), \
+                    patch.object(gw_scan, "_surface_scans", 0):
                 def asked():
                     return gateway._surface_side.ask(gateway._surface_key("m.ini"))
                 self.assertTrue(ws_worker._until(lambda: asked().ready))
                 self.assertEqual(asked().value[0], [[1.0, 1.0, 1.0]])
                 points[0] = [[2.0, 2.0, 2.0]]
-                gateway._surface_scan_ended()
+                gw_scan._surface_scan_ended()
                 seen = []
                 self.assertTrue(ws_worker._until(lambda: seen.append(asked()) or seen[-1].ready))
                 self.assertEqual([a.value[0] for a in seen if a.ready], [[[2.0, 2.0, 2.0]]], "never the scan before")
@@ -643,12 +646,12 @@ class TestWhatAnAnswerIsBoundTo(unittest.TestCase):
         self.fresh("_program_time_side")
         with tempfile.NamedTemporaryFile(suffix=".ngc") as f, patch.object(gw_state._bulk, "last_scheduled_job", 7):
             os.utime(f.name, (1000, 1000))
-            self.assertTrue(ws_worker._until(lambda: gateway._program_time(f.name).ready))
-            self.assertEqual(gateway._program_time(f.name).value, 1000)
+            self.assertTrue(ws_worker._until(lambda: gw_preview._program_time(f.name).ready))
+            self.assertEqual(gw_preview._program_time(f.name).value, 1000)
             os.utime(f.name, (2000, 2000))
             gw_state._bulk.last_scheduled_job = 8
             seen = []
-            self.assertTrue(ws_worker._until(lambda: seen.append(gateway._program_time(f.name)) or seen[-1].ready))
+            self.assertTrue(ws_worker._until(lambda: seen.append(gw_preview._program_time(f.name)) or seen[-1].ready))
             self.assertEqual([a.value for a in seen if a.ready], [2000])
 
     def test_the_migration_waits_for_the_unit_and_runs_once(self):
@@ -667,8 +670,8 @@ class TestWhatAnAnswerIsBoundTo(unittest.TestCase):
                 @staticmethod
                 def ask(_seq):
                     return side_read.Answer(read[0])
-            with patch.object(gateway, "_cal_migrate_once", migrates), patch.object(gateway, "_cal_migrating", None), \
-                    patch.object(gateway, "_cal_migration_due", lambda: True), patch.object(gw_facts, "_link_facts", Facts):
+            with patch.object(gw_cal, "_cal_migrate_once", migrates), patch.object(gateway, "_cal_migrating", None), \
+                    patch.object(gw_cal, "_cal_migration_due", lambda: True), patch.object(gw_facts, "_link_facts", Facts):
                 async def cycles():
                     for _ in range(3):
                         gateway._cal_migrate_step(SimpleNamespace(seq=1))

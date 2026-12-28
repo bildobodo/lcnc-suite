@@ -26,6 +26,7 @@ linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_state  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_preview  # noqa: E402
 import gateway_source  # noqa: E402
 from bulk_pipeline import BulkPipeline  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -370,15 +371,15 @@ class TheBeginAdmission(unittest.TestCase):
         connect_fake(self)
         S = current().stat
         S.interp_state, S.inpos, S.current_vel = linuxcnc.INTERP_IDLE, True, 0.0
-        self.assertIsNone(gateway._parse_begin_refusal())
+        self.assertIsNone(gw_preview._parse_begin_refusal())
         S.interp_state = linuxcnc.INTERP_READING
-        self.assertEqual(gateway._parse_begin_refusal(), "running")
+        self.assertEqual(gw_preview._parse_begin_refusal(), "running")
         S.interp_state, S.inpos, S.current_vel = linuxcnc.INTERP_IDLE, False, 2.0
-        self.assertEqual(gateway._parse_begin_refusal(), "moving")
+        self.assertEqual(gw_preview._parse_begin_refusal(), "moving")
         S.inpos, S.current_vel = True, 0.0
         with patch.object(type(current().stat), "poll", side_effect=RuntimeError("no poll")):
-            self.assertEqual(gateway._parse_begin_refusal(), "unread", "a failed poll is no read")
-        self.assertIs(gw_state._bulk.admit_begin, gateway._parse_begin_refusal)
+            self.assertEqual(gw_preview._parse_begin_refusal(), "unread", "a failed poll is no read")
+        self.assertIs(gw_state._bulk.admit_begin, gw_preview._parse_begin_refusal)
 
 
 class TheRestoredProgramIsARestart(unittest.TestCase):
@@ -396,8 +397,8 @@ class TheRestoredProgramIsARestart(unittest.TestCase):
              patch.object(gw_lane, "_actions", ActionLedger()), \
              patch.object(gw_state._bulk, "spawned_program_gen", None), \
              patch.object(gw_state._bulk, "unloading", False):
-            self.assertFalse(gateway._own_load_unparsed(), "restored: no own load")
-            self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_READING, 1.0), True), "not_idle")
+            self.assertFalse(gw_preview._own_load_unparsed(), "restored: no own load")
+            self.assertEqual(gw_preview._restart_wait(self.st(linuxcnc.INTERP_READING, 1.0), True), "not_idle")
 
     def test_an_own_load_unparsed_is_named_by_its_generation(self):
         prog = LoadedProgram()
@@ -405,10 +406,10 @@ class TheRestoredProgramIsARestart(unittest.TestCase):
         _load(prog, "/a.ngc", 5)
         with patch.object(gw_state._status_runtime, "program", prog), \
              patch.object(gw_state._bulk, "spawned_program_gen", 4):
-            self.assertTrue(gateway._own_load_unparsed())
+            self.assertTrue(gw_preview._own_load_unparsed())
         with patch.object(gw_state._status_runtime, "program", prog), \
              patch.object(gw_state._bulk, "spawned_program_gen", 5):
-            self.assertFalse(gateway._own_load_unparsed(), "its parse spawned: a restart")
+            self.assertFalse(gw_preview._own_load_unparsed(), "its parse spawned: a restart")
 
 
 class ThePreviewRouteServesOneTuple(unittest.TestCase):

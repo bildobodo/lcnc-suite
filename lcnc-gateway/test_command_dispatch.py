@@ -33,6 +33,7 @@ import gw_lane  # noqa: E402
 import gw_settings  # noqa: E402
 import gw_files  # noqa: E402
 import gw_tools  # noqa: E402
+import gw_preview  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_fixture  # noqa: E402
 from link_fixture import (  # noqa: E402
@@ -1396,7 +1397,7 @@ class TestHandlerExecution(unittest.TestCase):
                 # nothing published for it: the start is not verified, and says why
                 self.assertFalse(status["verified"])
                 self.assertTrue(status["why"])
-                self.assertIsNone(gateway._run_for_pin(self.prog))
+                self.assertIsNone(gw_preview._run_for_pin(self.prog))
 
     # ---- G7 (Codex R462/R464): the record names the line its AUTO write starts at ----
     def test_the_record_names_the_line_of_the_auto_write_it_went_out_under(self):
@@ -1501,7 +1502,7 @@ class TestHandlerExecution(unittest.TestCase):
         self.assertEqual(seen[-1][1:], (seq + 1, "sending"))
         self.assertEqual(gw_start._run_basis["state"], "unsent")
         gw_start._run_basis["verified"] = True
-        self.assertIsNone(gateway._run_for_pin(self.prog), "an unsent start binds no parse")
+        self.assertIsNone(gw_preview._run_for_pin(self.prog), "an unsent start binds no parse")
 
     def test_a_start_cancelled_before_its_write_is_no_run(self):
         # an abort preempts the handler while it waits for the source lock:
@@ -1548,7 +1549,7 @@ class TestHandlerExecution(unittest.TestCase):
             self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])
         run_a = gw_start._run_basis
         self.assertTrue(run_a["verified"])
-        self.assertIs(gateway._run_for_pin(self.prog), run_a)
+        self.assertIs(gw_preview._run_for_pin(self.prog), run_a)
         poll = current().stat.poll
         self.addCleanup(lambda: setattr(current().stat, "poll", poll))
 
@@ -1578,7 +1579,7 @@ class TestHandlerExecution(unittest.TestCase):
                 self.assertFalse(rb["verified"])
                 self.assertTrue(rb["why"])
                 self.assertIsNone(rb["ctx"])
-                self.assertIsNone(gateway._run_for_pin(self.prog), "no parse binds to run A")
+                self.assertIsNone(gw_preview._run_for_pin(self.prog), "no parse binds to run A")
                 self.assertNotIn("ctx", gw_start._run_basis_status())
 
     def test_a_paused_step_and_a_resume_continue_the_run(self):
@@ -1630,15 +1631,15 @@ class TestHandlerExecution(unittest.TestCase):
         self.assertEqual(rb["ctx_digest"], ctx_digest(ctx))
         self.assertEqual(rb["tool_basis_rev"], gw_state._bulk.tool_basis_rev)
         self.assertEqual(gw_start._run_basis_status()["ctx_digest"], ctx_digest(ctx))
-        self.assertIs(gateway._run_for_pin(self.prog), rb)
-        self.assertIsNone(gateway._run_for_pin(self.prog + "x"), "another program")
+        self.assertIs(gw_preview._run_for_pin(self.prog), rb)
+        self.assertIsNone(gw_preview._run_for_pin(self.prog + "x"), "another program")
         # no context, no verified start — whatever the comparison said
         with unittest.mock.patch.object(gw_state._bulk, "start_ctx", lambda f: None), \
                 unittest.mock.patch.object(gw_state._bulk, "run_start_check",
                                            lambda *a, **k: (True, None)):
             self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])
         self.assertFalse(gw_start._run_basis["verified"])
-        self.assertIsNone(gateway._run_for_pin(self.prog))
+        self.assertIsNone(gw_preview._run_for_pin(self.prog))
 
     def test_the_run_basis_on_the_wire_has_the_fixtures_keys(self):
         # scripts/test_fixtures/run_check_wire.json is what the client reads

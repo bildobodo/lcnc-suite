@@ -27,6 +27,7 @@ import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_settings  # noqa: E402
 import gw_params  # noqa: E402
+import gw_cal  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import side_read  # noqa: E402
@@ -194,12 +195,12 @@ class _Base(unittest.TestCase):
         f = gateway._cal_fields(polled)
         msgs, why = gw_state._status_runtime.read_errors(polled.err if polled else None,
                                                         drain=gateway._cal_wants_drain(f, polled))
-        return gateway._cal_status_cycle(t0, polled, f, self.stat.estop, self.stat.enabled, msgs, why)
+        return gw_cal._cal_status_cycle(t0, polled, f, self.stat.estop, self.stat.enabled, msgs, why)
 
     def run_async(self, coro):
         """`coro` beside a status poller cycling every few ms."""
         async def both():
-            gw_link._cmd_lock = gw_lane._source_lock = gw_params._var_file_lock = gateway._cal_lock = None
+            gw_link._cmd_lock = gw_lane._source_lock = gw_params._var_file_lock = gw_cal._cal_lock = None
             gw_state._shared_status = td._payload()
 
             async def poller():
@@ -238,7 +239,7 @@ class _Base(unittest.TestCase):
         self.cycle(interp_state=linuxcnc.INTERP_READING, state=linuxcnc.RCS_EXEC, exec_state=3)
         self.cycle(self.result(r["run"], value))
         self.cycle(interp_state=linuxcnc.INTERP_IDLE, state=linuxcnc.RCS_DONE, exec_state=2)
-        self.assertEqual(gateway._cal.candidate.state, "pending", gateway._cal.candidate)
+        self.assertEqual(gw_cal._cal.candidate.state, "pending", gw_cal._cal.candidate)
         return r["run"]
 
     def counter(self):
@@ -253,19 +254,19 @@ class TestTheCall(_Base):
                                            f"O<{ROUTINE}> CALL [1]"])
         self.assertNotIn("3032", " ".join(self.cmd.mdis()))
         self.assertEqual(self.counter(), 2)
-        run = gateway._cal.run
+        run = gw_cal._cal.run
         self.assertEqual((run.run, run.state, run.serial, run.unit, run.base_rev, run.was), (1, "sent", self.cmd.serial, "mm", 1, 0.2))
         self.assertEqual(run.basis, {"3014": 99.0, "3015": 20.0, "3033": 20.0, "3036": 0.0})
 
     def test_the_next_run_takes_the_next_token(self):
         for n in (1, 2, 3):
             self.assertEqual(self.start()["run"], n)
-            gateway._cal.run = None
+            gw_cal._cal.run = None
         self.assertEqual(self.counter(), 4)
 
     def test_a_restart_never_gives_a_token_again(self):
         self.start()
-        gateway._cal.run = None
+        gw_cal._cal.run = None
         gateway._cal_last_reserved = 0          # a new process
         with unittest.mock.patch.dict(os.environ, {"LCNC_LOG_DIR": str(self.dir / "other-logs")}):
             self.assertEqual(self.start()["run"], 2, "the counter lies in the INI's folder, whatever the log folder")
@@ -289,7 +290,7 @@ class TestTheCall(_Base):
         self.err.queue = [(12, f"m{i}") for i in range(50)] + [self.result(1)]
         r = self.start()
         self.assertTrue(r["ok"], r)
-        self.assertIsNone(gateway._cal.run.result)
+        self.assertIsNone(gw_cal._cal.run.result)
         self.assertIn("cal.message_stale", [t for t, _ in self.traces])
 
     def test_no_proof_no_start(self):
@@ -322,30 +323,30 @@ class TestTheCall(_Base):
         # known at rest (3b-2 A): Manual, then the calibration again — said
         # before the drain is asked and before a run is reserved
         self.stat.state = linuxcnc.RCS_ERROR
-        with unittest.mock.patch.object(gateway, "_cal_drain_proof", side_effect=AssertionError("asked")):
+        with unittest.mock.patch.object(gw_cal, "_cal_drain_proof", side_effect=AssertionError("asked")):
             r = self.start()
         self.assertEqual((r["ok"], r["error"]), (False, gateway_util.CONTROLLER_ERROR))
         self.assertEqual(self.cmd.calls, [])
 
     def test_the_cycle_already_running_does_not_answer(self):
         async def go():
-            gateway._cal_drains.clear()
+            gw_cal._cal_drains.clear()
             conn = gw_link.link()
-            q = asyncio.ensure_future(gateway._cal_drain_proof(conn))
+            q = asyncio.ensure_future(gw_cal._cal_drain_proof(conn))
             await asyncio.sleep(0)
             # the running cycle finishes: it began before the question
             f = gateway._cal_fields(conn)
-            gateway._cal_status_cycle(0.0, conn, f, False, True, [], None)
+            gw_cal._cal_status_cycle(0.0, conn, f, False, True, [], None)
             await asyncio.sleep(0)
             self.assertFalse(q.done())
             gw_state._poll_cycle += 1
-            gateway._cal_status_cycle(0.0, conn, f, False, True, [], None)
+            gw_cal._cal_status_cycle(0.0, conn, f, False, True, [], None)
             return await q
         self.assertIsNone(asyncio.run(go()))
 
     def test_a_link_change_during_the_question_is_no_proof(self):
         async def go():
-            q = asyncio.ensure_future(gateway._cal_drain_proof(gw_link.link()))
+            q = asyncio.ensure_future(gw_cal._cal_drain_proof(gw_link.link()))
             await asyncio.sleep(0)
             swap_connection(FakeConnection(stat=self.stat, cmd=self.cmd, err=self.err))
             self.cycle()
@@ -353,13 +354,13 @@ class TestTheCall(_Base):
         self.assertEqual(asyncio.run(go()), "connection changed")
 
     def test_disarmed_while_it_waits_nothing_goes_out(self):
-        orig = gateway._cal_drain_proof
+        orig = gw_cal._cal_drain_proof
 
         async def disarm(conn):
             why = await orig(conn)
             gw_state._clients[911].armed = False
             return why
-        with unittest.mock.patch.object(gateway, "_cal_drain_proof", disarm):
+        with unittest.mock.patch.object(gw_cal, "_cal_drain_proof", disarm):
             r = self.start()
         self.assertFalse(r["ok"])
         self.assertIn("Not armed", r["error"])
@@ -387,7 +388,7 @@ class TestTheCall(_Base):
                     r = self.start()
                 gw_state._clients[911] = writer
                 writer.armed = True
-                gateway._cal.run = gateway._cal.candidate = None
+                gw_cal._cal.run = gw_cal._cal.candidate = None
                 if len(calls) < at:
                     break
                 with self.subTest(how, call=at):
@@ -401,9 +402,9 @@ class TestTheCall(_Base):
         self.cmd.rc = 3
         r = self.start()
         self.assertFalse(r["ok"])
-        self.assertIsNone(gateway._cal.run)
-        self.assertEqual(gateway._cal.candidate.run, run)
-        self.assertEqual(gateway._cal.candidate.state, "pending")
+        self.assertIsNone(gw_cal._cal.run)
+        self.assertEqual(gw_cal._cal.candidate.run, run)
+        self.assertEqual(gw_cal._cal.candidate.state, "pending")
 
     def test_a_call_that_raises_offers_nothing(self):
         def boom(text):
@@ -412,7 +413,7 @@ class TestTheCall(_Base):
         self.cmd.on_mdi = boom
         r = self.start()
         self.assertFalse(r["ok"])
-        c = gateway._cal.candidate
+        c = gw_cal._cal.candidate
         self.assertEqual((c.state, c.why), ("stale", "the start was not confirmed"))
 
     def test_a_call_that_raises_under_a_cancelled_start_offers_nothing_either(self):
@@ -444,7 +445,7 @@ class TestTheCall(_Base):
                 self.stat.interp_state = linuxcnc.INTERP_IDLE
                 self.cmd.on_mdi = call
                 self.assertTrue(self.run_async(go()))
-                c, run = gateway._cal.candidate, gateway._cal.run
+                c, run = gw_cal._cal.candidate, gw_cal._cal.run
                 if raises:
                     self.assertEqual((run, c.state, c.why), (None, "stale", "the start was not confirmed"))
                 else:
@@ -469,7 +470,7 @@ class TestTheRunInTheGateway(_Base):
         self.cycle(self.result(r["run"]), interp_state=linuxcnc.INTERP_READING, state=linuxcnc.RCS_EXEC)
         self.send({"cmd": "abort"})
         self.cycle(interp_state=linuxcnc.INTERP_IDLE, state=linuxcnc.RCS_DONE)
-        c = gateway._cal.candidate
+        c = gw_cal._cal.candidate
         self.assertEqual((c.state, c.why), ("stale", "the run was aborted"))
         self.assertEqual(self.rec()["value"], 0.2)
         self.assertEqual(self.send({"cmd": "cal_apply", "run": r["run"], "value": 0.0712})["error"],
@@ -481,7 +482,7 @@ class TestTheRunInTheGateway(_Base):
             self.cycle(self.result(r["run"]), interp_state=linuxcnc.INTERP_READING, state=linuxcnc.RCS_EXEC)
             self.assertTrue(self.send(msg)["ok"], msg)
             self.cycle(interp_state=linuxcnc.INTERP_IDLE, state=linuxcnc.RCS_DONE)
-            self.assertEqual(gateway._cal.candidate.why, why)
+            self.assertEqual(gw_cal._cal.candidate.why, why)
 
     def test_the_old_routine_s_warning_and_the_booking(self):
         gw_lane._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
@@ -494,7 +495,7 @@ class TestTheRunInTheGateway(_Base):
         # the poller runs the step in two halves (F-FLOOD: consume, every
         # other consumer, then decide) — a fault in either is said, never the loop's end
         for half in ("consume", "decide"):
-            with unittest.mock.patch.object(gateway._cal, half, side_effect=RuntimeError("boom")), \
+            with unittest.mock.patch.object(gw_cal._cal, half, side_effect=RuntimeError("boom")), \
                     unittest.mock.patch.object(gateway._trace, "emit_exc") as said:
                 self.assertEqual(self.cycle((12, "a message")), [(12, "a message")], "its messages go on")
             self.assertEqual(said.call_args[0][0], "cal.cycle_failed", half)
@@ -540,7 +541,7 @@ class TestApply(_Base):
         with unittest.mock.patch.object(self.store, "_save_all", side_effect=OSError("disk full")):
             r = self.apply(run)
         self.assertEqual(r, {"ok": False, "error": "settings file not written"})
-        self.assertEqual((gateway._cal.candidate.state, self.rec()["value"]), ("pending", 0.2))
+        self.assertEqual((gw_cal._cal.candidate.state, self.rec()["value"]), ("pending", 0.2))
         self.assertTrue(self.apply(run)["ok"])
 
     def test_stored_then_not_ready_is_saved_not_written(self):
@@ -559,7 +560,7 @@ class TestApply(_Base):
         r = self.apply(run)
         self.assertTrue(r["ok"])
         self.assertEqual((r["machine"]["outcome"], self.booked()), ("saved_write_unknown", ("unknown", None)))
-        self.assertEqual(gateway._cal.candidate.state, "applied")
+        self.assertEqual(gw_cal._cal.candidate.state, "applied")
 
     def test_taken_but_the_file_not(self):
         run = self.offered()
@@ -571,7 +572,7 @@ class TestApply(_Base):
     def test_disarmed_or_switched_off_between_the_store_and_the_write(self):
         for how in ("disarm", "switch"):
             run = self.offered()
-            orig = gateway._cal_store
+            orig = gw_cal._cal_store
 
             async def then(record, admit, origin, how=how):
                 out = await orig(record, admit, origin)
@@ -582,7 +583,7 @@ class TestApply(_Base):
                                             base_rev=self.store.view_for(None)["revs"].get("features", 0), writer="o")
                 return out
             n = len(self.cmd.mdis())
-            with unittest.mock.patch.object(gateway, "_cal_store", then):
+            with unittest.mock.patch.object(gw_cal, "_cal_store", then):
                 r = self.apply(run)
             self.assertTrue(r["ok"])
             self.assertEqual(r["machine"]["outcome"], "saved_not_written", how)
@@ -668,7 +669,7 @@ class TestApply(_Base):
                 r = self.apply(run)
             self.assertTrue(r["ok"], r)
             self.assertEqual((r["machine"]["outcome"], r["machine"]["why"]), ("saved_not_written", str(exc)))
-            self.assertEqual((self.rec()["value"], gateway._cal.candidate.state, gateway._cal_writing),
+            self.assertEqual((self.rec()["value"], gw_cal._cal.candidate.state, gw_cal._cal_writing),
                              (0.0712, "applied", False))
             self.record(0.2)
 
@@ -706,7 +707,7 @@ class TestApply(_Base):
             writer.armed = True
             self.store.save_section("features", {f: True for f in features.FEATURES},
                                     base_rev=self.store.view_for(None)["revs"]["features"], writer="other")
-            gateway._cal.run = gateway._cal.candidate = None
+            gw_cal._cal.run = gw_cal._cal.candidate = None
 
     def test_another_value_than_the_result_is_refused(self):
         run = self.offered()
@@ -732,7 +733,7 @@ class TestApply(_Base):
         self.cmd.entered.clear()
         self.run_async(go())
         self.assertEqual(seen, {"during": "write_pending", "still_locked": True})
-        self.assertEqual(gateway._cal.candidate.state, "applied")
+        self.assertEqual(gw_cal._cal.candidate.state, "applied")
         self.assertEqual((self.rec()["value"], self.machine()), (0.0712, "saved_write_unknown"))
 
     def test_a_cancel_before_the_write_began_is_saved_not_written(self):
@@ -761,7 +762,7 @@ class TestApply(_Base):
         n = len(self.cmd.mdis())
         with unittest.mock.patch.object(self.store, "_save_all", slow):
             self.run_async(go())
-        self.assertEqual((gateway._cal.candidate.state, self.rec()["value"], len(self.cmd.mdis())), ("applied", 0.0712, n))
+        self.assertEqual((gw_cal._cal.candidate.state, self.rec()["value"], len(self.cmd.mdis())), ("applied", 0.0712, n))
         self.assertEqual(self.machine(), "saved_not_written")
 
     def test_two_clients_exactly_one_decision(self):
@@ -780,7 +781,7 @@ class TestApply(_Base):
             self.assertTrue(a["ok"], (first, a))
             self.assertEqual(b, {"ok": False, "error": why}, (first, then))
             self.record(0.2)
-            gateway._cal_record_read = (None, None)
+            gw_cal._cal_record_read = (None, None)
 
     def test_reset_supersedes_and_a_late_apply_meets_it(self):
         run = self.offered()
@@ -1173,7 +1174,7 @@ class TestTheUnits(_Base):
         self.assertFalse(r["ok"])
         self.assertIn("switch to G21", r["error"])
         self.assertFalse(any(m.startswith("O<") for m in self.cmd.mdis()))
-        self.assertIsNone(gateway._cal.run)
+        self.assertIsNone(gw_cal._cal.run)
 
     def test_a_declared_unit_is_never_a_default(self):
         for raw, want in (("mm", "mm"), ("metric", "mm"), ("inch", "in"), ("IN ", "in"), ("imperial", "in"),
@@ -1373,12 +1374,12 @@ class TestTheMigration(_Base):
         p = unittest.mock.patch.object(gw_settings, "_settings_store", s)
         p.start()
         self.addCleanup(p.stop)
-        gateway._cal_migrated.clear()
-        gateway._cal_record_read = (None, None)
+        gw_cal._cal_migrated.clear()
+        gw_cal._cal_record_read = (None, None)
         return s
 
     def migrate(self):
-        asyncio.run(gateway._cal_migrate_once())
+        asyncio.run(gw_cal._cal_migrate_once())
 
     def test_the_declared_legacy_unit_never_the_program_s(self):
         s = self.fresh_store({"calOffset": 0.2, "slowFr": 50})
@@ -1389,7 +1390,7 @@ class TestTheMigration(_Base):
         self.assertEqual(s.load()["probe"], {"slowFr": 50})
         # once: a later value in the probe section migrates nothing
         s.save_section("probe", {"calOffset": 0.9}, base_rev=s.view_for(None)["revs"]["probe"], writer="old page")
-        gateway._cal_migrated.clear()
+        gw_cal._cal_migrated.clear()
         self.migrate()
         self.assertEqual(s.calibration(), rec)
 
@@ -1398,8 +1399,8 @@ class TestTheMigration(_Base):
         self.unit = None
         self.migrate()
         self.assertEqual((s.calibration()["value"], s.calibration()["unit"], s.calibration()["unit_basis"]), (0.2, None, "unknown"))
-        self.assertEqual(gateway._cal_wire(1)["state"], "unit_unknown")
-        self.assertIsNone(gateway._cal_wire(1)["machine"])
+        self.assertEqual(gw_cal._cal_wire(1)["state"], "unit_unknown")
+        self.assertIsNone(gw_cal._cal_wire(1)["machine"])
         self.assertEqual(gateway._active_offset()[0], None)
 
     def test_an_ini_not_read_migrates_nothing_and_is_tried_again(self):
@@ -1410,7 +1411,7 @@ class TestTheMigration(_Base):
         with unittest.mock.patch.object(gw_facts, "_read_linear_unit", side_effect=OSError("gone")):
             self.migrate()
         self.assertIsNone(s.calibration())
-        gateway._cal_migrated[str(self.ini)] = gateway.time.monotonic() - 6
+        gw_cal._cal_migrated[str(self.ini)] = gateway.time.monotonic() - 6
         self.migrate()
         self.assertEqual((s.calibration()["value"], s.calibration()["unit"]), (0.2, "mm"))
 
@@ -1424,10 +1425,10 @@ class TestTheMigration(_Base):
         s = self.fresh_store({"calOffset": 0.2})
         with unittest.mock.patch.object(s, "_save_all", side_effect=OSError("disk full")):
             self.migrate()
-        self.assertEqual(gateway._cal_wire(1)["state"], "unread")
+        self.assertEqual(gw_cal._cal_wire(1)["state"], "unread")
         self.migrate()
         self.assertIsNone(s.calibration(), "not again at once")
-        gateway._cal_migrated[str(self.ini)] = gateway.time.monotonic() - 6
+        gw_cal._cal_migrated[str(self.ini)] = gateway.time.monotonic() - 6
         self.migrate()
         self.assertEqual(s.calibration()["value"], 0.2)
 
@@ -1471,8 +1472,8 @@ class _TwoInis(_Base):
         p = unittest.mock.patch.object(gw_settings, "_settings_store", self.store)
         p.start()
         self.addCleanup(p.stop)
-        gateway._cal_record_read = (None, None)
-        gateway._cal_migrated.clear()
+        gw_cal._cal_record_read = (None, None)
+        gw_cal._cal_migrated.clear()
         return self.store
 
     def stored(self, ini=None):
@@ -1502,7 +1503,7 @@ class _TwoInis(_Base):
         return unittest.mock.patch.object(self.store, name, then)
 
     def migrate(self):
-        asyncio.run(gateway._cal_migrate_once())
+        asyncio.run(gw_cal._cal_migrate_once())
 
 
 class TestAStorageJobBelongsToItsIni(_TwoInis):
@@ -1562,7 +1563,7 @@ class TestAStorageJobBelongsToItsIni(_TwoInis):
                 self.assertEqual((r["ok"], self.path.read_bytes()), (False, before), what)
                 self.assertIn(why, r["error"], what)
             self.relink()
-            gateway._cal.run = gateway._cal.candidate = None
+            gw_cal._cal.run = gw_cal._cal.candidate = None
         # (the positive control)
         run = self.offered()
         self.assertTrue(self.send({"cmd": "cal_apply", "run": run, "value": 0.0712})["ok"])
@@ -1586,7 +1587,7 @@ class TestAStorageJobBelongsToItsIni(_TwoInis):
                 with self.at_the_commit("migrate_calibration", how):
                     self.migrate()
                 self.assertEqual(self.path.read_bytes(), before, f"{what}: nothing is stored, under no key")
-                self.assertNotIn(str(self.ini), gateway._cal_migrated, f"{what}: not done, and no waiting time")
+                self.assertNotIn(str(self.ini), gw_cal._cal_migrated, f"{what}: not done, and no waiting time")
                 # the next status cycle that has the machine again migrates it
                 self.relink()
                 self.migrate()
@@ -1605,7 +1606,7 @@ class TestAStorageJobBelongsToItsIni(_TwoInis):
         self.migrate()
         rec = self.stored()["probeCalibration"]
         self.assertEqual((rec["value"], rec["unit"]), (0.2, "mm"))
-        self.assertEqual(gateway._cal_migrated, {str(self.ini): 0, str(self.other): 0})
+        self.assertEqual(gw_cal._cal_migrated, {str(self.ini): 0, str(self.other): 0})
 
     def test_one_ini_s_failed_write_holds_no_other_ini(self):
         self.file({"probe": {"calOffset": 0.2}}, {"probe": {"calOffset": 0.7}})
@@ -1617,7 +1618,7 @@ class TestAStorageJobBelongsToItsIni(_TwoInis):
         self.link_to(self.ini)
         self.migrate()
         self.assertNotIn("probeCalibration", self.stored(), "not again at once")
-        gateway._cal_migrated[str(self.ini)] -= 6
+        gw_cal._cal_migrated[str(self.ini)] -= 6
         self.migrate()
         self.assertEqual(self.stored()["probeCalibration"]["value"], 0.2)
 
@@ -1625,9 +1626,9 @@ class TestAStorageJobBelongsToItsIni(_TwoInis):
         # the Link goes to another machine between the cache's key and the read
         self.file({"probeCalibration": self.REC}, {"probeCalibration": {**self.REC, "value": 0.7, "unit": "in"}})
         with self.at_the_commit("calibration", lambda: self.link_to(self.other)):
-            gateway._cal_record()
+            gw_cal._cal_record()
         self.link_to(self.ini)
-        self.assertEqual(gateway._cal_record()["value"], 0.2, "never another INI's under this one's key")
+        self.assertEqual(gw_cal._cal_record()["value"], 0.2, "never another INI's under this one's key")
 
     def test_one_status_frame_speaks_of_one_machine(self):
         self.file({"probeCalibration": self.REC}, {"probeCalibration": {**self.REC, "value": 0.7, "unit": "in"}})
@@ -1636,7 +1637,7 @@ class TestAStorageJobBelongsToItsIni(_TwoInis):
         self.assertEqual((w["value"], w["unit"], w["state"]), (0.2, "mm", "active"),
                          "its record is judged by its own INI's unit")
         self.relink()
-        gateway._cal_record_read = (None, None)
+        gw_cal._cal_record_read = (None, None)
         with self.at_the_commit("calibration", lambda: self.link_to(self.other)):
             self.assertEqual(gateway._active_offset(), (0.2, None), "a job's offset too")
 
@@ -1645,14 +1646,14 @@ class TestAStorageJobBelongsToItsIni(_TwoInis):
         # record has the same revision and the same unit
         self.units[str(self.other)] = "mm"
         self.file({"probeCalibration": self.REC}, {"probeCalibration": {**self.REC, "value": 0.7, "rev": 1}})
-        real = gateway._cal_store
+        real = gw_cal._cal_store
 
         async def then(*a):
             out = await real(*a)
             self.stat.ini_filename = str(self.other)
             return out
         n = len(self.cmd.mdis())
-        with unittest.mock.patch.object(gateway, "_cal_store", then):
+        with unittest.mock.patch.object(gw_cal, "_cal_store", then):
             r = self.reset()
         self.assertEqual((r["ok"], r["machine"]["outcome"], len(self.cmd.mdis())), (True, "saved_not_written", n))
         self.assertIn("Connection to LinuxCNC changed", r["machine"]["why"])
@@ -1666,7 +1667,7 @@ class TestAStorageJobBelongsToItsIni(_TwoInis):
         self.store = SettingsStore(self.path, gw_facts._current_ini_path)
         self.link_to(None)
         with unittest.mock.patch.object(gw_settings, "_settings_store", self.store):
-            gateway._cal_record_read = (None, None)
+            gw_cal._cal_record_read = (None, None)
             self.assertEqual(self.wire()["probe_calibration"]["state"], "unread")
 
 
@@ -1718,7 +1719,7 @@ class TestASaveBeforeTheMigration(_TwoInis):
             self.migrate()
         for n, data in enumerate(({"slowFr": 60}, {"calOffset": 0.99, "slowFr": 61}, {"slowFr": 62})):
             self.assertTrue(self.ws(data, 3 + n)["ok"])
-        gateway._cal_migrated[str(self.ini)] -= 6
+        gw_cal._cal_migrated[str(self.ini)] -= 6
         self.migrate()
         rec = self.store.calibration()
         self.assertEqual((rec["value"], rec["migrated"]["from_rev"]), (0.2, 6), "from the section's revision that held it")

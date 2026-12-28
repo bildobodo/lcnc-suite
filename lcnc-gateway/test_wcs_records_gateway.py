@@ -28,6 +28,7 @@ import gw_state
 import gw_lane
 import gw_params
 import gw_zeros
+import gw_preview
 import link_fixture
 from command_policy import WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN
 from link_fixture import current
@@ -333,10 +334,10 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
 
     def test_the_toolsetters_read_shows_the_records_too(self):
         """The page need not say "not known" until the first → Zero."""
-        _run(gateway._ts_read_back("x.ngc", None, gw_link.link()))
+        _run(gw_preview._ts_read_back("x.ngc", None, gw_link.link()))
         self.assertEqual(self.shown(), (30.0, False))
         twp_prov["write_unknown"](self.params, 1)
-        _run(gateway._ts_read_back("x.ngc", None, gw_link.link()))
+        _run(gw_preview._ts_read_back("x.ngc", None, gw_link.link()))
         self.assertEqual(self.shown(), (None, True))
 
     def test_a_clear_that_went_through_returns_to_the_new_angle(self):
@@ -496,7 +497,7 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
         (_preempt_inflight cancels the handler) sends nothing more."""
         async def go():
             loop, reached, release = asyncio.get_running_loop(), asyncio.Event(), threading.Event()
-            real, reads = gateway.read_var_snapshot, []
+            real, reads = gw_zeros.read_var_snapshot, []
 
             def slow(path, keys):
                 reads.append(1)
@@ -504,7 +505,7 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
                     loop.call_soon_threadsafe(reached.set)
                     release.wait(5)
                 return real(path, keys)
-            with mock.patch.object(gateway, "read_var_snapshot", slow):
+            with mock.patch.object(gw_zeros, "read_var_snapshot", slow):
                 gw_state._shared_status = _payload(g5x_index=1, kins_type=0)
                 task = asyncio.create_task(gateway.handle_command({"cmd": "go_to_zero"}, True))
                 try:
@@ -625,7 +626,7 @@ class TestPartialTouchOffs(_Machine):
             return mock.patch.object(gw_params, "_synch_interp_params", mock.AsyncMock(return_value=(None, "auto")))
 
         def no_file():
-            return mock.patch.object(gateway, "read_var_snapshot", side_effect=OSError("momentarily unreadable"))
+            return mock.patch.object(gw_zeros, "read_var_snapshot", side_effect=OSError("momentarily unreadable"))
         for how in (no_synch, no_file):
             with self.subTest(how.__name__):
                 self.stamp(1, AT30)
@@ -876,13 +877,13 @@ class TestTheRowsInTheFile(_Machine):
 
     def test_a_link_replaced_while_the_rows_are_checked(self):
         gw_facts._session.prov_rows_ensured.clear()
-        real = gateway.read_var_snapshot
+        real = gw_zeros.read_var_snapshot
 
         def read(path, keys):
             conn = current()
             link_fixture.publish(conn.stat, conn.cmd, link_fixture.source(conn.err))
             return real(path, keys)
-        with mock.patch.object(gateway, "read_var_snapshot", read):
+        with mock.patch.object(gw_zeros, "read_var_snapshot", read):
             _run(gw_zeros._ensure_prov_var_rows())
         self.assertNotIn(self.var, gw_facts._session.prov_rows_ensured)
 

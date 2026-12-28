@@ -128,9 +128,9 @@ def _no_host_nml_and_the_connection_as_found(request):
     itself. A start's claim on the program source ends only on a status that
     proves the command done; a test that starts something ends without one, so
     the claims after a test are the ones before it."""
-    gw, known, gw_state, gw_instance, gw_start, gw_lane, gw_drift, gw_turn = (
+    gw, known, gw_state, gw_instance, gw_start, gw_lane, gw_drift, gw_turn, gw_scan = (
         sys.modules.get(name) for name in ("gateway", "gw_facts", "gw_state", "gw_instance", "gw_start", "gw_lane",
-                                           "gw_drift", "gw_turn"))
+                                           "gw_drift", "gw_turn", "gw_scan"))
     saved_probe = before = source_before = trip_before = None
     read_ini = stop_limits = status_basis = None
     claims_before: list = []
@@ -175,7 +175,7 @@ def _no_host_nml_and_the_connection_as_found(request):
         gw_drift._dd_prev_idle = None
         # an ON one test sent is no ON of the next, nor is a scan it let end
         gw_state._comp_open = gw_state._comp_owed = None
-        gw._scan_looks, gw._scan_owed, gw._scan_waits = False, None, None
+        gw_scan._scan_looks, gw_scan._scan_owed, gw_scan._scan_waits = False, None, None
         link_fixture.SHARED_READS.clear()
         link_fixture.AGED_WAITS.clear()
         link_fixture.RESTS = getattr(request.module, "CONTROLLER_RESTS", False) is True

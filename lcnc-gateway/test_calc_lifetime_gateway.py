@@ -24,6 +24,7 @@ import gw_files  # noqa: E402
 import gw_drift  # noqa: E402
 import gw_tools  # noqa: E402
 import gw_params  # noqa: E402
+import gw_preview  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from calc_lifetime import ActionLedger, Generation  # noqa: E402
@@ -316,18 +317,18 @@ class TheObserverOwnsTheAction(_Base):
         a = self.in_action("probe_run", handler)
         for _ in range(3):
             self.poll(dt=1.0, echo_serial_number=0)     # the old idle status
-            self.assertFalse(gateway._actions_quiet())
+            self.assertFalse(gw_preview._actions_quiet())
         self.assertEqual(self.ledger.busy(), "observed:probe_run")
         self.poll(echo_serial_number=1)
         self.assertEqual(a.outcome, "done")
-        self.assertFalse(gateway._actions_quiet(), "the debounce from the observed end")
+        self.assertFalse(gw_preview._actions_quiet(), "the debounce from the observed end")
         # a ms on either side: (t + 2.0) - t is less than 2.0 where the clock
         # passes a power of two in between (CI, about 128 s after its boot)
         end = self.clock.t
-        self.clock.t = end + gateway.ACTION_QUIET_S - 0.001
-        self.assertFalse(gateway._actions_quiet())
-        self.clock.t = end + gateway.ACTION_QUIET_S + 0.001
-        self.assertTrue(gateway._actions_quiet())
+        self.clock.t = end + gw_preview.ACTION_QUIET_S - 0.001
+        self.assertFalse(gw_preview._actions_quiet())
+        self.clock.t = end + gw_preview.ACTION_QUIET_S + 0.001
+        self.assertTrue(gw_preview._actions_quiet())
 
     def test_abort_after_the_return_is_aborted(self):
         """Plan guards 12/15: abort after the handler returned → aborted; the
@@ -565,28 +566,28 @@ class TheRestartWaits(_Base):
         with patch.object(gw_state._bulk, "reparse_pending_reason", "discarded:mode"), \
              patch.object(gw_state._bulk, "spawned_program_gen", self.gen.snapshot()[0]):
             self.clock.t += 10      # no action, the debounce long past
-            self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_READING), False), "not_idle")
-            self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE, 5.0), False), "not_idle")
-            self.assertIsNone(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE), False))
+            self.assertEqual(gw_preview._restart_wait(self.st(linuxcnc.INTERP_READING), False), "not_idle")
+            self.assertEqual(gw_preview._restart_wait(self.st(linuxcnc.INTERP_IDLE, 5.0), False), "not_idle")
+            self.assertIsNone(gw_preview._restart_wait(self.st(linuxcnc.INTERP_IDLE), False))
             # a first load whose parse was discarded unpublished stays
             # `file_changed` — repeating it is a restart, not a load (R446 MT-I28)
-            self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_READING), True), "not_idle")
+            self.assertEqual(gw_preview._restart_wait(self.st(linuxcnc.INTERP_READING), True), "not_idle")
             # whatever reason cancelled it — a rotary edge's too
             with patch.object(gw_state._bulk, "reparse_pending_reason", "rotary:A"):
-                self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_READING, 1.0), True), "not_idle")
+                self.assertEqual(gw_preview._restart_wait(self.st(linuxcnc.INTERP_READING, 1.0), True), "not_idle")
         # a new program generation whose parse was never spawned — a load THIS
         # process wrote: it skips the actions' quiet window, never the run or
         # a move (P2b-F1-1, Codex R450 MT450-01)
         with patch.object(gw_state._bulk, "spawned_program_gen", None), \
-             patch.object(gateway, "_own_load_unparsed", return_value=True):
-            self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_READING), True), "not_idle")
-            self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE, 1.0), True), "not_idle")
-            self.assertIsNone(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE), True))
+             patch.object(gw_preview, "_own_load_unparsed", return_value=True):
+            self.assertEqual(gw_preview._restart_wait(self.st(linuxcnc.INTERP_READING), True), "not_idle")
+            self.assertEqual(gw_preview._restart_wait(self.st(linuxcnc.INTERP_IDLE, 1.0), True), "not_idle")
+            self.assertIsNone(gw_preview._restart_wait(self.st(linuxcnc.INTERP_IDLE), True))
         # a restored program (no own load) is a restart: it waits for the quiet window too
         with patch.object(gw_state._bulk, "spawned_program_gen", None), \
-             patch.object(gateway, "_own_load_unparsed", return_value=False):
+             patch.object(gw_preview, "_own_load_unparsed", return_value=False):
             a = self.ledger.hold("probe_run")
-            self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE), True), "held:probe_run")
+            self.assertEqual(gw_preview._restart_wait(self.st(linuxcnc.INTERP_IDLE), True), "held:probe_run")
             self.ledger.release(a, "refused")
 
     def test_no_parse_of_an_unloaded_program_starts_before_the_unload_settles(self):
@@ -596,10 +597,10 @@ class TheRestartWaits(_Base):
         until no program is active; a load's begin or a failed unload ends it."""
         with patch.object(gw_state._bulk, "unloading", False):
             gateway._program_began("unload")
-            self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE), True), "unloading")
+            self.assertEqual(gw_preview._restart_wait(self.st(linuxcnc.INTERP_IDLE), True), "unloading")
             gateway._program_began("load")
-            with patch.object(gateway, "_own_load_unparsed", return_value=True):
-                self.assertIsNone(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE), True))
+            with patch.object(gw_preview, "_own_load_unparsed", return_value=True):
+                self.assertIsNone(gw_preview._restart_wait(self.st(linuxcnc.INTERP_IDLE), True))
         src = gateway_source.text()
         self.assertRegex(src, r"if _bulk\.unloading and not st\.active_file:\n +_bulk\.unload_is\(False\)")
         self.assertEqual(src.count("_bulk.unload_is(False)"), 3, "settled, refused, cut short")
@@ -607,9 +608,9 @@ class TheRestartWaits(_Base):
     def test_every_restart_waits_for_the_actions(self):
         with patch.object(gw_state._bulk, "reparse_pending_reason", "reparse"):
             a = self.ledger.hold("probe_run")
-            self.assertEqual(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE), False), "held:probe_run")
+            self.assertEqual(gw_preview._restart_wait(self.st(linuxcnc.INTERP_IDLE), False), "held:probe_run")
             self.ledger.release(a, "refused")
-            self.assertIsNone(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE), False))
+            self.assertIsNone(gw_preview._restart_wait(self.st(linuxcnc.INTERP_IDLE), False))
 
     def test_the_start_discards_a_running_parse_and_the_poll_loop_ends_it(self):
         """The switch to AUTO begins a generation: a running parse of the
@@ -679,12 +680,12 @@ class TheFirstLoadsRestart(_Base):
         st = type("St", (), {"active_file": "/p.ngc", "program_id": "e.1", "interp_state": interp, "current_vel": vel,
                              "rotary_abc": [0, 0, 0]})
         ns = {"preview_file_edge_action": preview_file_edge_action, "rotary_hold_settled": lambda *a: True,
-              "_restart_wait": gateway._restart_wait, "_bulk": b, "st": st, "_now": 0.0, "_cur_mtime": 1.0,
+              "_restart_wait": gw_preview._restart_wait, "_bulk": b, "st": st, "_now": 0.0, "_cur_mtime": 1.0,
               "file_changed": preview_file_changed("/p.ngc", 1.0, b.last_file, b.last_mtime, st.program_id,
                                                    b.published_program),
               "_spawn_preview_task": lambda c: None, "_dd_decide": lambda *a: None, "_trace": type("T", (), {"emit": lambda *a, **k: None})()}
         # an own load (this process) whose generation spawned nothing yet
-        with patch.object(gw_state, "_bulk", b), patch.object(gateway, "_own_load_unparsed", return_value=not spawned):
+        with patch.object(gw_state, "_bulk", b), patch.object(gw_preview, "_own_load_unparsed", return_value=not spawned):
             exec(_file_edge_chain(), ns)
         return scheduled, ns["file_changed"]
 
@@ -764,8 +765,8 @@ class TheFileWritersOwnTheirEnd(_Base):
             task = asyncio.create_task(gw_files._atomic_stream_write(chunks(), path, 1024, gate=lambda: None))
             await asyncio.to_thread(entered.wait, 5)
             self.clock.t += 2.1                       # well past the debounce, the file still old
-            seen.update(busy=gw_lane._actions.busy(), quiet=gateway._actions_quiet(),
-                        wait=gateway._restart_wait(type("S", (), {"interp_state": linuxcnc.INTERP_IDLE, "current_vel": 0})(), False),
+            seen.update(busy=gw_lane._actions.busy(), quiet=gw_preview._actions_quiet(),
+                        wait=gw_preview._restart_wait(type("S", (), {"interp_state": linuxcnc.INTERP_IDLE, "current_vel": 0})(), False),
                         file=open(path).read(), gen=self.gen.snapshot())
             self.clock.t += 1.0
             release.set()
@@ -878,8 +879,8 @@ class TheRunningFileWriterHoldsToItsEnd(_Base):
             elif kind == "abort":
                 seen["abort"] = await gateway.handle_command({"cmd": "abort"}, False)
             self.poll(dt=2.1)
-            seen.update(busy=self.ledger.busy(), quiet=gateway._actions_quiet(),
-                        wait=gateway._restart_wait(SimpleNamespace(interp_state=linuxcnc.INTERP_IDLE, current_vel=0), False),
+            seen.update(busy=self.ledger.busy(), quiet=gw_preview._actions_quiet(),
+                        wait=gw_preview._restart_wait(SimpleNamespace(interp_state=linuxcnc.INTERP_IDLE, current_vel=0), False),
                         file=open(dest).read() if _os.path.exists(dest) else None)
             self.clock.t += 1.0
             seen["release_at"] = self.clock.t
@@ -975,7 +976,7 @@ class TheRotaryCancelOfTheFirstLoad(_Base):
               "file_changed": preview_file_changed(st.active_file, 1.0, b.last_file, b.last_mtime, st.program_id,
                                                    b.published_program),
               "preview_file_edge_action": preview_file_edge_action, "rotary_hold_settled": rotary_hold_settled,
-              "_restart_wait": gateway._restart_wait, "inflight_doomed_reason": inflight_doomed_reason,
+              "_restart_wait": gw_preview._restart_wait, "inflight_doomed_reason": inflight_doomed_reason,
               "inflight_outdated": inflight_outdated, "_calc_gen": self.gen,
               "_spawn_preview_task": lambda c: None, "_dd_decide": lambda *a: None,
               "_trace": SimpleNamespace(emit=lambda *a, **k: None)}

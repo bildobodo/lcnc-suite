@@ -20,9 +20,9 @@ from unittest.mock import patch
 import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()
-import gateway  # noqa: E402
 import gw_state  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_preview  # noqa: E402
 import gateway_source  # noqa: E402
 from bulk_pipeline import BulkPipeline  # noqa: E402
 from calc_lifetime import OBSERVER_LIMIT_S, ActionLedger, Generation  # noqa: E402
@@ -102,15 +102,15 @@ class TheRecordLivesWithItsProgram(unittest.TestCase):
         self.b.epoch = "E"
         self.b.published_program = "E.1"          # program A2's publication
         for target, name, value in ((gw_lane, "_actions", self.ledger), (gw_state, "_bulk", self.b),
-                                    (gateway, "_preview_wait", None),
-                                    (gateway, "_own_load_unparsed", lambda: False)):
+                                    (gw_preview, "_preview_wait", None),
+                                    (gw_preview, "_own_load_unparsed", lambda: False)):
             p = patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
 
     def tick(self, st, changed=True):
-        gateway._preview_wait_tick(st, changed, self.clock.t)
-        return gateway._preview_wait_status()
+        gw_preview._preview_wait_tick(st, changed, self.clock.t)
+        return gw_preview._preview_wait_status()
 
     def test_a_run_started_before_its_preview_is_named_running_every_tick(self):
         w = self.tick(_st(interp=linuxcnc.INTERP_READING, vel=1.0))
@@ -120,7 +120,7 @@ class TheRecordLivesWithItsProgram(unittest.TestCase):
         w = self.tick(_st(interp=linuxcnc.INTERP_READING, vel=1.0))
         self.assertEqual((w["reasons"], w["since_ms"]), (["running"], since))
         env = build_status_envelope(status_data={}, errors=[], clients_list=[], armed=True,
-                                    preview_wait=gateway._preview_wait_status())
+                                    preview_wait=gw_preview._preview_wait_status())
         self.assertEqual(env["preview_wait"]["reasons"], ["running"], "on the wire")
 
     def test_an_open_writer_at_idle_is_named(self):

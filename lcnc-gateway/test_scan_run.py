@@ -13,6 +13,7 @@ from fastapi import HTTPException
 import gateway
 import gw_facts
 import gw_state
+import gw_scan
 import link_fixture
 import gateway_source
 import scan_run as sr
@@ -174,17 +175,17 @@ class TestInTheGateway(ScanCycles):
 
     async def cycle(self, idle, homed=True, after=True):
         self.ctl["interp_state"] = linuxcnc.INTERP_IDLE if idle else 2
-        gateway._scan_run_step(1e12 if after else 0.0, self.link)
+        gw_scan._scan_run_step(1e12 if after else 0.0, self.link)
         await super().cycle(idle, homed)
 
     def call(self, **over):
-        w = gateway._scan_run_watch(self.conn, {**CALL, **over})
+        w = gw_scan._scan_run_watch(self.conn, {**CALL, **over})
         w["began"]()
         w["written"]()
-        return gateway._scan_run
+        return gw_scan._scan_run
 
     def shown(self):
-        s = gateway._scan_run.shown()
+        s = gw_scan._scan_run.shown()
         return s["state"], s["done"], s["missed"], s["why"]
 
     async def test_a_scan_from_its_call_to_the_map(self):
@@ -272,15 +273,15 @@ class TestInTheGateway(ScanCycles):
         self.call()
         self.link = types.SimpleNamespace(seq=2)
         await self.cycle(True)
-        self.assertIsNone(gateway._scan_run)
+        self.assertIsNone(gw_scan._scan_run)
 
     async def test_what_was_there_is_not_known_while_a_look_runs(self):
         self.assertEqual(self.call().before, sr.UNKNOWN, "never looked at")
         await self.cycle(True)
         self.assertIsNone(self.call().before)
-        gateway._scan_looks = True
+        gw_scan._scan_looks = True
         self.assertEqual(self.call().before, sr.UNKNOWN)
-        gateway._scan_looks, gateway._scan_waits = False, ("w", "")
+        gw_scan._scan_looks, gw_scan._scan_waits = False, ("w", "")
         self.assertEqual(self.call().before, "w")
 
     def held_look(self):
@@ -297,8 +298,8 @@ class TestInTheGateway(ScanCycles):
 
     def tick(self, idle):
         self.ctl["interp_state"] = linuxcnc.INTERP_IDLE if idle else 2
-        gateway._scan_run_step(1e12, self.link)
-        gateway._scan_step(idle, True)
+        gw_scan._scan_run_step(1e12, self.link)
+        gw_scan._scan_step(idle, True)
 
     async def test_a_look_under_way_at_the_call_says_nothing_of_it(self):
         # the variables' own MDI lines end just before the CALL: their look is still reading
@@ -355,7 +356,7 @@ class TestInTheGateway(ScanCycles):
         self.assertEqual(self.shown(), ("done", 6, 0, None))
 
     async def test_a_call_without_a_grid_is_not_followed(self):
-        self.assertEqual(gateway._scan_run_watch(self.conn, {"3050": 0}), {})
+        self.assertEqual(gw_scan._scan_run_watch(self.conn, {"3050": 0}), {})
 
     async def test_its_points_go_out_by_its_own_number(self):
         await self.cycle(True)
@@ -364,7 +365,7 @@ class TestInTheGateway(ScanCycles):
         await self.cycle(False)
         r = gateway.get_surface_scan(first)
         self.assertEqual(r.headers["cache-control"], "no-store")
-        self.assertEqual(gateway._scan_run.shown()["grid"], [0, 20, 0, 10, 3, 2])
+        self.assertEqual(gw_scan._scan_run.shown()["grid"], [0, 20, 0, 10, 3, 2])
         self.assertEqual(json.loads(r.body), {
             "n": first, "v": 1, "hits": [[0, 0, 0.0], [1, 0, 1.0]], "missed": []})
         self.assertNotEqual(self.call().n, first)
@@ -379,7 +380,7 @@ class TestInTheGateway(ScanCycles):
         — while the reader still holds the look before (Codex R830 MT-I333)."""
         now = [100.0]
         side = gateway.SideRead("scan points", lambda k: sr.read_file(k[0]), refresh_s=0.4, clock=lambda: now[0])
-        with patch.object(gw_facts, "_in_status_cycle", lambda: cached), patch.object(gateway, "_scan_side", side):
+        with patch.object(gw_facts, "_in_status_cycle", lambda: cached), patch.object(gw_scan, "_scan_side", side):
             await self.cycle(True)
             r = self.call()
             self.ctl["echo_serial_number"] = 8
@@ -422,7 +423,7 @@ class TestInTheGateway(ScanCycles):
         """The complete file was there before, unlooked at; the look at the
         points finds it before the map is made of it (Codex R830 MT-I330)."""
         side = gateway.SideRead("scan points", lambda k: sr.read_file(k[0]), refresh_s=0.4)
-        with patch.object(gw_facts, "_in_status_cycle", lambda: cached), patch.object(gateway, "_scan_side", side):
+        with patch.object(gw_facts, "_in_status_cycle", lambda: cached), patch.object(gw_scan, "_scan_side", side):
             self.write(scan())
             r = self.call()
             self.assertEqual(r.before, sr.UNKNOWN)

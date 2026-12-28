@@ -593,7 +593,7 @@ class TestG30Exclusive(_G30Case):
         # that write's new inode for its own.
         started, release = threading.Event(), threading.Event()
         order = []
-        real_write, real_snap = gw_params._write_var_file_updates, gateway.read_var_snapshot
+        real_write, real_snap = gw_params._write_var_file_updates, gw_g30.read_var_snapshot
 
         def slow_write(path, values):
             started.set()
@@ -631,7 +631,7 @@ class TestG30Exclusive(_G30Case):
             from test_command_dispatch import _payload
             gw_state._shared_status = _payload()
             with unittest.mock.patch.object(gw_params, "_write_var_file_updates", slow_write), \
-                    unittest.mock.patch.object(gateway, "read_var_snapshot", snap), \
+                    unittest.mock.patch.object(gw_g30, "read_var_snapshot", snap), \
                     unittest.mock.patch.object(gateway.linuxcnc, "ini", _Ini):
                 first = asyncio.ensure_future(gateway.handle_command(
                     {"cmd": "mdi", "text": "T5 M600", "vars": {"3100": 151}}, True))

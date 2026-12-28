@@ -67,9 +67,7 @@ SUBJECTS: Dict[str, str] = {
     "the toolsetter's values": "_ts_*",
     "run from line": "_rfl_* _skip_flag_*",
     "the start": "_start_guard _cmds_mdi_and_frames",
-    "the preview": "_preview_*",
-    "probing": "_scan_* _look_at_scan _map_session _surface_* _homing_sent _homings _was_homed _cal_* _calibration_job "
-               "_get_cal_lock _comp_answer _comp_halt_on",
+    "probing": "_surface_* _cal_* _calibration_job _comp_answer _comp_halt_on",
 }
 
 

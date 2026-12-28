@@ -40,6 +40,7 @@ import gw_files  # noqa: E402
 import gw_sources  # noqa: E402
 import gw_params  # noqa: E402
 import gw_g30  # noqa: E402
+import gw_preview  # noqa: E402
 import gateway_source  # noqa: E402
 import linuxcnc  # noqa: E402
 import link_fixture  # noqa: E402
@@ -1137,7 +1138,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         stat = _ModeStat(linuxcnc.MODE_MDI)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
         new_stat = _ModeStat(linuxcnc.MODE_MDI)
-        real_read = gateway.read_var_snapshot
+        real_read = gw_preview.read_var_snapshot
         reads = []
 
         def first_read_then_reconnect(*a, **k):
@@ -1148,9 +1149,9 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
             return out
         booked = []
         with mock.patch.object(gw_state, "_resolve_var_file_path", lambda: var), \
-                mock.patch.object(gateway, "read_var_snapshot", first_read_then_reconnect), \
+                mock.patch.object(gw_preview, "read_var_snapshot", first_read_then_reconnect), \
                 mock.patch.object(gw_toolsetter, "_ts_book", lambda *a, **k: booked.append(a)):
-            asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
+            asyncio.run(gw_preview._ts_read_back("prog.ngc", None, gw_link.current_link()))
         self.assertEqual(self.events, [], "the synch went to the new Link")
         self.assertEqual(booked, [])
 
@@ -1207,14 +1208,14 @@ class CompletionsKeepTheirLink(unittest.TestCase):
         swap_connection(FakeConnection(stat=_ModeStat(linuxcnc.MODE_MDI)))
 
     def test_unchanged_the_read_back_books_the_synched_values(self):
-        asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
+        asyncio.run(gw_preview._ts_read_back("prog.ngc", None, gw_link.current_link()))
         self.assertEqual([(o, set(v.values())) for o, v in self.booked], [("read", {2.0})])
 
     def test_a_link_replaced_in_the_synchs_wait_books_nothing(self):
         self.addCleanup(setattr, gw_toolsetter, "_ts_readback_tried", gw_toolsetter._ts_readback_tried)
         gw_toolsetter._ts_readback_tried = (1, "prog.ngc")     # the once-per-version-and-program latch
         self.cmd.on_wait = self.replaced
-        asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
+        asyncio.run(gw_preview._ts_read_back("prog.ngc", None, gw_link.current_link()))
         self.assertEqual(len(self.events), 1)            # the synch went out, on its Link
         self.assertEqual(self.booked, [], "a completion of a replaced Link was booked")
         self.assertIsNone(gw_toolsetter._ts_readback_tried, "not tried again on the new Link")
@@ -1228,15 +1229,15 @@ class CompletionsKeepTheirLink(unittest.TestCase):
 
         def denied(*a, **k):
             raise PermissionError(13, "Permission denied", self.var)
-        with mock.patch.object(gateway, "read_var_snapshot", denied), \
+        with mock.patch.object(gw_preview, "read_var_snapshot", denied), \
                 mock.patch.object(gateway._trace, "emit", lambda name, **kw: traced.append((name, kw))):
-            asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
+            asyncio.run(gw_preview._ts_read_back("prog.ngc", None, gw_link.current_link()))
         whys = [kw.get("why") for n, kw in traced if n == "toolsetter.read_back_failed"]
         self.assertEqual(whys, ["file"])
         self.assertEqual(gw_toolsetter._ts_readback_tried, (1, "prog.ngc"), "a file refusal released the latch")
 
     def test_a_link_replaced_at_the_last_file_read_books_nothing(self):
-        real = gateway.read_var_snapshot
+        real = gw_preview.read_var_snapshot
         reads = []
 
         def second_read_replaces(*a, **k):
@@ -1245,8 +1246,8 @@ class CompletionsKeepTheirLink(unittest.TestCase):
             if len(reads) == 2:
                 self.replaced()
             return out
-        with mock.patch.object(gateway, "read_var_snapshot", second_read_replaces):
-            asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
+        with mock.patch.object(gw_preview, "read_var_snapshot", second_read_replaces):
+            asyncio.run(gw_preview._ts_read_back("prog.ngc", None, gw_link.current_link()))
         self.assertEqual(self.booked, [], "a completion of a replaced Link was booked")
 
 
@@ -1326,7 +1327,7 @@ class TheG30ConfirmedReadKeepsItsLink(unittest.TestCase):
             self.read()
 
     def test_a_link_replaced_at_the_last_file_read_confirms_nothing(self):
-        real, reads = gateway.read_var_snapshot, []
+        real, reads = gw_g30.read_var_snapshot, []
 
         def second_read_replaces(*a, **k):
             out = real(*a, **k)
@@ -1334,7 +1335,7 @@ class TheG30ConfirmedReadKeepsItsLink(unittest.TestCase):
             if len(reads) == 2:
                 self.replaced()
             return out
-        with mock.patch.object(gateway, "read_var_snapshot", second_read_replaces):
+        with mock.patch.object(gw_g30, "read_var_snapshot", second_read_replaces):
             with self.assertRaises(gw_g30._G30Unconfirmed):
                 self.read()
 
@@ -1630,7 +1631,7 @@ class TheReadBackOnAChangedLinkAtItsWrite(unittest.TestCase):
         with mock.patch.object(gw_state, "_resolve_var_file_path", lambda: var), \
                 mock.patch.object(gw_link, "_in_command_thread", replaced_at_the_write), \
                 mock.patch.object(gateway._trace, "emit", lambda name, **kw: traced.append((name, kw))):
-            asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
+            asyncio.run(gw_preview._ts_read_back("prog.ngc", None, gw_link.current_link()))
         self.assertEqual(events, [])
         failed = [kw for name, kw in traced if name == "toolsetter.read_back_failed"]
         self.assertEqual([(kw["why"], kw["msg"]) for kw in failed], [("link", gw_link.LINK_CHANGED)])

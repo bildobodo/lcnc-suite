@@ -269,21 +269,21 @@ class TestEdgesAskTheMarkerFirst(unittest.TestCase):
     flipped every debounce period after a failed drift re-parse."""
 
     def test_a_standing_failure_holds_the_drift_edge_and_schedules_nothing(self):
-        import gateway
         import gw_state
+        import gw_preview
         from unittest import mock
         st = type("St", (), {"program_id": "e.5"})
         b = mock.Mock()
         b.failed_attempt = {"program_id": "e.5"}
         b.failed_holds = mock.Mock(return_value=True)
         with mock.patch.object(gw_state, "_bulk", b), \
-             mock.patch.object(gateway, "_ts_hold_reason", return_value=None), \
-             mock.patch.object(gateway, "_schedule_drift_refresh", return_value=True) as sched:
+             mock.patch.object(gw_preview, "_ts_hold_reason", return_value=None), \
+             mock.patch.object(gw_preview, "_schedule_drift_refresh", return_value=True) as sched:
             for _ in range(5):        # five debounce periods
-                self.assertEqual(gateway._drift_edge(st, __file__, "wcsoff:G54:x", None), "failed")
+                self.assertEqual(gw_preview._drift_edge(st, __file__, "wcsoff:G54:x", None), "failed")
             sched.assert_not_called()
             b.failed_holds.return_value = False      # an input changed: the marker went
-            self.assertEqual(gateway._drift_edge(st, __file__, "wcsoff:G54:x", None), "scheduled")
+            self.assertEqual(gw_preview._drift_edge(st, __file__, "wcsoff:G54:x", None), "scheduled")
             sched.assert_called_once()
 
     def test_a_pinned_failure_holds_its_own_table_only(self):

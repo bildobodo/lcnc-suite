@@ -11,6 +11,7 @@ import fake_linuxcnc  # noqa: E402
 fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_halview  # noqa: E402
+import gw_state  # noqa: E402
 from test_ws_backpressure_end import _RawWs, _Server  # noqa: E402
 from test_ws_command_worker import _Harness  # noqa: E402
 
@@ -73,7 +74,7 @@ class TestASubscriptionOverTheSocket(unittest.TestCase):
                 raise ConnectionError("no reader")
             return dict(self.dump)
         graph = [{"name": "x"}]
-        for where, name, value in ((gateway, "_reader_request", ask), (gw_halview, "_halshow_topology_cache", None),
+        for where, name, value in ((gw_state, "_reader_request", ask), (gw_halview, "_halshow_topology_cache", None),
                                    (gw_halview, "_parse_hal_pins", lambda: graph), (gw_halview, "_parse_hal_signals", list),
                                    (gw_halview, "_parse_hal_params", list)):
             p = mock.patch.object(where, name, value)

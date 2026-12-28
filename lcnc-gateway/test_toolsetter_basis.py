@@ -27,6 +27,7 @@ import gw_toolsetter  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_start  # noqa: E402
 import gw_params  # noqa: E402
+import gw_preview  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import FakeConnection, current, load_program, swap_connection  # noqa: E402
 from gateway_util import (TOOLSETTER_BASIS_KEYS, RemapEnv, toolsetter_basis_view,  # noqa: E402
@@ -237,7 +238,7 @@ class TestReadBack(_BasisCase):
         # the interpreter holds 9 — the synch publishes ITS values
         _run(gw_toolsetter._ts_ensure())
         self.task.params[3009] = 9.0
-        _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
+        _run(gw_preview._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.assertEqual((self.origin(3009), self.value(3009)), ("read", 9.0))
         self.assertEqual(toolsetter_basis_view(gw_toolsetter._ts_basis)["state"], "confirmed")
         self.assertEqual(self.task.names(), ["synch"], "nothing written to the machine")
@@ -250,7 +251,7 @@ class TestReadBack(_BasisCase):
         _run(gw_toolsetter._ts_ensure())
         self.task.params[3009] = 9.0
         current().stat.task_state, current().stat.task_mode = linuxcnc.STATE_ON, linuxcnc.MODE_AUTO
-        _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
+        _run(gw_preview._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.assertEqual(self.origin(3009), "assumed")
         self.assertEqual(self.task.calls, [], "nothing sent")
 
@@ -258,14 +259,14 @@ class TestReadBack(_BasisCase):
         _run(gw_toolsetter._ts_ensure())
         v = gw_toolsetter._ts_basis_version
         self.task.synch_saves = False
-        _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
+        _run(gw_preview._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.assertEqual(gw_toolsetter._ts_basis_version, v)
         self.assertEqual(self.origin(3009), "assumed")
 
     def test_a_refused_synch_proves_nothing(self):
         _run(gw_toolsetter._ts_ensure())
         self.task.synch_rc = 3
-        _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
+        _run(gw_preview._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.assertEqual(self.origin(3009), "assumed")
 
     def test_an_abort_cancels_the_read_back(self):
@@ -274,7 +275,7 @@ class TestReadBack(_BasisCase):
         self.task.block = ("synch", entered, release)
 
         async def go():
-            gw_toolsetter._ts_readback_task = asyncio.create_task(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
+            gw_toolsetter._ts_readback_task = asyncio.create_task(gw_preview._ts_read_back("/p.ngc", None, gw_link.current_link()))
             while not entered.is_set():
                 await asyncio.sleep(0.01)
             gateway._preempt_inflight("abort", 0)
@@ -329,20 +330,20 @@ class TestEdges(_BasisCase):
         from test_g30 import linuxcnc
         in_auto = type("InAuto", (_St,), {"enabled": True, "task_mode": linuxcnc.MODE_AUTO,
                                           "state": linuxcnc.RCS_DONE})
-        self.assertFalse(gateway._ts_read_back_due(in_auto))
+        self.assertFalse(gw_preview._ts_read_back_due(in_auto))
         in_mdi = type("InMdi", (_St,), {"enabled": True, "task_mode": linuxcnc.MODE_MDI, "state": linuxcnc.RCS_DONE})
-        self.assertTrue(gateway._ts_read_back_due(in_mdi))
-        self.assertTrue(gateway._ts_read_back_due(_St))
+        self.assertTrue(gw_preview._ts_read_back_due(in_mdi))
+        self.assertTrue(gw_preview._ts_read_back_due(_St))
         gw_toolsetter._ts_readback_tried = gw_toolsetter._ts_attempt_key()
-        self.assertFalse(gateway._ts_read_back_due(_St), "once per version and program")
+        self.assertFalse(gw_preview._ts_read_back_due(_St), "once per version and program")
         gw_toolsetter._ts_readback_tried = None
         moving = type("M", (_St,), {"current_vel": 3.0})
-        self.assertFalse(gateway._ts_read_back_due(moving))
+        self.assertFalse(gw_preview._ts_read_back_due(moving))
         gw_state._bulk.published_toolsetter = {"routine": False, "writes": []}
-        self.assertFalse(gateway._ts_read_back_due(_St), "a program without the routine")
+        self.assertFalse(gw_preview._ts_read_back_due(_St), "a program without the routine")
         gw_state._bulk.published_toolsetter = {"routine": True, "writes": []}
-        _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
-        self.assertFalse(gateway._ts_read_back_due(_St), "confirmed")
+        _run(gw_preview._ts_read_back("/p.ngc", None, gw_link.current_link()))
+        self.assertFalse(gw_preview._ts_read_back_due(_St), "confirmed")
 
     def test_a_program_start_makes_the_keys_its_text_writes_assumed(self):
         _run(gw_params._apply_probe_vars({str(k): 5.0 for k in TOOLSETTER_BASIS_KEYS}, True))
@@ -470,7 +471,7 @@ class _HoldBase(_BasisCase):
         self.addCleanup(p.stop)
         # a confirmed basis, published
         _run(gw_toolsetter._ts_ensure())
-        _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
+        _run(gw_preview._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.publish()
 
     def publish(self):
@@ -484,7 +485,7 @@ class _HoldBase(_BasisCase):
         """One idle drift tick's toolsetter step; the read-back it may start
         is awaited to its end."""
         async def go():
-            r = gateway._ts_poll(st)
+            r = gw_preview._ts_poll(st)
             task = gw_toolsetter._ts_readback_task
             if task is not None and not task.done():
                 await task
@@ -552,7 +553,7 @@ class TestHoldAndAttempt(_HoldBase):
         self.task.block = ("synch", entered, release)
 
         async def go():
-            gw_toolsetter._ts_readback_task = asyncio.create_task(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
+            gw_toolsetter._ts_readback_task = asyncio.create_task(gw_preview._ts_read_back("/p.ngc", None, gw_link.current_link()))
             while not entered.is_set():
                 await asyncio.sleep(0.01)
             gateway._preempt_inflight("abort", 0)
@@ -566,11 +567,11 @@ class TestHoldAndAttempt(_HoldBase):
         self.probe_op()
         gw_toolsetter._ts_readback_ended(gw_toolsetter._ts_attempt_key(), "not_admitted")
         gw_toolsetter._ts_readback_tried = gw_toolsetter._ts_attempt_key()
-        self.assertEqual(gateway._ts_hold_reason(_St), "not_admitted")
+        self.assertEqual(gw_preview._ts_hold_reason(_St), "not_admitted")
         v, t0 = gw_toolsetter._ts_hold_anchor
         self.assertEqual(v, gw_toolsetter._ts_basis_version)
-        gw_toolsetter._ts_hold_anchor = (v, t0 - gateway.TS_HOLD_MAX_S)     # 30 s since the booking
-        self.assertIsNone(gateway._ts_hold_reason(_St))
+        gw_toolsetter._ts_hold_anchor = (v, t0 - gw_preview.TS_HOLD_MAX_S)     # 30 s since the booking
+        self.assertIsNone(gw_preview._ts_hold_reason(_St))
         self.assertEqual(self.tags("gcode.reparse_toolsetter_hold_ended")[-1]["why"], "cap")
 
     def test_every_idle_edge_waits_for_the_one_confirmation(self):
@@ -579,14 +580,14 @@ class TestHoldAndAttempt(_HoldBase):
         nothing scheduled; past the bound it parses."""
         self.probe_op()
         anchor = gw_toolsetter._ts_hold_anchor
-        with mock.patch.object(gateway, "_schedule_drift_refresh", return_value=True) as sched:
+        with mock.patch.object(gw_preview, "_schedule_drift_refresh", return_value=True) as sched:
             for _ in range(3):
-                self.assertEqual(gateway._drift_edge(_St, "/p.ngc", "wcsoff:G54:x", None), "held")
+                self.assertEqual(gw_preview._drift_edge(_St, "/p.ngc", "wcsoff:G54:x", None), "held")
             self.assertEqual(gw_toolsetter._ts_hold_anchor, anchor, "another edge never moves the anchor")
             sched.assert_not_called()
             v, t0 = anchor
-            gw_toolsetter._ts_hold_anchor = (v, t0 - gateway.TS_HOLD_MAX_S)     # 30 s since the booking
-            self.assertEqual(gateway._drift_edge(_St, "/p.ngc", "wcsoff:G54:x", None), "scheduled")
+            gw_toolsetter._ts_hold_anchor = (v, t0 - gw_preview.TS_HOLD_MAX_S)     # 30 s since the booking
+            self.assertEqual(gw_preview._drift_edge(_St, "/p.ngc", "wcsoff:G54:x", None), "scheduled")
         self.assertEqual([f["why"] for f in self.tags("gcode.reparse_edge_held")], ["wcsoff:G54:x"])
 
     def test_polls_never_move_the_anchor(self):
@@ -602,10 +603,10 @@ class TestHoldAndAttempt(_HoldBase):
         self.probe_op(value=FILE[3014] + 1)
         in_auto = type("InAuto", (_St,), {"enabled": True, "task_mode": linuxcnc.MODE_AUTO,
                                           "state": linuxcnc.RCS_DONE})
-        self.assertIsNone(gateway._ts_hold_reason(in_auto))
+        self.assertIsNone(gw_preview._ts_hold_reason(in_auto))
         self.assertEqual(self.poll(in_auto), "toolsetter", "no synch in AUTO: one parse, not held")
         gw_toolsetter._ts_book({3009: None}, "unknown")
-        self.assertIsNone(gateway._ts_hold_reason(_St), "unknown: nothing a read-back confirms")
+        self.assertIsNone(gw_preview._ts_hold_reason(_St), "unknown: nothing a read-back confirms")
 
     def test_a_preview_of_the_current_revision_needs_nothing_and_stays_assumed(self):
         """Codex R428: the same-revision exception avoids a repeat — it never
@@ -638,11 +639,11 @@ class TestHoldAndAttempt(_HoldBase):
     def test_a_masked_toolsetter_reason_is_said_and_booked(self):
         _run(gw_params._apply_probe_vars({"3009": 50.0}, True))
         with mock.patch.object(gw_state._bulk, "schedule_refresh", return_value=True):
-            self.assertTrue(gateway._schedule_drift_refresh("/p.ngc", "wcsoff:G54:z", "toolsetter"))
+            self.assertTrue(gw_preview._schedule_drift_refresh("/p.ngc", "wcsoff:G54:z", "toolsetter"))
         self.assertEqual([f["by"] for f in self.tags("gcode.reparse_toolsetter_masked")], ["wcsoff:G54:z"])
         self.assertIsNone(gw_toolsetter._ts_drift_reason(), "the other edge's parse reads it: booked")
         with mock.patch.object(gw_state._bulk, "schedule_refresh", return_value=False):
-            self.assertFalse(gateway._schedule_drift_refresh("/p.ngc", "rotary:A", "toolsetter"))
+            self.assertFalse(gw_preview._schedule_drift_refresh("/p.ngc", "rotary:A", "toolsetter"))
         self.assertEqual(len(self.tags("gcode.reparse_toolsetter_masked")), 1, "nothing scheduled: nothing said")
 
 
@@ -659,11 +660,11 @@ class TestReadbackEnds(_HoldBase):
         async def go():
             # a stop already ready in the loop, before the task this tick creates
             asyncio.get_running_loop().call_soon(gateway._preempt_inflight, "abort", 0)
-            self.assertIsNone(gateway._ts_poll(_St))
+            self.assertIsNone(gw_preview._ts_poll(_St))
             with self.assertRaises(asyncio.CancelledError):
                 await gw_toolsetter._ts_readback_task
         _run(go())
-        self.assertEqual((gw_toolsetter._ts_readback_outcome, gateway._ts_hold_reason(_St), self.poll()),
+        self.assertEqual((gw_toolsetter._ts_readback_outcome, gw_preview._ts_hold_reason(_St), self.poll()),
                          ((key, "aborted"), None, "toolsetter"))
 
     def test_r430_a_binding_error_ends_the_hold_as_failed(self):
@@ -677,13 +678,13 @@ class TestReadbackEnds(_HoldBase):
         self.task.task_plan_synch = broken
 
         async def go():
-            self.assertIsNone(gateway._ts_poll(_St))
+            self.assertIsNone(gw_preview._ts_poll(_St))
             try:
                 await gw_toolsetter._ts_readback_task
             except linuxcnc.error:
                 pass
         _run(go())
-        self.assertEqual((gw_toolsetter._ts_readback_outcome, gateway._ts_hold_reason(_St), self.poll()),
+        self.assertEqual((gw_toolsetter._ts_readback_outcome, gw_preview._ts_hold_reason(_St), self.poll()),
                          ((key, "failed"), None, "toolsetter"))
         self.assertEqual(self.tags("toolsetter.read_back_failed")[-1]["why"], "error", "said")
 
@@ -697,7 +698,7 @@ class TestReadbackEnds(_HoldBase):
         self.publish()
         self.task.synch_rc = 1
         self.assertEqual(gw_toolsetter._ts_basis_version, old_version)
-        self.assertTrue(gateway._ts_read_back_due(_St), "the old source's failed attempt is not the new one's")
+        self.assertTrue(gw_preview._ts_read_back_due(_St), "the old source's failed attempt is not the new one's")
         self.assertEqual(gw_toolsetter._ts_hold_anchor, anchor, "a program change never restarts the 30 s")
 
     def test_a_late_completion_never_books_a_newer_attempt(self):
@@ -779,13 +780,13 @@ class TestAutoOnFromTheRealPayload(_HoldBase):
         self.assertEqual((in_auto.enabled, in_auto.task_mode, in_auto.state, in_auto.active_file),
                          (True, linuxcnc.MODE_AUTO, linuxcnc.RCS_DONE, "/p.ngc"), "the payload's own fields")
         self.assertNotEqual(in_auto.state, linuxcnc.STATE_ON, "STAT.state is the RCS status")
-        self.assertTrue(gateway._machine_on_in_auto(in_auto))
-        self.assertFalse(gateway._ts_read_back_due(in_auto), "no synch in AUTO-ON: not tried")
-        self.assertIsNone(gateway._ts_hold_reason(in_auto), "not held there")
+        self.assertTrue(gw_preview._machine_on_in_auto(in_auto))
+        self.assertFalse(gw_preview._ts_read_back_due(in_auto), "no synch in AUTO-ON: not tried")
+        self.assertIsNone(gw_preview._ts_hold_reason(in_auto), "not held there")
         self.assertIsNone(gw_toolsetter._ts_readback_tried, "nothing latched")
         in_mdi = self.payload(linuxcnc.MODE_MDI)
-        self.assertFalse(gateway._machine_on_in_auto(in_mdi))
-        self.assertTrue(gateway._ts_read_back_due(in_mdi), "the same attempt is due once out of AUTO")
+        self.assertFalse(gw_preview._machine_on_in_auto(in_mdi))
+        self.assertTrue(gw_preview._ts_read_back_due(in_mdi), "the same attempt is due once out of AUTO")
 
 
 if __name__ == "__main__":

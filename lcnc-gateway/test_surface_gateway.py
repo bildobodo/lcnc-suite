@@ -11,6 +11,7 @@ import err_notes  # noqa: E402
 import gateway
 import gw_link
 import gw_state
+import gw_scan
 import link_fixture  # noqa: E402
 import surface_map as sm
 from test_surface_map import scan
@@ -45,7 +46,7 @@ class ScanCycles(unittest.IsolatedAsyncioTestCase):
 
     async def cycle(self, idle, homed=True):
         gw_state._comp_open_step()
-        gateway._scan_step(idle, homed)
+        gw_scan._scan_step(idle, homed)
         for t in [t for t in gw_state._bg_tasks if t.get_coro().__name__ == "_look_at_scan"]:
             await t
 
@@ -91,12 +92,12 @@ class TestTheScanIsLookedAt(ScanCycles):
 
     async def test_a_rest_during_a_look_is_not_lost(self):
         await self.cycle(True)
-        gateway._scan_looks = True
+        gw_scan._scan_looks = True
         await self.cycle(False)
         self.write(scan())
         await self.cycle(True)
         self.assertEqual(self.reloads, [])
-        gateway._scan_looks = False
+        gw_scan._scan_looks = False
         await self.cycle(True)
         self.assertEqual(self.reloads, [1])
 
@@ -123,9 +124,9 @@ class TestTheScanIsLookedAt(ScanCycles):
         self.write(scan())
 
         def meanwhile(*_a):
-            gateway._homing_sent()
-            gateway._scan_step(False, True)
-            gateway._scan_step(True, True)
+            gw_scan._homing_sent()
+            gw_scan._scan_step(False, True)
+            gw_scan._scan_step(True, True)
             return None
         with patch.object(gw_link, "safe_get", meanwhile):
             await self.cycle(True)
@@ -161,12 +162,12 @@ class TestTheScanIsLookedAt(ScanCycles):
         await self.cycle(True)
         await self.cycle(False)
         self.write(scan())
-        gateway._scan_looks = True      # an older look still runs
+        gw_scan._scan_looks = True      # an older look still runs
         await self.cycle(True)
-        gateway._homing_sent()
+        gw_scan._homing_sent()
         await self.cycle(False)
         await self.cycle(True)          # a second rest, after the homing
-        gateway._scan_looks = False
+        gw_scan._scan_looks = False
         await self.cycle(True)
         self.assertEqual(self.reloads, [1])
         self.assertTrue(gateway._surface_map_status()["earlier"])
@@ -189,7 +190,7 @@ class TestTheScanIsLookedAt(ScanCycles):
         self.write(scan())
         await self.cycle(True)
         self.assertFalse(gateway._surface_map_status()["earlier"])
-        gateway._homing_sent()
+        gw_scan._homing_sent()
         await self.cycle(True)
         self.assertTrue(gateway._surface_map_status()["earlier"])
 
@@ -202,12 +203,12 @@ class TestTheScanIsLookedAt(ScanCycles):
         await self.cycle(True)
         await self.cycle(False)
         self.write(scan(comp=lambda i: i == 2))
-        gateway._scan_looks = True
+        gw_scan._scan_looks = True
         await self.cycle(True)
         self.hal = {"z_eoffset_enable": False, "comp_map_on": 0}
         await self.cycle(False)
         await self.cycle(True)
-        gateway._scan_looks = False
+        gw_scan._scan_looks = False
         await self.cycle(True)
         self.assertEqual((self.said(), self.reloads), ([why], []))
         for seq in (2, 3):
@@ -227,7 +228,7 @@ class TestTheScanIsLookedAt(ScanCycles):
             self.hal = off if busy == "open" else busy
             gw_state._comp_open = 5 if busy == "open" else None
             await self.cycle(True)
-            with patch.object(gateway, "_look_at_scan") as looks:
+            with patch.object(gw_scan, "_look_at_scan") as looks:
                 for _ in range(3):
                     await self.cycle(True)
                 looks.assert_not_called()       # a state, not a thread per cycle
@@ -282,7 +283,7 @@ class TestTheScanIsLookedAt(ScanCycles):
         program's end is not its own."""
         await self.cycle(True)
         self.write(scan())              # no cycle saw that run
-        gateway._homing_sent()
+        gw_scan._homing_sent()
         await self.cycle(False)
         await self.cycle(True)
         self.assertEqual(self.reloads, [1])
@@ -292,7 +293,7 @@ class TestTheScanIsLookedAt(ScanCycles):
         await self.cycle(True)
         await self.cycle(False)
         self.write(scan())
-        gateway._homing_sent()          # between two cycles: ended, homed, another began
+        gw_scan._homing_sent()          # between two cycles: ended, homed, another began
         await self.cycle(False)
         await self.cycle(True)
         self.assertTrue(gateway._surface_map_status()["earlier"])
@@ -310,7 +311,7 @@ class TestTheScanIsLookedAt(ScanCycles):
             gw_state._comp_open = 5
             await self.cycle(True)
             if homed_since:
-                gateway._homing_sent()
+                gw_scan._homing_sent()
             await self.cycle(False)     # another program in between
             await self.cycle(True)
             self.assertEqual(self.reloads, [])
@@ -327,7 +328,7 @@ class TestTheScanIsLookedAt(ScanCycles):
         self.assertEqual(refusal(), "No complete surface map — scan first")
         with open(os.path.join(self.dir, sm.MAP_FILE), "w") as f:
             f.write("0 0 0\n10 0 1\n0 10 1\n10 10 2\n")
-        gateway._surface_scans += 1
+        gw_scan._surface_scans += 1
         self.assertEqual(refusal(), "No complete surface map — scan first", "work coordinates")
         self.write(scan())
         os.utime(os.path.join(self.dir, sm.SCAN_FILE), (2**31, 2**31))
