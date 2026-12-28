@@ -55,7 +55,6 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
             "_rfl_task": gateway._rfl_task,
             "_rfl_flag_task": gateway._rfl_flag_task,
             "_rfl_status": gateway._rfl_status,
-            "_errors_total": gateway._errors_total,
             "_skip_flag_unknown": getattr(gateway, "_skip_flag_unknown", None),
             "_start_admit": gateway._start_admit,
             "_declared_linear_unit": gateway._declared_linear_unit,
@@ -151,7 +150,7 @@ class TestRflSequence(_SeqHarness):
                 began()   # the line goes out
             test.mdi_calls.append(text)
             if "M600" in text:
-                gateway._errors_total += 1   # abort → "probe interrupted" error
+                gateway._err_notes.total += 1   # abort → "probe interrupted" error
             return (True, "")
 
         gateway._rfl_mdi_step = _mdi_with_error

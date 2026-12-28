@@ -35,7 +35,6 @@ class ReaderStandIn:
         self.stale_sec = gw._hal_bridge.stale_sec
         #: True: the reader sends on and on; each look finds a snapshot read just now
         self.ticks = False
-        self._gw = gw
         for name, fn in (("_reader_state_now", self.state), ("_reader_get", self.get),
                          ("_reader_is_stale", self.is_stale)):
             p = mock.patch.object(gw, name, fn)
@@ -80,7 +79,7 @@ class ReaderStandIn:
 
     def current(self) -> Optional[Snapshot]:
         if self.ticks and self._current is not None:
-            self._history = self._current = read_now(self._gw, self._current[0])
+            self._history = self._current = read_now(self._current[0])
         return self._current
 
     def get(self, field: str) -> Any:
@@ -90,14 +89,15 @@ class ReaderStandIn:
         return self._history is None or time.monotonic() - self._history[1] > self.stale_sec
 
 
-def read_now(gw, pins: Mapping[str, Any]) -> Snapshot:
+def read_now(pins: Mapping[str, Any]) -> Snapshot:
     """The same values, read this moment — with LinuxCNC's own Z beside them
     (axis.z.pos-cmd: STAT's position without the external offset), unless the
     test says one."""
+    import gw_link  # the gateway is loaded by now: a test handed it over
     now = time.monotonic()
     snap = dict(pins)
     if "z_place" not in snap or snap["z_place"] is None or "of_stat" in snap["z_place"]:
-        pos = getattr(gw.link().stat, "position", None)
+        pos = getattr(gw_link.link().stat, "position", None)
         if pos:
             snap["z_place"] = {"r0": now, "z": float(pos[2]) - (snap.get("z_eoffset") or 0.0), "r1": now, "of_stat": True}
     return snap, time.monotonic()
@@ -110,7 +110,7 @@ def keeps_sending(test, gw) -> None:
 
     def current() -> Optional[Snapshot]:
         cur = real()
-        return None if cur is None else read_now(gw, cur[0])
+        return None if cur is None else read_now(cur[0])
     p = mock.patch.object(gw, "_reader_current_now", current)
     p.start()
     test.addCleanup(p.stop)

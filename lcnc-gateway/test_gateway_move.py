@@ -436,10 +436,10 @@ class TestASmallMove(unittest.TestCase):
 
 
 class TestTheGraph(unittest.TestCase):
-    #: by `global` alone the largest ring is run from line and the poller since
-    #: the connection tells who registered (_link_tells) instead of calling up
-    MOST = {"ring_names": 24, "ring_lines": 1585, "plain_rings": 3, "values_with_several_writers": 28,
-            "whole_ring_names": 26, "whole_ring_lines": 1585, "values_with_several_changers": 33}
+    #: the largest ring is the surface scan's own: it moves as one. Before the
+    #: refactoring it was 593 names in 13,000 lines and more
+    MOST = {"ring_names": 22, "ring_lines": 139, "plain_rings": 3, "values_with_several_writers": 28,
+            "whole_ring_names": 22, "whole_ring_lines": 139, "values_with_several_changers": 33}
 
     def test_the_knot_only_becomes_smaller(self):
         now = gd.Deps().numbers()

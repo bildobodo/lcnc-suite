@@ -1,6 +1,6 @@
 """What the status cycle notes about LinuxCNC's messages, besides them: words
-of the gateway's own for the message center, and which consumer of this cycle's
-messages failed.
+of the gateway's own for the message center, which consumer of this cycle's
+messages failed, and how many were published.
 
 An owner of values: reads nothing, says nothing, decides nothing (whether a
 batch is proven or given up is `_err_settle`'s, err_core's). The words come from
@@ -17,7 +17,7 @@ WORDS_MAX = 50
 
 
 class MessageNotes:
-    __slots__ = ("words", "failed")
+    __slots__ = ("words", "failed", "total")
 
     def __init__(self) -> None:
         #: (kind, text) for the message center — the next status cycle
@@ -27,6 +27,12 @@ class MessageNotes:
         #: MT-I67): one that failed never counts as processed — the settle
         #: names the cycle's messages unsecured and proves nothing
         self.failed: List[str] = []
+        #: how many messages were published, all cycles: a sequence that runs
+        #: over many of them (run from line) asks whether ANY came meanwhile
+        self.total = 0
+
+    def published(self, count: int) -> None:
+        self.total += count
 
     def error(self, text: str) -> None:
         self.words.append((ERROR, text))

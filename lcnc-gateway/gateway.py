@@ -1986,7 +1986,6 @@ _jog_leases = _LeaseTable()
 # Tracked across status polls so every connected client (including ones that
 # joined mid-program) sees the same elapsed time. Anchored to time.monotonic()
 # so wall-clock NTP corrections don't jump the counter.
-_errors_total: int = 0   # monotonic count of drained NML errors (RFL guard abort-detection)
 _shared_timing: dict = {}  # poll_ms, errors_ms, parse_ms, poller_ts
 # The poller's last tick, published as ONE object with ONE rebind (package 3b
 # latch-sticky contract, Codex R375 Q-L3; ws_fanout.StatusPublication): the
@@ -3154,7 +3153,7 @@ async def _status_poller():
     synchronously. We do the same, yielding to the event loop between
     blocking sections so heartbeats and sends can proceed.
     """
-    global _errors_total, _reconnect_fails, _shared_timing, _cycle_fault
+    global _reconnect_fails, _shared_timing, _cycle_fault
     loop = asyncio.get_event_loop()
     _poll_fails = 0
     _looked: Any = None         # the last answer on LinuxCNC's process taken over
@@ -3425,7 +3424,7 @@ async def _status_poller():
             # Monotonic error counter: lets long-running sequences (RFL guard)
             # detect "did ANY error/abort surface during my window" even though
             # each tick publishes only its own errors.
-            _errors_total += len(errs)
+            _err_notes.published(len(errs))
             _gen = _status_gen + 1
             _t_pub = time.monotonic()
             _publish(st, _ws_fanout_mod.StatusPublication(
@@ -13101,7 +13100,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             if not await still_bound():
                 return
             _rfl_phase("measuring")
-            err_mark = _errors_total
+            err_mark = _err_notes.total
             # and a rotary axis jogged since the handler's look: seen here (and
             # by the routine itself)
             measures = _start_admit("run", True, measures=True)
@@ -13115,7 +13114,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 _rfl_phase("measure_failed", False,
                            f"verification failed (tool={safe_get('tool_in_spindle', None)}, applied Z={'not read' if applied is None else format(applied[2], '.4f')})")
                 return
-            if _errors_total != err_mark:
+            if _err_notes.total != err_mark:
                 # An error (or operator abort → probe-interrupted error) surfaced
                 # during the measurement window — refuse to continue into motion.
                 _rfl_phase("measure_failed", False, "errors during measurement (aborted?)")

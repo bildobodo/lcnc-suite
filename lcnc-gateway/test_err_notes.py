@@ -29,6 +29,12 @@ class TestTheNotes(unittest.TestCase):
         self.notes.new_cycle()
         self.assertEqual((self.notes.failures(), len(self.notes.words)), ([], 1))
 
+    def test_what_was_published_adds_up(self):
+        for count in (2, 0, 3):
+            self.notes.published(count)
+        self.assertEqual(self.notes.total, 5)
+        self.assertEqual((self.notes.take_words(), self.notes.failures(), self.notes.total), ([], [], 5))
+
 
 if __name__ == "__main__":
     unittest.main()

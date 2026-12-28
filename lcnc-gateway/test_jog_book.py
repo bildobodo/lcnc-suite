@@ -37,6 +37,24 @@ class TestTheBook(unittest.TestCase):
         self.assertEqual(self.book.of_lease(LEASE), ([0, 2], []), "the new write's own stop is owed")
         self.assertEqual(self.book.leases(), {LEASE, OTHER})
 
+    def test_a_look_between_the_two_writes_of_a_booking_owes_its_stop(self):
+        """`book` runs in the write's thread: the loop may look when the row is
+        the new one and the old failure not gone yet (Fable, Codex R865). Only
+        the whole owner tells them apart — the lease AND its generation."""
+        for new in (LEASE, OTHER):
+            with self.subTest(new):
+                book, seen = JogBook(), []
+
+                class Look(dict):
+                    def pop(self, axis, default=None):
+                        seen.append((axis in self, book.of_lease(new)))
+                        return super().pop(axis, default)
+                book.book(2, 0, 2, LEASE, LINK)
+                book.stop_failed(2)
+                book.failed = Look(book.failed)
+                book.book(2, 0, 2, new, LINK)
+                self.assertEqual(seen, [(True, ([2], []))])
+
     def test_a_jog_without_a_lease_or_none_at_all_has_no_failed_stop(self):
         self.book.book(0, 0, 0, None, LINK)
         self.book.stop_failed(0)

@@ -17,6 +17,7 @@ from unittest import mock
 
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
+import command_lock  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
@@ -561,7 +562,7 @@ class TestTheStartsOwnAnswer(_Spin):
                     return await before(*a)
                 t0 = time.monotonic()
                 with mock.patch.object(gateway, "_RFL_SPINDLE_WAIT_S", 5.0), \
-                        mock.patch.object(gateway.CommandLock, "stop_waits", lambda _lock: bool(line)), \
+                        mock.patch.object(command_lock.CommandLock, "stop_waits", lambda _lock: bool(line)), \
                         mock.patch.object(gateway, "_start_before_spindle", asks), \
                         mock.patch.object(gateway, "_rfl_start_run", of_the_page):
                     r = self.go(way, after=2 * self.GRACE)

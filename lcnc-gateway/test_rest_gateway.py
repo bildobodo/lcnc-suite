@@ -846,9 +846,10 @@ class TestNotDue(unittest.TestCase):
             p = mock.patch.object(gateway._bulk, name, value)
             p.start()
             self.addCleanup(p.stop)
-        with mock.patch.multiple(gateway, _ts_readback_tried=None, _ts_readback_task=None, _cmd_lock=None,
+        with mock.patch.multiple(gateway, _ts_readback_tried=None, _ts_readback_task=None,
                                  _jogs=gateway.JogBook(), toolsetter_basis_view=lambda b: {"state": "assumed"},
-                                 _ts_attempt_key=lambda: (1, "p"), _rfl_busy=lambda: False):
+                                 _ts_attempt_key=lambda: (1, "p"), _rfl_busy=lambda: False), \
+                mock.patch.object(gw_link, "_cmd_lock", None):
             for name, change, _why in self.UNREST:
                 with self.subTest(name):
                     self.rest(change)

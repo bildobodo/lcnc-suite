@@ -32,6 +32,7 @@ linuxcnc = fake_linuxcnc.install()
 import msgspec  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+import command_lock  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import jog_lease  # noqa: E402
@@ -401,7 +402,7 @@ class TestTheReportedFailure(_Lease):
         tasks = []
 
         async def scenario():
-            gw_link._cmd_lock = gateway.CommandLock()
+            gw_link._cmd_lock = command_lock.CommandLock()
             await gw_link._cmd_lock.acquire()
             msg = self.receive({"cmd": "jog_lease_end", "lease": 1})
             end = asyncio.create_task(gateway.handle_command(msg, True, self.ck))
