@@ -20,10 +20,12 @@ that connects through the gateway's own path patches ``_get_lcnc_pid`` /
 ``_nml_connectable`` and restores the Link (link_fixture.restore_after).
 """
 import sys
+import types
 
 import pytest
 
 import fake_linuxcnc
+import gateway_source
 
 fake_linuxcnc.install()
 
@@ -42,6 +44,24 @@ KEPT_PER_LINK = ("_nc_files_dir", "_linear_units_cache", "_kins_mode_cmd_cache",
 KEPT_CONTENTS = ("_viewer_init_cache", "_prov_cache", "_prov_rows_ensured")     # containers: what is in them
 
 
+class _Held(types.ModuleType):
+    """A part of the gateway whose names are all there: a test's replacement
+    goes where the name lives, or it says so (refactoring R0, Codex R857
+    MT857-02). A name that moved to another part would else be made anew here
+    by `gateway._x = …`, `setattr` or a restore — and nobody would ask it."""
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if name not in self.__dict__ and not name.startswith("__"):
+            raise AttributeError(f"{self.__name__} has no `{name}`: a replacement there reaches nobody "
+                                 "(gateway_source.joined().owners() says who has it)")
+        super().__setattr__(name, value)
+
+
+def hold(module: types.ModuleType) -> None:
+    if type(module) is types.ModuleType:
+        module.__class__ = _Held
+
+
 class _DirectCall:
     """The right of a test that calls a handler or a write itself (admission
     package stage 3a): no reader received a frame there, so the test says it —
@@ -58,6 +78,9 @@ class _DirectCall:
 def pytest_runtest_setup(item: pytest.Item) -> None:
     """In the runner's own context, before the test object is made: an
     IsolatedAsyncioTestCase copies its context when it is created."""
+    for name, module in list(sys.modules.items()):
+        if isinstance(module, types.ModuleType) and "." not in name and gateway_source.is_part(f"{name}.py"):
+            hold(module)
     gw = sys.modules.get("gateway")
     if gw is not None:
         gw._write_right.set(_DirectCall())

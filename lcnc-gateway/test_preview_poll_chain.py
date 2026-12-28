@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import patch
 
+import gateway_source
 import gateway_util
 from calc_lifetime import Generation, inflight_outdated
 from bulk_pipeline import BulkPipeline
@@ -24,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 
 
 def _chain():
-    tree = ast.parse((HERE / "gateway.py").read_text())
+    tree = gateway_source.tree()
     root = next(n for n in ast.walk(tree)
                 if isinstance(n, ast.If) and ast.unparse(n.test) == "_fe is not None and st.active_file")
     node = copy.deepcopy(root)

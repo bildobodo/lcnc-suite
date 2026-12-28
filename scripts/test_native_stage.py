@@ -63,6 +63,17 @@ def test_two_holders_of_the_heavy_lock_run_one_after_the_other(tmp_path):
 # ── The run tree and its copy (R268/R269 FI265-04, R283/R284) ────────────
 from test_support import live_target as lt  # noqa: E402
 
+
+def _gateway_text() -> str:
+    """The gateway's source, every part of it (refactoring R0)."""
+    path = str(HERE.parent / "lcnc-gateway")
+    sys.path.insert(0, path)
+    try:
+        import gateway_source
+    finally:
+        sys.path.remove(path)
+    return gateway_source.text()
+
 REPO = HERE.parent
 
 
@@ -9122,7 +9133,7 @@ def test_the_stopped_angle_probes_judge():
         assert nc.eval_angle_stopped("w", r, kept, 1.0, s, False)["status"] == "FAIL", name
     assert nc.eval_angle_stopped("w", None, kept, 1.0, tool, False)["status"] == "FAIL"
     # the words are the gateway's own
-    text = (HERE.parent / "lcnc-gateway" / "gateway.py").read_text()
+    text = _gateway_text()
     assert "{'Probe stopped' if sure else 'After the probe'}: rotation now {now:.3f}°, " in text
     assert 'f"was {p.rotation:.3f}° — check it and the work zero"' in text
 
@@ -9239,7 +9250,7 @@ def test_the_silent_clients_burst_lies_across_the_end_of_its_right():
     """The gateway's own numbers: the burst begins before the earliest end of
     the right (3 s and the first look, then one more) and at the ~45 ms a read
     takes, at 35 too, it is not through at the latest one."""
-    src = (Path(nr.__file__).resolve().parents[1] / "lcnc-gateway/gateway.py").read_text(encoding="utf-8")
+    src = _gateway_text()
     stall, look = (float(re.search(rf"^{n} = ([\d.]+)$", src, re.M)[1]) for n in ("_HB_STALL_SEC", "_CLIENT_WATCH_S"))
     first, last = stall + look, stall + 2 * look
     assert nr.RIGHT_BURST_AT_S <= first - 0.2
@@ -9350,9 +9361,9 @@ def test_the_rest_cases_are_a_variant_and_say_the_gateways_words():
     gw = nr.HERE.parent / "lcnc-gateway"
     word = _re.search(r'^CONTROLLER_ERROR = "(.+)"$', (gw / "gateway_util.py").read_text(), _re.M)
     assert word and word.group(1) == nc.REST_ERROR_WORD
-    word = _re.search(r'^MODE_CHANGED = "(.+)"$', (gw / "gateway.py").read_text(), _re.M)
+    word = _re.search(r'^MODE_CHANGED = "(.+)"$', _gateway_text(), _re.M)
     assert word and word.group(1) == nc.REST_CHANGED_WORD
-    words = _re.findall(r'^(?:STOP_FIRST_PRESS|OFF_CAME_FIRST) = "(.+)"$', (gw / "gateway.py").read_text(), _re.M)
+    words = _re.findall(r'^(?:STOP_FIRST_PRESS|OFF_CAME_FIRST) = "(.+)"$', _gateway_text(), _re.M)
     assert words == [nc.REST_STOP_WORD, nc.REST_OFF_WORD]
 
 
@@ -9406,7 +9417,7 @@ def test_the_early_reset_ends_when_no_status_comes():
 
 
 def test_the_old_status_refusal_is_the_gateways_own_words():
-    text = (REPO / "lcnc-gateway" / "gateway.py").read_text()
+    text = _gateway_text()
     assert f'STATUS_NOT_CURRENT = "{nr.LS_STATUS_OLD}' in text
 
 

@@ -15,11 +15,13 @@ import collections
 import unittest
 from pathlib import Path
 
+import gateway_source
+
 HERE = Path(__file__).resolve().parent
 
 
 def _module_defs(path: Path):
-    tree = ast.parse(path.read_text())
+    tree = gateway_source.tree() if path.name == "gateway.py" else ast.parse(path.read_text())
     return [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
 
 

@@ -21,6 +21,7 @@ import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 from bulk_pipeline import BulkPipeline  # noqa: E402
 from calc_lifetime import OBSERVER_LIMIT_S, ActionLedger, Generation  # noqa: E402
 from gateway_util import preview_hold_reasons  # noqa: E402
@@ -180,7 +181,7 @@ class TheRefreshIsNamedFromItsSchedule(unittest.TestCase):
 class TheRecordDecidesNothing(unittest.TestCase):
 
     def test_the_restart_decision_is_not_the_record(self):
-        src = open(gateway.__file__).read()
+        src = gateway_source.text()
         self.assertEqual(src.count("_preview_wait_tick(st, file_changed, _now)"), 1)
         body = src[src.index("def _preview_wait_tick("):src.index("def _preview_wait_status(")]
         for forbidden in ("schedule_refresh", "reparse_pending =", "cancel_inflight"):

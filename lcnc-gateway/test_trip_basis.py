@@ -29,6 +29,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import gateway_util  # noqa: E402
 import link_fixture  # noqa: E402
 import ws_fanout  # noqa: E402
@@ -118,7 +119,7 @@ class ThePollerReadsOnceAndPublishesOnce(unittest.TestCase):
         # every other read of the latch field — by name or as an attribute call —
         # in its function: the ONE named exception is the safety chain's PRESENCE
         # check (is the latch component loaded at all), never a trip decision
-        module = ast.parse(inspect.getsource(gateway))
+        module = gateway_source.tree()
         reads = []
         for fn in ast.walk(module):
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):

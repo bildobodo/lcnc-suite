@@ -45,6 +45,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 from side_read import SideRead  # noqa: E402
 import status_runtime  # noqa: E402
@@ -1063,7 +1064,7 @@ class TheHalWrite(unittest.TestCase):
         self.assertGreaterEqual(gateway._quiet_from, t0 + 0.3 + wf.QUIET_HOLD_S - 0.01)
 
     def test_every_command_write_goes_through_it(self):
-        src = open(gateway.__file__).read()
+        src = gateway_source.text()
         # the compensation ON and OFF, its method and the M6 confirmation: an
         # ADMITTED write, whose thread half sends through _hal_write too
         for key in ('{"compensation_method": method}', '{"tool_changed": True}'):

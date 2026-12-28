@@ -17,6 +17,7 @@ import fake_linuxcnc
 from link_fixture import current, publish
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import test_cal_gateway as cal  # noqa: E402
 import test_g30  # noqa: E402
 import test_macros_gateway as macros  # noqa: E402
@@ -469,7 +470,7 @@ class TestAnErrandsTurn(unittest.TestCase):
 
     def test_every_turn_begins_with_them(self):
         found = set()
-        for top in ast.walk(ast.parse(Path(gateway.__file__).read_text())):
+        for top in ast.walk(gateway_source.tree()):
             if isinstance(top, ast.AsyncFunctionDef):
                 found |= {top.name for node in ast.walk(top) if isinstance(node, ast.AsyncWith) for i in node.items
                           if "_get_cmd_lock()" in {ast.unparse(e) for e in ast.walk(i.context_expr) if isinstance(e, ast.Call)}
@@ -650,7 +651,7 @@ class TestEveryFileThreadHasItsDoor(unittest.TestCase):
     BY_HAND = {"_cmds_files_and_probing": "async with _get_cmd_lock().aside():"}
 
     def test_each_is_one_of_them(self):
-        source = Path(gateway.__file__).read_text()
+        source = gateway_source.text()
         found = {}
 
         def walk(node, name):
@@ -719,7 +720,8 @@ class TestNoCoroutineAsksAFile(unittest.TestCase):
 
     def test_each_goes_beside(self):
         trees = {name: ast.parse(Path(gateway.__file__).with_name(name).read_text())
-                 for name in ("gateway.py", "gateway_util.py", "status_runtime.py", "bulk_pipeline.py")}
+                 for name in ("gateway_util.py", "status_runtime.py", "bulk_pipeline.py")}
+        trees["gateway.py"] = gateway_source.tree()
         calls = {}
         for tree in trees.values():
             for top in tree.body:
@@ -751,7 +753,7 @@ class TestTheFilesLocks(unittest.TestCase):
 
     def test_each_is_taken_with_the_door_open(self):
         found = set()
-        for top in ast.walk(ast.parse(Path(gateway.__file__).read_text())):
+        for top in ast.walk(gateway_source.tree()):
             if isinstance(top, ast.AsyncFunctionDef):
                 for node in ast.walk(top):
                     if isinstance(node, ast.AsyncWith) and any(

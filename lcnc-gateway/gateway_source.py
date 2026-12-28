@@ -1,0 +1,318 @@
+"""The gateway's source as ONE text, whatever file a part of it lives in
+(refactoring R0; Codex R857 MT857-01).
+
+The guards that read `gateway.py` look for places: who calls a write, who
+takes a lock, who starts a thread. Moved to a file of its own, such a place
+would drop out of their sight without a word. So they read `text()`: the
+parts of the gateway — `gateway.py` and every `gw_*.py` beside it — put
+together, each part where the first import runs it, with `gw_core.name`
+written as `name`. A move changes nothing in it; a new place shows.
+
+That holds under three rules, and `faults()` says where one is broken: a name
+is defined by one part alone; a part is imported as a module, never `from` it;
+the module object is used for nothing but its names.
+
+For tests and tools; the running gateway does not import it."""
+from __future__ import annotations
+
+import ast
+import bisect
+from pathlib import Path
+from typing import Dict, Iterator, List, NamedTuple, Optional, Set, Tuple
+
+HERE = Path(__file__).resolve().parent
+ROOT_PART = "gateway.py"
+PREFIX = "gw_"
+
+#: the parts from the bottom up: one may use those before it, never one after
+#: it. `gateway.py` is the edge, above all of them.
+LAYERS: Tuple[str, ...] = ()
+
+_Fn = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def is_part(filename: str) -> bool:
+    """A frame's `co_filename`, a path or a bare name: the gateway's own code?"""
+    base = str(filename).replace("\\", "/").rsplit("/", 1)[-1]
+    return base == ROOT_PART or (base.startswith(PREFIX) and base.endswith(".py"))
+
+
+def sources() -> Dict[str, str]:
+    """{file: text} as it lies on the disk — tests replace this."""
+    return {p.name: p.read_text(encoding="utf-8")
+            for p in sorted(HERE.glob("*.py")) if is_part(p.name)}
+
+
+class _Part:
+    """One file: its tree, what it binds to other parts, and where."""
+
+    def __init__(self, name: str, text: str, parts: Set[str]) -> None:
+        self.name, self.text, self.tree = name, text, ast.parse(text, name)
+        self.defs: List[str] = [n for s in self.tree.body for n in bound(s)]
+        self.faults: List[str] = []
+        #: statements that import a part: node → the part
+        self.imports: List[Tuple[ast.stmt, str]] = []
+        #: what a name imported from elsewhere means: name → the import
+        self.outside: Dict[str, str] = {}
+        for s in self.tree.body:
+            if isinstance(s, (ast.Import, ast.ImportFrom)):
+                self.outside.update({k: v for k, v in imported(s).items() if v.split(" ")[-1] + ".py" not in parts})
+        #: `alias.name` that stands for a part's own name
+        self.uses: List[Tuple[ast.Attribute, str]] = []
+        self._parts = parts
+        self._look(self.tree, {}, top=True)
+
+    def _module(self, dotted: str) -> Optional[str]:
+        return f"{dotted}.py" if f"{dotted}.py" in self._parts else None
+
+    def _look(self, scope: ast.AST, outer: Dict[str, str], top: bool = False) -> None:
+        """`scope`'s own statements, then the functions inside it. A name
+        bound here to anything else hides the module of an outer scope."""
+        own: List[ast.AST] = []
+        inner: List[ast.AST] = []
+        todo = list(ast.iter_child_nodes(scope))
+        while todo:
+            n = todo.pop()
+            own.append(n)
+            if isinstance(n, (*_Fn, ast.Lambda)):
+                inner.append(n)
+                # its defaults, decorators and annotations run out here
+                g = n.args
+                outside = [*g.defaults, *[d for d in g.kw_defaults if d], *getattr(n, "decorator_list", []),
+                           *[x.annotation for x in (*g.posonlyargs, *g.args, *g.kwonlyargs, g.vararg, g.kwarg) if x and x.annotation],
+                           *([n.returns] if getattr(n, "returns", None) else [])]
+                todo.extend(outside)
+                continue
+            todo.extend(ast.iter_child_nodes(n))
+        modules: Dict[str, str] = {}
+        others: Set[str] = set()
+        if isinstance(scope, _Scope):
+            a = scope.args
+            others |= {x.arg for x in [*a.posonlyargs, *a.args, *a.kwonlyargs, *([a.vararg] if a.vararg else []),
+                                       *([a.kwarg] if a.kwarg else [])]}
+        for n in own:
+            if isinstance(n, ast.Import):
+                for al in n.names:
+                    part = self._module(al.name)
+                    if part is None:
+                        others.add((al.asname or al.name).split(".")[0])
+                        continue
+                    modules[al.asname or al.name] = part
+                    if len(n.names) > 1:
+                        self._fault(n, "a part imported in one line with others")
+                    self.imports.append((n, part))
+            elif isinstance(n, ast.ImportFrom):
+                part = self._module(n.module or "")
+                if part is not None:
+                    self._fault(n, f"`from {n.module} import …`: a copy no test's replacement reaches")
+                others |= {al.asname or al.name for al in n.names}
+            elif isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+                others.add(n.id)
+            elif isinstance(n, (*_Fn, ast.ClassDef)):
+                others.add(n.name)
+            elif isinstance(n, ast.ExceptHandler) and n.name:
+                others.add(n.name)
+        for name in sorted(set(modules) & others):
+            self._fault(scope, f"`{name}` is a part and something else in one scope")
+        here = {**{k: v for k, v in outer.items() if k not in others}, **modules}
+        taken = set()
+        for n in own:
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in here:
+                taken.add(id(n.value))
+                self.uses.append((n, here[n.value.id]))
+        for n in own:
+            if isinstance(n, ast.Name) and n.id in here and id(n) not in taken and isinstance(n.ctx, ast.Load):
+                self._fault(n, f"`{n.id}` itself handed on: whose name is asked there is not to be seen")
+            if isinstance(n, ast.Call) and _called(n) in ("import_module", "__import__") and any(
+                    isinstance(x, ast.Constant) and isinstance(x.value, str) and self._module(x.value) for x in n.args):
+                self._fault(n, "a part imported by its name in a string")
+        for n in inner:
+            body = ast.Module(body=n.body if isinstance(n.body, list) else [ast.Expr(n.body)], type_ignores=[])
+            holder = _Scope(n, body)
+            self._look(holder, here)
+
+    def _fault(self, n: ast.AST, what: str) -> None:
+        self.faults.append(f"{self.name}:{getattr(n, 'lineno', 1)}: {what}")
+
+
+class _Scope(ast.AST):
+    """A function's inside alone, with its arguments."""
+    _fields = ("body",)
+
+    def __init__(self, fn: ast.AST, body: ast.Module) -> None:
+        super().__init__()
+        self.body, self.args, self.lineno = body, fn.args, getattr(fn, "lineno", 1)  # type: ignore[attr-defined]
+
+
+def _called(n: ast.Call) -> Optional[str]:
+    f = n.func
+    return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+
+
+def imported(stmt: ast.stmt) -> Dict[str, str]:
+    """{name: what it is} of an import statement."""
+    if isinstance(stmt, ast.Import):
+        return {a.asname or a.name.split(".")[0]: a.name if a.asname else a.name.split(".")[0] for a in stmt.names}
+    if isinstance(stmt, ast.ImportFrom):
+        return {a.asname or a.name: f"{'.' * stmt.level}{stmt.module or ''}:{a.name}" for a in stmt.names}
+    return {}
+
+
+def bound(stmt: ast.stmt) -> List[str]:
+    """The names a module's statement binds (imports are no definitions)."""
+    if isinstance(stmt, (*_Fn, ast.ClassDef)):
+        return [stmt.name]
+    out: List[str] = []
+    todo: List[ast.AST] = [stmt]
+    while todo:
+        n = todo.pop()
+        if isinstance(n, (*_Fn, ast.ClassDef)):
+            out.append(n.name)
+            continue
+        if isinstance(n, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            continue
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+            out.append(n.id)
+        todo.extend(ast.iter_child_nodes(n))
+    return out
+
+
+class _Piece(NamedTuple):
+    line: int       # its first line in the joined text
+    part: str
+    first: int      # … and in its own file
+
+
+class Joined:
+    """The parts put together: `text`, its `tree`, and the way back."""
+
+    def __init__(self, files: Optional[Dict[str, str]] = None) -> None:
+        files = sources() if files is None else files
+        self.parts = {name: _Part(name, text, set(files)) for name, text in files.items()}
+        self._pieces: List[_Piece] = []
+        self._out: List[str] = []
+        self._line = 1
+        self._told: Set[str] = set()
+        self._tell(ROOT_PART)
+        self.never_imported = sorted(set(files) - self._told)
+        for name in self.never_imported:
+            self._tell(name)
+        self.text = "".join(self._out)
+        self.tree = ast.parse(self.text, ROOT_PART) if len(files) > 1 else self.parts[ROOT_PART].tree
+
+    def _emit(self, part: str, first: int, text: str) -> None:
+        if not text:
+            return
+        self._pieces.append(_Piece(self._line, part, first))
+        self._out.append(text)
+        self._line += text.count("\n")
+
+    def _tell(self, name: str) -> None:
+        self._told.add(name)
+        p = self.parts[name]
+        lines = _without(p)
+        top = {id(s) for s in p.tree.body}
+        at = 0
+        for node, part in sorted(p.imports, key=lambda i: i[0].lineno):
+            if id(node) not in top or part in self._told:
+                continue                    # inside a function, or told already
+            self._emit(name, at + 1, "".join(lines[at:node.lineno]))
+            at = node.lineno
+            self._tell(part)
+        rest = "".join(lines[at:])
+        self._emit(name, at + 1, rest if rest.endswith("\n") or not rest else rest + "\n")
+
+    def where(self, line: int) -> str:
+        """`file:line` of a line of the joined text."""
+        p = self._pieces[bisect.bisect_right([x.line for x in self._pieces], line) - 1]
+        return f"{p.part}:{p.first + line - p.line}"
+
+    def owners(self) -> Dict[str, List[str]]:
+        """{name: the parts that define it}."""
+        out: Dict[str, List[str]] = {}
+        for name, p in self.parts.items():
+            for d in dict.fromkeys(p.defs):
+                out.setdefault(d, []).append(name)
+        return out
+
+    def faults(self) -> List[str]:
+        """Where this view does not hold — and what breaks the hierarchy."""
+        out = [f for p in self.parts.values() for f in p.faults]
+        owners = self.owners()
+        out += [f"{name}: defined by {' and '.join(by)}" for name, by in sorted(owners.items()) if len(by) > 1]
+        means: Dict[str, Dict[str, List[str]]] = {}
+        for name, p in self.parts.items():
+            for k, what in p.outside.items():
+                means.setdefault(k, {}).setdefault(what, []).append(name)
+            out += [f"{k}: {name} imports it, {' and '.join(owners[k])} defines it" for k in p.outside
+                    if k in owners and owners[k] != [name]]
+        out += [f"{k}: one name for {' and '.join(sorted(m))}" for k, m in sorted(means.items()) if len(m) > 1]
+        out += [f"{name}: no part imports it" for name in self.never_imported]
+        order = [*LAYERS, ROOT_PART]
+        out += [f"{name}: not in LAYERS" for name in sorted(self.parts) if name not in order]
+        out += [f"{name}: in LAYERS, but no such file" for name in LAYERS if name not in self.parts]
+        rank = {name: i for i, name in enumerate(order)}
+        for name, p in self.parts.items():
+            for node, part in p.imports:
+                if rank.get(part, -1) >= rank.get(name, len(order)):
+                    out.append(f"{name}:{node.lineno}: imports {part}, which stands above it")
+            for use, part in p.uses:
+                if part not in owners.get(use.attr, []):
+                    out.append(f"{name}:{use.lineno}: {part} defines no `{use.attr}`")
+            for fn in ast.walk(p.tree):
+                if isinstance(fn, ast.Global):
+                    out += [f"{name}:{fn.lineno}: `global {g}`, whose value is not here"
+                            for g in fn.names if g not in p.defs]
+        return sorted(set(out))
+
+
+def _without(p: _Part) -> List[str]:
+    """The part's lines with every `gw_core.name` written as `name`."""
+    lines = p.text.splitlines(keepends=True)
+    cuts: Dict[int, List[Tuple[int, int]]] = {}
+    for use, _part in p.uses:
+        v, end = use.value, use.end_col_offset
+        if use.lineno != use.end_lineno or end is None:
+            p._fault(use, "a part's name over two lines")
+            continue
+        cuts.setdefault(use.lineno, []).append((v.col_offset, end - len(use.attr.encode())))
+    for line, spans in cuts.items():
+        raw = lines[line - 1].encode()
+        for a, b in sorted(set(spans), reverse=True):
+            raw = raw[:a] + raw[b:]
+        lines[line - 1] = raw.decode()
+    return lines
+
+
+_last: List[Tuple[Dict[str, str], Joined]] = []
+
+
+def joined() -> Joined:
+    """The gateway as it lies on the disk (read each time, parsed once)."""
+    files = sources()
+    if not _last or _last[0][0] != files:
+        _last[:] = [(files, Joined(files))]
+    return _last[0][1]
+
+
+def text() -> str:
+    return joined().text
+
+
+def tree() -> ast.Module:
+    """Shared by everyone who asks: read it, do not change it."""
+    return joined().tree
+
+
+def functions(node: ast.AST) -> Iterator[Tuple[str, ast.AST]]:
+    """Every function and class under `node` with its dotted name."""
+    todo: List[Tuple[str, ast.AST]] = [("", node)]
+    while todo:
+        at, n = todo.pop()
+        for c in ast.iter_child_nodes(n):
+            if isinstance(c, (*_Fn, ast.ClassDef)):
+                name = f"{at}.{c.name}" if at else c.name
+                yield name, c
+                todo.append((name, c))
+            else:
+                todo.append((at, c))

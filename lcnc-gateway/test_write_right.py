@@ -30,6 +30,7 @@ linuxcnc = fake_linuxcnc.install()
 
 import arming  # noqa: E402
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 from comp_ask import CompAsks  # noqa: E402
 from reader_fixture import COMP_OFF, keeps_sending  # noqa: E402
@@ -274,7 +275,8 @@ class _Sites(ast.NodeVisitor):
 
 def _sites(name="gateway.py"):
     v = _Sites()
-    v.visit(ast.parse((Path(__file__).parent / name).read_text(encoding="utf-8")))
+    v.visit(gateway_source.tree() if name == "gateway.py" else
+            ast.parse((Path(__file__).parent / name).read_text(encoding="utf-8")))
     return v
 
 
@@ -321,7 +323,7 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
         R809), the reset's connection, the latch pulse, nothing awaited
         between: the pulse asks no second time (Fable's second look, F2; R701
         MT-I148, MT-I149)."""
-        tree = ast.parse((Path(__file__).parent / "gateway.py").read_text(encoding="utf-8"))
+        tree = gateway_source.tree()
         pulse = next(n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_hal_send"
                      and n.args and "trip_reset" in ast.unparse(n.args[0]))
         asked = max(n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call)
@@ -361,7 +363,7 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
         """R701 MT-I149: `link()` asked again in a sequence raises
         NotConnected where the write itself would have been refused; a
         handler of the one alone loses how far the sequence got."""
-        tree = ast.parse((Path(__file__).parent / "gateway.py").read_text(encoding="utf-8"))
+        tree = gateway_source.tree()
         alone = [h.lineno for h in ast.walk(tree) if isinstance(h, ast.ExceptHandler) and h.type is not None
                  and any(isinstance(n, ast.Name) and n.id == "_WriteRefused" for n in ast.walk(h.type))]
         self.assertEqual(alone, [], "catch _NOT_WRITTEN")

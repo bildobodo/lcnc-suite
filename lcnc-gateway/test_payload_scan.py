@@ -22,10 +22,11 @@ from pathlib import Path
 import fake_linuxcnc
 fake_linuxcnc.install()
 import command_policy as cp  # noqa: E402
+import gateway_source  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-SOURCES = {name: (HERE / name).read_text() for name in ("gateway.py", "features.py", "command_policy.py",
-                                                           "status_runtime.py")}
+SOURCES = {"gateway.py": gateway_source.text(),
+           **{name: (HERE / name).read_text() for name in ("features.py", "command_policy.py", "status_runtime.py")}}
 
 #: fields every command may carry: its name, the reply correlation, the
 #: gamepad marker (_command_feature_refusal reads it for any command; the

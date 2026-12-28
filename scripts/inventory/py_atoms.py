@@ -34,12 +34,27 @@ OUT = Path(__file__).resolve().parent / "atoms.py.json"
 # Gateway modules that are not product code: the test doubles and the
 # probes the tests run in a subprocess.
 NOT_PRODUCT = {"conftest.py", "fake_hal.py", "fake_linuxcnc.py", "writer_fixture.py",
-               "native_pinned_probe.py", "native_start_probe.py", "suite_py_bind_probe.py"}
+               "native_pinned_probe.py", "native_start_probe.py", "suite_py_bind_probe.py", "gateway_source.py"}
 
 
 def gateway_sources(root: Path = ROOT) -> dict[str, str]:
-    return {p.name: p.read_text() for p in sorted((root / "lcnc-gateway").glob("*.py"))
-            if not p.name.startswith("test_") and p.name not in NOT_PRODUCT}
+    """The product modules; the gateway's parts (`gw_*.py`) as one text under
+    its name (gateway_source): an atom keeps its place through a move."""
+    files = {p.name: p.read_text() for p in sorted((root / "lcnc-gateway").glob("*.py"))
+             if not p.name.startswith("test_") and p.name not in NOT_PRODUCT}
+    return _gateway_joined(files)
+
+
+def _gateway_joined(files: dict[str, str]) -> dict[str, str]:
+    import sys
+    path = str(ROOT / "lcnc-gateway")
+    sys.path.insert(0, path)
+    try:
+        import gateway_source
+    finally:
+        sys.path.remove(path)
+    parts = {n: t for n, t in files.items() if gateway_source.is_part(n)}
+    return {**{n: t for n, t in files.items() if n not in parts}, "gateway.py": gateway_source.Joined(parts).text}
 
 
 def site(file: str, form: str, expr: str) -> dict:

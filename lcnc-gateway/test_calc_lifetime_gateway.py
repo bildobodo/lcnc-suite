@@ -13,6 +13,7 @@ from unittest.mock import patch
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 from calc_lifetime import ActionLedger, Generation  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
 from tool_io_fixture import settled_job  # noqa: E402
@@ -464,7 +465,7 @@ class TheRestartWaits(_Base):
             gateway._program_began("load")
             with patch.object(gateway, "_own_load_unparsed", return_value=True):
                 self.assertIsNone(gateway._restart_wait(self.st(linuxcnc.INTERP_IDLE), True))
-        src = open(gateway.__file__).read()
+        src = gateway_source.text()
         self.assertRegex(src, r"if _bulk\.unloading and not st\.active_file:\n +_bulk\.unloading = False")
         self.assertEqual(src.count("_bulk.unloading = False"), 3, "settled, refused, cut short")
 
@@ -487,7 +488,7 @@ class TheRestartWaits(_Base):
         self.in_action("cycle_start", start)
         from calc_lifetime import inflight_outdated
         self.assertTrue(inflight_outdated(snap, self.gen.snapshot()))
-        src = open(gateway.__file__).read()
+        src = gateway_source.text()
         i = src.find("and inflight_outdated(_bulk.inflight.get(\"gen\"), _calc_gen.snapshot())")
         self.assertGreater(i, 0)
         self.assertIn('_bulk.cancel_inflight("generation")', src[i:i + 600])
@@ -499,7 +500,7 @@ def _file_edge_chain():
     edge_action(…)`, the restart gate, the settle gate and the If chain."""
     import ast
     import copy
-    tree = ast.parse(open(gateway.__file__).read())
+    tree = gateway_source.tree()
     for fn in ast.walk(tree):
         body = getattr(fn, "body", None)
         if not isinstance(body, list):
@@ -797,7 +798,7 @@ class TheRotaryCancelOfTheFirstLoad(_Base):
         from calc_lifetime import inflight_outdated
         from gateway_util import (inflight_doomed_reason, preview_file_changed, preview_file_edge_action,
                                   rotary_hold_settled, rotary_hold_update)
-        tree = ast.parse(open(gateway.__file__).read())
+        tree = gateway_source.tree()
         code = None
         for node in ast.walk(tree):
             body = getattr(node, "body", None)

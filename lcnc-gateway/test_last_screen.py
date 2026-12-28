@@ -22,6 +22,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import ws_fanout  # noqa: E402
 from gateway_util import HeartbeatLife  # noqa: E402
 from test_ws_backpressure_end import _RawWs, _Server  # noqa: E402
@@ -304,7 +305,7 @@ class TestTheLastScreen(_Screens):
                 self.assertLess(self.ends()[0] - last, self.LIMIT + 0.3)
 
     def test_every_such_close_is_marked(self):
-        calls = [line.strip() for m in (gateway, ws_fanout) for line in inspect.getsource(m).splitlines()
+        calls = [line.strip() for text in (gateway_source.text(), inspect.getsource(ws_fanout)) for line in text.splitlines()
                  if "_safe_ws_close(" in line and "def " not in line]
         self.assertEqual(calls, ["return loop.create_task(self._safe_ws_close(ws, peer))"])
 

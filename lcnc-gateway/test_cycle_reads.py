@@ -23,6 +23,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import settings_store  # noqa: E402
 import side_read  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
@@ -502,8 +503,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             asyncio.run(check())
 
     def test_no_direct_settings_store_call_is_left_in_the_shared_pool(self):
-        with open(gateway.__file__, encoding="utf-8") as f:
-            text = f.read()
+        text = gateway_source.text()
         store = r"(_settings_store\.|load_settings|save_settings_section|settings_view|connection_settings_view)"
         self.assertEqual(re.findall(r"to_thread\(\s*" + store, text), [])
         self.assertGreater(len(re.findall(r"_in_(?:page_pool|settings_write)\(\s*" + store, text)), 10)

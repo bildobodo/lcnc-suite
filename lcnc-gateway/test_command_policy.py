@@ -5,7 +5,6 @@
 import re
 import os
 import unittest
-from pathlib import Path
 
 import command_policy
 from command_policy import (
@@ -39,11 +38,12 @@ from command_policy import (
     HEAD_NOT_UPRIGHT,
     REST_GATES,
 )
+import gateway_source
 from gateway_util import kins_mode_commands
 
 
 def _gateway_src() -> str:
-    return (Path(__file__).resolve().parent / "gateway.py").read_text(encoding="utf-8")
+    return gateway_source.text()
 
 
 def _function_body(src: str, signature: str) -> str:

@@ -7,11 +7,11 @@ import pathlib
 import re
 import unittest
 
+import gateway_source
 from command_policy import COMMAND_EFFECTS, COMMAND_GATES, command_effect
 
 HERE = pathlib.Path(__file__).resolve().parent
-SRC = (HERE / "gateway.py").read_text()
-TREE = ast.parse(SRC)
+SRC, TREE = gateway_source.text(), gateway_source.tree()
 CLASSES = {"input_action", "drift_only", "none"}
 #: writers that need no begin of their own, each with its reason
 EXEMPT = {

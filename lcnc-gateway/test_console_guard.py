@@ -41,6 +41,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import lcnc_trace  # noqa: E402
 from link_fixture import connect_fake, restore_after, swap_connection  # noqa: E402
 import session_bind  # noqa: E402
@@ -381,7 +382,7 @@ class EveryEndArmsTheDeadlineBeforeItsFirstRecord(unittest.TestCase):
         self.assertEqual(self.order[-1], "execv")
 
     def test_the_self_restart_s_caller_prints_nothing_itself(self):
-        tree = ast.parse((HERE / "gateway.py").read_text(), "gateway.py")
+        tree = gateway_source.tree()
         for node in ast.walk(tree):
             if isinstance(node, ast.If) and any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "_self_restart"
                                                 for c in ast.walk(node)):
@@ -404,7 +405,7 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
     CLEAR_CALLS = {"_viewer_init_cache.clear", "_prov_cache.clear", "_prov_rows_ensured.clear", "_status_runtime.invalidate_var_file_path"}
 
     def setUp(self):
-        self.tree = ast.parse((HERE / "gateway.py").read_text(), "gateway.py")
+        self.tree = gateway_source.tree()
 
     def test_every_body_under_the_lock_calls_only_the_known_steps(self):
         bodies = [n for n in ast.walk(self.tree) if isinstance(n, (ast.With, ast.AsyncWith))
@@ -783,7 +784,7 @@ class EachProcessGuardsBeforeItsFirstPrint(unittest.TestCase):
 
     def test_install_precedes_every_print(self):
         for name in ("gateway.py", "hal_reader.py", "hal_watchdog.py"):
-            tree = ast.parse((HERE / name).read_text(), name)
+            tree = gateway_source.tree() if name == "gateway.py" else ast.parse((HERE / name).read_text(), name)
             installs, prints = [], []
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call):
@@ -800,7 +801,7 @@ class EachProcessGuardsBeforeItsFirstPrint(unittest.TestCase):
             self.assertLess(top[0], min(prints), name)
 
     def test_the_shutdown_chain_prints_only_through_console(self):
-        tree = ast.parse((HERE / "gateway.py").read_text(), "gateway.py")
+        tree = gateway_source.tree()
         chain = {"_on_instance_ended", "_request_process_shutdown", "_self_restart", "_on_helper_rejected"}
         for node in tree.body:
             if isinstance(node, ast.FunctionDef) and node.name in chain:

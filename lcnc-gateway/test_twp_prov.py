@@ -141,8 +141,9 @@ class TestTypedEditPoseOverride(unittest.TestCase):
     @staticmethod
     def _src():
         import re
-        from pathlib import Path
-        return (Path(__file__).resolve().parent / "gateway.py").read_text(), re
+
+        import gateway_source
+        return gateway_source.text(), re
 
     def test_set_wcs_stamps_table_frame(self):
         src, re = self._src()

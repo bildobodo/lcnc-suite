@@ -1,0 +1,247 @@
+"""The refactoring's tools (R0): the names' graph, the mover and its proof, and
+the guards that must go on seeing what they saw (Codex R857 MT857-01, R858).
+
+Every guard here is the real one, run against the gateway's real source with a
+part moved out of it: as moved it is as before, and what comes in beside the
+move is found."""
+import sys
+import textwrap
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import fake_linuxcnc
+fake_linuxcnc.install()
+
+import conftest  # noqa: E402
+import gateway  # noqa: E402
+import gateway_source as gs  # noqa: E402
+import link_fixture  # noqa: E402
+import test_console_guard  # noqa: E402
+import test_no_stop_waits  # noqa: E402
+import test_write_right  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT)]
+import gateway_deps as gd  # noqa: E402
+import gateway_move as gm  # noqa: E402
+sys.path[:2] = []
+
+CORE = "gw_core.py"
+
+
+def files(**parts):
+    return {f"{k}.py": textwrap.dedent(v) for k, v in parts.items()}
+
+
+class _Moved(unittest.TestCase):
+    """The command lock in a part of its own."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.before = gs.sources()
+        with mock.patch.object(gs, "LAYERS", (*gs.LAYERS, CORE)):
+            cls.after = gm.move(cls.before, ["_cmd_lock", "_get_cmd_lock"], CORE)
+
+    def setUp(self):
+        self.enterContext(mock.patch.object(gs, "LAYERS", (*gs.LAYERS, CORE)))
+
+    def run_guard(self, case, name, source):
+        """The guard's failures on `source`."""
+        with mock.patch.object(gs, "sources", lambda: source):
+            result = unittest.TestResult()
+            unittest.TestSuite([case(name)]).run(result)
+        self.assertEqual(result.testsRun, 1)
+        return [text for _t, text in result.failures + result.errors]
+
+    def beside(self, text, part="gateway.py"):
+        return {**self.after, part: self.after[part] + "\n\n" + textwrap.dedent(text)}
+
+
+class TestTheGuardsAfterAMove(_Moved):
+    GUARDS = [(test_no_stop_waits.TestAnErrandsTurn, "test_every_turn_begins_with_them"),
+              (test_no_stop_waits.TestEveryFileThreadHasItsDoor, "test_each_is_one_of_them"),
+              (test_no_stop_waits.TestNoCoroutineAsksAFile, "test_each_goes_beside"),
+              (test_no_stop_waits.TestTheFilesLocks, "test_each_is_taken_with_the_door_open"),
+              (test_write_right.TestTheSourceKeepsTheLists, "test_every_nml_write_is_named"),
+              (test_write_right.TestTheSourceKeepsTheLists, "test_every_hal_output_and_process_end_is_named"),
+              (test_write_right.TestTheSourceKeepsTheLists, "test_nml_leaves_at_one_place"),
+              (test_write_right.TestTheSourceKeepsTheLists, "test_only_the_named_places_set_a_right"),
+              (test_console_guard.NothingUnderTheLinkLockWrites, "test_every_body_under_the_lock_calls_only_the_known_steps")]
+
+    def test_a_move_alone_changes_nothing(self):
+        for case, name in self.GUARDS:
+            with self.subTest(name):
+                self.assertEqual(self.run_guard(case, name, self.after), [])
+
+    def test_what_comes_beside_it_is_found_in_either_file(self):
+        turn, thread, _coroutine, files_lock, nml, hal, *_ = self.GUARDS
+        for guard, body in ((turn, "async def extra():\n    async with {core}_get_cmd_lock():\n        pass\n"),
+                            (thread, "async def extra():\n    await asyncio.to_thread(print)\n"),
+                            (files_lock, "async def extra():\n    async with {edge}_get_source_lock():\n        pass\n"),
+                            (nml, "async def extra():\n    await {edge}_cmd_blocking(None, None)\n"),
+                            (hal, "def extra():\n    {edge}_hal_send({{}})\n")):
+            for part, core, edge in (("gateway.py", "gw_core.", ""), (CORE, "", "")):
+                with self.subTest(guard[1], part=part):
+                    self.assertTrue(self.run_guard(*guard, self.beside(body.format(core=core, edge=edge), part)))
+
+    def test_a_caller_swapped_for_another_is_found_though_the_number_stays(self):
+        src = self.after["gateway.py"]
+        a, b = "async def _errand_turn(", "async def _errand_turn_of_another_name("
+        self.assertEqual(src.count(a), 1)
+        self.assertTrue(self.run_guard(*self.GUARDS[0], {**self.after, "gateway.py": src.replace(a, b)}))
+
+    def test_a_wait_in_a_part_is_one_of_the_gateways(self):
+        """The run-time guard knows the gateway's code by its file."""
+        def note(filename):
+            env = {"note": link_fixture._note_wait}
+            exec(compile("def hook(): note('open')", "link_fixture.py", "exec"), env)
+            exec(compile("def write(): hook()", filename, "exec"), env)
+            exec(compile("def test_it(): write()", "test_demo.py", "exec"), env)
+            with mock.patch.object(link_fixture, "_image_taken", lambda: True), \
+                    mock.patch.object(link_fixture, "AGED_WAITS", []) as waits:
+                env["test_it"]()
+                return len(waits)
+        self.assertEqual({f: note(f) for f in ("gateway.py", CORE, "/x/lcnc-gateway/gw_core.py", "elsewhere.py")},
+                         {"gateway.py": 1, CORE: 1, "/x/lcnc-gateway/gw_core.py": 1, "elsewhere.py": 0})
+
+    def test_a_part_owes_the_live_checks_the_gateway_owes(self):
+        with mock.patch.object(sys, "path", [str(ROOT), *sys.path]):
+            from scripts.test_select.rules import decide
+        whole, part = decide("lcnc-gateway/gateway.py"), decide(f"lcnc-gateway/{CORE}")
+        self.assertTrue(whole.live)
+        self.assertEqual((part.live, part.backend, part.unmatched), (whole.live, whole.backend, False))
+
+
+class TestAReplacementGoesWhereTheNameLives(unittest.TestCase):
+    def test_a_name_the_part_does_not_have_is_refused(self):
+        part = types.ModuleType("gw_core")
+        part.lock = 1
+        conftest.hold(part)
+        with mock.patch.object(part, "lock", 2):
+            self.assertEqual(part.lock, 2)
+        self.assertEqual(part.lock, 1)
+        for way in (lambda: setattr(part, "gone", 1), lambda: mock.patch.object(part, "gone", 1).start(),
+                    lambda: mock.patch.object(part, "gone", 1, create=True).start()):
+            with self.assertRaises(AttributeError):
+                way()
+
+    def test_the_gateway_is_held(self):
+        with self.assertRaisesRegex(AttributeError, "reaches nobody"):
+            gateway._a_name_that_moved = None
+
+
+class TestTheMove(_Moved):
+    def test_a_move_is_nothing_but_a_move(self):
+        self.assertEqual(gm.proof(self.before, self.after, {}), [])
+        self.assertEqual(gs.Joined(self.after).owners()["_get_cmd_lock"], [CORE])
+        self.assertNotIn("def _get_cmd_lock", self.after["gateway.py"])
+
+    def test_the_graph_is_what_it_was(self):
+        self.assertEqual(gd.Deps(self.after).numbers(), gd.Deps(self.before).numbers())
+
+    def test_a_test_that_replaces_it_at_the_old_place_is_named(self):
+        tests = {"t.py": "gateway._cmd_lock = None\nmock.patch.object(gateway, '_get_cmd_lock', f)\n"
+                         "gw_core._cmd_lock = None\nmock.patch.object(gateway, 'CommandLock', f)\n"}
+        self.assertEqual(gm.proof(self.before, self.after, tests),
+                         ["t.py: replaces gateway.CommandLock, which moved code takes from elsewhere",
+                          "t.py: gateway._cmd_lock lives in gw_core", "t.py: gateway._get_cmd_lock lives in gw_core"])
+
+    SMALL = files(gateway='''
+        """The edge."""
+        import json
+        # how many
+        LIMIT = 3
+        _seen = None
+        TABLE = {}
+        def low(x):
+            return json.dumps(LIMIT + x)
+        def put(v):
+            global _seen
+            _seen = v
+        TABLE["low"] = low
+        def high(low_=1):
+            low = lambda: 2
+            return low() + low_
+        def other():
+            return low(1), [low(i) for i in range(LIMIT)]
+        ''')
+
+    def small(self, *names):
+        return gm.move(self.SMALL, list(names), CORE)
+
+    def test_it_takes_the_comment_and_the_import_along_and_leaves_a_local_of_that_name(self):
+        new = self.small("LIMIT", "low")
+        self.assertEqual(new[CORE], "import json\n\n\n# how many\nLIMIT = 3\n\n\ndef low(x):\n    return json.dumps(LIMIT + x)\n")
+        self.assertIn('TABLE["low"] = gw_core.low', new["gateway.py"])
+        self.assertIn("return low() + low_", new["gateway.py"])
+        self.assertIn("return gw_core.low(1), [gw_core.low(i) for i in range(gw_core.LIMIT)]", new["gateway.py"])
+        self.assertEqual(gm.proof(self.SMALL, new, {}), [])
+
+    def test_what_cannot_go_is_refused(self):
+        for names, why in ((("low",), "needs what stays in gateway.py: LIMIT"), (("_seen",), "rebound from the other side: _seen"),
+                           (("put",), "needs what stays|rebound from the other side"), (("nothing",), "not defined")):
+            with self.subTest(names), self.assertRaisesRegex(gm.Refused, why):
+                self.small(*names)
+
+    def test_the_proof_names_everything_else(self):
+        new = self.small("LIMIT", "low")
+
+        def proof(part, a, b, before=None):
+            self.assertIn(a, new[part])
+            return gm.proof(before or self.SMALL, {**new, part: new[part].replace(a, b, 1)}, {})
+        self.assertEqual(proof(CORE, "LIMIT + x", "LIMIT - x"), ["changed: low"])
+        self.assertEqual(proof("gateway.py", "def other", "def another"), ["gone: other", "new: another"])
+        self.assertEqual(proof("gateway.py", 'TABLE["low"]', 'TABLE["Low"]'), ["statement gone: TABLE['low'] = low", "statement new: TABLE['Low'] = low"])
+        found = proof(CORE, "LIMIT = 3\n", "LIMIT = 3\ndef put(v):\n    global _seen\n")
+        self.assertTrue([f for f in found if f.startswith("view: gw_core.py:") and "`global _seen`" in f], found)
+
+    def test_an_import_that_runs_things_in_another_order_is_named(self):
+        before = files(gateway="def a():\n    pass\ndef b():\n    pass\na()\nb()\n")
+        after = files(gateway="import gw_core\ndef a():\n    pass\na()\n", gw_core="def b():\n    pass\nb()\n")
+        self.assertEqual([f for f in gm.proof(before, after, {}) if f.startswith("import order")], ["import order: b()"])
+
+    def test_a_value_taken_at_the_import_is_named(self):
+        before = files(gateway="now = 1\ndef tick():\n    global now\n    now = 2\ndef ask(x=now):\n    return x\n")
+        after = files(gateway="import gw_core\ndef ask(x=gw_core.now):\n    return x\n",
+                      gw_core="now = 1\ndef tick():\n    global now\n    now = 2\n")
+        self.assertEqual(gm.proof(before, after, {}), ["taken at the import: ask keeps now as it was then"])
+
+
+class TestTheGraph(unittest.TestCase):
+    #: the knot at fb3b0406 (R857/R858). Smaller: write the new number down; it never grows
+    MOST = {"ring_names": 438, "ring_lines": 11215, "plain_rings": 3, "values_with_several_writers": 44}
+
+    def test_the_knot_only_becomes_smaller(self):
+        now = gd.Deps().numbers()
+        self.assertEqual({k: now[k] for k in self.MOST}, self.MOST)
+
+    def test_values_live_with_their_writers(self):
+        knot = files(gateway='''
+            a = b = 0
+            def one():
+                global a
+                a = 1
+            def two():
+                global a
+                a = 2
+                three()
+            def three():
+                return one()
+            def free():
+                return three()
+            ''')
+        d = gd.Deps(knot)
+        self.assertEqual(d.writers, {"a": {"one", "two"}})
+        self.assertEqual(d.writers_ring().names, ["a", "one", "three", "two"])
+        self.assertEqual(d.writers_ring(["a"]).names, [])
+        self.assertEqual(d.enough(1), ["a"])
+
+    def test_the_parts_edges(self):
+        d = gd.Deps(files(gateway="import gw_low\ndef e():\n    return gw_low.l()\n", gw_low="def l():\n    return 1\n"))
+        self.assertEqual(d.edges(), {"gateway.py": {"gw_low.py": ["l"]}})
+
+
+if __name__ == "__main__":
+    unittest.main()

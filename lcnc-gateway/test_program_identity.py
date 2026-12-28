@@ -25,6 +25,7 @@ import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 from bulk_pipeline import BulkPipeline  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from gateway_util import LoadedProgram, preview_file_changed, preview_file_edge_action  # noqa: E402
@@ -320,7 +321,7 @@ class TheJobIsBoundAtItsSchedule(unittest.TestCase):
             self.assertIsNone(p.program_id("E"))
 
     def test_the_gateway_schedules_with_the_status_identity(self):
-        src = inspect.getsource(gateway)
+        src = gateway_source.text()
         self.assertEqual(src.count("_spawn_preview_task, program_id=st.program_id"), 2)
         self.assertIn("run=_run_for_pin(st.active_file), program_id=st.program_id)", src)
         self.assertIn('program_id=getattr(st, "program_id", None)', inspect.getsource(gateway._drift_edge))

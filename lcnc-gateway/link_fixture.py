@@ -60,6 +60,7 @@ import linuxcnc
 
 import err_client
 import gateway
+import gateway_source
 from jog_lease import Shown
 from lcnc_iface import OPTIONAL_STAT_FIELDS, STAT_FIELDS
 
@@ -158,7 +159,7 @@ def _note_wait(what: str) -> None:
         base = path.rsplit("/", 1)[-1]
         if base.startswith("test_") and not in_gateway:
             return              # the test's own code in the window
-        in_gateway = in_gateway or base == "gateway.py"
+        in_gateway = in_gateway or gateway_source.is_part(base)
         if len(where) < 8 and "/logging/" not in path and base != "lcnc_trace.py":
             where.append(f"{base}:{name}:{frame.f_lineno}")
         frame = frame.f_back
@@ -183,6 +184,9 @@ class _IniSeen:
         return getattr(self._inner, name)
 
 
+_installed: list[bool] = []
+
+
 def _install_wait_notes() -> None:
     """Once per process: every wait the gateway can do in a write's thread
     is noted (AGED_WAITS) — the store's methods, the INI opener, open()."""
@@ -190,9 +194,9 @@ def _install_wait_notes() -> None:
 
     import lcnc_trace
     import settings_store
-    if getattr(gateway, "_wait_notes_installed", False):
+    if _installed:
         return
-    gateway._wait_notes_installed = True   # type: ignore[attr-defined]
+    _installed.append(True)
     for name, fn in list(vars(settings_store.SettingsStore).items()):
         if name.startswith("_") or not callable(fn) or isinstance(fn, (staticmethod, classmethod)):
             continue
