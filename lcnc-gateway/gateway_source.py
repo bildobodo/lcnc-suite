@@ -321,7 +321,7 @@ class Joined:
         # each part finds its own names itself; as one text they look found
         alien = {k for p in self.parts.values() for k in [*p.defs, *p.outside]}
         for name, p in self.parts.items() if len(self.parts) > 1 else ():
-            has = {*p.defs, *p.outside, *[a.asname or a.name for s, _part in p.imports for a in getattr(s, "names", [])]}
+            has = {*p.defs, *p.outside, *[a.asname or a.name for node, _part in p.imports for a in getattr(node, "names", [])]}
             out += [f"{name}:{n.lineno}: `{n.id}` is not here" for n in of_the_module(p.tree) if n.id in alien - has]
         rank = {name: i for i, name in enumerate(order)}
         for name, p in self.parts.items():
