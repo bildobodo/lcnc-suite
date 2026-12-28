@@ -247,12 +247,12 @@ test("mouse: a hint already on screen is not the next press's — a silent whole
 // its end is PROVEN AT THE READ (Codex R606 MT-I99): this press's stall hint
 // already recorded there, or this press's `unhome_all` already handed to the
 // socket worker there (the page's own record, its clock) at the fire's time —
-// its send time since the press at least HOLD_FIRE_MS (10 ms for the press's
-// own stamp, taken after the button's handler).
+// its send time since the press at least HOLD_FIRE_MS (counted from the stamp
+// taken before the button's handler; 1 ms for the clock's own steps).
 // What comes after the read — a hint, a send — excuses nothing; a hold gone
 // without that proof is red. A valid read is judged in full.
 test("mouse: the fill starts at its first frame and is full at the fire — a page busy before the first frame makes no jump (F13)", async ({ page }) => {
-  type F13 = { press?: number; blockEnd?: number; since?: number; holding?: boolean; current?: number | null;
+  type F13 = { before?: number; press?: number; blockEnd?: number; since?: number; holding?: boolean; current?: number | null;
                startOffset?: number | null; duration?: number | null; rate?: number | null;
                firstStart?: number | null; firstCurrent?: number | null;   // at the fill's ready, BEFORE the fit
                fitCurrent?: number | null; fitTimeline?: number | null; firstTimeline?: number | null;   // the same timeline point, AFTER the fit
@@ -308,6 +308,10 @@ test("mouse: the fill starts at its first frame and is full at the fire — a pa
           return list;
         };
       }
+      // the hold counts from a time INSIDE the button's own handler: between
+      // this one (capture, before it) and `press` (after it) — on a loaded
+      // machine 14 ms apart (merge gate 2026-12-28)
+      window.addEventListener("pointerdown", () => { w.__f13.before = performance.now(); }, { once: true, capture: true });
       window.addEventListener("pointerdown", () => {
         const press = performance.now();             // after the button's own handler (bubble, on the window)
         w.__f13.press = press;
@@ -349,7 +353,7 @@ test("mouse: the fill starts at its first frame and is full at the fire — a pa
     if (r.holding === true) { f = r; break; }
     const stalled = (r.hintsAtRead ?? []).includes(STALL_HINT);
     const sends = r.sentAtRead ?? [];
-    const firedBefore = sends.length === 1 && sends[0]! >= HOLD_FIRE_MS - 10;
+    const firedBefore = sends.length === 1 && sends[0]! + (r.press! - r.before!) >= HOLD_FIRE_MS - 1;
     expect(stalled || firedBefore, `the hold was gone at the read without a proven end (stalled or fired): ${JSON.stringify(tried)}`).toBe(true);
     expect(attempt, `a valid F13 measurement (the hold running at the read) within three attempts: ${JSON.stringify(tried)}`).toBeLessThan(3);
   }
@@ -371,8 +375,14 @@ test("mouse: the fill starts at its first frame and is full at the fire — a pa
   expect(Math.abs(f.fitCurrent! - f.firstCurrent!), `the fit keeps the fill's position: ${JSON.stringify(tried)}`).toBeLessThan(0.5);
   // the late start is made up in speed, and the fill is full at the fire
   expect(f.rate!, `the fill runs faster by what the late start cost: ${JSON.stringify(tried)}`).toBeGreaterThan(1);
+  // full at the fire: 500 ms after a time between `before` and `press`
   const fullAt = f.since! + (f.duration! - f.current!) / f.rate!;
-  expect(Math.abs(fullAt - HOLD_FIRE_MS), `the fill is full at the fire (${HOLD_FIRE_MS} ms after the press): ${JSON.stringify(tried)}`).toBeLessThan(10);
+  const handler = f.press! - f.before!;                // how long the button's own handler ran
+  expect(handler, `the press is stamped before and after its handler: ${JSON.stringify(tried)}`).toBeGreaterThanOrEqual(0);
+  expect(fullAt, `the fill is not full before the fire (${HOLD_FIRE_MS} ms after the press): ${JSON.stringify(tried)}`)
+    .toBeGreaterThan(HOLD_FIRE_MS - handler - 5);
+  expect(fullAt, `the fill is full at the fire (${HOLD_FIRE_MS} ms after the press): ${JSON.stringify(tried)}`)
+    .toBeLessThan(HOLD_FIRE_MS + 5);
 });
 
 test("touch mode: a running hold keeps the button's background and its label over the fill (2026-12-19)", async ({ page }) => {
