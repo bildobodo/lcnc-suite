@@ -266,6 +266,22 @@ class TestASmallMove(unittest.TestCase):
         self.assertIn("return gw_core.low(1), [gw_core.low(i) for i in range(gw_core.LIMIT)]", new["gateway.py"])
         self.assertEqual(gm.proof(self.SMALL, new, {}), [])
 
+    def test_into_a_part_it_names_that_parts_things_without_it(self):
+        core = "box = {}\ndef key(): return 1\n"
+        head = "import gw_core\nk = gw_core.box\n"
+        before = files(gateway=head + "def f(a=gw_core.key):\n    return gw_core.box[gw_core.key()], a\ndef g(): return f()\n", gw_core=core)
+        after = gm.move(before, ["f", "k"], CORE)
+        self.assertIn("k = box\n", after[CORE])
+        self.assertIn("def f(a=key):\n    return box[key()], a\n", after[CORE])
+        self.assertIn("def g(): return gw_core.f()", after["gateway.py"])
+        self.assertEqual([x for x in gm.proof(before, after, {}) if "import order" not in x], [])
+        for body, says in (("def f(box):\n    return box, gw_core.box\n", "another one's where it moves to: box"),
+                           ("def f():\n    key = 2\n    return gw_core.key() + key\n", "another one's where it moves to: key"),
+                           ("def f(): return vars(gw_core)\n", "names gw_core itself"),
+                           ("def f(x: 'gw_core.key'): return x\n", "names gw_core itself")):
+            with self.subTest(body), self.assertRaisesRegex(gm.Refused, says):
+                gm.move(files(gateway=head + body, gw_core=core), ["f"], CORE)
+
     def test_what_cannot_go_is_refused(self):
         for names, why in ((("low",), "needs what stays in gateway.py: LIMIT"), (("_seen",), "rebound from the other side: _seen"),
                            (("put",), "needs what stays|rebound from the other side"), (("nothing",), "not defined")):

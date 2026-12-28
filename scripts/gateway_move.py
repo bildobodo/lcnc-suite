@@ -63,6 +63,28 @@ def _qualified(text: str, tree: ast.AST, names: Set[str], part: str) -> str:
     return "".join(lines)
 
 
+def _at_home(text: str, part: str) -> str:
+    """What moves into `part` names its things without it."""
+    gs = gd._source()
+    tree, lines = ast.parse(text), text.splitlines(keepends=True)
+    ours = {id(n) for n in gs.of_the_module(tree) if n.id == part}
+    found = [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and id(n.value) in ours]
+    for n in sorted(found, key=lambda n: (n.lineno, -n.col_offset)):
+        raw = lines[n.lineno - 1].encode()
+        lines[n.lineno - 1] = (raw[:n.col_offset] + raw[n.col_offset + len(part) + 1:]).decode()
+    out = "".join(lines)
+    now = ast.parse(out)
+    names = {n.attr for n in found}
+
+    def of_them(t: ast.AST) -> int:
+        return sum(n.id in names for n in gs.of_the_module(t))
+    if any(n.id == part for n in gs.of_the_module(now)) or part in _type_names(now, {}):
+        raise Refused(f"names {part} itself, not only what is in it")
+    if of_them(now) != of_them(tree) + len(found):
+        raise Refused(f"a name of {part} is another one's where it moves to: {', '.join(sorted(names))}")
+    return out
+
+
 def _meanings(tree: ast.Module) -> Dict[str, str]:
     """{name: what it is} of the file's imports."""
     return {k: v for s in tree.body for k, v in gd._source().imported(s).items()}
@@ -203,7 +225,7 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
                     raise Refused(f"rebound from the other side: {', '.join(sorted(across))}")
     part = to[:-3]
     spans = [_span(lines, s) for s in stmts]
-    moved = "\n\n".join("".join(lines[a:b]).rstrip("\n") + "\n" for a, b in spans)
+    moved = _at_home("\n\n".join("".join(lines[a:b]).rstrip("\n") + "\n" for a, b in spans), part)
     gone = {i for a, b in spans for i in range(a, b)}
     rest = "".join(x for i, x in enumerate(lines) if i not in gone)
     rest = _unquoted(rest, want, means)
