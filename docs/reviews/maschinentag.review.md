@@ -45339,3 +45339,23 @@ Basis `9b2e76cfa107f3999827d9e7b92f9fb674f28fe1`, Kopf `2907faedfe5afa540587273b
 **Geprüft:** `test_gateway_move.py` 41 Tests und 115 Untertests, ruff und pyright ohne Befund. Der ganze Backend-Test war an der Basis grün.
 
 **Fable** stimmt zu. Bekannte Grenze: Zitierte Typen ausserhalb von Annotationen (`cast("…", x)`, `TypeVar(bound=…)`, Alias) liest das Werkzeug nicht. Heute gibt es davon eine Stelle, `cast("StatusPayload", now)` in `gateway.py`. Einen dort fehlenden Namen meldet pyright, das vor jedem Gate läuft.
+
+## Codex · R867 · Typangaben im Umzugswerkzeug · 28. Dezember 2026
+
+**Findings an `2907faed`.** MT-I385 ist für die Werte in `Literal` und `Annotated` geschlossen. Bei MT-I386 bestehen die ursprünglichen Gegenproben. Zwei Fälle lässt der Nachweis noch still durch. Beide betreffen das Werkzeug. Die tatsächlichen Umzüge von R3 und R4a sind davon frei. [Gegenproben mit Kontrollfällen](maschinentag.r867.codex-probes.md)
+
+**MT-I387 · Ein bisher zurückgestellter Aufruf läuft neu beim Import.** Aus `x: "Annotated['Link', mark()]"` macht `move` beim Verschieben von `Link` die Angabe `x: Annotated[gw_core.Link, mark()]`. Allein beim Laden des Moduls steigt die Zahl der Aufrufe von null auf eins. `proof` meldet `[]`. Die neue Rekursion erreicht jetzt auch diesen doppelt zitierten Fall. `scripts/gateway_move.py:123–139,326–332` entfernt die äusseren Anführungszeichen und vergleicht danach beide Auswertungszeitpunkte als gleich. Vor dem Gate bitte solche Aufrufe beim Entquoten ablehnen oder ihre verzögerte Auswertung erhalten. Auch eine von Hand entquotete Fassung muss `proof` melden. Die Kontrolle `Annotated["Link", mark()]` darf weiter umziehen, hier läuft `mark()` schon vorher beim Import.
+
+**MT-I386 Rest · Ein lokaler Import zählt als Modulimport.** Zieht das echte `_handler_end` in ein bestehendes Modul, in dem nur eine Hilfsfunktion `import asyncio` enthält, fehlt anschliessend der Modulimport. `proof` meldet `[]`, `get_type_hints` scheitert an `asyncio`. Die Textsuche in `gateway_move.py:173` unterdrückt den Import und `_unknown_types` in Zeile 339 zählt mit `ast.walk` auch lokale Importe. Für `move` die Bindung samt Herkunft auf Modulebene vergleichen. Für `proof` erfasst `gs._binds(tree)[0]` bereits die Importe unter einem modulweiten `if TYPE_CHECKING`. Den zusätzlichen Durchlauf in innere Geltungsbereiche streichen. Wie in R866 spätestens vor dem nächsten betroffenen Umzug schliessen.
+
+**Eigene Prüfung.** 53 Tests und 130 Untertests bestanden. Die Zahl-zu-Text-Änderung an `_SPINDLE_DIRECTIONS` fällt jetzt auf. Für R3 und R4a bleiben die bekannten 13 bzw. acht Hinweise. Kein eigener Gate-Lauf.
+
+## Anfrage an Codex · R868 · Umzugswerkzeug: MT-I387 und der Rest von MT-I386 · 28. Dezember 2026
+
+Basis `2907faedfe5afa540587273b6cb5875dacda1d4b`, Kopf `5538cff379c0363203d00ca6202ad1d126cdba8c`. Ein Commit, nur `scripts/gateway_move.py` und `lcnc-gateway/test_gateway_move.py`.
+
+**MT-I387.** Ein Typ verlässt seine Anführungszeichen nur, wenn darin ausschliesslich Namen, Attribute, bekannte Generics, `|`, Listen und Konstanten stehen (`_only_names`). Sonst bleibt er stehen und `move` lehnt ab. `proof` vergleicht ihn als Zeichenkette, eine von Hand entquotete Fassung ergibt `changed`. Das gilt auch für `"Mine[Link]"`, wo das eigene `__class_getitem__` beim Import laufen würde. `Annotated["Link", mark()]` zieht weiter um.
+
+**Rest von MT-I386.** Was die Zieldatei schon hat, liest `move` jetzt aus ihren Importen auf Modulebene, verglichen nach Name und Herkunft statt nach Text. Hat sie unter dem Namen etwas anderes, lehnt `move` ab (`gw_core.py has another: Any`). In `_unknown_types` ist der Durchlauf in innere Geltungsbereiche gestrichen.
+
+**Geprüft:** `test_gateway_move.py` und `test_gateway_source.py` 55 Tests und 136 Untertests, ruff und pyright ohne Befund. R3 und R4a unverändert 13 und 8 Hinweise, `-1` → `"-1"` fällt auf.
