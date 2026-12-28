@@ -14,6 +14,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_coords  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import coord_fixture  # noqa: E402
@@ -45,7 +46,7 @@ class _Base(unittest.TestCase):
         return _run(with_poller(self.ctl, go()))
 
     def snap(self):
-        return gateway._coord_ledger.snapshot()
+        return gw_coords._coord_ledger.snapshot()
 
     def cls(self, need):
         return cb.classify(self.snap(), need, self.link.seq)
@@ -134,7 +135,7 @@ class TestBooking(_Base):
             _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.program_open, "/x.ngc"), wait=1))
             self.assertNotIn("coord.foreign_gap", [c.args[0] for c in emit.call_args_list])
         _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=1))
-        self.assertEqual(gateway._coord_own[self.link.seq]["last"], cmd.serial)
+        self.assertEqual(gw_coords._coord_own[self.link.seq]["last"], cmd.serial)
 
     def test_a_tool_table_write_never_books_tlo(self):
         """G14: `load_tool_table` books the table, never the applied TLO."""
@@ -211,7 +212,7 @@ class TestRead(_Base):
         self.assertIsNone(why)
         self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
         self.assertEqual(self.ctl.forwarded, [], "the read's own replies never reach the message center")
-        self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_OK)
+        self.assertEqual(gw_coords._coord_instance()["cap"], cb.CAP_OK)
 
     def test_the_jobs_lines_book_nothing_but_a_twin_mdi_does(self):
         """G5 / MF35: the exemption belongs to the job object."""
@@ -235,7 +236,7 @@ class TestRead(_Base):
         ok, why = self.read()
         self.assertFalse(ok)
         self.assertEqual(why, gateway.COORD_TXT_FULL_NO_REPLY)
-        self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_FAILED)
+        self.assertEqual(gw_coords._coord_instance()["cap"], cb.CAP_FAILED)
         self.ctl.drop_reply = False
         ok, why = self.read()
         self.assertTrue(ok, why)
@@ -245,7 +246,7 @@ class TestRead(_Base):
         self.ctl.fail_py = "error"
         ok, why = self.read()
         self.assertFalse(ok)
-        self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_ERROR)
+        self.assertEqual(gw_coords._coord_instance()["cap"], cb.CAP_ERROR)
         n = len(self.ctl.calls)
         for _ in range(3):
             ok, why = self.read()
@@ -260,7 +261,7 @@ class TestRead(_Base):
         ok, why = self.read()
         self.assertFalse(ok)
         self.assertEqual(why, gateway.COORD_TXT_UNAVAILABLE, "the read that found it says restart")
-        self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_UNAVAILABLE)
+        self.assertEqual(gw_coords._coord_instance()["cap"], cb.CAP_UNAVAILABLE)
         n = len(self.ctl.calls)
         ok, why = self.read(deliberate=True)
         self.assertEqual(why, gateway.COORD_TXT_UNAVAILABLE)
@@ -274,7 +275,7 @@ class TestRead(_Base):
         ok, why = self.read()
         self.assertFalse(ok)
         self.assertEqual(why, gateway.COORD_TXT_ERROR, "a job error says read again, never restart")
-        self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_ERROR)
+        self.assertEqual(gw_coords._coord_instance()["cap"], cb.CAP_ERROR)
         n = len(self.ctl.calls)
         self.read(deliberate=True)
         self.assertGreater(len(self.ctl.calls), n, "a deliberate read attempts again")
@@ -285,11 +286,11 @@ class TestRead(_Base):
 
         def answer(line):
             orig(line)
-            gateway._coord_ledger.book(frozenset({cb.G92}), "test")
+            gw_coords._coord_ledger.book(frozenset({cb.G92}), "test")
         self.ctl._answer = answer
         ok, why = self.read()
         self.assertFalse(ok)
-        self.assertEqual(why, gateway.COORD_TXT_CHANGED)
+        self.assertEqual(why, gw_coords.COORD_TXT_CHANGED)
 
     def test_a_moving_machine_is_not_read(self):
         self.ctl.conn.stat.current_vel = 5.0
@@ -361,9 +362,9 @@ class TestStart(_Base):
 
     def test_read_then_auto_then_the_term_is_none(self):
         """The load-bearing path: run → start → full read → AUTO books nothing → verified."""
-        gateway._coord_ledger.link(self.link.seq)
-        gateway._coord_ledger.book(cb.ALL, "run")          # a program ran: the AUTO write booked ALL
-        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        gw_coords._coord_ledger.link(self.link.seq)
+        gw_coords._coord_ledger.book(cb.ALL, "run")          # a program ran: the AUTO write booked ALL
+        self.assertIsNotNone(gw_coords._coord_basis_unconfirmed())
 
         async def start():
             why = await gateway._coord_start_read("test")
@@ -371,7 +372,7 @@ class TestStart(_Base):
             return why
         why = _run(with_poller(self.ctl, start()))
         self.assertIsNone(why)
-        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        self.assertIsNone(gw_coords._coord_basis_unconfirmed())
 
     def test_the_real_cycle_start_records_verified_after_its_read(self):
         """The load-bearing path through the REAL handler, the start question's
@@ -383,8 +384,8 @@ class TestStart(_Base):
         — is VERIFIED. The rest of run_start_check (its drift and parse
         terms) is NR8's, native."""
         import unittest.mock as um
-        gateway._coord_ledger.link(self.link.seq)
-        gateway._coord_ledger.book(cb.ALL, "run")
+        gw_coords._coord_ledger.link(self.link.seq)
+        gw_coords._coord_ledger.book(cb.ALL, "run")
         st = self.ctl.conn.stat
         st.estop, st.enabled, st.joints, st.homed, st.paused = False, True, 3, (1, 1, 1) + (0,) * 6, False
         st.joint = tuple({"homing": 0} for _ in range(9))
@@ -419,7 +420,7 @@ class TestStart(_Base):
 
         def check(f, stat, src, open_drift=None, coord_pending=False, table_now=None):
             # run_start_check's coordinate term: pending at the entry only
-            why = None if coord_pending else gateway._coord_basis_unconfirmed()
+            why = None if coord_pending else gw_coords._coord_basis_unconfirmed()
             return why is None, why
         order = []
         orig_mdi, orig_auto = self.ctl.conn.cmd.mdi, self.ctl.conn.cmd.auto
@@ -453,16 +454,16 @@ class TestStart(_Base):
         self.assertIsNone(moment["reason"])
         self.assertIsNotNone(moment["read"])
         # from the AUTO_RUN BEGIN the ledger is open again for a FUTURE start (v3 §5.4)
-        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        self.assertIsNotNone(gw_coords._coord_basis_unconfirmed())
 
     def test_stored_row_selected_later_differs(self):
         """G25 (R510): stored G54 X5, applied and patch X0; G55 then G54 → not verified."""
         self.ctl.interp["params[5221]"] = 5.0
         gw_state._bulk.published_params["g5x_selects"] = [2, 1]
         _run(with_poller(self.ctl, gateway._coord_start_read("test")))
-        self.assertEqual(gateway._coord_basis_unconfirmed(), "publication built from another G54 table")
+        self.assertEqual(gw_coords._coord_basis_unconfirmed(), "publication built from another G54 table")
         gw_state._bulk.published_params["g5x_selects"] = []          # staying in G54: verified
-        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        self.assertIsNone(gw_coords._coord_basis_unconfirmed())
 
     def test_a_read_that_raises_never_refuses_the_start(self):
         """The basis is a verification term: a read that raises is a reason."""
@@ -472,31 +473,31 @@ class TestStart(_Base):
             raise ValueError("LinuxCNC refused the mode switch to MDI (rc=3)")
         with um.patch.object(gateway, "_coord_read", boom):
             why = _run(with_poller(self.ctl, gateway._coord_start_read("test")))
-        self.assertEqual(why, gateway.COORD_TXT_CHANGED)
+        self.assertEqual(why, gw_coords.COORD_TXT_CHANGED)
 
     def test_the_detour_from_on_auto(self):
         """Q508-1b yes (operator 2026-11-26): a start from ON + AUTO idle
         reads through MDI; the start's own switch back to AUTO books nothing,
         and the term is None — "run to M2, then start" never asks."""
-        gateway._coord_ledger.link(self.link.seq)
-        gateway._coord_ledger.book(cb.ALL, "run")
+        gw_coords._coord_ledger.link(self.link.seq)
+        gw_coords._coord_ledger.book(cb.ALL, "run")
         self.ctl.conn.stat.task_mode = linuxcnc.MODE_AUTO
 
         async def start():
             why = await gateway._coord_start_read("test")
-            rev = gateway._coord_ledger.snapshot().rev
+            rev = gw_coords._coord_ledger.snapshot().rev
             await gateway.set_mode(linuxcnc.MODE_AUTO, conn=self.link)
             return why, rev
         why, rev = _run(with_poller(self.ctl, start()))
         self.assertIsNone(why)
         modes = [c[1][0] for c in self.ctl.calls if c[0] == "mode"]
         self.assertEqual(modes, [linuxcnc.MODE_MDI, linuxcnc.MODE_AUTO], "AUTO → MDI → read → AUTO")
-        self.assertEqual(gateway._coord_ledger.snapshot().rev, rev, "the switch back booked nothing")
-        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        self.assertEqual(gw_coords._coord_ledger.snapshot().rev, rev, "the switch back booked nothing")
+        self.assertIsNone(gw_coords._coord_basis_unconfirmed())
 
     def test_detector_path_never_verified(self):
         self.inst["start_path"] = cb.PATH_DETECTOR
-        self.assertEqual(gateway._coord_basis_unconfirmed(), "Coordinates not confirmed — no full read here")
+        self.assertEqual(gw_coords._coord_basis_unconfirmed(), "Coordinates not confirmed — no full read here")
         why = _run(with_poller(self.ctl, gateway._coord_start_read("test")))
         self.assertIsNone(why)
         self.assertEqual(self.ctl.calls, [])
@@ -610,7 +611,7 @@ class TestTouchoff(_Base):
         self.addCleanup(setattr, gateway, "_coord_drain", orig)
         r = self.send({"Z": 0.0})
         self.assertFalse(r["ok"])
-        self.assertEqual(r["error"], gateway.COORD_TXT_CHANGED)
+        self.assertEqual(r["error"], gw_coords.COORD_TXT_CHANGED)
         self.assertFalse(any(l.startswith("G10") for l in self.mdis()))
 
     def test_a_fixture_moved_at_the_last_writes_read_is_refused(self):
@@ -749,7 +750,7 @@ class TestR518(_Base):
             task = asyncio.create_task(bounded_poller())
             try:
                 reason = await gateway._coord_start_read("R518")
-                before = gateway._coord_basis_unconfirmed()
+                before = gw_coords._coord_basis_unconfirmed()
             finally:
                 stop.set()
                 await task
@@ -761,7 +762,7 @@ class TestR518(_Base):
         # the positive control: a poller that drains to EMPTY confirms
         reason = _run(with_poller(self.ctl, gateway._coord_start_read("R518")))
         self.assertIsNone(reason)
-        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        self.assertIsNone(gw_coords._coord_basis_unconfirmed())
 
     def test_mt_i58_an_error_after_the_last_part_in_the_same_drain_confirms_nothing(self):
         orig = self.ctl._answer
@@ -777,29 +778,29 @@ class TestR518(_Base):
     def test_mt_i60_unknown_after_a_confirmation_keeps_nothing(self):
         self._start_fixture()
         self.assertTrue(self.read()[0])
-        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        self.assertIsNone(gw_coords._coord_basis_unconfirmed())
         with open(self.inst["record"]["ini"], "ab") as f:
             f.write(b"# edited after the read\n")
         ok, why = self.read(deliberate=True)
         self.assertFalse(ok)
         self.assertEqual(why, gateway.COORD_TXT_UNKNOWN)
-        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        self.assertIsNotNone(gw_coords._coord_basis_unconfirmed())
         self.assertEqual(gateway._coord_basis_status()["state"], "unconfirmed")
 
     def test_mt_i60_a_failed_reread_keeps_nothing_and_a_good_one_confirms_again(self):
         """v5 G31 'after ok'."""
         self._start_fixture()
         self.assertTrue(self.read()[0])
-        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        self.assertIsNone(gw_coords._coord_basis_unconfirmed())
         self.ctl.drop_reply = True
         ok, why = self.read(deliberate=True)
         self.assertFalse(ok)
-        self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_FAILED)
-        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        self.assertEqual(gw_coords._coord_instance()["cap"], cb.CAP_FAILED)
+        self.assertIsNotNone(gw_coords._coord_basis_unconfirmed())
         self.assertEqual(gateway._coord_basis_status()["state"], "unconfirmed")
         self.ctl.drop_reply = False
         self.assertTrue(self.read()[0])
-        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        self.assertIsNone(gw_coords._coord_basis_unconfirmed())
 
     def test_mt_i60_a_throwing_poll_and_a_cancel_revoke_the_old_confirmation(self):
         """R519: every exit of a begun attempt without adoption; then a good read confirms again."""
@@ -807,7 +808,7 @@ class TestR518(_Base):
         import unittest.mock as um
         self._start_fixture()
         self.assertTrue(self.read()[0])
-        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        self.assertIsNone(gw_coords._coord_basis_unconfirmed())
         orig = self.ctl.conn.stat.poll
 
         def poll():
@@ -818,9 +819,9 @@ class TestR518(_Base):
         r = _run(with_poller(self.ctl, gateway._coord_read_safe(self.link, (1,), True, "R519")))
         self.ctl.conn.stat.poll = orig
         self.assertFalse(r[0])
-        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        self.assertIsNotNone(gw_coords._coord_basis_unconfirmed())
         self.assertTrue(self.read()[0])
-        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        self.assertIsNone(gw_coords._coord_basis_unconfirmed())
 
         async def cancel_before_empty():
             entered = asyncio.Event()
@@ -838,16 +839,16 @@ class TestR518(_Base):
                     return True
             return False
         self.assertTrue(_run(with_poller(self.ctl, cancel_before_empty())), "the cancel propagates")
-        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
-        self.assertEqual((len(gateway._coord_reads), len(gateway._coord_jobs)), (0, 0), "cleaned up")
+        self.assertIsNotNone(gw_coords._coord_basis_unconfirmed())
+        self.assertEqual((len(gateway._coord_reads), len(gw_coords._coord_jobs)), (0, 0), "cleaned up")
         self.assertTrue(self.read()[0])
-        self.assertIsNone(gateway._coord_basis_unconfirmed())
+        self.assertIsNone(gw_coords._coord_basis_unconfirmed())
 
     def test_mt_i61_a_new_link_does_not_claim_the_old_finding(self):
         self.ctl.interp.update(origin_offset_x=5.0, current_x=5.0)
         self.assertTrue(self.read()[0])
         self.assertEqual(self.cls(cb.need_display()), cb.INCONSISTENT)
-        gateway._coord_ledger.link(self.link.seq + 1)
+        gw_coords._coord_ledger.link(self.link.seq + 1)
         new = self.snap()
         self.assertEqual(cb.classify(new, cb.need_display(), self.link.seq + 1), cb.UNCONFIRMED)
         self.assertEqual(dict(new.inconsistent), {})
@@ -1349,7 +1350,7 @@ class TestF1OwnParamWrites(_Base):
         self.assertTrue(any(c[0] == "mdi" and c[1][0].startswith(stamp) for c in self.ctl.calls), "the real stamp ran")
         self.assertEqual(gw_facts._session.prov[1]["x"], 7.0)
         self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
-        self.assertIsNone(gateway.coordinate_basis_reason(cb.need_display()))
+        self.assertIsNone(gw_coords.coordinate_basis_reason(cb.need_display()))
         self.assertEqual(booked[-1].get("op"), "mode", "the last booking is the read's own switch, not the stamp")
 
     def test_the_records_proof_leaves_the_basis_confirmed(self):
@@ -1417,13 +1418,13 @@ class TestF1OwnParamWrites(_Base):
         self.read()
         line = "#5231=1.000000 #5221=7.000000"            # a stamp row + a coordinate row
         _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, line), wait=1,
-                                   coord_own=gateway._OwnParamWrite(line)))
+                                   coord_own=gw_coords._OwnParamWrite(line)))
         self.assertEqual(self.cls(cb.need_start([1])), cb.UNCONFIRMED)
 
     def test_an_own_write_object_owns_only_its_text(self):
         self.read()
         _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "#3116=0.000000"), wait=1,
-                                   coord_own=gateway._OwnParamWrite("#3117=0.000000")))
+                                   coord_own=gw_coords._OwnParamWrite("#3117=0.000000")))
         self.assertEqual(self.cls(cb.need_start([1])), cb.UNCONFIRMED)
 
 
@@ -1469,4 +1470,4 @@ class TestEoffsetApplied(_Base):
         self.at(48.0, 0.0)
         ok, why = self.read()
         self.assertFalse(ok)
-        self.assertEqual(why, gateway.COORD_TXT_EOFFSET)
+        self.assertEqual(why, gw_coords.COORD_TXT_EOFFSET)

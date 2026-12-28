@@ -34,6 +34,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
+import gw_coords  # noqa: E402
 import gateway_source  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
@@ -1389,7 +1390,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
             self.cmd.calls.clear()
             self.cmd.wait_complete = lambda *_a, rc=rc: rc
             st.file = self.b                # open for another reason: only the answer proves this load
-            completed = gateway._coord_completion
+            completed = gw_coords._coord_completion
 
             async def go():
                 gw_state._write_right.set(gateway._receipt_right(self.writer))
@@ -1401,7 +1402,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
                     if command.name == "program_open":
                         loop.call_soon_threadsafe(lambda: (load.cancel(), cut.set()))
                         assert cut.wait(2)
-                with mock.patch.object(gateway, "_coord_completion", read):
+                with mock.patch.object(gw_coords, "_coord_completion", read):
                     await asyncio.wait({load}, timeout=5)
                 self.assertTrue(load.cancelled())
             gw_link._cmd_lock = None

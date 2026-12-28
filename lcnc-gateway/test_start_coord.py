@@ -24,6 +24,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_coords  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import settings_store  # noqa: E402
@@ -117,12 +118,12 @@ class _StartCoord(_Base):
     def confirm(self):
         """A full read on the PYTHON path: the START need confirmed."""
         self.read(rows=(1,))
-        self.assertIsNone(gateway._coord_basis_unconfirmed(), "confirmed by the read")
+        self.assertIsNone(gw_coords._coord_basis_unconfirmed(), "confirmed by the read")
 
     def unconfirm(self, why="run"):
-        gateway._coord_ledger.link(self.link.seq)
-        gateway._coord_ledger.book(cb.ALL, why)          # a program ran: its AUTO write booked ALL
-        self.assertIsNotNone(gateway._coord_basis_unconfirmed())
+        gw_coords._coord_ledger.link(self.link.seq)
+        gw_coords._coord_ledger.book(cb.ALL, why)          # a program ran: its AUTO write booked ALL
+        self.assertIsNotNone(gw_coords._coord_basis_unconfirmed())
 
     # ---- the commands ----
     def send(self, msg):
@@ -162,7 +163,7 @@ class _PointsMixin:
         # MDI meanwhile — the start's OWN parameter writes book NONE since F1,
         # TestTheStartsOwnSkipFlagClear), and the read slot cannot confirm
         # again (the read fails)
-        self.sync_effect = lambda: (gateway._coord_ledger.book(cb.ALL, "prep"), (None, None))[1]
+        self.sync_effect = lambda: (gw_coords._coord_ledger.book(cb.ALL, "prep"), (None, None))[1]
 
         async def failed_read(*a, **k):
             return False, "Full coordinate read failed — no reply"
@@ -178,7 +179,7 @@ class _PointsMixin:
         real = gateway._start_write_term
 
         def late(sctx, rb):   # the basis moves right before the write's last term
-            gateway._coord_ledger.book(cb.ALL, "late")
+            gw_coords._coord_ledger.book(cb.ALL, "late")
             return real(sctx, rb)
         with um.patch.object(gateway, "_start_write_term", late):
             r = self.send(self.start(self.ACTION))
@@ -255,7 +256,7 @@ class TestTheFirstStartAfterAnUpdate(_StartCoord):
     the slot reads, the record is verified."""
 
     def test_the_fresh_ledger_starts_through_its_read_slot_without_a_question(self):
-        self.assertIsNotNone(gateway._coord_basis_unconfirmed(), "a fresh ledger: nothing confirmed")
+        self.assertIsNotNone(gw_coords._coord_basis_unconfirmed(), "a fresh ledger: nothing confirmed")
         r = self.send(self.start("start"))
         self.assertTrue(r.get("ok"), r)
         self.assertLess(self.order.index("read"), self.order.index("auto"))
@@ -296,7 +297,7 @@ class TestTheSlotDecidesAtTheRecord(_StartCoord):
                 self.ctl.drop_reply = False
                 self.assertFalse(r["ok"], r)
                 self.assertEqual((r["ask"]["at"], r["ask"]["why"]), ("record", "Full coordinate read failed — no reply"))
-                self.assertEqual(gateway._coord_instance()["cap"], cb.CAP_FAILED)
+                self.assertEqual(gw_coords._coord_instance()["cap"], cb.CAP_FAILED)
                 self.assertNotIn("auto", self.order)
 
 
@@ -523,7 +524,7 @@ class TestRunFromLinePoints(_StartCoord):
         real = gateway._start_write_term
 
         def late(sctx, rb):
-            gateway._coord_ledger.book(cb.ALL, "late")
+            gw_coords._coord_ledger.book(cb.ALL, "late")
             return real(sctx, rb)
         with um.patch.object(gateway, "_start_write_term", late):
             verified, r = self.run_with_consent()

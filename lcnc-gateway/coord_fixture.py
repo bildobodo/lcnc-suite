@@ -29,6 +29,7 @@ import gateway
 import gw_link
 import gw_state
 import gw_instance
+import gw_coords
 
 
 def _cfg(delivery: str, conn: Any) -> Dict[str, Any]:
@@ -53,8 +54,8 @@ def interim(testcase: unittest.TestCase) -> None:
 def path(testcase: unittest.TestCase, p: str, cap: str = cb.CAP_UNTRIED) -> Dict[str, Any]:
     """The bound instance's PATH from a start record of a real temp INI
     (its hash is checked before every read); the ledger fresh."""
-    saved = (gateway._coord_inst, gateway._coord_ledger, dict(gateway._coord_own), gateway._coord_last,
-             dict(gateway._coord_obs))
+    saved = (gw_coords._coord_inst, gw_coords._coord_ledger, dict(gw_coords._coord_own), gateway._coord_last,
+             dict(gw_coords._coord_obs))
     d = tempfile.mkdtemp(prefix="coordfx-")
     testcase.addCleanup(shutil.rmtree, d, ignore_errors=True)   # 51,000 of them had filled a tmpfs
     ini = os.path.join(d, "m.ini")
@@ -65,20 +66,20 @@ def path(testcase: unittest.TestCase, p: str, cap: str = cb.CAP_UNTRIED) -> Dict
            "python_toplevel": "t.py" if p == cb.PATH_PYTHON else None, "instance_start": 1.0}
     inst = {"instance": (tuple(gw_instance._bound_instance) if gw_instance._bound_instance else None), "record": rec,
             "start_path": p, "path_why": "test", "cap": cap, "latched": False, "log_dir": d}
-    gateway._coord_inst = inst
-    gateway._coord_ledger = cb.Ledger()
-    gateway._coord_own.clear()
-    gateway._coord_obs.update(seq=None, task_state=None, echo=None)
+    gw_coords._coord_inst = inst
+    gw_coords._coord_ledger = cb.Ledger()
+    gw_coords._coord_own.clear()
+    gw_coords._coord_obs.update(seq=None, task_state=None, echo=None)
 
     def restore() -> None:
-        gateway._coord_inst, gateway._coord_ledger = saved[0], saved[1]
-        gateway._coord_own.clear()
-        gateway._coord_own.update(saved[2])
+        gw_coords._coord_inst, gw_coords._coord_ledger = saved[0], saved[1]
+        gw_coords._coord_own.clear()
+        gw_coords._coord_own.update(saved[2])
         gateway._coord_last = saved[3]
-        gateway._coord_obs.update(saved[4])
-        gateway._isr.save_capability = _real_save
-    _real_save = gateway._isr.save_capability
-    gateway._isr.save_capability = lambda *a, **k: None   # no instance file in a test
+        gw_coords._coord_obs.update(saved[4])
+        gw_coords._isr.save_capability = _real_save
+    _real_save = gw_coords._isr.save_capability
+    gw_coords._isr.save_capability = lambda *a, **k: None   # no instance file in a test
     testcase.addCleanup(restore)
     return inst
 

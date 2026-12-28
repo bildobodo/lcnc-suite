@@ -16,6 +16,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_coords  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from test_button_gates import controller_reads  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
@@ -95,7 +96,7 @@ class StartAskBase(unittest.TestCase):
         # the coordinate basis CONFIRMED (F-G5X's START term answers None): the
         # question is this module's subject — the real rule at the entry, the
         # record and the write's last term: test_start_coord.py
-        c = unittest.mock.patch.object(gateway, "_coord_basis_unconfirmed", lambda: None)
+        c = unittest.mock.patch.object(gw_coords, "_coord_basis_unconfirmed", lambda: None)
         c.start()
         self.addCleanup(c.stop)
 
@@ -682,7 +683,7 @@ class TestTheCoordinateTerm(StartAskBase):
 
     def test_the_unconfirmed_basis_source_reaches_the_write(self):
         why = "G55 row unconfirmed"
-        with unittest.mock.patch.object(gateway, "_coord_basis_unconfirmed", lambda: why):
+        with unittest.mock.patch.object(gw_coords, "_coord_basis_unconfirmed", lambda: why):
             r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
         self.assertEqual((r["ok"], r["ask"]["at"], r["ask"]["why"]), (False, "write", why))
         self.assertEqual(self.autos(), [])

@@ -50,7 +50,6 @@ from jog_book import JogBook, JogOwner, row_link as _jog_row_link, row_owner as 
 from side_read import SideRead
 import err_client as _errc            # F-FLOOD: the message reader's stream (the gateway reads no NML errors)
 import coord_basis as _cb             # F-G5X step 1: the coordinate basis (pure)
-import ini_start_record as _isr       # F-G5X step 1: the instance's INI start record
 import stallnote as _stallnote        # M9: notes for the stall observer (no-ops until the lifespan starts them)
 
 # ---- Session binding: die with the launcher (2026-09-13) ----
@@ -77,7 +76,6 @@ elif _launcher_bind.get("needs_poll"):
 
 # Pure, linuxcnc-free helpers (importable under pytest without the binding).
 from gateway_util import (
-    coordinate_state_contradiction,
     mode_switch_ignored_message,
     step_span_refusal,
     home_admission,
@@ -571,7 +569,7 @@ def _facts_in_memory() -> bool:
     seq = gw_link._link.seq if gw_link._link is not None else None
     configured = os.environ.get("LCNC_INI_FILE")
     return (None not in (gw_facts._session.machine_limits, gw_facts._session.ini_config, gw_facts._session.kins_decl, gw_facts._session.coord_without_homing,
-                         gw_facts._session.spindle_before_homing, gw_facts._session.joint_jog, gw_facts._session.axis_joint_map, _coord_inst,
+                         gw_facts._session.spindle_before_homing, gw_facts._session.joint_jog, gw_facts._session.axis_joint_map, gw_coords._coord_inst,
                          gw_facts._session.linear_units, gw_facts._session.kins_mode_commands)
             and gw_state._coord_cfg is not None and gw_state._coord_cfg["seq"] == seq
             and (not configured or (_tool_scope_cache is not None and _tool_scope_cache[0] == configured
@@ -595,7 +593,7 @@ def _command_facts() -> None:
         gw_state._write_prework(conn)
         gw_facts.get_ini_config()
         gw_facts.get_machine_limits()
-        _coord_instance()
+        gw_coords._coord_instance()
         gw_facts._declared_linear_unit()
         gw_facts._kins_mode_commands()
         _tool_table_scope()
@@ -724,6 +722,7 @@ import sys
 
 import gw_halview
 import gw_phase
+import gw_coords
 
 _hal_last_hb = False
 # How long the HAL heartbeat outlives the last sign of life of any screen
@@ -1141,7 +1140,7 @@ gw_state._the_bulk_is(_bulk_mod.BulkPipeline(
     # the run in progress (plan „Prüfung im Lauf“ 1a)
     get_run_basis=lambda: _run_basis,
     # the coordinate basis known unconfirmed (start message, Codex R507)
-    get_coord_basis_unconfirmed=lambda: _coord_basis_unconfirmed(),
+    get_coord_basis_unconfirmed=lambda: gw_coords._coord_basis_unconfirmed(),
 ))
 
 
@@ -3152,7 +3151,7 @@ def _err_on_loss(why: str) -> None:
             _trace.emit_exc("errsrc.loss_step_failed", e, step=name, why=why[:120])
 
     def book() -> None:
-        rev = _coord_ledger.book(_cb.ALL, "messages_lost")
+        rev = gw_coords._coord_ledger.book(_cb.ALL, "messages_lost")
         _trace.emit("coord.booked", op="messages_lost", rev=rev, effect="ALL")
     step("ALL booking", book)
     # the message center's words come per EPISODE (the source's on_notice), not per act
@@ -5004,7 +5003,7 @@ def _observe_actions(polled_at: float, owner: gw_link.Link) -> None:
     # F-G5X (v3 §2.4 d): a write sent WITHOUT a wait that ended in ERROR ran
     # the error path (emcAbortCleanup, the hook) — booked from its observer
     if any(how == "error" for _o, how, _m in decisions):
-        rev = _coord_ledger.book(_cb.ALL, "own_error")
+        rev = gw_coords._coord_ledger.book(_cb.ALL, "own_error")
         _trace.emit("coord.booked", op="observer_error", rev=rev, effect="ALL")
     for o in _actions.overdue_files():
         # named, never ended: the writer still runs (Codex R447 MT-I25 A)
@@ -5578,7 +5577,7 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
           # the coordinate basis this start was judged on (v3 §5.4, the second
           # of the three moments): immutable with the record — the AUTO
           # write's own booking (ALL) is the FUTURE start's, never this one's
-          "coord": _coord_start_moment()}
+          "coord": gw_coords._coord_start_moment()}
     # the start proof (P6-d v4 G6, Codex R461 F14-1): projected from the
     # record's OWN fields, only when verified — never filled from elsewhere
     rb["verified_against"] = ({"program_id": rb["program_id"], "version": rb["version"], "source": rb["source"],
@@ -5774,18 +5773,18 @@ def _coord_start_pending(sctx: "_StartCtx") -> bool:
     if sctx.action == "rfl" or _start_unchecked(sctx):
         return False
     try:
-        inst = _coord_inst
+        inst = gw_coords._coord_inst
         if inst is None or inst["instance"] != (tuple(gw_instance._bound_instance) if gw_instance._bound_instance else None):
             return False
         path = _cb.PATH_UNKNOWN if inst["latched"] else inst["start_path"]
         if not _cb.may_attempt_full(path, inst["cap"], False):
             return False
-        pn = _coord_pub_need()
+        pn = gw_coords._coord_pub_need()
         if pn is None:
             return False
         lk = gw_link.current_link()
         need = _cb.need_start(pn[1] | {pn[0]})
-        return _cb.classify(_coord_ledger.snapshot(), need, lk.seq if lk is not None else None) == _cb.UNCONFIRMED
+        return _cb.classify(gw_coords._coord_ledger.snapshot(), need, lk.seq if lk is not None else None) == _cb.UNCONFIRMED
     except Exception as e:  # noqa: BLE001 - not pending: the entry asks
         _trace.emit_exc("coord.start_pending_failed", e)
         return False
@@ -6002,15 +6001,6 @@ def _start_at_record(sctx: _StartCtx, rb: Dict[str, Any]) -> None:
                           "needed": False}
 
 
-def _coord_start_reason(stat) -> Optional[str]:
-    """The coordinate term on ONE controller snapshot (`stat`, the write
-    admission's own poll): its contradiction (gateway_util), else the
-    unconfirmed basis — F-G5X's START term `_coord_basis_unconfirmed()`,
-    the ONE definition (test_coord_basis_one_rule.py) — the same reason
-    run_start_check gives."""
-    return (coordinate_state_contradiction(getattr(stat, "gcodes", None), getattr(stat, "g5x_index", None),
-                                           getattr(stat, "tool_offset", None))
-            or _coord_basis_unconfirmed())
 
 
 def _start_write_term(sctx: _StartCtx, rb: Dict[str, Any]) -> Optional[str]:
@@ -6025,7 +6015,7 @@ def _start_write_term(sctx: _StartCtx, rb: Dict[str, Any]) -> Optional[str]:
     # the coordinate term on the admission's own poll (the caller's admit
     # polled the controller in this thread just before — ONE snapshot; Codex
     # R507: a contradiction arising between the record and the write)
-    coord = _coord_start_reason(gw_link._stat_now())
+    coord = gw_coords._coord_start_reason(gw_link._stat_now())
 
     def same() -> bool:
         now = ((gw_state._bulk.published_program, gw_state._bulk.preview_version, gw_state._bulk.published_source)
@@ -6174,7 +6164,7 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
                         probe_job: Optional[str] = None,
                         start_ctx: Optional[_StartCtx] = None,
                         coord_job: Optional[_cb.ReadJob] = None,
-                        coord_own: Optional["_OwnParamWrite"] = None,
+                        coord_own: Optional[gw_coords._OwnParamWrite] = None,
                         run_intent: Optional[str] = None,
                         follows: Optional[int] = None,
                         chosen: bool = False,
@@ -6475,7 +6465,7 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
                 _calc_gen.began(command.name)
             if touches_probe:
                 _probe_book.invalidate(probe_keys, probe_job or kind or command.name)
-            _coord_book_begin(conn, command, coord_job, coord_own)   # before the effect (F-G5X v2 §2.2)
+            gw_coords._coord_book_begin(conn, command, coord_job, coord_own)   # before the effect (F-G5X v2 §2.2)
             if held is not None:
                 held.release()   # the decision and its booking are made: the begin reads anew
             if _may_take_spindle(command, kind, coord_job):
@@ -6501,7 +6491,7 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
                     _trace.emit("lcnc.write_not_sent", level="error", op=command.name, serial=before)
                     raise _NotSent(NOT_SENT)
             except BaseException as e:
-                _coord_write_failed(conn)  # booked at the begin: its effect stays unknown
+                gw_coords._coord_write_failed(conn)  # booked at the begin: its effect stays unknown
                 if obs is not None:
                     _actions.failed(obs)   # its effect is unknown — never "not written"
                 if claim is not None:
@@ -6511,7 +6501,7 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
                 if raised is not None:
                     raised(e)   # the caller's own, once the lane's books are kept: it may fail
                 raise
-            _coord_write_ended(conn, getattr(conn.cmd, "serial", None), command.name)
+            gw_coords._coord_write_ended(conn, getattr(conn.cmd, "serial", None), command.name)
             gw_state._note_write()   # …and again from the write's end
         finally:
             if held is not None:
@@ -6545,7 +6535,7 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
                 return -1
             rc = conn.cmd.wait_complete(min(_CMD_WAIT_SLICE, remaining))
             if rc != -1:
-                _coord_completion(rc, command)   # an own ERROR ran the error path (v3 §2.4 d)
+                gw_coords._coord_completion(rc, command)   # an own ERROR ran the error path (v3 §2.4 d)
                 if answered is not None:
                     answered(rc)
                 return rc
@@ -6683,7 +6673,6 @@ async def set_mode(mode: TaskMode, force: bool = False,
 # record of the bound instance (ini_start_record); the INI's hash is checked
 # again in the same step as every name read and every `;py,` attempt.
 
-_coord_ledger = _cb.Ledger()
 #: v3 §3.3 (i): the replies may come after the last line's DONE poll — up to
 #: two drains' worth (ERR_DRAIN_S 0.5)
 COORD_READ_REPLY_S = 1.0
@@ -6692,8 +6681,6 @@ COORD_READ_REPLY_S = 1.0
 COORD_DRAIN_S = 2.0
 #: one read line's own completion
 COORD_LINE_WAIT_S = 5.0
-#: the texts (≤ 60) the read and its callers give (plans v3 §10, v5 §9, v6 §5)
-COORD_TXT_CHANGED = "Coordinates changed during the read — try again"
 COORD_TXT_FULL_NO_REPLY = "Full coordinate read failed — no reply"
 COORD_TXT_FULL_UNREADABLE = "Full coordinate read failed — reply unreadable"
 COORD_TXT_DET_NO_REPLY = "Coordinate read incomplete — no reply"
@@ -6703,41 +6690,14 @@ COORD_TXT_ERROR = "Full coordinate read failed — read again in Offsets"
 COORD_TXT_UNKNOWN = "Coordinate read unknown — restart LinuxCNC"
 COORD_TXT_NEEDS_FULL = "Touch-off needs a full coordinate read"
 COORD_TXT_INCONSISTENT = "Touch-off refused — controller coordinates inconsistent"
-COORD_TXT_EOFFSET = "Z eoffset unknown — coordinates not read"
 COORD_TXT_NOT_DRAINED = "Touch-off refused — error channel not read to its end"
 COORD_TXT_DRAIN = "Coordinate read incomplete — messages still waiting"
 COORD_TXT_LOST = "Coordinate read incomplete — messages lost"
 
-_coord_own_lock = threading.Lock()
-#: link seq → {"last": the last own serial | None, "seen": own serials,
-#: "pending": the serial the write in flight will get | None, "any": a write in
-#: flight whose serial cannot be predicted (the Link's first)}
-_coord_own: Dict[int, Dict[str, Any]] = {}
-_coord_jobs: List[_cb.ReadJob] = []            # the read jobs being written (the booking's exemption)
 
 
-@dataclass(eq=False)
-class _OwnParamWrite:
-    """A parameter write the GATEWAY constructed — its provenance stamp
-    rows, the var file's numbers (#3000–#3999). Passed by the constructing
-    call site to _cmd_blocking (`coord_own`): its line books by
-    coord_basis.own_param_write_effect (NONE only when every parsed target
-    is on the exact list, else ALL) — the ORIGIN is this object owning
-    exactly this text, never a pattern on the text: a byte-identical user
-    MDI books by mdi_effect (any `#`: ALL). F1 of the joint natives
-    (20261129T121332): the stamp and the #3116 clear booked ALL and
-    withdrew the post-write read's confirmation. `g10`: the G10 that `text`
-    begins with, the stamp rows' "unknown" behind it in the same block
-    (_wcs_row_line) — coord_basis.own_row_write_effect."""
-    text: str
-    g10: str = ""
-
-    def owns(self, name: str, args: Tuple[object, ...]) -> bool:
-        return name == "mdi" and tuple(args) == (self.text,)
 _coord_reads: List["_CoordReadReq"] = []      # registered collectors (served by the poller)
 _coord_drains: List["_CoordDrainReq"] = []    # touch-off drains (served by the poller)
-_coord_obs: Dict[str, Any] = {"seq": None, "task_state": None, "echo": None}
-_coord_inst: Optional[Dict[str, Any]] = None  # the bound instance's PATH and CAPABILITY
 _coord_last: Optional[Dict[str, Any]] = None  # the last read: {at, id, kind, ok, reason}
 _coord_wire_now: Dict[str, Any] = {"v": None}  # the poller's `coord_basis` frame entry of its last cycle
 
@@ -6763,312 +6723,58 @@ class _CoordDrainReq:
     deadline: float
 
 
-def _coord_instance() -> Dict[str, Any]:
-    """The bound instance's PATH and CAPABILITY (v6 §2.2), read from its
-    start record once per instance — never re-invented from today's file.
-    No record, another instance's, an incomplete one: PATH UNKNOWN."""
-    inst = gw_instance._bound_instance
-    key = tuple(inst) if inst else None
-    cur = _coord_inst
-    return cur if cur is not None and cur["instance"] == key else _take_coord_instance(_read_coord_instance(inst))
 
 
 def _coord_instance_step() -> None:
     """The status cycle's: the record of an instance not known yet is asked
     for beside it; until it was read the path is unknown."""
     inst = gw_instance._bound_instance
-    if _coord_inst is None or _coord_inst["instance"] != (tuple(inst) if inst else None):
-        got = _look(_coord_side, inst)
+    if gw_coords._coord_inst is None or gw_coords._coord_inst["instance"] != (tuple(inst) if inst else None):
+        got = _look(gw_coords._coord_side, inst)
         if got.value is not None:
-            _take_coord_instance(got.value)
-
-
-def _take_coord_instance(new: Dict[str, Any]) -> Dict[str, Any]:
-    global _coord_inst
-    _coord_inst = new
-    _trace.emit("coord.instance", instance=list(new["instance"]) if new["instance"] else None, path=new["start_path"],
-                why=new["path_why"], capability=new["cap"], latched=new["latched"],
-                toplevel=(new["record"] or {}).get("python_toplevel"))
-    return new
-
-
-def _read_coord_instance(inst: Optional[Tuple[int, int]]) -> Dict[str, Any]:
-    log_dir = lcnc_paths.resolve()[0]
-    rec = _isr.load_record(log_dir, inst) if inst else None
-    start_path, why = _cb.record_path(rec, inst, (rec or {}).get("instance_start"))
-    cap = (_isr.load_capability(log_dir, inst) if inst else None) or _cb.CAP_UNTRIED
-    latched = _isr.load_path_latched(log_dir, inst) if inst else False
-    return {"instance": tuple(inst) if inst else None, "record": rec, "start_path": start_path, "path_why": why,
-            "cap": cap, "latched": latched, "log_dir": log_dir}
-
-
-_coord_side: SideRead[Dict[str, Any]] = SideRead("start record", _read_coord_instance)
-
-
-def _coord_path() -> str:
-    """The PATH as last checked (_coord_path_now)."""
-    st = _coord_instance()
-    return _cb.PATH_UNKNOWN if st["latched"] else st["start_path"]
-
-
-async def _coord_path_now() -> str:
-    """The PATH now: the INI's bytes compared with the start record's in THIS
-    step (before every name read and every `;py,` attempt, v6 §2.2) — a
-    difference latches UNKNOWN until a new instance, across a gateway restart
-    too (R513)."""
-    st = await gw_state._beside(_coord_instance)
-    rec = st["record"] or {}
-    cur = await gw_state._beside(_isr.current_sha, rec["ini"]) if rec.get("ini") else None
-    path, latched = _cb.current_path(st["start_path"], rec.get("sha256"), cur, st["latched"])
-    if latched and not st["latched"]:
-        st["latched"] = True
-        _trace.emit("coord.path_latched_unknown", level="warn", ini=rec.get("ini"),
-                    recorded=rec.get("sha256"), now=cur)
-        # an old confirmation does not outlive the PATH it was read on (R518 MT-I60)
-        _coord_ledger.book(_cb.ALL, "path_unknown")
-        if st["instance"]:
-            try:
-                await gw_state._beside(_isr.save_capability, st["log_dir"], st["instance"], st["cap"], path_latched=True)
-            except OSError as e:
-                _trace.emit_exc("coord.capability_save_failed", e)
-    return path
-
-
-async def _coord_set_capability(cap: str) -> None:
-    st = _coord_instance()
-    if st["cap"] == cap:
-        return
-    _trace.emit("coord.capability", old=st["cap"], new=cap)
-    st["cap"] = cap
-    if st["instance"]:
-        try:
-            await gw_state._beside(_isr.save_capability, st["log_dir"], st["instance"], cap, path_latched=st["latched"])
-        except OSError as e:
-            _trace.emit_exc("coord.capability_save_failed", e)
-
-
-def _coord_config_kept(conn: Optional[gw_link.Link]) -> Dict[str, Any]:
-    """The Link's INI facts already read (_coord_config), else a new dict of
-    the conservative ones — never a file read."""
-    seq = conn.seq if conn is not None else None
-    cur = gw_state._coord_cfg
-    return cur if cur is not None and cur["seq"] == seq else gw_state._coord_config_unread(seq)
+            gw_coords._take_coord_instance(got.value)
 
 
 
 
 
 
-def _coord_axes(stat) -> Tuple[int, ...]:
-    mask = getattr(stat, "axis_mask", None)
-    if not isinstance(mask, int):
-        return (0, 1, 2)
-    return tuple(i for i in range(9) if mask & (1 << i))
 
 
-def _coord_own_rec(seq: int) -> Dict[str, Any]:
-    rec = _coord_own.get(seq)
-    if rec is None:
-        rec = {"last": None, "seen": collections.deque(maxlen=4096), "pending": None, "any": False}
-        _coord_own[seq] = rec
-    return rec
 
 
-def _coord_op_context(conn: gw_link.Link, command: gw_link.CmdOp, cfg: Dict[str, Any]) -> _cb.OpContext:
-    """What the booking knows at the write's BEGIN — read in the write
-    thread itself (v3 §2.3: "empty" is proven only there): for a mode
-    switch, an abort and an AUTO write a fresh poll gives the mode, the
-    interpreter and the echo; the queue is proven empty when the echo is
-    the last own serial, the controller DONE and IDLE and nothing was booked
-    since the last read."""
-    ctx = _cb.OpContext(hook_configured=cfg["hook"], remapped=cfg["remapped"] or frozenset())
-    if command.name not in ("mode", "abort", "auto") or _cb.asks_nothing(command.name, command.args):
-        return ctx      # and no poll between a Pause's own decision and its write (Codex R840 MT-I347)
-    try:
-        conn.stat.poll()
-    except Exception as e:  # noqa: BLE001 - no poll: nothing proven
-        _trace.emit_exc("coord.context_poll_failed", e)
-        return ctx
-    mode = getattr(conn.stat, "task_mode", None)
-    interp = getattr(conn.stat, "interp_state", None)
-    echo = getattr(conn.stat, "echo_serial_number", None)
-    state = getattr(conn.stat, "state", None)
-    with _coord_own_lock:
-        last = _coord_own_rec(conn.seq)["last"]
-    snap = _coord_ledger.snapshot()
-    idle = None if interp is None else interp == getattr(linuxcnc, "INTERP_IDLE", 1)
-    proven = (echo is not None and last is not None and echo == last
-              and state == getattr(linuxcnc, "RCS_DONE", 1) and idle is True
-              and snap.quiet and snap.link_seq == conn.seq)
-    return _cb.OpContext(task_mode=mode if isinstance(mode, int) else None, interp_idle=idle,
-                         queue_empty_proven=proven, hook_configured=cfg["hook"],
-                         remapped=cfg["remapped"] or frozenset())
 
 
-def _coord_job_begins(job: _cb.ReadJob) -> None:
-    """Its own lines book nothing (_coord_book_begin)…"""
-    _coord_jobs.append(job)
 
 
-def _coord_job_ends(job: _cb.ReadJob) -> None:
-    """…until here."""
-    _coord_jobs.remove(job)
 
 
-def _coord_book_begin(conn: gw_link.Link, command: gw_link.CmdOp, job: Optional[_cb.ReadJob],
-                      own: Optional[_OwnParamWrite] = None) -> None:
-    """The BOOKING at the write's BEGIN (v2 §2.2) — in the write thread,
-    after the admission and the second Link check, right before the NML
-    call: the effect the operation may have, classified by NML operation
-    (never by the web command). A read job's own line books nothing — by its
-    OBJECT, registered and owning exactly this text (v3 §3.1), never by the
-    text: a byte-identical client MDI books by the scan."""
-    if _coord_ledger.snapshot().link_seq != conn.seq:
-        _coord_ledger.link(conn.seq)
-    if job is not None and any(j is job for j in _coord_jobs) and job.owns(command.name, command.args):
-        eff: _cb.Effect = _cb.NOTHING
-    elif own is not None and own.owns(command.name, command.args):
-        if own.g10:
-            remapped = gw_state._coord_config(conn)["remapped"]
-            eff = _cb.ALL if remapped is None else _cb.own_row_write_effect(own.text, own.g10, remapped)
-        else:
-            eff = _cb.own_param_write_effect(own.text)    # NONE only on the exact list (F1)
-    else:
-        # a stop reads no file on its way: unread, the conservative facts
-        cfg = _coord_config_kept(conn) if gw_state._stop_write.get() else gw_state._coord_config(conn)
-        if command.name == "mdi" and cfg["remapped"] is None:
-            eff = _cb.ALL                      # the REMAPs unread: any code may be one
-        else:
-            eff = _cb.op_effect(command.name, command.args, _coord_op_context(conn, command, cfg))
-    with _coord_own_lock:
-        rec = _coord_own_rec(conn.seq)
-        if rec["last"] is None or _COORD_SERIALS_PER_CALL.get(command.name, 1) > 1:
-            rec["any"] = True                  # the serial(s) it will get cannot be named one by one
-        else:
-            rec["pending"] = rec["last"] + 1
-    if eff:
-        rev = _coord_ledger.book(eff, command.name)
-        _trace.emit("coord.booked", op=command.name, rev=rev,
-                    effect="ALL" if eff >= _cb.ALL else sorted(eff))
 
 
-#: binding calls that send MORE than one NML command (emcmodule.cc): the
-#: program open sends PLAN_CLOSE before PLAN_OPEN — two serials (native smoke
-#: 20261126T171112: a "foreign gap" 33 → 35 at every load)
-_COORD_SERIALS_PER_CALL = {"program_open": 2}
 
 
-def _coord_write_ended(conn: gw_link.Link, serial: Optional[int], name: str = "") -> None:
-    """The serial a returned write got (v2 §2.4 (a)): a gap after the last
-    own serial on this Link is a foreign write between — ALL."""
-    gap = None
-    n = _COORD_SERIALS_PER_CALL.get(name, 1)
-    with _coord_own_lock:
-        rec = _coord_own_rec(conn.seq)
-        prev = rec["last"]
-        if isinstance(serial, int):
-            if prev is not None and serial != prev + n:
-                gap = (prev, serial)
-            rec["last"] = serial
-            for k in range(n - 1, -1, -1):
-                rec["seen"].append(serial - k)
-        rec["pending"] = None
-        rec["any"] = False
-    if gap is not None:
-        rev = _coord_ledger.book(_cb.ALL, "foreign")
-        _trace.emit("coord.foreign_gap", level="warn", last=gap[0], serial=gap[1], rev=rev)
 
 
-def _coord_write_failed(conn: gw_link.Link) -> None:
-    with _coord_own_lock:
-        rec = _coord_own_rec(conn.seq)
-        rec["pending"] = None
-        rec["any"] = False
 
 
-def _coord_completion(rc: int, command: gw_link.CmdOp) -> None:
-    """(v3 §2.4 d) an own write ending in ERROR ran the MDI error path and
-    emcAbortCleanup (the hook): ALL, reason own_error."""
-    if rc == getattr(linuxcnc, "RCS_ERROR", 3):
-        rev = _coord_ledger.book(_cb.ALL, "own_error")
-        _trace.emit("coord.booked", op=command.name, rev=rev, effect="ALL", why="own_error")
 
 
-def _coord_observe(polled: Optional[gw_link.Link]) -> None:
-    """The poller's observation of effects without an own write (v3 §2.4):
-    (c) the task leaving ON — emcAbortCleanup ran with no gateway write;
-    (b) an echo serial that is not an own one on this Link — foreign."""
-    if polled is None:
-        return
-    st = polled.stat
-    ts = getattr(st, "task_state", None)
-    echo = getattr(st, "echo_serial_number", None)
-    o = _coord_obs
-    if o["seq"] != polled.seq:
-        o.update(seq=polled.seq, task_state=ts, echo=echo)    # the baseline of a new Link
-        return
-    on = getattr(linuxcnc, "STATE_ON", 4)
-    if o["task_state"] == on and isinstance(ts, int) and ts != on:
-        rev = _coord_ledger.book(_cb.ALL, "left_on")
-        _trace.emit("coord.booked", op="left_on", rev=rev, effect="ALL", task_state=ts)
-    if isinstance(ts, int):
-        o["task_state"] = ts
-    if isinstance(echo, int) and echo != o["echo"]:
-        o["echo"] = echo
-        with _coord_own_lock:
-            rec = _coord_own.get(polled.seq)
-            own = rec is not None and (echo in rec["seen"] or echo == rec["pending"] or rec["any"])
-        if not own:
-            rev = _coord_ledger.book(_cb.ALL, "foreign")
-            _trace.emit("coord.foreign_echo", level="warn", echo=echo, rev=rev)
 
 
-def _coord_cache_check(polled: gw_link.Link) -> None:
-    """The cache writers can only INVALIDATE (v2 §2.5, v3 §2.5) — here the
-    STATUS (the applied side: index, active row, rotation, G92, TLO)
-    compared with the values a full read confirmed; a confirmed input whose value changed without an
-    own booking is booked OPEN (`changed_outside_read`) — the next start or
-    touch-off reads again. Never a message (operator Q508-4). An input with
-    a finding is left alone: its status side already differs."""
-    s = _coord_ledger.snapshot()
-    v = s.values
-    if v is None or not v.full or v.link_seq != polled.seq or s.link_seq != polled.seq:
-        return
-    st = polled.stat
-    axes = _coord_axes(st)
-    changed: set = set()
 
-    def differs(a: Optional[float], b: Any, q: float = 0.0) -> bool:
-        try:
-            fb = float(b)
-        except (TypeError, ValueError):
-            return False                       # unread: no evidence either way
-        return a is None or abs(a - fb) > q + _cb.e_component(a, fb)
 
-    def vec(name: str, read: Optional[Tuple[float, ...]], field: str) -> None:
-        if name in s.open or name in s.inconsistent or read is None:
-            return
-        cur = getattr(st, field, None)
-        if cur is None:
-            return
-        if any(differs(read[i], cur[i]) for i in axes if i < len(cur)):
-            changed.add(name)
-    idx = getattr(st, "g5x_index", None)
-    if _cb.INDEX not in s.open and _cb.INDEX not in s.inconsistent and isinstance(idx, int) and v.index is not None \
-            and idx != v.index:
-        changed.add(_cb.INDEX)
-    vec(_cb.ORIGIN, v.origin, "g5x_offset")
-    if _cb.ORIGIN not in s.open and _cb.ORIGIN not in s.inconsistent and differs(v.rotation, getattr(st, "rotation_xy", None)):
-        changed.add(_cb.ORIGIN)
-    vec(_cb.G92, v.g92, "g92_offset")
-    vec(_cb.TLO, v.tlo, "tool_offset")
-    # The STORED rows against the var-file seed are NOT compared here: the
-    # read's own switch rewrites the file and the seed follows only at a
-    # later poll — a compare between the two would book a row the read just
-    # confirmed and un-verify the very start that read (named, owed).
-    if changed:
-        rev = _coord_ledger.book(frozenset(changed), "changed_outside_read")
-        _trace.emit("coord.changed_outside_read", level="warn", inputs=sorted(changed), rev=rev)
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 def _coord_status_cycle(polled: Optional[gw_link.Link], messages: list, not_drained: Optional[str]) -> list:
@@ -7117,8 +6823,8 @@ def _coord_consume(polled: Optional[gw_link.Link], messages: list) -> list:
             polled_seq = None
         else:
             polled_seq = polled.seq
-            _coord_observe(polled)
-            _coord_cache_check(polled)
+            gw_coords._coord_observe(polled)
+            gw_coords._coord_cache_check(polled)
         out = []
         err_seen = False
         for kind, text in messages:
@@ -7138,7 +6844,7 @@ def _coord_consume(polled: Optional[gw_link.Link], messages: list) -> list:
                     req.texts.append((kind, t))
                 out.append((kind, text))
         if err_seen:
-            rev = _coord_ledger.book(_cb.ALL, "error_path")
+            rev = gw_coords._coord_ledger.book(_cb.ALL, "error_path")
             _trace.emit("coord.booked", op="error_message", rev=rev, effect="ALL")
         for req in _coord_reads:
             if polled_seq is None or req.link_seq != polled_seq:
@@ -7169,64 +6875,8 @@ async def _coord_drain(conn: gw_link.Link) -> Optional[str]:
         _coord_drains.remove(req)
 
 
-def _coord_stat_side(conn: gw_link.Link, cfg: Dict[str, Any], axes: Sequence[int]) -> Tuple[Optional[_cb.StatSide], Optional[str]]:
-    """The STATUS side of the read's moment, from the poll just taken on
-    `conn` (machine units). The Z eoffset is the reader's: unknown or stale
-    while Z is configured — nothing read (v3 §3.4: Z UNCONFIRMED). It is
-    subtracted only while motion APPLIES it — canon's own rule
-    (GET_EXTERNAL_POSITION, emccanon.cc:2667: only when
-    GET_EXTERNAL_OFFSET_APPLIED; applied = |eoffset| > TINY_DP, axis.c:493–496),
-    read as LinuxCNC's pin `motion.eoffset-active`: a residual below it (the
-    compensation's drain stops under 1e-4) is in the interpreter's position
-    (the NR run 20261129T144056: every later read failed). The applied state
-    unknown or stale — nothing read (F-G5X F-NR12)."""
-    st = conn.stat
-    try:
-        pos = tuple(float(v) for v in (getattr(st, "position", None) or ())[:9])
-        g5x = tuple(float(v) for v in (getattr(st, "g5x_offset", None) or ())[:9])
-        g92 = tuple(float(v) for v in (getattr(st, "g92_offset", None) or ())[:9])
-        tlo = tuple(float(v) for v in (getattr(st, "tool_offset", None) or ())[:9])
-        rot_raw = getattr(st, "rotation_xy", None)
-        if rot_raw is None:
-            return None, "status not read"
-        rot = float(rot_raw)
-    except (TypeError, ValueError):
-        return None, "status not read"
-    if min(len(pos), len(g5x), len(g92), len(tlo)) < 9:
-        return None, "status not read"
-    eoff = [0.0] * 9
-    if 2 in axes:
-        z, applied = gw_state._reader_get("z_eoffset"), gw_state._reader_get("eoffset_applied")
-        if z is None or applied is None or gw_state._reader_is_stale():
-            return None, COORD_TXT_EOFFSET
-        eoff[2] = float(z) if applied else 0.0
-    unit = cfg["unit_mm"]
-    if unit is None:
-        lu = getattr(st, "linear_units", None)
-        unit = (1.0 / float(lu)) if isinstance(lu, (int, float)) and lu > 0 else None
-    if unit is None:
-        return None, "machine unit not read"
-    idx = getattr(st, "g5x_index", None)
-    return _cb.StatSide(index=idx if isinstance(idx, int) else None, position=pos, g5x=g5x, rotation=rot,
-                        g92=g92, tlo=tlo, eoffset=tuple(eoff), machine_unit_mm=unit), None
 
 
-def _coord_standing(conn: gw_link.Link) -> Optional[str]:
-    """In the thread: a fresh poll — the interpreter idle and the machine
-    standing (v3 §3.1). None or why not."""
-    try:
-        conn.stat.poll()
-    except Exception as e:  # noqa: BLE001
-        _trace.emit_exc("coord.poll_failed", e)
-        return gw_state._STATUS_NOT_READ
-    if getattr(conn.stat, "interp_state", None) != getattr(linuxcnc, "INTERP_IDLE", 1):
-        return MACHINE_BUSY
-    still = motion_still_of(getattr(conn.stat, "inpos", None), getattr(conn.stat, "current_vel", None))
-    if still is None:
-        return MOTION_UNKNOWN
-    if not still:
-        return MACHINE_MOVING
-    return None
 
 
 async def _coord_read(conn: gw_link.Link, rows: Iterable[int], deliberate: bool, why: str,
@@ -7242,8 +6892,8 @@ async def _coord_read(conn: gw_link.Link, rows: Iterable[int], deliberate: bool,
     try:
         return await _coord_read_attempt(conn, rows, deliberate, why, st, admit)
     finally:
-        if st["attempted"] and not st["adopted"] and _coord_ledger.snapshot().link_seq == conn.seq:
-            rev_f = _coord_ledger.book(_cb.ALL, "read_failed")
+        if st["attempted"] and not st["adopted"] and gw_coords._coord_ledger.snapshot().link_seq == conn.seq:
+            rev_f = gw_coords._coord_ledger.book(_cb.ALL, "read_failed")
             _trace.emit("coord.booked", op="read_failed", rev=rev_f, effect="ALL", why=why)
 
 
@@ -7259,8 +6909,8 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
     (ok, reason): ok = the read completed and its result was adopted into
     the ledger (a finding included); reason = why not, or the finding."""
     global _coord_last
-    path = await _coord_path_now()       # the hash in THIS step (v6 §2.2)
-    inst = _coord_instance()
+    path = await gw_coords._coord_path_now()       # the hash in THIS step (v6 §2.2)
+    inst = gw_coords._coord_instance()
     if path == _cb.PATH_PYTHON:
         if not _cb.may_attempt_full(path, inst["cap"], deliberate):
             return False, (COORD_TXT_ERROR if inst["cap"] == _cb.CAP_ERROR else COORD_TXT_UNAVAILABLE)
@@ -7275,7 +6925,7 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
 
     def _standing_at() -> Tuple[Optional[str], Tuple[float, ...], Tuple[int, ...], Any]:
         # one poll says all four: standing, where, the axes, the fixture
-        return (_coord_standing(conn), tuple(getattr(conn.stat, "position", None) or ()), _coord_axes(conn.stat),
+        return (gw_coords._coord_standing(conn), tuple(getattr(conn.stat, "position", None) or ()), gw_coords._coord_axes(conn.stat),
                 getattr(conn.stat, "g5x_index", None))
     why_not, p0, axes, act = await gw_link._in_write_status(conn, _standing_at)
     if why_not:
@@ -7287,7 +6937,7 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
                         cycle0=_poll_cycle, texts=[])
     read_id = f"{nonce[:8]}"
     _coord_reads.append(req)                   # registered BEFORE the first write (v3 §3.3)
-    _coord_job_begins(job)
+    gw_coords._coord_job_begins(job)
     completion_error = False
     outcome_reason: Optional[str] = None
     # an INPUT action of the gateway's own (v3 §3.1, §5.3): no exemption — its
@@ -7302,7 +6952,7 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
         # (Interp::synch); it books by the queue-loss rule, BEFORE rev0
         st["attempted"] = True                 # the first write begins here
         await set_mode(linuxcnc.MODE_MDI, force=True, conn=conn, admit=admit)
-        rev0 = _coord_ledger.snapshot().rev
+        rev0 = gw_coords._coord_ledger.snapshot().rev
         last_serial = None
         for line in job.lines:
             rc = await _cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=COORD_LINE_WAIT_S, coord_job=job,
@@ -7341,7 +6991,7 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
         _current_action.reset(act_token)
         _release_action(act, act_how)
         _coord_reads.remove(req)
-        _coord_job_ends(job)
+        gw_coords._coord_job_ends(job)
     texts = [t for _k, t in req.texts]
     transport_ok = req.collector.complete() and not req.link_changed and not req.lost
     if full:
@@ -7356,7 +7006,7 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
     elif req.lost:
         reason = COORD_TXT_LOST
     elif outcome_reason == "changed" or req.link_changed:
-        reason = COORD_TXT_CHANGED
+        reason = gw_coords.COORD_TXT_CHANGED
     elif outcome_reason is not None or not req.collector.complete():
         unreadable = req.collector.failure is not None
         if full:
@@ -7368,17 +7018,17 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
         """After reception, in the read's own Link (v3 §3.3 step 5): the echo
         is the last read line's, idle and DONE, the same Link, standing, the
         position unchanged since the forced switch."""
-        why2 = _coord_standing(conn)
+        why2 = gw_coords._coord_standing(conn)
         if why2:
-            return None, COORD_TXT_CHANGED
+            return None, gw_coords.COORD_TXT_CHANGED
         if not gw_link._link_is_current(conn):
-            return None, COORD_TXT_CHANGED
+            return None, gw_coords.COORD_TXT_CHANGED
         if (getattr(conn.stat, "echo_serial_number", None) != last_serial
                 or getattr(conn.stat, "state", None) != getattr(linuxcnc, "RCS_DONE", 1)):
-            return None, COORD_TXT_CHANGED
+            return None, gw_coords.COORD_TXT_CHANGED
         if tuple(getattr(conn.stat, "position", None) or ()) != p0:
-            return None, COORD_TXT_CHANGED
-        return _coord_stat_side(conn, cfg, axes)
+            return None, gw_coords.COORD_TXT_CHANGED
+        return gw_coords._coord_stat_side(conn, cfg, axes)
     adopted = False
     if reason is None:
         # v4 §6.3 (R518 MT-I58): a drain that BEGAN after this read's start,
@@ -7392,7 +7042,7 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
         side, why2 = await gw_link._in_write_status(conn, _recheck)
         if side is None:
             reason = why2
-            if why2 not in (COORD_TXT_CHANGED,):
+            if why2 not in (gw_coords.COORD_TXT_CHANGED,):
                 outcome = _cb.OUT_OK if full else outcome   # the transport worked; the basis stays open
         else:
             vals = _cb.job_values(job, req.collector.values())
@@ -7407,15 +7057,15 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
                     outcome = _cb.OUT_TRANSPORT
                 elif result.values is not None:
                     # ONE step under the ledger lock: no booking since rev0
-                    adopted = _coord_ledger.adopt(result.values, result.findings, rev0, covers=result.covers,
+                    adopted = gw_coords._coord_ledger.adopt(result.values, result.findings, rev0, covers=result.covers,
                                                   unproven=result.unproven)
                     if not adopted:
-                        reason = COORD_TXT_CHANGED
+                        reason = gw_coords.COORD_TXT_CHANGED
                     elif not full and result.point_agrees:
-                        _coord_ledger.point_statement(tuple(side.position), _coord_ledger.snapshot().rev,
+                        gw_coords._coord_ledger.point_statement(tuple(side.position), gw_coords._coord_ledger.snapshot().rev,
                                                       time.time())
     if full:
-        await _coord_set_capability(_cb.next_capability(inst["cap"], outcome))
+        await gw_coords._coord_set_capability(_cb.next_capability(inst["cap"], outcome))
     st["adopted"] = adopted   # an unsuccessful attempt is booked by _coord_read on every exit
     finding = None
     if adopted and result is not None and result.findings:
@@ -7440,51 +7090,13 @@ async def _coord_read_safe(conn: gw_link.Link, rows: Iterable[int], deliberate: 
         raise
     except Exception as e:  # noqa: BLE001 - said as the read's reason; nothing confirmed
         _trace.emit_exc("coord.read_raised", e, why=why)
-        return False, COORD_TXT_CHANGED
+        return False, gw_coords.COORD_TXT_CHANGED
 
 
-def coordinate_basis_reason(need: Iterable[str], stat: Any = None) -> Optional[str]:
-    """THE gateway function (v1 §2.5): None when `need` is CONFIRMED on the
-    current Link, else the reason (≤ 60 characters) — the finding first,
-    then the path's / capability's reason. No file I/O (the start record
-    and the capability are read once per instance)."""
-    lk = gw_link.current_link()
-    inst = _coord_inst
-    if inst is None or inst["instance"] != (tuple(gw_instance._bound_instance) if gw_instance._bound_instance else None):
-        path, cap = _cb.PATH_UNKNOWN, _cb.CAP_UNTRIED
-    else:
-        path = _cb.PATH_UNKNOWN if inst["latched"] else inst["start_path"]
-        cap = inst["cap"]
-    return _cb.basis_reason(_coord_ledger.snapshot(), need, lk.seq if lk is not None else None, path, cap)
 
 
-def _coord_patch_vec(patches: Mapping[str, str], n: int) -> Optional[Tuple[float, ...]]:
-    """Row n of a publication's var patches (9 axes + R, machine units)."""
-    base = _cb.row_base(n)
-    try:
-        return tuple(float(patches[str(base + 1 + j)]) for j in range(9)) + (float(patches[str(base + 10)]),)
-    except (KeyError, TypeError, ValueError):
-        return None
 
 
-def _coord_pub_need() -> Optional[Tuple[int, set]]:
-    """The shown publication's fixture and the rows its program selects
-    LATER (v4 §2.4): every system it switches to, the start's own when it
-    returns to it (a switch away and back loads the STORED row); a
-    publication without the record (an older worker's): every row."""
-    ctx = gw_state._bulk.published_ctx or {}
-    params = gw_state._bulk.published_params or {}
-    pub_index = ctx.get("g5x_index")
-    if not isinstance(pub_index, int) or not 1 <= pub_index <= 9:
-        return None
-    selects = params.get("g5x_selects")
-    if isinstance(selects, list):
-        later = {int(n) for n in selects if isinstance(n, int) and 1 <= n <= 9 and n != pub_index}
-        if pub_index in selects:
-            later.add(pub_index)              # re-selected after another: loads its STORED row
-    else:
-        later = set(range(1, 10))
-    return pub_index, later
 
 
 async def _coord_start_read(why: str, unchecked: bool = False,
@@ -7506,130 +7118,34 @@ async def _coord_start_read(why: str, unchecked: bool = False,
     if unchecked:
         _trace.emit("coord.start_read_skipped", why=why, by="unchecked consent")
         return None
-    if _coord_path() != _cb.PATH_PYTHON:
+    if gw_coords._coord_path() != _cb.PATH_PYTHON:
         return None
-    pn = _coord_pub_need()
+    pn = gw_coords._coord_pub_need()
     if pn is None:
         return None
     rows = pn[1] | {pn[0]}
-    if coordinate_basis_reason(_cb.need_start(rows)) is None:
+    if gw_coords.coordinate_basis_reason(_cb.need_start(rows)) is None:
         return None
     conn = gw_link.link()
     ok, reason = await _coord_read_safe(conn, rows, deliberate=False, why=why, admit=admit)
     return None if ok and reason is None else reason
 
 
-def _coord_start_moment() -> Optional[Dict[str, Any]]:
-    """The ledger at a start's record (v3 §5.4): its rev, the read it rests
-    on, the START term's reason (None: confirmed). Never raises."""
-    try:
-        s = _coord_ledger.snapshot()
-        v = s.values
-        return {"rev": s.rev, "reason": _coord_basis_unconfirmed(),
-                "read": {"id": v.read_id, "at": v.at} if v is not None and v.full else None}
-    except Exception as e:  # noqa: BLE001 - a record without it, said
-        _trace.emit_exc("coord.start_moment_failed", e)
-        return None
 
 
-def _coord_basis_unconfirmed() -> Optional[str]:
-    """The START term — fail closed: an error while comparing is a reason,
-    never a verified start (and never a broken status loop)."""
-    try:
-        return _coord_basis_unconfirmed_now()
-    except Exception as e:  # noqa: BLE001 - fail closed
-        _trace.emit_exc("coord.start_term_failed", e)
-        return "coordinate basis not comparable"
 
 
-def _coord_basis_unconfirmed_now() -> Optional[str]:
-    """The START term on the shown publication (v4 §2.4, v5 §1.1): None when
-    the START need — the publication's fixture, every row its program
-    selects LATER, G92, TLO, units — is CONFIRMED and the publication was
-    built from the values the interpreter has (its initial APPLIED state
-    against the read's applied values; the rows selected later against the
-    read's STORED rows). Else a reason. Zero arguments, synchronous, no file
-    I/O: the seam run_start_check calls (the start branch's
-    `_coord_basis_unconfirmed()` at the same place)."""
-    bulk = gw_state._bulk
-    ctx = bulk.published_ctx or {}
-    params = bulk.published_params or {}
-    pn = _coord_pub_need()
-    if pn is None:
-        return "publication without a fixture"
-    pub_index, later = pn
-    need = _cb.need_start(later | {pub_index})
-    why = coordinate_basis_reason(need)
-    if why:
-        return why
-    vals = _coord_ledger.snapshot().values
-    patches = ctx.get("var_patches") or {}
-    active = _coord_patch_vec(patches, pub_index)
-    if vals is None or active is None:
-        return "publication not comparable"
-    later_rows = {}
-    for n in later:
-        v = _coord_patch_vec(patches, n)
-        if v is None:
-            return "publication not comparable"
-        later_rows[n] = v
-    lk = gw_link.current_link()
-    axes = _coord_axes(lk.stat) if lk is not None else (0, 1, 2)
-    g92 = params.get("g92")
-    tb = bulk.tool_basis or {}
-    txyz = tb.get("xyz")
-    if not isinstance(g92, (list, tuple)) or len(g92) < 9 or not isinstance(txyz, (list, tuple)) or len(txyz) < 3:
-        return "publication not comparable"
-    pub_tlo = tuple(float(v) for v in txyz[:3]) + tuple(vals.tlo[3:] if vals.tlo else (0.0,) * 6)
-    return _cb.publication_refusal(vals, axes, pub_index, active, tuple(float(v) for v in g92[:9]), pub_tlo,
-                                   later_rows, q_patch=0.5e-6)
 
 
-#: the Plane route's need (v2 §4): G59 active, G54 written through the plane,
-#: G59–G59.3 the remap's scratch rows — opaque, so the post-write read is
-#: its effect proof; the L20 terms describe G10 L20, not the remap
-_COORD_PLANE_ROWS = (1, 6, 7, 8, 9)
 
 
 def _coord_need_touchoff(route: str, p: int) -> FrozenSet[str]:
     if route == "plane":
         return frozenset((_cb.INDEX, _cb.ORIGIN, _cb.G92, _cb.G92_STORED, _cb.TLO, _cb.UNITS)) \
-            | {_cb.row(n) for n in _COORD_PLANE_ROWS}
+            | {_cb.row(n) for n in gw_coords._COORD_PLANE_ROWS}
     return _cb.need_touchoff(p)
 
 
-def _coord_stat_matches(conn: gw_link.Link, vals: _cb.ReadValues, axes: Sequence[int],
-                        poll: bool = True) -> Optional[str]:
-    """In the write thread: a FRESH poll still shows the status values the
-    confirmed read compared — index, active row, rotation, G92, TLO (v2 §5.1
-    step 5). The admit confirms nothing; it admits a basis still valid.
-    `poll` False: the caller's read polled this thread's STAT copy just now
-    and decides on it (the touch-off's one read, MT-I202)."""
-    if poll:
-        try:
-            conn.stat.poll()
-        except Exception as e:  # noqa: BLE001
-            _trace.emit_exc("coord.admit_poll_failed", e)
-            return gw_state._STATUS_NOT_READ
-    st = conn.stat
-    if getattr(st, "g5x_index", None) != vals.index:
-        return COORD_TXT_CHANGED
-    try:
-        g5x = [float(v) for v in st.g5x_offset]
-        g92 = [float(v) for v in st.g92_offset]
-        tlo = [float(v) for v in st.tool_offset]
-        rot = float(st.rotation_xy)
-    except (AttributeError, TypeError, ValueError):
-        return gw_state._STATUS_NOT_READ
-    if vals.origin is None or vals.g92 is None or vals.tlo is None or vals.rotation is None:
-        return COORD_TXT_CHANGED
-    for i in axes:
-        for a, b in ((vals.origin[i], g5x[i]), (vals.g92[i], g92[i]), (vals.tlo[i], tlo[i])):
-            if abs(a - b) > _cb.e_component(a, b):
-                return COORD_TXT_CHANGED
-    if abs(vals.rotation - rot) > _cb.e_component(vals.rotation, rot):
-        return COORD_TXT_CHANGED
-    return None
 
 
 async def _coord_touchoff_admission(conn: gw_link.Link, route: str, p: int, values: Mapping[str, float],
@@ -7651,12 +7167,12 @@ async def _coord_touchoff_admission(conn: gw_link.Link, route: str, p: int, valu
     if route != "plane" and not 1 <= p <= 9:
         return f"Active fixture index {p} out of range", None, False
     cfg = gw_state._coord_config(conn)
-    path = _coord_path()
+    path = gw_coords._coord_path()
     need = _coord_need_touchoff(route, p)
     seq = conn.seq
-    if _coord_ledger.snapshot().link_seq != seq:
-        _coord_ledger.link(seq)
-    cls = _cb.classify(_coord_ledger.snapshot(), need, seq)
+    if gw_coords._coord_ledger.snapshot().link_seq != seq:
+        gw_coords._coord_ledger.link(seq)
+    cls = _cb.classify(gw_coords._coord_ledger.snapshot(), need, seq)
     if path == _cb.PATH_DETECTOR and cfg["delivery"] == _cb.DELIVERY_INTERIM:   # ONE cell (v5 §1.4)
         if cls == _cb.INCONSISTENT:
             return COORD_TXT_INCONSISTENT, None, False
@@ -7668,18 +7184,18 @@ async def _coord_touchoff_admission(conn: gw_link.Link, route: str, p: int, valu
         return COORD_TXT_UNAVAILABLE, None, False
     if cls == _cb.INCONSISTENT:
         return COORD_TXT_INCONSISTENT, None, False
-    rows = set(_COORD_PLANE_ROWS) if route == "plane" else {p}
+    rows = set(gw_coords._COORD_PLANE_ROWS) if route == "plane" else {p}
     if cls != _cb.CONFIRMED:
         ok, why = await _coord_read(conn, rows, deliberate=False, why="touchoff", admit=command)
-        cls = _cb.classify(_coord_ledger.snapshot(), need, seq)
+        cls = _cb.classify(gw_coords._coord_ledger.snapshot(), need, seq)
         if cls == _cb.INCONSISTENT:
             return COORD_TXT_INCONSISTENT, None, False
         if cls != _cb.CONFIRMED:
-            return (why or coordinate_basis_reason(need) or COORD_TXT_CHANGED), None, False
-    snap = _coord_ledger.snapshot()
+            return (why or gw_coords.coordinate_basis_reason(need) or gw_coords.COORD_TXT_CHANGED), None, False
+    snap = gw_coords._coord_ledger.snapshot()
     vals = snap.values
     if vals is None or vals.index is None:
-        return COORD_TXT_CHANGED, None, False
+        return gw_coords.COORD_TXT_CHANGED, None, False
     # everything re-judged on the read: the applied fixture is the target
     if route == "mdi":
         if vals.index != p:
@@ -7692,9 +7208,9 @@ async def _coord_touchoff_admission(conn: gw_link.Link, route: str, p: int, valu
         g92s = vals.g92_stored
         if row_s is None or g92s is None or vals.program_point is None or vals.origin is None or vals.g92 is None \
                 or vals.rotation is None:
-            return COORD_TXT_CHANGED, None, False
+            return gw_coords.COORD_TXT_CHANGED, None, False
         eff = tuple(g92s[1:10]) if g92s[0] else (0.0,) * 9
-        axes = _coord_axes(conn.stat)
+        axes = gw_coords._coord_axes(conn.stat)
         requested = {"XYZABCUVW".index(k): float(v) for k, v in values.items() if k in "XYZABCUVW"}
         why = _cb.touchoff_refusal(requested, axes, vals.program_point, vals.origin, vals.rotation, row_s,
                                    row_s[9], vals.g92, eff)
@@ -7706,20 +7222,20 @@ async def _coord_touchoff_admission(conn: gw_link.Link, route: str, p: int, valu
     if d:
         _trace.emit("coord.touchoff_not_drained", level="warn", why=d)
         return COORD_TXT_NOT_DRAINED, None, False
-    snap = _coord_ledger.snapshot()
+    snap = gw_coords._coord_ledger.snapshot()
     if _cb.classify(snap, need, seq) != _cb.CONFIRMED:
-        return COORD_TXT_CHANGED, None, False
+        return gw_coords.COORD_TXT_CHANGED, None, False
     rev = snap.rev
     held = snap.values
     if held is None:
-        return COORD_TXT_CHANGED, None, False
-    axes = _coord_axes(conn.stat)
+        return gw_coords.COORD_TXT_CHANGED, None, False
+    axes = gw_coords._coord_axes(conn.stat)
 
     def admit(poll: bool = True) -> Optional[str]:
-        s2 = _coord_ledger.snapshot()
+        s2 = gw_coords._coord_ledger.snapshot()
         if s2.rev != rev or s2.link_seq != seq or _cb.classify(s2, need, seq) != _cb.CONFIRMED:
-            return COORD_TXT_CHANGED
-        return _coord_stat_matches(conn, held, axes, poll=poll)
+            return gw_coords.COORD_TXT_CHANGED
+        return gw_coords._coord_stat_matches(conn, held, axes, poll=poll)
     return None, admit, True
 
 
@@ -7802,13 +7318,13 @@ async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: gw_link.Lin
         _trace.emit("wcs.read_back_failed", level="warn", what=what, rc=rc, how=how)
         return "Work offset written — table not read back"
     conn = owner
-    axes = _coord_axes(conn.stat)
+    axes = gw_coords._coord_axes(conn.stat)
     keys = list(_WCS_AXIS_KEYS)
     got: Dict[int, Dict[str, float]] = {}
     source = None
-    if rows and _coord_path() == _cb.PATH_PYTHON:
+    if rows and gw_coords._coord_path() == _cb.PATH_PYTHON:
         ok, why = await _coord_read_safe(conn, rows, deliberate=False, why=f"{what}_after")
-        v = _coord_ledger.snapshot().values
+        v = gw_coords._coord_ledger.snapshot().values
         if ok and v is not None and v.full and v.link_seq == conn.seq and all(n in v.rows for n in rows):
             for n in rows:
                 r = v.rows[n]
@@ -7855,20 +7371,6 @@ async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: gw_link.Lin
     return None
 
 
-def _coord_publication_verdict() -> Dict[str, Any]:
-    """The publication verdict and the identity it belongs to, in ONE
-    capture: (version, program id) read before and after the judgement — a
-    publication that changed in between names no identity (the page then
-    withholds Clear)."""
-    b = gw_state._bulk
-    if not b.published_ctx:
-        return {"publication": "no publication", "publication_id": None}
-    ident0 = (b.preview_version, b.published_program)
-    reason = _coord_basis_unconfirmed()
-    ident1 = (b.preview_version, b.published_program)
-    if ident0 != ident1:
-        return {"publication": "publication changed", "publication_id": None}
-    return {"publication": reason, "publication_id": {"version": ident0[0], "program_id": ident0[1]}}
 
 
 def _coord_basis_status() -> Dict[str, Any]:
@@ -7878,8 +7380,8 @@ def _coord_basis_status() -> Dict[str, Any]:
     from the ledger in the poller, never from the page."""
     lk = gw_link.current_link()
     seq = lk.seq if lk is not None else None
-    s = _coord_ledger.snapshot()
-    inst = _coord_inst
+    s = gw_coords._coord_ledger.snapshot()
+    inst = gw_coords._coord_inst
     path = (_cb.PATH_UNKNOWN if inst is None or inst["latched"] else inst["start_path"])
     cap = inst["cap"] if inst is not None else _cb.CAP_UNTRIED
     need = _cb.need_display()
@@ -7908,7 +7410,7 @@ def _coord_basis_status() -> Dict[str, Any]:
         # one) — its START need and binding; None: confirmed — and WHICH
         # publication it judged, captured in the same step (R519 MT-I62: the
         # page holds the verdict to the identity of the result it SHOWS)
-        **_coord_publication_verdict(),
+        **gw_coords._coord_publication_verdict(),
     }
 
 
@@ -12402,7 +11904,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
                 def begun(st: Dict[str, Any] = state) -> None:
                     st["state"] = "written_unknown"     # from here: an effect, until its end is proven
                 ret = await _cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, chunk), wait=5, admit=admit,
-                                          began=begun, probe_job=job, coord_own=_OwnParamWrite(chunk))
+                                          began=begun, probe_job=job, coord_own=gw_coords._OwnParamWrite(chunk))
                 inflight = None
                 if _cmd_rc_failed(ret):   # success is RCS_DONE (1), not 0
                     mdi_ok = False
@@ -15052,7 +14554,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         conn = gw_link.link()
         ok, why = await _coord_read(conn, range(1, 10), deliberate=True, why="offsets")
         need = _cb.need_display()
-        confirmed = ok and coordinate_basis_reason(need) is None
+        confirmed = ok and gw_coords.coordinate_basis_reason(need) is None
         if ok and not confirmed and why is None:
             why = "Work position checked here — no full read"   # the DETECTOR's agreement (v4 §3.2)
         return {"ok": ok, "confirmed": confirmed, "reason": why if not confirmed else None,
@@ -15532,8 +15034,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             _trace.emit("touchoff.plane", level="info", mask=mask, values=values)
             _cnote = None
             if _cpost:
-                with _follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows=_COORD_PLANE_ROWS):
-                    _cnote = (await _coord_read_safe(_cconn, _COORD_PLANE_ROWS, deliberate=False,
+                with _follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows=gw_coords._COORD_PLANE_ROWS):
+                    _cnote = (await _coord_read_safe(_cconn, gw_coords._COORD_PLANE_ROWS, deliberate=False,
                                                      why="touchoff_after"))[1]
             return _wcs_link_lost(_cconn) or {"ok": True, "route": "plane", "index": 6, "coord": _cnote,
                                               **_wcs_record_note([1])}
@@ -15558,7 +15060,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # find_current_in_system(p_int)), so for the normal case where the
         # named row IS active this is the same write as before.
         if _p_target != p:
-            return {"ok": False, "error": COORD_TXT_CHANGED}
+            return {"ok": False, "error": gw_coords.COORD_TXT_CHANGED}
         line, own = _wcs_row_line(f"G10 L20 P{p} {words}", p) if named_xyz else (f"G10 L20 P{p} {words}", None)
         rc = await _cmd_blocking(_cconn, gw_link.op(linuxcnc.command.mdi, line), wait=5, admit=_cadmit, coord_own=own,
                                  began=_wcs_row_began(p) if named_xyz else None)
@@ -16498,7 +16000,7 @@ async def _stamp_wcs_rows(indices, values_by_index, named: AbstractSet[str],
                     f"#{n['z']}={xyz[2]:.6f} #{n['stamped']}={PROV_STAMPED:.6f}")
             with _follow_up("wcs_stamp", owner, ("mdi", line)):
                 rc = await _cmd_blocking(owner, gw_link.op(linuxcnc.command.mdi, line), wait=5,
-                                         coord_own=_OwnParamWrite(line))
+                                         coord_own=gw_coords._OwnParamWrite(line))
             if _cmd_rc_failed(rc):
                 # wait_complete said no (1) or timed out (-1): the record may
                 # not exist. No success trace, no cache update — the next
@@ -16542,7 +16044,7 @@ def _records_an_angle() -> bool:
     return bool(int(getattr(gw_link._stat_now(), "axis_mask", 0) or 0) & (1 << 3))
 
 
-def _wcs_row_line(g10: str, p: int) -> Tuple[str, Optional[_OwnParamWrite]]:
+def _wcs_row_line(g10: str, p: int) -> Tuple[str, Optional[gw_coords._OwnParamWrite]]:
     """The line that changes X, Y or Z of fixture `p`: on a machine with an A
     axis "its angle is unknown" stands in the SAME block, so the interpreter
     takes — and saves — the offset and that word together (3b-2 D, Codex
@@ -16550,7 +16052,7 @@ def _wcs_row_line(g10: str, p: int) -> Tuple[str, Optional[_OwnParamWrite]]:
     if not _records_an_angle():
         return g10, None
     line = f"{g10} {wcs_unknown_words(p)}"
-    return line, _OwnParamWrite(line, g10)
+    return line, gw_coords._OwnParamWrite(line, g10)
 
 
 def _wcs_row_began(p: int) -> Callable[[], None]:
@@ -16727,7 +16229,7 @@ async def _ensure_prov_var_rows(owner: Optional[gw_link.Link] = None, admit: Opt
                     return                      # the first command that needs them heals them
                 line = wcs_unknown_words(i)
                 rc = await _cmd_blocking(owner, gw_link.op(linuxcnc.command.mdi, line), wait=5, admit=admit,
-                                         coord_own=_OwnParamWrite(line))
+                                         coord_own=gw_coords._OwnParamWrite(line))
                 if _cmd_rc_failed(rc):
                     raise OSError(f"record rows of {_WCS_NAMES[i - 1]} not healed (rc {rc})")
                 n = wcs_prov_params(i)

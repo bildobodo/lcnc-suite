@@ -132,7 +132,7 @@ def _no_host_nml_and_the_connection_as_found(request):
     saved_probe = before = source_before = trip_before = None
     read_ini = stop_limits = status_basis = None
     claims_before: list = []
-    kept = {name: (held, getattr(held, name)) for name in KEPT_PER_LINK for held in (gw_state, gw) if name in vars(held or object)}
+    kept = {name: (held, getattr(held, name)) for name in KEPT_PER_LINK for held in _parts() if name in vars(held)}
     session = None if known is None else _session_as_found(known._session)
     if gw is not None and known is not None and gw_instance is not None:
         saved_probe = gw_instance._nml_connectable
