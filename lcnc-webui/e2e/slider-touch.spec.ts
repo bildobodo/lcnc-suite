@@ -312,14 +312,19 @@ test("jog speed: a drag follows in steps, the readout shows the draft, the relea
 
 // Codex R883 MT-I408: the start value was the same number in the new run, so
 // nothing ended the drag — 96 mm/min was let go as 96 in/min.
-for (const [what, run, unit, shown] of [["in another unit", "9:555", "in", "600 in/min"], ["in the same unit", "9:555", "mm", "600 mm/min"], ["without a name, in another unit", null, "in", "600 in/min"]] as const)
-  test(`a held jog slider ends with its LinuxCNC run: a new one ${what}, the start value the same number`, async ({ page }) => {
+for (const [what, before, run, unit, shown] of [
+  ["a new one in another unit", "7:100", "9:555", "in", "600 in/min"],
+  ["a new one in the same unit", "7:100", "9:555", "mm", "600 mm/min"],
+  ["one without a name, in another unit", "7:100", null, "in", "600 in/min"],
+  ["none ever named, only the unit is another", null, null, "in", "600 in/min"],
+] as const)
+  test(`a held jog slider ends with its LinuxCNC run: ${what}, the start value the same number`, async ({ page }) => {
     const cdp = await open(page);
     const machine = (lcnc_run: string | null, linear_units: string) => ctl({ op: "setViewerInit", data: { units: "mm", axes: ["X", "Y", "Z", "A"], parts: [], kinematics: [],
       stl_base_url: "/machine/", lcnc_run, ini_config: { linear_units, default_jog_velocity: 10, max_jog_velocity: 100, default_angular_jog_velocity: 10, max_angular_jog_velocity: 100 } } });
-    await machine("7:100", "mm");
+    await machine(before, "mm");
     for (const [name, start, after] of [["Linear jog speed", "600 mm/min", shown], ["Rotary jog speed", "600 °/min", "600 °/min"]] as const) {
-      await machine("7:100", "mm");
+      await machine(before, "mm");
       const s = speeds(page).getByRole("slider", { name, exact: true }), readout = rowOf(page, name).locator(".rateValue");
       await expect(readout).toHaveText(start);
       await s.scrollIntoViewIfNeeded();
@@ -327,7 +332,7 @@ for (const [what, run, unit, shown] of [["in another unit", "9:555", "in", "600 
       await touch(cdp, "touchStart", p.x, p.y);
       for (let d = 2; d <= 24; d += 2) await touch(cdp, "touchMove", p.x + d, p.y);
       await expect(readout).not.toHaveText(start);
-      await machine("7:100", "mm");      // the same run again: the drag goes on
+      await machine(before, "mm");      // the same run again: the drag goes on
       await page.waitForTimeout(100);
       await expect(readout, "the same run").not.toHaveText(start);
       await machine(run, unit);
