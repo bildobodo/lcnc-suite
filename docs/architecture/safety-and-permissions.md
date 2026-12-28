@@ -1627,7 +1627,9 @@ named exception, an older page's `mdi` with `vars` included (R336).
   kins-mode commands, the homing / jog switches, the viewer init, the
   parameter file's path) belong to it (Codex R360 VM-I08): every publish,
   revoke and the instance end clears them in the same step, under
-  `_link_lock` (`_clear_session_caches`), and a filler stores only through
+  `_link_lock` (`gw_link._link_changed`: who keeps something of a connection
+  registers what forgets it, once and before the first connect,
+  `_link_tells`), and a filler stores only through
   `_owned_store` — while the Link it read through is the published one,
   compared under the same lock. An old reader keeps its value for itself;
   it never publishes into the new Link's caches. The
