@@ -1,10 +1,12 @@
 """What the gateway keeps of one connection (session_caches; refactoring R2d)."""
+import ast
 import unittest
 
 import fake_linuxcnc
 fake_linuxcnc.install()
 
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 import linuxcnc  # noqa: E402
 from session_caches import VIEWER_INITS_MAX, SessionCaches  # noqa: E402
@@ -69,6 +71,12 @@ class TestTheyAreTheLinks(unittest.TestCase):
             self.assertTrue(gateway._keep(name, gateway.current_link(), {"new": name}))
             self.assertEqual(getattr(gateway._session, name), {"new": name})
         self.assertFalse(gateway._keep("ini_config", None, {}))
+
+    def test_each_is_kept_somewhere(self):
+        """A getter that dropped its `_keep` would read the file each time."""
+        kept = {n.args[0].value for n in ast.walk(gateway_source.tree()) if isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Name) and n.func.id == "_keep"}
+        self.assertEqual(kept, gateway._session.ONE)
 
     def test_each_end_of_a_link_empties_them(self):
         link_fixture.connect_fake(self)
