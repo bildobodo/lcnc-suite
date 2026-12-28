@@ -25,6 +25,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_util  # noqa: E402
 from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, MACHINE_BUSY  # noqa: E402
@@ -725,7 +726,7 @@ class TestTheStartsCoordinateRead(start._StartCoord):
                 box.setdefault("at", len(self.ctl.calls))
                 return "Class closed"
             return None
-        with mock.patch.object(gateway, "_start_admit", lambda kind, armed, **_kw: admit):
+        with mock.patch.object(gw_start, "_start_admit", lambda kind, armed, **_kw: admit):
             r = self.send(self.start("start"))
         return asked[0], box.get("at"), r
 
@@ -739,7 +740,7 @@ class TestTheStartsCoordinateRead(start._StartCoord):
             with self.subTest(question=n):
                 self.st = self.conn.stat
                 self.st.task_mode = MDI
-                gateway._run_basis = None
+                gw_start._run_basis = None
                 _total, at, r = self.closed_at(n)
                 self.assertIsNotNone(at)
                 self.assertEqual(self.ctl.calls[at:], [], r)
@@ -751,7 +752,7 @@ class TestTheStartsCoordinateRead(start._StartCoord):
         for action, name in (("start", "_start_admit"), ("step", "_program_start_refusal")):
             with self.subTest(action):
                 self.conn.stat.task_mode = MDI
-                gateway._run_basis = None
+                gw_start._run_basis = None
                 self.unconfirm()
                 self.ctl.calls.clear()
                 asked = []

@@ -22,6 +22,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_start  # noqa: E402
 import gateway_source  # noqa: E402
 import rfl_spindle  # noqa: E402
 import test_start_coord as start  # noqa: E402
@@ -195,7 +196,7 @@ class TestEndedBetween(_Spin):
         # a program changed since the entry must ask: nothing turns
         begin = self.prepare("direct")
         self.sent.clear()
-        real = gateway._start_before_spindle
+        real = gw_start._start_before_spindle
 
         async def late(sctx, stopped):
             sctx.proof = None
@@ -203,7 +204,7 @@ class TestEndedBetween(_Spin):
 
         async def body():
             return await begin()
-        with mock.patch.object(gateway, "_start_before_spindle", late):
+        with mock.patch.object(gw_start, "_start_before_spindle", late):
             r = start._run(with_poller(self.ctl, body()))
         self.assertEqual((r["ok"], r["ask"]["at"]), (False, "spindle"))
         self.assertEqual(self.sent, [])
@@ -550,7 +551,7 @@ class TestTheStartsOwnAnswer(_Spin):
                     self.at_spindle = stop if stop_at == "while it waits" else lambda: line.append(1)
                     if way == "direct":
                         self.answers(-1)
-                real, before = gateway._rfl_start_run, gateway._start_before_spindle
+                real, before = gateway._rfl_start_run, gw_start._start_before_spindle
 
                 async def of_the_page(*a, **kw):
                     if stop_at == "before the start":
@@ -565,7 +566,7 @@ class TestTheStartsOwnAnswer(_Spin):
                 t0 = time.monotonic()
                 with mock.patch.object(gateway, "_RFL_SPINDLE_WAIT_S", 5.0), \
                         mock.patch.object(command_lock.CommandLock, "stop_waits", lambda _lock: bool(line)), \
-                        mock.patch.object(gateway, "_start_before_spindle", asks), \
+                        mock.patch.object(gw_start, "_start_before_spindle", asks), \
                         mock.patch.object(gateway, "_rfl_start_run", of_the_page):
                     r = self.go(way, after=2 * self.GRACE)
                 self.assertLess(time.monotonic() - t0, 3.0)
@@ -955,24 +956,24 @@ class TestAStopBetweenItsWrites(_Spin):
             return self.at_mode(linuxcnc.MODE_AUTO)(lambda: (halt(), shut.append("Not armed")))
         for way in self.each():
             shut.clear()
-            with mock.patch.object(gateway, "_start_admit", lambda *a, **_kw: lambda: shut[0] if shut else None):
+            with mock.patch.object(gw_start, "_start_admit", lambda *a, **_kw: lambda: shut[0] if shut else None):
                 self.in_line(way, at, [FWD, OFF])
 
     def test_at_the_run_record(self):
         def at(halt):
-            real = gateway._begin_run_basis
+            real = gw_start._begin_run_basis
 
             async def record(*a, **kw):
                 await asyncio.to_thread(halt)
                 return await real(*a, **kw)
-            return mock.patch.object(gateway, "_begin_run_basis", record)
+            return mock.patch.object(gw_start, "_begin_run_basis", record)
         self.in_line("direct", at, [FWD, OFF])
 
     def test_the_file_read_before_the_spindle_holds_up_no_stop(self):
         """It comes in while the disk is slow, and is through and gone when
         the file is there: the start ends all the same."""
         reading, on, box = threading.Event(), threading.Event(), {}
-        real, begin = gateway.program_source, gateway._start_before_spindle
+        real, begin = gateway.program_source, gw_start._start_before_spindle
 
         def slow(path):
             reading.set()
@@ -991,7 +992,7 @@ class TestAStopBetweenItsWrites(_Spin):
                 box["wrote"] = list(self.sent)
             finally:
                 on.set()
-        with mock.patch.object(gateway, "_start_before_spindle", before):
+        with mock.patch.object(gw_start, "_start_before_spindle", before):
             r = self.go("direct", then=then)
         self.assertEqual((box["ok"], box["wrote"]), (True, [OFF]))
         self.assertEqual((r["ok"], r["error"], self.sent), (False, gw_state.STOP_CAME_BEHIND, [OFF]))
@@ -1448,20 +1449,20 @@ class TestTheMachineAtEachStep(_Spin):
                         if when == "in the steps before":
                             self.sync_effect = lambda edit=edit: (edit(), (None, None))[1]
                         elif when == "before the spindle's check":
-                            check = gateway._start_before_spindle
-                            self.enterContext(mock.patch.object(gateway, "_start_before_spindle", lambda *a, edit=edit, check=check: (edit(), check(*a))[1]))
+                            check = gw_start._start_before_spindle
+                            self.enterContext(mock.patch.object(gw_start, "_start_before_spindle", lambda *a, edit=edit, check=check: (edit(), check(*a))[1]))
                         elif when == "the spindle turns":
                             self.at_spindle = edit
                         else:
                             mode = self.cmd.mode
                             self.cmd.mode = lambda m, edit=edit, mode=mode: (mode(m), edit() if m == linuxcnc.MODE_AUTO else None)[0]
-                        gateway._run_basis = None
+                        gw_start._run_basis = None
                         with mock.patch.object(self, "prepare", lambda _w, b=begin: b):
                             r = self.run_with(way)
                         self.assertEqual((r["ok"], self.sent), (False, out), r)
                         self.assertIn(said, r["error"])
                         self.assertIn("confirm Run from line again", r["error"])
-                        rb = gateway._run_basis
+                        rb = gw_start._run_basis
                         self.assertEqual(rb and (rb["state"], rb["refused"]), ("unsent", "text") if out or "no spindle" in when else None)
 
     def test_an_interpreter_busy_at_the_record_starts_nothing(self):
@@ -1477,7 +1478,7 @@ class TestTheMachineAtEachStep(_Spin):
                         real_start = self.start
                         self.start = lambda action, spindle_dir=None, spindle_speed=None, **over: real_start(action, **over)
                         self.addCleanup(lambda: vars(self).pop("start", None))
-                    begin, real = self.prepare(way), gateway._begin_run_basis
+                    begin, real = self.prepare(way), gw_start._begin_run_basis
 
                     async def busy(*a, real=real, **k):
                         self.st.interp_state = linuxcnc.INTERP_READING
@@ -1485,13 +1486,13 @@ class TestTheMachineAtEachStep(_Spin):
                             return await real(*a, **k)
                         finally:
                             self.st.interp_state = linuxcnc.INTERP_IDLE
-                    gateway._run_basis = None
-                    with mock.patch.object(gateway, "_begin_run_basis", busy), \
+                    gw_start._run_basis = None
+                    with mock.patch.object(gw_start, "_begin_run_basis", busy), \
                             mock.patch.object(self, "prepare", lambda _w, b=begin: b):
                         r = self.run_with(way)
                     self.assertEqual((r["ok"], self.sent), (False, [FWD, OFF] if spindle else []), r)
-                    self.assertIn(gateway._STEP_STATE_CHANGED, r["error"])
-                    self.assertIsNone(gateway._run_basis)
+                    self.assertIn(gw_start._STEP_STATE_CHANGED, r["error"])
+                    self.assertIsNone(gw_start._run_basis)
 
     def test_a_new_preview_of_the_same_text_is_no_other_program(self):
         for way in ("direct", "retract"):

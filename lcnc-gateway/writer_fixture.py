@@ -14,6 +14,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 import gateway
 import gw_link
 import gw_state
+import gw_start
 import link_fixture
 from tool_io_fixture import READER_AT_REST, publish_reader
 from ws_fanout import ClientState
@@ -43,9 +44,9 @@ def armed_writer(testcase, *, tool_change=False) -> str:
     not touch the reader). No start claim is open meanwhile: the status
     poller that releases them never runs in a test, so earlier tests leave
     theirs behind (restored afterwards)."""
-    claims = list(gateway._source_claims)
-    gateway._source_claims.clear()
-    testcase.addCleanup(lambda: gateway._source_claims.__setitem__(slice(None), claims))
+    claims = list(gw_start._source_claims)
+    gw_start._source_claims.clear()
+    testcase.addCleanup(lambda: gw_start._source_claims.__setitem__(slice(None), claims))
     client = ClientState(ip="test-writer", ws=no_socket(), armed=True)
     slot = -(id(client) % 1_000_000) - 1   # negative: never a real client id
     gw_state._clients[slot] = client

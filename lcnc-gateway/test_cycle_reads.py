@@ -28,6 +28,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_machine  # noqa: E402
 import gw_instance  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import settings_store  # noqa: E402
@@ -224,7 +225,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                                      (b, "published_program", st.program_id), (b, "failed_attempt", None),
                                      (b, "reparse_pending", False), (b, "refresh_running", False),
                                      (b, "schedule_refresh", lambda _f, why, *_a, **k: runs.append((why, k.get("run")))),
-                                     (gateway, "_run_basis", run)):
+                                     (gw_start, "_run_basis", run)):
                 put.enter_context(patch.object(obj, name, value))
             stat = raw_status(gw_link.current_link().status)
             stat.task_mode, stat.interp_state = linuxcnc.MODE_AUTO, linuxcnc.INTERP_READING

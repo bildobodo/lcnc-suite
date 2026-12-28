@@ -19,6 +19,7 @@ import link_fixture  # noqa: E402
 import gw_state  # noqa: E402
 import gw_coords  # noqa: E402
 import gw_toolsetter  # noqa: E402
+import gw_start  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from test_button_gates import controller_reads  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
@@ -53,27 +54,27 @@ class StartAskBase(unittest.TestCase):
         st.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 540, 490, 980, 640, -1, 970, 911, 80, -1)
         work_frame(st)
         st.joint_actual_position = (1.5, -2.0, 30.0) + (0.0,) * 13
-        saved = (gateway._skip_flag_unknown, gateway._rfl_task, gateway._rfl_flag_task, gateway._run_basis, gateway._run_seq,
-                 gw_state._status_runtime.program, dict(gateway._asks.open), gw_state._bulk.last_file,
+        saved = (gateway._skip_flag_unknown, gateway._rfl_task, gateway._rfl_flag_task, gw_start._run_basis, gw_start._run_seq,
+                 gw_state._status_runtime.program, dict(gw_start._asks.open), gw_state._bulk.last_file,
                  gw_state._bulk.published_program, gw_state._bulk.preview_version, gw_state._bulk.published_source,
-                 gateway._calc_gen._fence)
+                 gw_start._calc_gen._fence)
         def restore():
-            (gateway._skip_flag_unknown, gateway._rfl_task, gateway._rfl_flag_task, gateway._run_basis, gateway._run_seq,
+            (gateway._skip_flag_unknown, gateway._rfl_task, gateway._rfl_flag_task, gw_start._run_basis, gw_start._run_seq,
              gw_state._status_runtime.program, opn, gw_state._bulk.last_file, gw_state._bulk.published_program,
-             gw_state._bulk.preview_version, gw_state._bulk.published_source, gateway._calc_gen._fence) = saved
-            gateway._asks.open.clear(); gateway._asks.open.update(opn)
+             gw_state._bulk.preview_version, gw_state._bulk.published_source, gw_start._calc_gen._fence) = saved
+            gw_start._asks.open.clear(); gw_start._asks.open.update(opn)
         self.addCleanup(restore)
         gateway._skip_flag_unknown = False
         gateway._rfl_task = gateway._rfl_flag_task = None
-        gateway._asks.open.clear()
+        gw_start._asks.open.clear()
         clients = dict(gw_state._clients)
         self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(clients)))
         self.writer = gateway.ClientState(ip="t", ws=None, armed=True)
         gw_state._clients[912] = self.writer
         self.key = self.writer.conn_key
-        claims = list(gateway._source_claims)
-        self.addCleanup(lambda: gateway._source_claims.__setitem__(slice(None), claims))
-        gateway._source_claims.clear()
+        claims = list(gw_start._source_claims)
+        self.addCleanup(lambda: gw_start._source_claims.__setitem__(slice(None), claims))
+        gw_start._source_claims.clear()
         # the program, loaded and published
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -82,7 +83,7 @@ class StartAskBase(unittest.TestCase):
         gw_state._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, time.monotonic())
         load_program(program, self.prog)
-        self.pid = gateway._active_program_id()
+        self.pid = gw_start._active_program_id()
         gw_state._bulk.last_file = self.prog
         self.publish(10)
         self.verdict = (True, None)
@@ -134,11 +135,11 @@ class TestTheEntry(StartAskBase):
         r = self.send(self.start(consent={"ask_id": ask_id, "kind": "continue"}))
         self.assertTrue(r["ok"], r)
         self.assertEqual(len(self.autos()), 1)
-        rb = gateway._run_basis
+        rb = gw_start._run_basis
         self.assertEqual((rb["state"], rb["accepted"]["kind"], rb["accepted"]["needed"]), ("sent", "continue", True))
         self.assertEqual(rb["verified_against"]["version"], 10)
-        self.assertEqual(gateway._asks.open, {}, "consumed")
-        self.assertFalse(gateway._calc_gen.fenced(), "the fence released after the write")
+        self.assertEqual(gw_start._asks.open, {}, "consumed")
+        self.assertFalse(gw_start._calc_gen.fenced(), "the fence released after the write")
 
     def test_the_same_consent_in_a_second_job_has_no_effect(self):
         ask_id = self.send(self.start())["ask"]["ask_id"]
@@ -177,7 +178,7 @@ class TestTheEntry(StartAskBase):
         r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
         self.assertTrue(r["ok"], r)
         self.assertEqual(len(self.autos()), 1)
-        self.assertIsNone(gateway._run_basis["accepted"])
+        self.assertIsNone(gw_start._run_basis["accepted"])
 
     def test_an_old_client_gets_the_reload_words_and_a_changed_program_is_refused(self):
         self.verdict = (False, "no publication of this program")
@@ -249,7 +250,7 @@ class TestTheEntryPoll(StartAskBase):
         r = self.send(self.start(**done, consent={"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}))
         self.assertTrue(r["ok"], r)
         self.assertEqual(len(self.autos()), 1)
-        rb = gateway._run_basis
+        rb = gw_start._run_basis
         self.assertEqual((rb["verified"], rb["accepted"]["kind"]), (False, "unchecked"))
 
     def test_step_from_idle_asks_at_the_entry(self):
@@ -273,28 +274,28 @@ class TestTheEntryPoll(StartAskBase):
         r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
         self.assertTrue(r["ok"], r)
         self.assertEqual(len(self.autos()), 1)
-        self.assertTrue(gateway._run_basis["verified"])
+        self.assertTrue(gw_start._run_basis["verified"])
 
 
 class TestTheRecordAndTheWrite(StartAskBase):
     def test_v10_verified_at_the_entry_v11_at_the_record_asks_at_the_record(self):
         """Codex R502 MT502-01: the page's finished check is of v10; v11 is
         published between the entry and the record and verified there."""
-        real = gateway._begin_run_basis
+        real = gw_start._begin_run_basis
 
         async def publish_first(*a, **k):
             self.publish(11)
             return await real(*a, **k)
-        with unittest.mock.patch.object(gateway, "_begin_run_basis", publish_first):
+        with unittest.mock.patch.object(gw_start, "_begin_run_basis", publish_first):
             r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
         self.assertEqual((r["ok"], r["ask"]["at"], r["ask"]["reason"]), (False, "record", "publication_changed"))
         self.assertEqual(self.autos(), [])
-        self.assertEqual((gateway._run_basis["state"], gateway._run_basis["refused"]), ("unsent", "ask"))
+        self.assertEqual((gw_start._run_basis["state"], gw_start._run_basis["refused"]), ("unsent", "ask"))
 
     def test_an_interpreter_busy_at_the_record_starts_nothing(self):
         """Codex R851 MT-I369: read busy once, idle again at the write — the
         start went out without its record and without the question."""
-        real, st = gateway._begin_run_basis, current().stat
+        real, st = gw_start._begin_run_basis, current().stat
         for state in (linuxcnc.INTERP_READING, linuxcnc.INTERP_WAITING):
             for version in (10, 11):
                 with self.subTest(state=state, version=version):
@@ -306,14 +307,14 @@ class TestTheRecordAndTheWrite(StartAskBase):
                         finally:
                             st.interp_state = linuxcnc.INTERP_IDLE
                     self.publish(10)
-                    gateway._run_basis = None
-                    with unittest.mock.patch.object(gateway, "_begin_run_basis", busy):
+                    gw_start._run_basis = None
+                    with unittest.mock.patch.object(gw_start, "_begin_run_basis", busy):
                         r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
-                    self.assertEqual((r["ok"], r["error"]), (False, gateway._STEP_STATE_CHANGED))
-                    self.assertEqual((self.autos(), gateway._run_basis), ([], None))
+                    self.assertEqual((r["ok"], r["error"]), (False, gw_start._STEP_STATE_CHANGED))
+                    self.assertEqual((self.autos(), gw_start._run_basis), ([], None))
 
     def test_a_change_just_before_the_write_thread_asks_at_the_write(self):
-        real = gateway._start_admit
+        real = gw_start._start_admit
         calls = {"n": 0}
 
         def late(gate, armed):
@@ -325,12 +326,12 @@ class TestTheRecordAndTheWrite(StartAskBase):
                     self.publish(11)   # a publication between the record and the write's last term
                 return inner()
             return admit
-        with unittest.mock.patch.object(gateway, "_start_admit", late):
+        with unittest.mock.patch.object(gw_start, "_start_admit", late):
             r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
         self.assertEqual((r["ok"], r["ask"]["at"]), (False, "write"))
         self.assertEqual(self.autos(), [])
-        self.assertEqual(gateway._run_basis["state"], "unsent")
-        self.assertFalse(gateway._calc_gen.fenced())
+        self.assertEqual(gw_start._run_basis["state"], "unsent")
+        self.assertFalse(gw_start._calc_gen.fenced())
 
     def test_an_unchecked_consent_covers_a_change_at_the_write_and_downgrades_the_record(self):
         """R504 point 7: verified:false, no legitimising verified_against,
@@ -338,7 +339,7 @@ class TestTheRecordAndTheWrite(StartAskBase):
         self.verdict = (False, "a parse runs or is pending")
         ask_id = self.send(self.start())["ask"]["ask_id"]
         self.verdict = (True, None)
-        real = gateway._start_admit
+        real = gw_start._start_admit
         calls = {"n": 0}
 
         def late(gate, armed):
@@ -350,18 +351,18 @@ class TestTheRecordAndTheWrite(StartAskBase):
                     self.publish(11)
                 return inner()
             return admit
-        with unittest.mock.patch.object(gateway, "_start_admit", late):
+        with unittest.mock.patch.object(gw_start, "_start_admit", late):
             r = self.send(self.start(consent={"ask_id": ask_id, "kind": "unchecked"}))
         self.assertTrue(r["ok"], r)
-        rb = gateway._run_basis
+        rb = gw_start._run_basis
         self.assertEqual((rb["state"], rb["verified"], rb["verified_against"], rb["accepted"]["kind"]),
                          ("sent", False, None, "unchecked"))
-        self.assertFalse(gateway._calc_gen.fenced())
+        self.assertFalse(gw_start._calc_gen.fenced())
 
 
 class TestTheFence(StartAskBase):
     def test_publish_if_refuses_while_fenced_and_only_the_owner_releases(self):
-        g = gateway._calc_gen
+        g = gw_start._calc_gen
         a, b = object(), object()
         self.assertTrue(g.fence_if(a, lambda: True))
         snap = g.snapshot()
@@ -378,7 +379,7 @@ class TestTheFence(StartAskBase):
 
         class Spy(_Cmd):
             def auto(self, *a):
-                seen.append(gateway._calc_gen.fenced())
+                seen.append(gw_start._calc_gen.fenced())
                 self.calls.append(("auto", a, {}))
                 return 0
         cmd = Spy()
@@ -387,7 +388,7 @@ class TestTheFence(StartAskBase):
         r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
         self.assertTrue(r["ok"], r)
         self.assertEqual(seen, [True])
-        self.assertFalse(gateway._calc_gen.fenced())
+        self.assertFalse(gw_start._calc_gen.fenced())
         del orig
 
     def test_an_exception_in_the_call_or_a_link_change_after_the_admission_releases_it(self):
@@ -401,12 +402,12 @@ class TestTheFence(StartAskBase):
             self.assertFalse(r.get("ok"), r)
         except RuntimeError:
             pass   # the dispatcher's own bounded reply is above it; either way nothing stands
-        self.assertFalse(gateway._calc_gen.fenced())
+        self.assertFalse(gw_start._calc_gen.fenced())
         use(self, cmd=self.cmd)
         # the link changes right after the write's admission (the fence set
         # as its last term): the second link compare refuses — released
         changed = {"now": False, "n": 0}
-        real_link, real_admit = gw_link._link_is_current, gateway._start_admit
+        real_link, real_admit = gw_link._link_is_current, gw_start._start_admit
 
         def admit_then_change(gate, armed):
             inner = real_admit(gate, armed)
@@ -418,12 +419,12 @@ class TestTheFence(StartAskBase):
                     changed["now"] = True
                 return why
             return admit
-        with unittest.mock.patch.object(gateway, "_start_admit", admit_then_change), \
+        with unittest.mock.patch.object(gw_start, "_start_admit", admit_then_change), \
                 unittest.mock.patch.object(gw_link, "_link_is_current", lambda c: not changed["now"] and real_link(c)):
             r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
         self.assertFalse(r["ok"], r)
         self.assertEqual(self.autos(), [])
-        self.assertFalse(gateway._calc_gen.fenced())
+        self.assertFalse(gw_start._calc_gen.fenced())
 
 
 class TestTheVoid(StartAskBase):
@@ -463,7 +464,7 @@ class TestTheVoid(StartAskBase):
         gw_state._clients[914] = self.other
         gw_state._shared_status = _payload()
         a7 = _run(gateway.handle_command(self.start(attempt=7), True, self.other.conn_key))["ask"]["ask_id"]
-        self.assertEqual(len(gateway._asks.open), 2)
+        self.assertEqual(len(gw_start._asks.open), 2)
         return a1, a7
 
     @staticmethod
@@ -473,7 +474,7 @@ class TestTheVoid(StartAskBase):
     def test_abort_voids_every_connection_s_ask_in_the_arrival_and_a_later_consent_starts_nothing(self):
         a1, _a7 = self.two_asks()
         self.arrive("abort", self.writer, 912)
-        self.assertEqual(gateway._asks.open, {}, "S1: every open ask voided in the arrival's step")
+        self.assertEqual(gw_start._asks.open, {}, "S1: every open ask voided in the arrival's step")
         voided = [f for t, f in self.events if t == "start.asks_voided"]
         self.assertEqual([sorted(a for _i, a in f["asks"]) for f in voided], [[1, 7]])
         r = self.send(self.start(consent={"ask_id": a1, "kind": "continue"}))
@@ -494,7 +495,7 @@ class TestTheVoid(StartAskBase):
         self.voided_frames(self.writer), self.voided_frames(self.other)
         a2 = self.send(self.start(attempt=2))["ask"]["ask_id"]
         self.arrive("abort", self.other, 914)                 # a second arrival: a join of the same stop
-        self.assertEqual(gateway._asks.open, {})
+        self.assertEqual(gw_start._asks.open, {})
         self.assertEqual([f["ask_id"] for f in self.voided_frames(self.writer)], [a2])
 
     def test_an_undelivered_word_is_traced_and_the_void_stands(self):
@@ -502,7 +503,7 @@ class TestTheVoid(StartAskBase):
         self.writer.outbox_closed = True                       # this connection is closing
         del gw_state._clients[914]                              # the other one is gone
         self.arrive("abort", self.writer, 912)
-        self.assertEqual(gateway._asks.open, {})
+        self.assertEqual(gw_start._asks.open, {})
         und = sorted((f["attempt"], f["why"]) for t, f in self.events if t == "start.ask_void_undelivered")
         self.assertEqual(und, [(1, "outbox closed"), (7, "no connection")])
 
@@ -515,7 +516,7 @@ class TestTheDispositionBoundary(StartAskBase):
 
     def run_with_cancel(self, gate_at):
         entered, release = threading.Event(), threading.Event()
-        real = gateway._start_admit
+        real = gw_start._start_admit
         events = []
 
         def blocking(gate, armed):
@@ -546,19 +547,19 @@ class TestTheDispositionBoundary(StartAskBase):
             except asyncio.CancelledError:
                 events.append("cancelled")
             return events
-        with unittest.mock.patch.object(gateway, "_start_admit", blocking):
+        with unittest.mock.patch.object(gw_start, "_start_admit", blocking):
             return asyncio.run(go())
 
     def test_before_the_dispatch_no_auto(self):
         self.run_with_cancel("entry")
         self.assertEqual(self.autos(), [])
-        self.assertFalse(gateway._calc_gen.fenced())
+        self.assertFalse(gw_start._calc_gen.fenced())
 
     def test_dispatched_at_most_this_one_write_then_the_cancel_ends_it(self):
         events = self.run_with_cancel("thread")
         self.assertLessEqual(len(self.autos()), 1)
         self.assertEqual(events, ["cancelled"])
-        self.assertFalse(gateway._calc_gen.fenced(), "released when the write job ended")
+        self.assertFalse(gw_start._calc_gen.fenced(), "released when the write job ended")
 
 
 class TestRunFromLine(StartAskBase):
@@ -655,7 +656,7 @@ class TestTheCoordinateTerm(StartAskBase):
     def test_between_the_record_and_the_write_it_asks_at_the_write(self):
         from gateway_util import COORD_INCONSISTENT
         st = current().stat
-        real = gateway._begin_run_basis
+        real = gw_start._begin_run_basis
 
         async def abort_between(*a, **k):
             rb = await real(*a, **k)
@@ -663,7 +664,7 @@ class TestTheCoordinateTerm(StartAskBase):
             # interpreter's codes say G54 — the admission's own poll sees it
             st.g5x_index = 2
             return rb
-        with unittest.mock.patch.object(gateway, "_begin_run_basis", abort_between):
+        with unittest.mock.patch.object(gw_start, "_begin_run_basis", abort_between):
             r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
         self.assertEqual((r["ok"], r["ask"]["at"], r["ask"]["why"]), (False, "write", COORD_INCONSISTENT))
         self.assertEqual(self.autos(), [], "nothing written")
@@ -673,13 +674,13 @@ class TestTheCoordinateTerm(StartAskBase):
                                  consent={"ask_id": ask_id, "kind": "unchecked"}))
         self.assertTrue(r["ok"], r)
         self.assertEqual(len(self.autos()), 1)
-        rb = gateway._run_basis
+        rb = gw_start._run_basis
         self.assertEqual((rb["verified"], rb["why"], rb["verified_against"]), (False, COORD_INCONSISTENT, None))
 
     def test_in_step_at_every_point_it_starts_verified(self):
         r = self.send(self.start(check={"calc": "ended", "result": "full-clear", "version": 10}))
         self.assertTrue(r["ok"], r)
-        self.assertTrue(gateway._run_basis["verified"])
+        self.assertTrue(gw_start._run_basis["verified"])
 
     def test_the_unconfirmed_basis_source_reaches_the_write(self):
         why = "G55 row unconfirmed"

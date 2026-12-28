@@ -34,6 +34,7 @@ import gw_state  # noqa: E402
 import gw_machine  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_toolsetter  # noqa: E402
+import gw_start  # noqa: E402
 import gateway_source  # noqa: E402
 import linuxcnc  # noqa: E402
 import link_fixture  # noqa: E402
@@ -186,9 +187,9 @@ class TheLinkContracts(unittest.TestCase):
                            (linuxcnc.AUTO_RESUME, "auto"), (linuxcnc.AUTO_PAUSE, None)):
             c = gw_link.op(linuxcnc.command.auto, code) if code != linuxcnc.AUTO_RUN \
                 else gw_link.op(linuxcnc.command.auto, code, 0)
-            self.assertEqual(gateway._start_kind(c.name, c.args), kind, code)
+            self.assertEqual(gw_start._start_kind(c.name, c.args), kind, code)
         m = gw_link.op(linuxcnc.command.mdi, "G0 X1")
-        self.assertEqual(gateway._start_kind(m.name, m.args), "mdi")
+        self.assertEqual(gw_start._start_kind(m.name, m.args), "mdi")
 
     def test_the_link_lock_is_never_held_across_a_write_or_a_wait(self):
         events: list = []
@@ -659,12 +660,12 @@ class ClaimsOfAnEarlierLink(unittest.TestCase):
 
     def setUp(self):
         self.conn = connect_fake(self)
-        saved = list(gateway._source_claims)
-        self.addCleanup(lambda: gateway._source_claims.__setitem__(slice(None), saved))
-        gateway._source_claims.clear()
-        c = gateway._StartClaim("mdi")
+        saved = list(gw_start._source_claims)
+        self.addCleanup(lambda: gw_start._source_claims.__setitem__(slice(None), saved))
+        gw_start._source_claims.clear()
+        c = gw_start._StartClaim("mdi")
         c.state, c.serial, c.sent_t, c.link_seq = "sent", 5, 0.0, -1   # an earlier Link
-        gateway._source_claims.append(c)
+        gw_start._source_claims.append(c)
         self.claim = c
 
     def status(self, *, echo, state, interp, queued=0, exec_state=None):
@@ -675,40 +676,40 @@ class ClaimsOfAnEarlierLink(unittest.TestCase):
 
     def test_a_matching_serial_on_this_link_releases_nothing(self):
         self.status(echo=9, state=linuxcnc.RCS_DONE, interp=linuxcnc.INTERP_READING)
-        gateway._release_start_claims(1.0)
-        self.assertEqual(gateway._source_claims, [self.claim])
+        gw_start._release_start_claims(1.0)
+        self.assertEqual(gw_start._source_claims, [self.claim])
 
     def test_the_quiet_controller_held_for_the_window_releases_it(self):
         self.status(echo=0, state=linuxcnc.RCS_DONE, interp=linuxcnc.INTERP_IDLE)
-        gateway._release_start_claims(1.0)
-        self.assertEqual(gateway._source_claims, [self.claim])          # the window starts
-        gateway._release_start_claims(1.0 + gateway._CLAIM_ERROR_PROOF_S)
-        self.assertEqual(gateway._source_claims, [])
+        gw_start._release_start_claims(1.0)
+        self.assertEqual(gw_start._source_claims, [self.claim])          # the window starts
+        gw_start._release_start_claims(1.0 + gw_start._CLAIM_ERROR_PROOF_S)
+        self.assertEqual(gw_start._source_claims, [])
 
     def test_a_queued_mdi_keeps_it(self):
         self.status(echo=0, state=linuxcnc.RCS_DONE, interp=linuxcnc.INTERP_IDLE, queued=1)
-        gateway._release_start_claims(1.0)
-        gateway._release_start_claims(1.0 + gateway._CLAIM_ERROR_PROOF_S)
-        self.assertEqual(gateway._source_claims, [self.claim])
+        gw_start._release_start_claims(1.0)
+        gw_start._release_start_claims(1.0 + gw_start._CLAIM_ERROR_PROOF_S)
+        self.assertEqual(gw_start._source_claims, [self.claim])
 
     # Codex R360 VM-I09: written at 100.100, window 20 ms
     def test_a_poll_begun_before_the_write_does_not_start_the_window(self):
         self.claim.sent_t = 100.100
         self.status(echo=0, state=linuxcnc.RCS_ERROR, interp=linuxcnc.INTERP_IDLE)
-        gateway._release_start_claims(100.000)          # begun before the write, evaluated after
-        gateway._release_start_claims(100.105)          # the first poll after it: the window starts
-        self.assertEqual(gateway._source_claims, [self.claim], "released 5 ms after its write")
-        gateway._release_start_claims(100.130)          # after the full window from 100.105
-        self.assertEqual(gateway._source_claims, [])
+        gw_start._release_start_claims(100.000)          # begun before the write, evaluated after
+        gw_start._release_start_claims(100.105)          # the first poll after it: the window starts
+        self.assertEqual(gw_start._source_claims, [self.claim], "released 5 ms after its write")
+        gw_start._release_start_claims(100.130)          # after the full window from 100.105
+        self.assertEqual(gw_start._source_claims, [])
 
     def test_a_mark_of_another_proof_does_not_shorten_the_window(self):
         self.claim.sent_t = 100.100
         self.claim.err_since = 99.0                     # left by an earlier proof
         self.status(echo=0, state=linuxcnc.RCS_ERROR, interp=linuxcnc.INTERP_IDLE)
-        gateway._release_start_claims(100.2)
-        self.assertEqual(gateway._source_claims, [self.claim], "the window ran from another proof's mark")
-        gateway._release_start_claims(100.225)          # after the full window from 100.2
-        self.assertEqual(gateway._source_claims, [])
+        gw_start._release_start_claims(100.2)
+        self.assertEqual(gw_start._source_claims, [self.claim], "the window ran from another proof's mark")
+        gw_start._release_start_claims(100.225)          # after the full window from 100.2
+        self.assertEqual(gw_start._source_claims, [])
 
     # Codex R361 VM-I09 rest: the evaluation belongs to the polled Link to
     # its end — a publish or revoke from the connect thread between its reads
@@ -746,37 +747,37 @@ class ClaimsOfAnEarlierLink(unittest.TestCase):
         def publish_b():
             published["b"] = link_fixture.publish(quiet_b)
         a = link_fixture.publish(self._HookStat("echo_serial_number", publish_b, **busy_a))
-        gateway._release_start_claims(100.000, a)        # A's poll; B published while it is read
+        gw_start._release_start_claims(100.000, a)        # A's poll; B published while it is read
         self.assertIsNone(self.claim.err_since, "A's poll started a window for B")
         b = published["b"]
-        gateway._release_start_claims(100.025, b)        # B's own first poll: the window starts
-        self.assertEqual(gateway._source_claims, [self.claim], "released without B's full window")
-        gateway._release_start_claims(100.050, b)
-        self.assertEqual(gateway._source_claims, [])
+        gw_start._release_start_claims(100.025, b)        # B's own first poll: the window starts
+        self.assertEqual(gw_start._source_claims, [self.claim], "released without B's full window")
+        gw_start._release_start_claims(100.050, b)
+        self.assertEqual(gw_start._source_claims, [])
 
     def test_a_link_revoked_after_its_last_field_releases_nothing(self):
         self.claim.sent_t, self.claim.serial = 99.0, 5
         a = link_fixture.publish(self._HookStat("exec_state", lambda: gw_link._revoke_link("test"),
                                                  **dict(self.QUIET, echo_serial_number=5)))
-        gateway._release_start_claims(100.000, a)
-        self.assertEqual(gateway._source_claims, [self.claim], "a revoked Link's echo released an earlier claim")
+        gw_start._release_start_claims(100.000, a)
+        self.assertEqual(gw_start._source_claims, [self.claim], "a revoked Link's echo released an earlier claim")
 
     def test_a_poll_that_read_no_link_proves_nothing(self):
         # Fable's check of 7c16f5e9: no Link at the poll's start, one
         # published while it ran — its quiet status is not this poll's
         self.status(echo=0, state=linuxcnc.RCS_DONE, interp=linuxcnc.INTERP_IDLE)
         gateway._release_after_poll(1.0, None)
-        gateway._release_after_poll(1.0 + gateway._CLAIM_ERROR_PROOF_S, None)
-        self.assertEqual(gateway._source_claims, [self.claim])
+        gateway._release_after_poll(1.0 + gw_start._CLAIM_ERROR_PROOF_S, None)
+        self.assertEqual(gw_start._source_claims, [self.claim])
         self.assertIsNone(self.claim.err_since)
 
     def test_a_poll_of_a_replaced_link_proves_nothing(self):
         polled = gw_link._link
         swap_connection(FakeConnection(stat=self.conn.stat))   # replaced while that poll ran
         self.status(echo=0, state=linuxcnc.RCS_DONE, interp=linuxcnc.INTERP_IDLE)
-        gateway._release_start_claims(1.0, polled)
-        gateway._release_start_claims(1.0 + gateway._CLAIM_ERROR_PROOF_S, polled)
-        self.assertEqual(gateway._source_claims, [self.claim])
+        gw_start._release_start_claims(1.0, polled)
+        gw_start._release_start_claims(1.0 + gw_start._CLAIM_ERROR_PROOF_S, polled)
+        self.assertEqual(gw_start._source_claims, [self.claim])
         self.assertIsNone(self.claim.err_since)
 
 

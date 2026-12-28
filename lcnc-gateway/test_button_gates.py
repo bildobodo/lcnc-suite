@@ -25,6 +25,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
+import gw_start  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
 from command_policy import (  # noqa: E402
@@ -598,7 +599,7 @@ class TestStartChecksTheControllerNow(_Handlers):
                         bridge._reader_state = (b, time.monotonic() + 3600.0)
                     return value
             publish_reader(self, gateway, Snapshot(a))
-            return gateway._program_start_refusal(True)
+            return gw_start._program_start_refusal(True)
         self.assertIsNone(ask(plane), "control: Plane kins with its plane and G59")
         no_plane = dict(plane, twp_active=False)
         for b in (dict(plane, kins_type=None), {"twp_active": True}, dict(plane, kins_type=3.0)):
@@ -710,12 +711,12 @@ class TestStartAfterPreparation(_Handlers):
         def auto(*args):
             return original_auto(*args)
         self.cmd.auto=auto  # the real method name selects the real start path
-        saved_claims=list(gateway._source_claims)
-        self.addCleanup(lambda: gateway._source_claims.__setitem__(slice(None), saved_claims))
+        saved_claims=list(gw_start._source_claims)
+        self.addCleanup(lambda: gw_start._source_claims.__setitem__(slice(None), saved_claims))
         async def capture(*_a,**_k):
             self.now.update(kins_type=2.0,twp_active=False)
             return None
-        with patch.object(gateway,'_begin_run_basis',capture), \
+        with patch.object(gw_start,'_begin_run_basis',capture), \
              patch.object(gw_toolsetter,'_ts_program_writes',lambda:set()), \
              patch.object(gw_toolsetter,'_ts_mark_assumed',AsyncMock()):
             r=self._send({'cmd':'cycle_start'},kins_type=0.0,twp_active=False,g5x_index=1,reader_fresh=True)

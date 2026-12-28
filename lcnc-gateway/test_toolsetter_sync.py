@@ -16,6 +16,7 @@ import gateway  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
+import gw_start  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from linuxcnc import AUTO_RUN, AUTO_STEP, INTERP_IDLE, INTERP_PAUSED, INTERP_READING, MODE_AUTO  # noqa: E402
 from linuxcnc import MODE_MANUAL, MODE_MDI  # noqa: E402
@@ -311,13 +312,13 @@ class TestProgramStartSync(unittest.TestCase):
         current().stat.task_mode = linuxcnc_mode_mdi = gateway.linuxcnc.MODE_MDI
         work_frame(current().stat)
         basis = gateway._toolsetter_basis()
-        saved = gateway._program_start_refusal
+        saved = gw_start._program_start_refusal
 
         def early_check_then_saved_elsewhere(armed):
             self.section["toolsetter"] = {**SECTION, "touchZ": -150}
             return None
-        gateway._program_start_refusal = early_check_then_saved_elsewhere
-        self.addCleanup(setattr, gateway, "_program_start_refusal", saved)
+        gw_start._program_start_refusal = early_check_then_saved_elsewhere
+        self.addCleanup(setattr, gw_start, "_program_start_refusal", saved)
         saved_status = gateway._rfl_status
         self.addCleanup(setattr, gateway, "_rfl_status", saved_status)
         td._run(gateway._rfl_sequence(7, pre_tool=0, safe_z=False, spindle_dir=None, spindle_speed=0, basis=basis))

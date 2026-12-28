@@ -28,6 +28,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_fixture  # noqa: E402
 from link_fixture import (  # noqa: E402
@@ -321,9 +322,9 @@ class TestHandlerExecution(unittest.TestCase):
         self.key = writer.conn_key
         # No start claim left over from another test: the status poller that
         # would release it does not run here (_release_start_claims).
-        claims = list(gateway._source_claims)
-        self.addCleanup(lambda: gateway._source_claims.__setitem__(slice(None), claims))
-        gateway._source_claims.clear()
+        claims = list(gw_start._source_claims)
+        self.addCleanup(lambda: gw_start._source_claims.__setitem__(slice(None), claims))
+        gw_start._source_claims.clear()
 
     def _send(self, msg):
         gw_state._shared_status = _payload()   # ready -> passes policy
@@ -1244,7 +1245,7 @@ class TestHandlerExecution(unittest.TestCase):
             program.request_load(pending_load, _time.monotonic())
         source = gateway.program_source(self.prog)
         # the load the dialog showed (P2b-F1-2): the active identity, published as it
-        active = gateway._active_program_id() or f"{gw_state._TRIP_EPOCH}.0"
+        active = gw_start._active_program_id() or f"{gw_state._TRIP_EPOCH}.0"
         msg = {"cmd": "auto_run", "line": 4, "file": self.prog, "version": 7, "source": source,
                "program_id": active}
         msg.update(over)
@@ -1298,8 +1299,8 @@ class TestHandlerExecution(unittest.TestCase):
         remap_env = gateway._remap_env
         self.addCleanup(lambda: setattr(gateway, "_remap_env", remap_env))
         gateway._remap_env = lambda: gateway.RemapEnv([], [])   # a configuration without remaps
-        claims = list(gateway._source_claims)
-        self.addCleanup(lambda: gateway._source_claims.__setitem__(slice(None), claims))
+        claims = list(gw_start._source_claims)
+        self.addCleanup(lambda: gw_start._source_claims.__setitem__(slice(None), claims))
         for name in ("auto", "mdi"):
             # named like the binding's methods: _start_kind reads the name
             # (this double's generic recorder is called `record`)
@@ -1327,10 +1328,10 @@ class TestHandlerExecution(unittest.TestCase):
     # ---- plan „Prüfung im Lauf“ 1a: the run basis, taken before the start ----
     def _run_basis_setup(self):
         import time as _time
-        saved = (gateway._run_basis, gateway._run_seq, gw_state._bulk.last_file,
+        saved = (gw_start._run_basis, gw_start._run_seq, gw_state._bulk.last_file,
                  gw_state._status_runtime.program, getattr(current().stat, "paused", None))
-        self.addCleanup(lambda: [setattr(gateway, "_run_basis", saved[0]),
-                                 setattr(gateway, "_run_seq", saved[1]),
+        self.addCleanup(lambda: [setattr(gw_start, "_run_basis", saved[0]),
+                                 setattr(gw_start, "_run_seq", saved[1]),
                                  setattr(gw_state._bulk, "last_file", saved[2]),
                                  setattr(gw_state._status_runtime, "program", saved[3]),
                                  setattr(current().stat, "paused", saved[4])])
@@ -1347,7 +1348,7 @@ class TestHandlerExecution(unittest.TestCase):
         self.auto_writes = []
 
         def spy(*a, _orig=cmd.auto, **k):
-            rb = gateway._run_basis
+            rb = gw_start._run_basis
             seen.append((a[0], rb and rb["run_id"], rb and rb["state"]))
             self.auto_writes.append((a, rb))
             if getattr(self, "auto_raises", False):
@@ -1376,16 +1377,16 @@ class TestHandlerExecution(unittest.TestCase):
                            ("auto_run", linuxcnc.AUTO_RUN)):
             with self.subTest(kind):
                 self._idle_auto()
-                seq = gateway._run_seq
+                seq = gw_start._run_seq
                 seen.clear()
                 r = self._auto_run(line=2)[0] if kind == "auto_run" else self._send({"cmd": kind})
                 self.assertTrue(r["ok"], r)
                 self.assertEqual(seen, [(code, seq + 1, "sending")], "taken before the write")
-                self.assertEqual(gateway._run_basis["run_id"], seq + 1)
-                self.assertEqual(gateway._run_basis["state"], "sent")
-                self.assertEqual(gateway._run_basis["file"], self.prog)
-                self.assertEqual(gateway._run_basis["source"], gateway.program_source(self.prog))
-                status = gateway._run_basis_status()
+                self.assertEqual(gw_start._run_basis["run_id"], seq + 1)
+                self.assertEqual(gw_start._run_basis["state"], "sent")
+                self.assertEqual(gw_start._run_basis["file"], self.prog)
+                self.assertEqual(gw_start._run_basis["source"], gateway.program_source(self.prog))
+                status = gw_start._run_basis_status()
                 self.assertNotIn("ctx", status, "the parse context stays in the gateway")
                 self.assertEqual(status["state"], "sent")
                 # nothing published for it: the start is not verified, and says why
@@ -1415,11 +1416,11 @@ class TestHandlerExecution(unittest.TestCase):
                 self.assertTrue(r["ok"], r)
                 self.assertEqual(len(self.auto_writes), 1)
                 args, rb = self.auto_writes[0]
-                self.assertIs(rb, gateway._run_basis, "the record this write went out under")
+                self.assertIs(rb, gw_start._run_basis, "the record this write went out under")
                 self.assertEqual(rb["state"], "sent")
                 want = args[1] if args[0] == linuxcnc.AUTO_RUN else 0
                 self.assertEqual(rb["start_line"], want, args)
-                self.assertEqual(gateway._run_basis_status()["start_line"], want, "on the wire")
+                self.assertEqual(gw_start._run_basis_status()["start_line"], want, "on the wire")
                 self.assertEqual(want, {"cycle_start": 0, "auto_step": 0, "auto_run": 2, "rfl_write": 13}[kind])
 
     def test_a_step_in_a_paused_run_from_line_keeps_its_line(self):
@@ -1429,7 +1430,7 @@ class TestHandlerExecution(unittest.TestCase):
         self._idle_auto()
         asyncio.run(gateway._cmd_blocking(gw_link.link(),
                     gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 13), wait=None))
-        first = gateway._run_basis
+        first = gw_start._run_basis
         self.assertEqual((first["start_line"], first["state"]), (13, "sent"))
         current().stat.interp_state = linuxcnc.INTERP_PAUSED
         current().stat.paused = True
@@ -1439,9 +1440,9 @@ class TestHandlerExecution(unittest.TestCase):
                 gw_state._shared_status = _payload(paused=True, interp_state=linuxcnc.INTERP_PAUSED)
                 self.assertTrue(_run(gateway.handle_command({"cmd": kind}, True))["ok"])
                 self.assertEqual(len(self.auto_writes), 1, "the write went out")
-                self.assertIs(gateway._run_basis, first, "the same run")
+                self.assertIs(gw_start._run_basis, first, "the same run")
                 self.assertEqual(first["start_line"], 13)
-                self.assertEqual(gateway._run_basis_status()["start_line"], 13)
+                self.assertEqual(gw_start._run_basis_status()["start_line"], 13)
 
     def test_an_unverified_start_names_the_written_line_and_a_blind_step_none(self):
         # Codex R464: an unverified record may name the write's known line
@@ -1474,7 +1475,7 @@ class TestHandlerExecution(unittest.TestCase):
                 finally:
                     current().stat.poll = poll
                     gw_state._bulk.start_ctx = saved_ctx
-                rb = gateway._run_basis
+                rb = gw_start._run_basis
                 self.assertFalse(rb["verified"])
                 self.assertEqual(rb["state"], "sent")
                 self.assertEqual(rb["start_line"], want)
@@ -1491,11 +1492,11 @@ class TestHandlerExecution(unittest.TestCase):
         _cmd, seen = self._run_basis_setup()
         self._idle_auto()
         self.auto_raises = True
-        seq = gateway._run_seq
+        seq = gw_start._run_seq
         self._send({"cmd": "cycle_start"})
         self.assertEqual(seen[-1][1:], (seq + 1, "sending"))
-        self.assertEqual(gateway._run_basis["state"], "unsent")
-        gateway._run_basis["verified"] = True
+        self.assertEqual(gw_start._run_basis["state"], "unsent")
+        gw_start._run_basis["verified"] = True
         self.assertIsNone(gateway._run_for_pin(self.prog), "an unsent start binds no parse")
 
     def test_a_start_cancelled_before_its_write_is_no_run(self):
@@ -1515,18 +1516,18 @@ class TestHandlerExecution(unittest.TestCase):
                 t = asyncio.ensure_future(gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 0), wait=None))
                 for _ in range(400):
                     await asyncio.sleep(0.005)
-                    if gateway._run_basis is not None and gateway._run_basis.get("state") == "sending":
+                    if gw_start._run_basis is not None and gw_start._run_basis.get("state") == "sending":
                         break
-                self.assertEqual(gateway._run_basis["state"], "sending", "waiting for the lock")
+                self.assertEqual(gw_start._run_basis["state"], "sending", "waiting for the lock")
                 t.cancel()
                 with self.assertRaises(asyncio.CancelledError):
                     await t
             finally:
                 lock.release()
-        gateway._run_basis = None
+        gw_start._run_basis = None
         asyncio.run(go())
         self.assertEqual(seen, [], "nothing was written")
-        self.assertEqual(gateway._run_basis["state"], "unsent")
+        self.assertEqual(gw_start._run_basis["state"], "unsent")
 
     def test_a_start_whose_capture_fails_names_no_start_and_still_goes_out(self):
         # Codex R116 VP-I67: a poll that failed in the capture returned None
@@ -1541,7 +1542,7 @@ class TestHandlerExecution(unittest.TestCase):
         with unittest.mock.patch.object(gw_state._bulk, "start_ctx", lambda f: dict(ctx)), \
                 unittest.mock.patch.object(gw_state._bulk, "run_start_check", lambda *a, **k: (True, None)):
             self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])
-        run_a = gateway._run_basis
+        run_a = gw_start._run_basis
         self.assertTrue(run_a["verified"])
         self.assertIs(gateway._run_for_pin(self.prog), run_a)
         poll = current().stat.poll
@@ -1556,7 +1557,7 @@ class TestHandlerExecution(unittest.TestCase):
             with self.subTest(name):
                 self._idle_auto()
                 seen.clear()
-                before = gateway._run_seq
+                before = gw_start._run_seq
                 saved_ctx = gw_state._bulk.start_ctx
                 try:
                     patch()
@@ -1566,7 +1567,7 @@ class TestHandlerExecution(unittest.TestCase):
                     gw_state._bulk.start_ctx = saved_ctx
                 self.assertTrue(r["ok"], r)
                 self.assertEqual([s[0] for s in seen], [linuxcnc.AUTO_RUN], "the start went out")
-                rb = gateway._run_basis
+                rb = gw_start._run_basis
                 self.assertIsNot(rb, run_a)
                 self.assertEqual(rb["run_id"], before + 1)
                 self.assertEqual(rb["state"], "sent")
@@ -1574,13 +1575,13 @@ class TestHandlerExecution(unittest.TestCase):
                 self.assertTrue(rb["why"])
                 self.assertIsNone(rb["ctx"])
                 self.assertIsNone(gateway._run_for_pin(self.prog), "no parse binds to run A")
-                self.assertNotIn("ctx", gateway._run_basis_status())
+                self.assertNotIn("ctx", gw_start._run_basis_status())
 
     def test_a_paused_step_and_a_resume_continue_the_run(self):
         _cmd, seen = self._run_basis_setup()
         self._idle_auto()
         self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])
-        first = gateway._run_basis
+        first = gw_start._run_basis
         current().stat.interp_state = linuxcnc.INTERP_PAUSED
         current().stat.paused = True
         for kind in ("auto_step", "cycle_resume"):
@@ -1589,7 +1590,7 @@ class TestHandlerExecution(unittest.TestCase):
                 gw_state._shared_status = _payload(paused=True, interp_state=linuxcnc.INTERP_PAUSED)
                 self.assertTrue(_run(gateway.handle_command({"cmd": kind}, True))["ok"])
                 self.assertEqual(len(seen), 1)
-                self.assertIs(gateway._run_basis, first, "the same run")
+                self.assertIs(gw_start._run_basis, first, "the same run")
                 self.assertEqual(first["state"], "sent")
 
     def test_the_basis_is_taken_on_a_fresh_poll(self):
@@ -1597,16 +1598,16 @@ class TestHandlerExecution(unittest.TestCase):
         # snapshot says idle, a fresh poll says busy — no new run
         _cmd, _seen = self._run_basis_setup()
         self._idle_auto()
-        before = (gateway._run_basis, gateway._run_seq)
+        before = (gw_start._run_basis, gw_start._run_seq)
         poll = current().stat.poll
         self.addCleanup(lambda: setattr(current().stat, "poll", poll))
 
         def busy():
             current().stat.interp_state = linuxcnc.INTERP_READING
         current().stat.poll = busy
-        r = asyncio.run(gateway._begin_run_basis(0))
+        r = asyncio.run(gw_start._begin_run_basis(0))
         self.assertIsNone(r)
-        self.assertEqual((gateway._run_basis, gateway._run_seq), before)
+        self.assertEqual((gw_start._run_basis, gw_start._run_seq), before)
 
     def test_a_verified_start_carries_the_start_context(self):
         import unittest.mock
@@ -1618,13 +1619,13 @@ class TestHandlerExecution(unittest.TestCase):
                 unittest.mock.patch.object(gw_state._bulk, "run_start_check",
                                            lambda *a, **k: (True, None)):
             self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])
-        rb = gateway._run_basis
+        rb = gw_start._run_basis
         self.assertTrue(rb["verified"])
         self.assertIsNone(rb["why"])
         self.assertEqual(rb["ctx"], ctx)
         self.assertEqual(rb["ctx_digest"], ctx_digest(ctx))
         self.assertEqual(rb["tool_basis_rev"], gw_state._bulk.tool_basis_rev)
-        self.assertEqual(gateway._run_basis_status()["ctx_digest"], ctx_digest(ctx))
+        self.assertEqual(gw_start._run_basis_status()["ctx_digest"], ctx_digest(ctx))
         self.assertIs(gateway._run_for_pin(self.prog), rb)
         self.assertIsNone(gateway._run_for_pin(self.prog + "x"), "another program")
         # no context, no verified start — whatever the comparison said
@@ -1632,7 +1633,7 @@ class TestHandlerExecution(unittest.TestCase):
                 unittest.mock.patch.object(gw_state._bulk, "run_start_check",
                                            lambda *a, **k: (True, None)):
             self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])
-        self.assertFalse(gateway._run_basis["verified"])
+        self.assertFalse(gw_start._run_basis["verified"])
         self.assertIsNone(gateway._run_for_pin(self.prog))
 
     def test_the_run_basis_on_the_wire_has_the_fixtures_keys(self):
@@ -1645,7 +1646,7 @@ class TestHandlerExecution(unittest.TestCase):
         self._run_basis_setup()
         self._idle_auto()
         self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])
-        status = gateway._run_basis_status()
+        status = gw_start._run_basis_status()
         self.assertEqual(set(status), set(wire))
         self.assertEqual(set(status["start"]), set(wire["start"]))
 
@@ -1662,25 +1663,25 @@ class TestHandlerExecution(unittest.TestCase):
             return real(f)
         with unittest.mock.patch.object(gateway, "program_source", moved_meanwhile):
             self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])
-        self.assertEqual(gateway._run_basis["start"]["joints"], [1.5, -2.0, 30.0])
-        self.assertNotIn("joints_why", gateway._run_basis["start"])
+        self.assertEqual(gw_start._run_basis["start"]["joints"], [1.5, -2.0, 30.0])
+        self.assertNotIn("joints_why", gw_start._run_basis["start"])
         from types import SimpleNamespace as NS
         ok = dict(task_mode=linuxcnc.MODE_AUTO, inpos=True, current_vel=0.0, joints=3,
                   joint_actual_position=(1.0, 2.0, 3.0, 0.0))
-        self.assertEqual(gateway._start_joints_now(NS(**ok)), ([1.0, 2.0, 3.0], None))
+        self.assertEqual(gw_start._start_joints_now(NS(**ok)), ([1.0, 2.0, 3.0], None))
         for change, why in (({"current_vel": 0.01}, "moving"), ({"inpos": False}, "not in position"),
                             ({"task_mode": linuxcnc.MODE_MDI}, "not in AUTO"),
                             ({"joint_actual_position": (1.0, float("nan"), 3.0)}, "joint values incomplete"),
                             ({"joint_actual_position": (1.0, 2.0)}, "joint values incomplete"),
                             ({"joints": 0}, "joint values incomplete"),
                             ({"current_vel": float("nan")}, "moving")):
-            self.assertEqual(gateway._start_joints_now(NS(**{**ok, **change})), (None, why), change)
+            self.assertEqual(gw_start._start_joints_now(NS(**{**ok, **change})), (None, why), change)
         # not standing at the start: the basis names why, never a position
         self._idle_auto()
         current().stat.current_vel = 5.0
         self.assertTrue(self._send({"cmd": "cycle_start"})["ok"])
-        self.assertEqual(gateway._run_basis["start"].get("joints_why"), "moving")
-        self.assertNotIn("joints", gateway._run_basis["start"])
+        self.assertEqual(gw_start._run_basis["start"].get("joints_why"), "moving")
+        self.assertNotIn("joints", gw_start._run_basis["start"])
 
     def test_the_start_snapshot_reads_like_the_status(self):
         # a run's check reads run_basis.start where an idle check reads the
@@ -1690,7 +1691,7 @@ class TestHandlerExecution(unittest.TestCase):
                 tool_offset=(0.0, 0.0, -48.2) + (0.0,) * 6, g5x_index=2,
                 g5x_offset=(1.0,) * 9, g92_offset=(0.0,) * 9, rotation_xy=15.0,
                 axis_mask=0b101111, actual_position=[0.0] * 3 + [10.0, 0.0, 20.0] + [0.0] * 3)
-        snap = gateway._start_snapshot(st)
+        snap = gw_start._start_snapshot(st)
         self.assertEqual((snap["tool_number"], snap["tool_diameter"], snap["tool_length"],
                           snap["tool_table_z"]), (13, 8.0, 48.2, -48.2))
         self.assertEqual(snap["rotation_xy"], 15.0)
@@ -1700,7 +1701,7 @@ class TestHandlerExecution(unittest.TestCase):
         self.assertNotEqual(gateway._wcs_cache[0].get("x"), 12345.0, "a copy")
         # no table row: the length from the applied offset, as the status does
         st.tool_table = []
-        snap = gateway._start_snapshot(st)
+        snap = gw_start._start_snapshot(st)
         self.assertEqual((snap["tool_diameter"], snap["tool_length"], snap["tool_table_z"]),
                          (None, 48.2, None))
 
@@ -1726,7 +1727,7 @@ class TestHandlerExecution(unittest.TestCase):
         heard = []
         with unittest.mock.patch.object(gw_state._bulk, "run_start_check",
                                         lambda *a, **k: heard.append(k.get("open_drift")) or (True, None)):
-            asyncio.run(gateway._begin_run_basis(0))
+            asyncio.run(gw_start._begin_run_basis(0))
         self.assertEqual(heard, ["toolsetter"])
 
     def test_auto_run_is_bound_to_the_program_it_was_confirmed_on(self):
@@ -2153,19 +2154,19 @@ class TestHandlerExecution(unittest.TestCase):
         async def scenario():
             r = await gateway.handle_command(
                 {"cmd": "auto_run", "line": 4, "file": self.prog, "version": 7, "safe_z": True,
-                 "source": gateway.program_source(self.prog), "program_id": gateway._active_program_id()}, True)
+                 "source": gateway.program_source(self.prog), "program_id": gw_start._active_program_id()}, True)
             gateway._preempt_inflight(by="abort", from_client=2)   # no await in between
             for _ in range(20):
                 await asyncio.sleep(0)
             # The run's start claim ends when the poller sees the controller
             # through with it (_release_start_claims); no poller runs here.
-            gateway._source_claims.clear()
+            gw_start._source_claims.clear()
             with unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=str(Path(self.prog).parent)):
                 load = await gateway.handle_command({"cmd": "load_file", "path": self.prog}, True, self.key)
             return r, load
         with unittest.mock.patch.object(gw_state._bulk, "preview_version", 7), \
                 unittest.mock.patch.object(gw_state._bulk, "published_source", gateway.program_source(self.prog)), \
-                unittest.mock.patch.object(gw_state._bulk, "published_program", gateway._active_program_id()):
+                unittest.mock.patch.object(gw_state._bulk, "published_program", gw_start._active_program_id()):
             r, load = _run(scenario())
         self.assertTrue(r["ok"], r)
         self.assertEqual((gateway._rfl_status or {}).get("phase"), "aborted", "the end is reported")

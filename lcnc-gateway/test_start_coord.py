@@ -25,6 +25,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_coords  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import settings_store  # noqa: E402
@@ -60,23 +61,23 @@ class _StartCoord(_Base):
         st.estop, st.homed, st.joints = 0, (1, 1, 1), 3
         b = gw_state._bulk
         saved = (gw_state._status_runtime.program, b.last_file, b.published_program, b.preview_version,
-                 b.published_source, b.published_toolsetter, dict(gateway._asks.open), gateway._run_basis,
-                 gateway._skip_flag_unknown, gateway._rfl_task, gateway._calc_gen._fence)
+                 b.published_source, b.published_toolsetter, dict(gw_start._asks.open), gw_start._run_basis,
+                 gateway._skip_flag_unknown, gateway._rfl_task, gw_start._calc_gen._fence)
 
         def restore():
             (gw_state._status_runtime.program, b.last_file, b.published_program, b.preview_version,
-             b.published_source, b.published_toolsetter, opn, gateway._run_basis, gateway._skip_flag_unknown,
-             gateway._rfl_task, gateway._calc_gen._fence) = saved
-            gateway._asks.open.clear()
-            gateway._asks.open.update(opn)
+             b.published_source, b.published_toolsetter, opn, gw_start._run_basis, gateway._skip_flag_unknown,
+             gateway._rfl_task, gw_start._calc_gen._fence) = saved
+            gw_start._asks.open.clear()
+            gw_start._asks.open.update(opn)
         self.addCleanup(restore)
-        gateway._asks.open.clear()
+        gw_start._asks.open.clear()
         gateway._skip_flag_unknown = False
         gateway._rfl_task = None
         gw_state._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, time.monotonic())
         load_program(program, "/x.ngc")
-        self.pid = gateway._active_program_id()
+        self.pid = gw_start._active_program_id()
         b.last_file, b.published_program, b.preview_version, b.published_source = "/x.ngc", self.pid, 10, SRC
         b.published_toolsetter = None
         clients = dict(gw_state._clients)
@@ -153,8 +154,8 @@ class _PointsMixin:
         r = self.send(self.start(self.ACTION))
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.order.count("auto"), 1)
-        self.assertTrue(gateway._run_basis["verified"], gateway._run_basis.get("why"))
-        self.assertIsNone(gateway._run_basis["coord"]["reason"])
+        self.assertTrue(gw_start._run_basis["verified"], gw_start._run_basis.get("why"))
+        self.assertIsNone(gw_start._run_basis["coord"]["reason"])
 
     def test_record_unconfirmed_between_the_entry_and_the_record_asks_at_the_record(self):
         self.confirm()
@@ -171,21 +172,21 @@ class _PointsMixin:
         self.assertFalse(r["ok"], r)
         self.assertEqual((r["ask"]["at"], r["ask"]["verified"]), ("record", False))
         self.assertNotIn("auto", self.order, "no AUTO written")
-        self.assertEqual(gateway._run_basis["state"], "unsent")
+        self.assertEqual(gw_start._run_basis["state"], "unsent")
 
     def test_write_unconfirmed_between_the_record_and_the_write_asks_at_the_write(self):
         self.confirm()
-        real = gateway._start_write_term
+        real = gw_start._start_write_term
 
         def late(sctx, rb):   # the basis moves right before the write's last term
             gw_coords._coord_ledger.book(cb.ALL, "late")
             return real(sctx, rb)
-        with um.patch.object(gateway, "_start_write_term", late):
+        with um.patch.object(gw_start, "_start_write_term", late):
             r = self.send(self.start(self.ACTION))
         self.assertFalse(r["ok"], r)
         self.assertEqual(r["ask"]["at"], "write")
         self.assertNotIn("auto", self.order, "the last term refused the AUTO write")
-        self.assertFalse(gateway._calc_gen.fenced(), "the fence released")
+        self.assertFalse(gw_start._calc_gen.fenced(), "the fence released")
 
     def test_no_automatic_read_possible_the_entry_asks_and_unchecked_runs_unverified(self):
         """v5 §1.1 row 4: capability `error` — no automatic read; the entry
@@ -200,7 +201,7 @@ class _PointsMixin:
         self.assertTrue(r["ok"], r)
         self.assertNotIn("read", self.order)
         self.assertEqual(self.order.count("auto"), 1)
-        rb = gateway._run_basis
+        rb = gw_start._run_basis
         self.assertEqual((rb["verified"], rb["accepted"]["kind"]), (False, "unchecked"))
         self.assertIsNotNone(rb["coord"]["reason"])
 
@@ -217,7 +218,7 @@ class _PointsMixin:
         self.assertTrue(r["ok"], r)
         self.assertNotIn("read", self.order, "no coordinate read under an unchecked consent")
         self.assertEqual(self.order.count("auto"), 1)
-        rb = gateway._run_basis
+        rb = gw_start._run_basis
         self.assertEqual((rb["verified"], rb["accepted"]["kind"]), (False, "unchecked"))
         self.assertEqual(rb["coord"]["reason"], "Coordinate basis not confirmed")
 
@@ -245,8 +246,8 @@ class TestTheEntryAfterARun(_StartCoord):
                 r = self.send(self.start(action))
                 self.assertTrue(r.get("ok"), r)
                 self.assertLess(self.order.index("read"), self.order.index("auto"), "the slot's read, then AUTO")
-                self.assertTrue(gateway._run_basis["verified"], gateway._run_basis.get("why"))
-                self.assertIsNone(gateway._run_basis["coord"]["reason"])
+                self.assertTrue(gw_start._run_basis["verified"], gw_start._run_basis.get("why"))
+                self.assertIsNone(gw_start._run_basis["coord"]["reason"])
 
 
 class TestTheFirstStartAfterAnUpdate(_StartCoord):
@@ -259,7 +260,7 @@ class TestTheFirstStartAfterAnUpdate(_StartCoord):
         r = self.send(self.start("start"))
         self.assertTrue(r.get("ok"), r)
         self.assertLess(self.order.index("read"), self.order.index("auto"))
-        self.assertTrue(gateway._run_basis["verified"], gateway._run_basis.get("why"))
+        self.assertTrue(gw_start._run_basis["verified"], gw_start._run_basis.get("why"))
 
 
 class TestTheSlotDecidesAtTheRecord(_StartCoord):
@@ -271,7 +272,7 @@ class TestTheSlotDecidesAtTheRecord(_StartCoord):
     def test_a_finding_of_the_read_asks_at_the_record_with_the_finding(self):
         for action in ("start", "step"):
             with self.subTest(action=action):
-                gateway._asks.open.clear()
+                gw_start._asks.open.clear()
                 self.unconfirm()
                 self.order.clear()
                 # NR-src: interpreter G54 X5 R5, STAT G54 X0 R0 — equal codes
@@ -288,7 +289,7 @@ class TestTheSlotDecidesAtTheRecord(_StartCoord):
     def test_a_failed_read_asks_at_the_record_and_marks_the_capability_failed(self):
         for action in ("start", "step"):
             with self.subTest(action=action):
-                gateway._asks.open.clear()
+                gw_start._asks.open.clear()
                 self.unconfirm()
                 self.order.clear()
                 self.ctl.drop_reply = True
@@ -312,7 +313,7 @@ class TestAKnownFindingAsksAtTheEntry(_StartCoord):
         self.assertTrue(ok)
         for action in ("start", "step"):
             with self.subTest(action=action):
-                gateway._asks.open.clear()
+                gw_start._asks.open.clear()
                 self.order.clear()
                 r = self.send(self.start(action))
                 self.assertFalse(r["ok"], r)
@@ -333,7 +334,7 @@ class TestTheDetourAndTheRecord(_StartCoord):
         self.unconfirm()
         self.conn.stat.task_mode = linuxcnc.MODE_AUTO        # a program ran to M2: ON + AUTO idle
         seen = []
-        real_begin = gateway._begin_run_basis
+        real_begin = gw_start._begin_run_basis
 
         async def begin(*a, **k):
             self.order.append("record")
@@ -342,7 +343,7 @@ class TestTheDetourAndTheRecord(_StartCoord):
         mdi = cmd.mdi
         cmd.mdi = lambda line: (seen.append(self.conn.stat.task_mode) if line.startswith(";py,") else None,
                                 mdi(line))[1]
-        with um.patch.object(gateway, "_begin_run_basis", begin):
+        with um.patch.object(gw_start, "_begin_run_basis", begin):
             r = self.send(self.start("start"))
         self.assertTrue(r["ok"], r)
         modes = [m for n, (m,) in self.ctl.calls if n == "mode"]
@@ -352,7 +353,7 @@ class TestTheDetourAndTheRecord(_StartCoord):
         self.assertLess(i_read, i_rec, "the read before the record")
         self.assertLess(i_rec, i_auto, "the record before the AUTO write")
         self.assertIsNone(r["coord"], "the slot confirmed the basis")
-        rb = gateway._run_basis
+        rb = gw_start._run_basis
         self.assertIsNone(rb["coord"]["reason"], "the record rests on the slot's read")
         self.assertTrue(rb["verified"], "the record verified on the read basis")
 
@@ -437,7 +438,7 @@ class TestRunFromLineSequence(_StartCoord):
         self.assertGreaterEqual(len(mdis), 4, f"M600, the flag, the retract, the entry move: {self.order}")
         self.assertEqual(self.order[-1], "auto", "the AUTO write last")
         self.assertNotIn("read", self.order, "no coordinate read on this path")
-        rb = gateway._run_basis
+        rb = gw_start._run_basis
         self.assertEqual((rb["state"], rb["start_line"]), ("sent", 2))
         self.assertEqual(rb["accepted"]["kind"], "unchecked", "the record decided under the consent")
         self.assertFalse(rb["verified"], "a run from line is unverified")
@@ -468,7 +469,7 @@ class TestRunFromLineSequence(_StartCoord):
         self.assertEqual((r["ok"], r["rfl"]), (True, "accepted"), r)
         self.assertEqual(gateway._rfl_status["phase"], "running", gateway._rfl_status)
         self.assertNotIn("read", self.order)
-        self.assertFalse(gateway._run_basis["verified"])
+        self.assertFalse(gw_start._run_basis["verified"])
 
 
 class TestDetectorEntry(_StartCoord):
@@ -479,7 +480,7 @@ class TestDetectorEntry(_StartCoord):
     def test_start_step_and_run_from_line_ask_at_the_entry_without_a_write(self):
         for action in ("start", "step", "rfl"):
             with self.subTest(action=action):
-                gateway._asks.open.clear()
+                gw_start._asks.open.clear()
                 r = self.send(self.start(action))
                 self.assertFalse(r["ok"], r)
                 self.assertEqual((r["ask"]["at"], r["ask"]["verified"], r["ask"]["why"]),
@@ -507,29 +508,29 @@ class TestRunFromLinePoints(_StartCoord):
         self.assertTrue(verified)
         self.assertEqual((r["ok"], r.get("auto")), (True, "written"), r)
         self.assertEqual(self.order.count("auto"), 1)
-        self.assertEqual(gateway._run_basis["accepted"]["kind"], "unchecked")
+        self.assertEqual(gw_start._run_basis["accepted"]["kind"], "unchecked")
 
     def test_unconfirmed_the_entry_says_not_verified_the_record_keeps_it_under_unchecked(self):
         self.unconfirm()
         verified, r = self.run_with_consent()
         self.assertFalse(verified)
         self.assertEqual((r["ok"], r.get("auto")), (True, "written"), r)
-        rb = gateway._run_basis
+        rb = gw_start._run_basis
         self.assertEqual((rb["verified"], rb["accepted"]["kind"]), (False, "unchecked"))
         self.assertIsNotNone(rb["coord"]["reason"], "no read slot on this path: the record names the basis")
 
     def test_unconfirmed_at_the_write_only_the_unchecked_proof_still_writes_and_downgrades(self):
         self.confirm()
-        real = gateway._start_write_term
+        real = gw_start._start_write_term
 
         def late(sctx, rb):
             gw_coords._coord_ledger.book(cb.ALL, "late")
             return real(sctx, rb)
-        with um.patch.object(gateway, "_start_write_term", late):
+        with um.patch.object(gw_start, "_start_write_term", late):
             verified, r = self.run_with_consent()
         self.assertTrue(verified)
         self.assertEqual((r["ok"], r.get("auto")), (True, "written"), r)
-        self.assertFalse(gateway._run_basis["verified"], "the write's last term downgraded the record")
+        self.assertFalse(gw_start._run_basis["verified"], "the write's last term downgraded the record")
 
 
 class TestTheStartsOwnSkipFlagClear(_StartCoord):
@@ -553,8 +554,8 @@ class TestTheStartsOwnSkipFlagClear(_StartCoord):
         self.assertTrue(any(n == "mdi" and a[0] == "#3116=0.000000" for n, a in self.ctl.calls), self.ctl.calls)
         self.assertEqual(self.order.count("read"), reads, "no read in a slot the entry did not predict")
         self.assertEqual(self.order.count("auto"), 1)
-        self.assertTrue(gateway._run_basis["verified"], gateway._run_basis.get("why"))
-        self.assertIsNone(gateway._run_basis["coord"]["reason"])
+        self.assertTrue(gw_start._run_basis["verified"], gw_start._run_basis.get("why"))
+        self.assertIsNone(gw_start._run_basis["coord"]["reason"])
 
 
 class TestTheBasisReadComesBeforeTheImage(_StartCoord):
@@ -595,7 +596,7 @@ class TestTheBasisReadComesBeforeTheImage(_StartCoord):
                         change(st)
                 return value
 
-            with um.patch.multiple(gateway, **self.gates), \
+            with link_fixture.replaced(**self.gates), \
                     um.patch.object(gateway, "_settings_store", store), \
                     um.patch.object(store, "load_section", section), \
                     um.patch.object(gw_state, "_resolve_var_file_path", return_value=None):
@@ -670,7 +671,7 @@ class TestAnIniThatDoesNotOpenBeforeAStart(_StartCoord):
                 return []
         facts = (("kins_decl", "coord_without_homing", "spindle_before_homing",
                                "joint_jog", "axis_joint_map", "_servo_period_cache", "_coord_cfg"))
-        with um.patch.multiple(gateway, **self.gates), \
+        with link_fixture.replaced(**self.gates), \
                 um.patch.object(gw_facts._session, "machine_limits", gateway.MachineLimits()), link_fixture.unread(facts), \
                 um.patch.object(linuxcnc, "ini", Ini):
             reply = self.send(self.start(action))

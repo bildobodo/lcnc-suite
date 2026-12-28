@@ -19,6 +19,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_util  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
@@ -59,7 +60,7 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
             "_rfl_flag_task": gateway._rfl_flag_task,
             "_rfl_status": gateway._rfl_status,
             "_skip_flag_unknown": getattr(gateway, "_skip_flag_unknown", None),
-            "_start_admit": gateway._start_admit,
+            "_start_admit": gw_start._start_admit,
             "_declared_linear_unit": gw_facts._declared_linear_unit,
         }
         gw_facts._declared_linear_unit = lambda: "mm"
@@ -101,7 +102,7 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
         # (TestStartChecksTheControllerNow / TestStartAfterPreparation) and, at
         # each step, test_rfl_spindle_gateway's (TestTheMachineAtEachStep);
         # here the machine is runnable.
-        gateway._start_admit = lambda gate, armed, **_kw: (lambda: None)
+        gw_start._start_admit = lambda gate, armed, **_kw: (lambda: None)
 
         gateway._rfl_mdi_step = _fake_mdi_step
         gateway.set_mode = _fake_set_mode

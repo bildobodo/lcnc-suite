@@ -35,6 +35,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_coords  # noqa: E402
+import gw_start  # noqa: E402
 import gateway_source  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
@@ -972,7 +973,7 @@ class TestRunFromLine(_Right):
         async def idle(*_a, **_k):
             return True, ""
         self.enterContext(mock.patch.object(gateway, "_rfl_wait_interp_idle", idle))
-        self.enterContext(mock.patch.object(gateway, "_program_start_refusal", lambda _a: None))
+        self.enterContext(mock.patch.object(gw_start, "_program_start_refusal", lambda _a: None))
 
     def run_from_line(self, at, after=None):
         async def go():
@@ -1140,7 +1141,7 @@ class _TwoPrograms:
             Path(f).write_text("M2\n")
         self.rt, self.record = rt, str(Path(nc) / "load.json")
         p = mod.LoadedProgram()
-        p.gen_now = lambda: gateway._calc_gen.snapshot()[0]
+        p.gen_now = lambda: gw_start._calc_gen.snapshot()[0]
         self.enterContext(mock.patch.object(gateway, "get_nc_files_dir", return_value=nc))
         for name, value in (("program", p), ("_load_record_path", self.record), ("_get_instance", lambda: (9, 42)),
                             ("_record_read", False), ("_recorded", None)):
@@ -1149,7 +1150,7 @@ class _TwoPrograms:
         st.file, st.interp_state = self.a, linuxcnc.INTERP_IDLE
         mod.write_load_record(self.record, (9, 42), self.a)
         self.assertEqual(self.tick(self.a), self.a)
-        self.id = gateway._active_program_id()
+        self.id = gw_start._active_program_id()
 
     def tick(self, raw, idle=True, at=None):
         return self.rt.program_tick(raw, idle, time.monotonic() if at is None else at)
@@ -1158,7 +1159,7 @@ class _TwoPrograms:
         return gateway._status_runtime_mod.read_load_record(self.record, (9, 42))
 
     def still_a(self):
-        self.assertEqual((self.rt.program.loaded, gateway._active_program_id(), self.rt.program.change_pending),
+        self.assertEqual((self.rt.program.loaded, gw_start._active_program_id(), self.rt.program.change_pending),
                          (self.a, self.id, False))
         self.assertEqual(self.recorded(), (self.a,))
 
@@ -1195,7 +1196,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.tick(self.b, at=0.0), self.a, "a status asked for before the open shows nothing of it")
         self.assertEqual(self.tick(self.b), self.b)
-        self.assertEqual((gateway._active_program_id(), self.recorded()), (r["program_id"], (self.b,)))
+        self.assertEqual((gw_start._active_program_id(), self.recorded()), (r["program_id"], (self.b,)))
         self.assertNotEqual(r["program_id"], self.id)
         # begun and unclear: the program before it never comes back by itself
         self.cmd.program_open = mock.Mock(side_effect=OSError("channel"))
@@ -1240,7 +1241,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
                     self.assertEqual(self.cmd.names(), ["program_open"])
                     for raw in (self.b, self.a):
                         self.tick(raw)
-                        self.assertEqual((self.rt.program.loaded, gateway._active_program_id(), self.recorded()),
+                        self.assertEqual((self.rt.program.loaded, gw_start._active_program_id(), self.recorded()),
                                          (None, None, "unsettled"))
                     self.cmd.wait_complete = lambda *_a: linuxcnc.RCS_DONE
                     self.assertTrue(self.act({"cmd": "load_file", "path": self.a})["ok"])
@@ -1296,7 +1297,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
             p = self.rt.program
             with mock.patch.object(p, "open_answered", wraps=p.open_answered) as said:
                 self.act({"cmd": "load_file", "path": self.b})
-            self.assertEqual([c.args[:2] for c in said.call_args_list], [(gateway._calc_gen.snapshot()[0], answer)])
+            self.assertEqual([c.args[:2] for c in said.call_args_list], [(gw_start._calc_gen.snapshot()[0], answer)])
 
     def test_a_begin_that_fails_costs_the_loaded_program_nothing(self):
         """Whatever fails before the open is sent: no load was begun, so none
@@ -1326,7 +1327,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
         """Codex R703 MT-I158: that wait holds no lock, so another command can
         come between — the whole admission stands behind it."""
         st = current().stat
-        claims = gateway._source_claims
+        claims = gw_start._source_claims
 
         def runs():
             st.interp_state = linuxcnc.INTERP_READING
@@ -1356,7 +1357,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
                         seen.append((gw_link._get_cmd_lock().locked(), gateway._write_admission_refusal(self.ck)))
                         between()
                         return True
-                    with mock.patch.object(gateway, "_load_proof_withdrawn", withdrawn):
+                    with mock.patch.object(gw_start, "_load_proof_withdrawn", withdrawn):
                         r = self.act(msg)
                     after()
                     self.assertEqual((r, self.cmd.names()), ({"ok": False, "error": why}, []))
@@ -1435,7 +1436,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
                 self.assertEqual(asyncio.run(go()), cut or {"ok": False, "error": gateway.NOT_SENT})
                 for raw in (self.b, self.a):
                     self.tick(raw)
-                    self.assertEqual((self.rt.program.loaded, gateway._active_program_id(), self.recorded()),
+                    self.assertEqual((self.rt.program.loaded, gw_start._active_program_id(), self.recorded()),
                                      (None, None, "unsettled"))
                 self.cmd.serial, self.cmd.program_open = None, lambda *_a: None
                 self.assertTrue(self.act({"cmd": "load_file", "path": self.a})["ok"])
@@ -1501,7 +1502,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
             asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
             gw_state._write_right.set(gateway._receipt_right(self.writer))
             load = asyncio.ensure_future(gateway.handle_command(self.changes()[0], True, self.ck))
-            while gateway._record_withdrawal is None or not gateway._record_withdrawal.running():
+            while gw_start._record_withdrawal is None or not gw_start._record_withdrawal.running():
                 await asyncio.sleep(0.005)
             self.assertFalse(gw_link._get_cmd_lock().locked())
             for stop in ("spindle_stop", "abort"):
@@ -1521,7 +1522,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
                 r = await gateway.handle_command(msg, True, self.ck)
                 self.assertEqual((r, self.cmd.names()),
                                  ({"ok": False, "error": f"Load record not writable — nothing {word}"}, []))
-                self.assertLess(time.monotonic() - t, gateway.LOAD_RECORD_WAIT_S / 2)
+                self.assertLess(time.monotonic() - t, gw_start.LOAD_RECORD_WAIT_S / 2)
                 self.assertFalse(self.rt.program_changing)
             self.assertFalse(release.is_set() or job.done())
         gw_link._cmd_lock = None
@@ -1529,16 +1530,16 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
         release.set()
         job.result(5)
         # the late withdrawal finds its load given up: the program is still proven
-        self.assertIs(gateway._record_withdrawal.result(5), False)
+        self.assertIs(gw_start._record_withdrawal.result(5), False)
         self.still_a()
         # and a wait that ends by itself
         release, job = self.held_publication()
-        with mock.patch.object(gateway, "LOAD_RECORD_WAIT_S", 0.05):
+        with mock.patch.object(gw_start, "LOAD_RECORD_WAIT_S", 0.05):
             r = self.act(self.changes()[0])
         self.assertEqual((r, self.cmd.names()), ({"ok": False, "error": "Load record not writable — nothing loaded"}, []))
         release.set()
         job.result(5)
-        gateway._record_withdrawal.result(5)
+        gw_start._record_withdrawal.result(5)
 
     def test_an_unload_refused_before_its_first_write_unloads_nothing(self):
         r = self.act({"cmd": "unload_file"}, at=lambda n, _a: n == "abort", in_the_thread=True)
@@ -2611,10 +2612,10 @@ class TestALoadWaitsForItsDisk(_TwoPrograms, _Wire):
     def waiting(self, ws):
         with self.rt._record_lock:
             ws.send_json({"cmd": "load_file", "path": self.b, "req_id": "load"})
-            self.until(ws, lambda: gateway._record_withdrawal is not None and gateway._record_withdrawal.running())
+            self.until(ws, lambda: gw_start._record_withdrawal is not None and gw_start._record_withdrawal.running())
             self.assertTrue(self.rt.program_changing)
             yield
-        gateway._record_withdrawal.result(5)
+        gw_start._record_withdrawal.result(5)
 
     def test_the_clients_own_abort_ends_it(self):
         with self.http() as http, self.page(http) as ws:
@@ -2622,7 +2623,7 @@ class TestALoadWaitsForItsDisk(_TwoPrograms, _Wire):
                 t = time.monotonic()
                 ws.send_json({"cmd": "abort", "req_id": "stop"})
                 stop, load = self.answer(ws, "stop", "load")
-                self.assertLess(time.monotonic() - t, gateway.LOAD_RECORD_WAIT_S / 2)
+                self.assertLess(time.monotonic() - t, gw_start.LOAD_RECORD_WAIT_S / 2)
                 self.assertTrue(stop["ok"], stop)
                 self.assertEqual((load["ok"], load["error"]), (False, "Preempted by abort"))
                 self.assertEqual((self.cmd.names(), self.rt.program_changing), (["abort"], False))
@@ -2631,7 +2632,7 @@ class TestALoadWaitsForItsDisk(_TwoPrograms, _Wire):
     def test_a_jog_let_go_behind_it_stops_with_its_lease(self):
         """The release waits in the client's order, its renewals have ended:
         the lease's timer stops the axis."""
-        with mock.patch.object(gateway, "LOAD_RECORD_WAIT_S", 30), self.http() as http, self.page(http) as ws:
+        with mock.patch.object(gw_start, "LOAD_RECORD_WAIT_S", 30), self.http() as http, self.page(http) as ws:
             ws.send_json({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 7, "req_id": "go"})
             self.pump(ws, 3.0, until=lambda _f: self.reply("go"), renew=[7])
             self.assertTrue(self.reply("go")["ok"], self.reply("go"))
@@ -2646,7 +2647,7 @@ class TestALoadWaitsForItsDisk(_TwoPrograms, _Wire):
 
     def test_its_other_stops_keep_their_order_behind_it(self):
         """As behind every command of its own — at most the record's wait."""
-        with mock.patch.object(gateway, "LOAD_RECORD_WAIT_S", 0.5), self.http() as http, self.page(http) as ws:
+        with mock.patch.object(gw_start, "LOAD_RECORD_WAIT_S", 0.5), self.http() as http, self.page(http) as ws:
             with self.waiting(ws):
                 t = time.monotonic()
                 ws.send_json({"cmd": "spindle_stop", "req_id": "stop"})

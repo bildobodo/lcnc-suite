@@ -26,6 +26,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_start  # noqa: E402
 import gateway_util  # noqa: E402
 import status_runtime  # noqa: E402
 import coord_fixture  # noqa: E402
@@ -1456,17 +1457,17 @@ class TestStepAndResume(_Base):
 
     def test_a_step_in_a_pause_without_a_record_still_steps(self):
         # R686: AUTO + INTERP_PAUSED, the gateway recorded no start
-        gateway._run_basis = None
+        gw_start._run_basis = None
         r = self._send({"cmd": "auto_step"}, **self._paused_state())
         self.assertEqual(r, {"ok": True})
         self.assertEqual(len(self._auto_steps()), 1)
-        self.assertIsNone(gateway._run_basis, "no record made for a continuation")
+        self.assertIsNone(gw_start._run_basis, "no record made for a continuation")
 
     def test_a_step_in_a_pause_keeps_the_running_record(self):
         rb = {"run_id": 7, "state": "sent", "start_line": 2}
-        gateway._run_basis = rb
+        gw_start._run_basis = rb
         self._send({"cmd": "auto_step"}, **self._paused_state())
-        self.assertIs(gateway._run_basis, rb)
+        self.assertIs(gw_start._run_basis, rb)
         self.assertEqual((rb["run_id"], rb["state"], rb["start_line"]), (7, "sent", 2))
 
     def test_idle_with_the_pause_flag_is_a_continuation(self):
@@ -1475,11 +1476,11 @@ class TestStepAndResume(_Base):
         st = current().stat
         st.interp_state, st.paused = linuxcnc.INTERP_IDLE, True
         rb = {"run_id": 7, "state": "sent", "start_line": 2}
-        gateway._run_basis = rb
+        gw_start._run_basis = rb
         r = self._send({"cmd": "auto_step"}, task_mode=linuxcnc.MODE_AUTO,
                        interp_state=linuxcnc.INTERP_IDLE, paused=True)
         self.assertEqual(r, {"ok": True})
-        self.assertIs(gateway._run_basis, rb)
+        self.assertIs(gw_start._run_basis, rb)
         self.assertEqual(len(self._auto_steps()), 1)
 
     def test_interp_paused_without_the_flag_is_a_pause(self):
@@ -1487,12 +1488,12 @@ class TestStepAndResume(_Base):
         st = current().stat
         st.interp_state, st.paused = linuxcnc.INTERP_PAUSED, False
         rb = {"run_id": 9, "state": "sent", "start_line": 0}
-        gateway._run_basis = rb
+        gw_start._run_basis = rb
         r = self._send({"cmd": "auto_step"}, task_mode=linuxcnc.MODE_AUTO,
                        interp_state=linuxcnc.INTERP_PAUSED, paused=False)
         self.assertEqual(r, {"ok": True})
         self.assertEqual(len(self._auto_steps()), 1)
-        self.assertIs(gateway._run_basis, rb)
+        self.assertIs(gw_start._run_basis, rb)
 
     def test_power_lost_between_the_branch_and_the_write(self):
         # MT684-01 test_pause: the pause still holds, only `enabled` drops
@@ -1511,7 +1512,7 @@ class TestStepAndResume(_Base):
             p.start()
             self.addCleanup(p.stop)
         # no start question here (test_start_ask_gateway's): the step's own writes
-        p = mock.patch.object(gateway, "_start_ctx_from", return_value=None)
+        p = mock.patch.object(gw_start, "_start_ctx_from", return_value=None)
         p.start()
         self.addCleanup(p.stop)
 
@@ -1527,7 +1528,7 @@ class TestStepAndResume(_Base):
         self._idle_in_manual()
         self._change_at_read(1, lambda: setattr(current().stat, "paused", True))
         r = self._send({"cmd": "auto_step"})
-        self.assertEqual(r, {"ok": False, "error": gateway._STEP_STATE_CHANGED})
+        self.assertEqual(r, {"ok": False, "error": gw_start._STEP_STATE_CHANGED})
         self.assertEqual([n for n in self._names() if n in ("mode", "auto")], [])
 
     def test_resume_on_the_current_read(self):
@@ -1576,35 +1577,35 @@ class TestRunRecordIntent(_Base):
 
     def test_continue_leaves_the_record_and_returns_none(self):
         rb = {"run_id": 3, "state": "sent", "start_line": 5}
-        gateway._run_basis = rb
+        gw_start._run_basis = rb
         current().stat.interp_state, current().stat.paused = linuxcnc.INTERP_IDLE, True
-        out = asyncio.run(gateway._begin_run_basis(0, step=True, intent="continue"))
+        out = asyncio.run(gw_start._begin_run_basis(0, step=True, intent="continue"))
         self.assertIsNone(out)
-        self.assertIs(gateway._run_basis, rb)
+        self.assertIs(gw_start._run_basis, rb)
 
     def test_continue_without_a_record_stays_without_one(self):
-        gateway._run_basis = None
-        out = asyncio.run(gateway._begin_run_basis(0, step=True, intent="continue"))
+        gw_start._run_basis = None
+        out = asyncio.run(gw_start._begin_run_basis(0, step=True, intent="continue"))
         self.assertIsNone(out)
-        self.assertIsNone(gateway._run_basis)
+        self.assertIsNone(gw_start._run_basis)
 
     def test_start_on_a_pause_is_refused_before_auto(self):
         current().stat.interp_state, current().stat.paused = linuxcnc.INTERP_PAUSED, True
         with self.assertRaisesRegex(gw_state._WriteRefused, "press again"):
-            asyncio.run(gateway._begin_run_basis(0, step=True, intent="start"))
+            asyncio.run(gw_start._begin_run_basis(0, step=True, intent="start"))
 
     def test_start_on_idle_with_the_pause_flag_is_refused(self):
         current().stat.interp_state, current().stat.paused = linuxcnc.INTERP_IDLE, True
         with self.assertRaises(gw_state._WriteRefused):
-            asyncio.run(gateway._begin_run_basis(0, step=True, intent="start"))
+            asyncio.run(gw_start._begin_run_basis(0, step=True, intent="start"))
 
     def test_without_an_intent_the_old_rule(self):
         # a program start (no branch): INTERP_IDLE makes a record as before
         current().stat.interp_state, current().stat.paused = linuxcnc.INTERP_IDLE, True
-        gateway._run_basis = None
-        out = asyncio.run(gateway._begin_run_basis(0, step=False))
+        gw_start._run_basis = None
+        out = asyncio.run(gw_start._begin_run_basis(0, step=False))
         self.assertIsNotNone(out)
-        self.assertIs(gateway._run_basis, out)
+        self.assertIs(gw_start._run_basis, out)
 
     def test_the_record_names_the_program_whose_text_it_read(self):
         """Codex R702 MT-I155: another load between the text and the record —
@@ -1618,7 +1619,7 @@ class TestRunRecordIntent(_Base):
             load_program(program, "/b.ngc", before="/a.ngc", gen=4)
             return "text of a"
         with mock.patch.object(gateway, "program_source", read):
-            out = asyncio.run(gateway._begin_run_basis(0))
+            out = asyncio.run(gw_start._begin_run_basis(0))
         self.assertEqual(program.loaded, "/b.ngc")
         self.assertEqual((out["file"], out["program_id"]), ("/a.ngc", f"{gw_state._TRIP_EPOCH}.3"))
 
@@ -1633,7 +1634,7 @@ class TestStepStartRecord(ask.StartAskBase):
         return [a for n, a, _k in self.cmd.calls if n == "auto"]
 
     def _at_the_record(self, before, after=lambda: None):
-        real = gateway._begin_run_basis
+        real = gw_start._begin_run_basis
 
         async def wrapped(*a, **kw):
             before()
@@ -1641,7 +1642,7 @@ class TestStepStartRecord(ask.StartAskBase):
                 return await real(*a, **kw)
             finally:
                 after()
-        p = mock.patch.object(gateway, "_begin_run_basis", wrapped)
+        p = mock.patch.object(gw_start, "_begin_run_basis", wrapped)
         p.start()
         self.addCleanup(p.stop)
 
@@ -1666,7 +1667,7 @@ class TestStepStartRecord(ask.StartAskBase):
             st.interp_state, st.paused = linuxcnc.INTERP_IDLE, False
         self._at_the_record(pause, back)
         r = self.send(self._clear())
-        self.assertEqual(r, {"ok": False, "error": gateway._STEP_STATE_CHANGED})
+        self.assertEqual(r, {"ok": False, "error": gw_start._STEP_STATE_CHANGED})
         self.assertEqual(self._autos(), [])
 
     def _unchecked(self):

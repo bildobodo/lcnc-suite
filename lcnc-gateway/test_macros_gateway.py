@@ -22,6 +22,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
@@ -96,8 +97,8 @@ class _Base(unittest.TestCase):
         current().stat.task_mode = linuxcnc.MODE_MDI
         current().stat.enabled = True
         current().stat.state = 1
-        gateway._source_claims.clear()
-        self.addCleanup(gateway._source_claims.clear)
+        gw_start._source_claims.clear()
+        self.addCleanup(gw_start._source_claims.clear)
         # every macro write names an armed writer (button gates BG-14)
         from writer_fixture import armed_writer
         self.conn_key = armed_writer(self, tool_change=None)
@@ -106,33 +107,33 @@ class _Base(unittest.TestCase):
 class StartClaims(_Base):
     def test_a_start_is_claimed_until_the_controller_is_through(self):
         _run(gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=None))
-        self.assertEqual([(c.what, c.state, c.serial) for c in gateway._source_claims], [("mdi", "sent", 1)])
+        self.assertEqual([(c.what, c.state, c.serial) for c in gw_start._source_claims], [("mdi", "sent", 1)])
         S = current().stat
         for echo, state, interp in [(0, 1, linuxcnc.INTERP_IDLE),          # task has not seen it
                                     (1, RCS_EXEC, linuxcnc.INTERP_IDLE),   # still executing
                                     (1, 1, linuxcnc.INTERP_READING)]:      # done, interpreter busy
             S.echo_serial_number, S.state, S.interp_state = echo, state, interp
-            gateway._release_start_claims()
-            self.assertEqual(len(gateway._source_claims), 1, (echo, state, interp))
+            gw_start._release_start_claims()
+            self.assertEqual(len(gw_start._source_claims), 1, (echo, state, interp))
         S.echo_serial_number, S.state, S.interp_state = 1, 1, linuxcnc.INTERP_IDLE
-        gateway._release_start_claims()
-        self.assertEqual(gateway._source_claims, [])
+        gw_start._release_start_claims()
+        self.assertEqual(gw_start._source_claims, [])
 
     def test_only_reading_commands_are_starts(self):
         _run(gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mode, linuxcnc.MODE_MDI), wait=None))
         _run(gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_PAUSE), wait=None))
-        self.assertEqual(gateway._source_claims, [])
+        self.assertEqual(gw_start._source_claims, [])
         for code in (linuxcnc.AUTO_RUN, linuxcnc.AUTO_STEP, linuxcnc.AUTO_RESUME):
             _run(gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, code), wait=None))
-        self.assertEqual([c.what for c in gateway._source_claims], ["auto"] * 3)
+        self.assertEqual([c.what for c in gw_start._source_claims], ["auto"] * 3)
 
     def test_a_command_that_never_left_drops_its_claim(self):
         self.cmd.fail_mdi = True
         with self.assertRaises(linuxcnc.error):
             _run(gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=None))
-        self.assertEqual([c.state for c in gateway._source_claims], ["unsent"])
-        gateway._release_start_claims()
-        self.assertEqual(gateway._source_claims, [])
+        self.assertEqual([c.state for c in gw_start._source_claims], ["unsent"])
+        gw_start._release_start_claims()
+        self.assertEqual(gw_start._source_claims, [])
 
     def test_a_cancelled_handler_keeps_its_claim(self):
         # the write went out; the handler waiting for it is cancelled (an
@@ -155,13 +156,13 @@ class StartClaims(_Base):
             with self.assertRaises(asyncio.CancelledError):
                 await t
         _run(go())
-        self.assertEqual([(c.state, c.serial) for c in gateway._source_claims], [("sent", 1)])
+        self.assertEqual([(c.state, c.serial) for c in gw_start._source_claims], [("sent", 1)])
 
     def _poll(self, at=None, **values):
         for k, v in values.items():
             setattr(current().stat, k, v)
-        gateway._release_start_claims(at)
-        return len(gateway._source_claims)
+        gw_start._release_start_claims(at)
+        return len(gw_start._source_claims)
 
     def test_only_a_positive_completion_releases_a_claim(self):
         # Codex R70 VP-I30: "not RCS_EXEC" proved nothing — task reports
@@ -206,9 +207,9 @@ class StartClaims(_Base):
 
     def test_a_claim_without_its_serial_or_seen_before_its_send_stays(self):
         done = dict(echo_serial_number=5, state=RCS_DONE, interp_state=linuxcnc.INTERP_IDLE)
-        c = gateway._StartClaim("mdi")
+        c = gw_start._StartClaim("mdi")
         c.state, c.serial, c.sent_t = "sent", None, time.monotonic()
-        gateway._source_claims.append(c)
+        gw_start._source_claims.append(c)
         self.assertEqual(self._poll(**done), 1, "no serial: no echo can be past it")
         c.serial = 1
         self.assertEqual(self._poll(c.sent_t - 0.01, **done), 1, "a status read before the send proves nothing")
@@ -216,9 +217,9 @@ class StartClaims(_Base):
 
     def test_a_write_waits_for_every_claim_and_for_an_idle_interpreter(self):
         self.assertIsNone(gateway._write_admission_refusal(self.conn_key))
-        gateway._source_claims.append(gateway._StartClaim("mdi"))
+        gw_start._source_claims.append(gw_start._StartClaim("mdi"))
         self.assertIn("starting or running", gateway._write_admission_refusal(self.conn_key))
-        gateway._source_claims.clear()
+        gw_start._source_claims.clear()
         current().stat.interp_state = linuxcnc.INTERP_READING
         self.assertIn("runs", gateway._write_admission_refusal(self.conn_key))
 
@@ -298,7 +299,7 @@ class Routes(_Folder):
         self.assertEqual(r.json()["macro"]["revision"], rev(FACE.replace("600", "700")))
 
     def test_no_write_while_a_start_is_open(self):
-        gateway._source_claims.append(gateway._StartClaim("mdi"))
+        gw_start._source_claims.append(gw_start._StartClaim("mdi"))
         r = self.call("PUT", f"/macro?name=face_top&base={rev(FACE)}", content=b"changed")
         self.assertEqual(r.status_code, 409)
         self.assertIn("starting or running", r.json()["detail"]["reason"])
@@ -352,10 +353,10 @@ class Routes(_Folder):
         r = self.call("PUT", "/macro?name=park&base=new&rename_from=face_top&rename_base=" + rev(FACE), content=b"x")
         self.assertEqual(r.status_code, 409, "the new name is taken")
         self.assertEqual(((self.mdir / "park.ngc").read_text(), (self.mdir / "face_top.ngc").read_text()), (PARK, FACE))
-        gateway._source_claims.append(gateway._StartClaim("mdi"))
+        gw_start._source_claims.append(gw_start._StartClaim("mdi"))
         r = self.call("PUT", url + rev(FACE), content=moved.encode())
         self.assertEqual(r.status_code, 409, "no rename while a start is open")
-        gateway._source_claims.clear()
+        gw_start._source_claims.clear()
         self.assertTrue((self.mdir / "face_top.ngc").exists())
         r = self.call("PUT", url + rev(FACE), content=moved.encode())
         self.assertEqual(r.status_code, 200, r.text)
@@ -405,7 +406,7 @@ class DelayedWrite(_Folder):
         async def chunks():
             yield b"part one "
             # a start arrives while the body still streams in
-            gateway._source_claims.append(gateway._StartClaim("mdi"))
+            gw_start._source_claims.append(gw_start._StartClaim("mdi"))
             yield b"part two"
 
         async def go():
@@ -650,9 +651,9 @@ class RefusalShape(Routes):
         self.assertEqual(d["revision"], rev(FACE))
         (self.nc / "taken.ngc").write_text("G0 X0\n")
         self.detail(self.call("PUT", "/macro?name=taken&base=new", content=b"x"), "taken")
-        gateway._source_claims.append(gateway._StartClaim("mdi"))
+        gw_start._source_claims.append(gw_start._StartClaim("mdi"))
         self.detail(self.call("PUT", f"/macro?name=face_top&base={rev(FACE)}", content=b"x"), "busy")
-        gateway._source_claims.clear()
+        gw_start._source_claims.clear()
         current().stat.interp_state = linuxcnc.INTERP_READING
         self.detail(self.call("PUT", f"/macro?name=face_top&base={rev(FACE)}", content=b"x"), "busy")
         current().stat.interp_state = linuxcnc.INTERP_IDLE
@@ -781,7 +782,7 @@ class RunMacro(_Folder):
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.cmd.calls, [("mode", linuxcnc.MODE_MDI), ("mdi", "o<face_top> call [1.5] [400]")],
                          "the switch is sent although task is in MDI: it empties the subroutine cache")
-        self.assertEqual([(c.what, c.state) for c in gateway._source_claims], [("run_macro", "sent")])
+        self.assertEqual([(c.what, c.state) for c in gw_start._source_claims], [("run_macro", "sent")])
 
     def test_no_stop_waits_for_the_writer_a_macro_waits_for(self):
         async def go():
@@ -820,7 +821,7 @@ class RunMacro(_Folder):
         self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
         self.assertIsNotNone(r["error"])
         self.assertEqual(self.cmd.calls, [])
-        self.assertEqual(gateway._source_claims, [], "no start claim either")
+        self.assertEqual(gw_start._source_claims, [], "no start claim either")
 
     def test_the_class_reason_comes_before_the_jog_state(self):
         # the class is read first: refused there, the operator reads the
@@ -850,7 +851,7 @@ class RunMacro(_Folder):
         r = self.send()
         self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
         self.assertEqual(self.cmd.calls, [])
-        self.assertEqual(gateway._source_claims, [], "no start claim")
+        self.assertEqual(gw_start._source_claims, [], "no start claim")
 
     def _comp_on(self):
         self.comp = True
@@ -873,8 +874,8 @@ class RunMacro(_Folder):
         self.assertEqual(count[0], 2)
         self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
         self.assertEqual(self.cmd.calls, [("mode", linuxcnc.MODE_MDI)], "the switch went out, no call")
-        gateway._release_start_claims()
-        self.assertEqual(gateway._source_claims, [], "the claim of the call that never went is dropped")
+        gw_start._release_start_claims()
+        self.assertEqual(gw_start._source_claims, [], "the claim of the call that never went is dropped")
 
     # --- MT-I203 (Codex R747): with #3116 unknown the clear is the FIRST
     # write — the macro's class (with its FRAME) goes with it --------------
@@ -962,7 +963,7 @@ class RunMacro(_Folder):
         r = self.send(name="park", args=[], revision=rev(PARK))
         self.assertTrue(r["ok"], r)
         self.cmd.calls.clear()
-        gateway._release_start_claims()
+        gw_start._release_start_claims()
         self._tcp_now()
         from test_button_gates import closing_at_thread_read
         count, patch = closing_at_thread_read(0, lambda: None)
@@ -1002,8 +1003,8 @@ class RunMacro(_Folder):
         self.assertFalse(r["ok"])
         self.assertIn("ignored the mode switch", r["error"])
         self.assertEqual(self.mdis(), [])
-        gateway._release_start_claims()
-        self.assertEqual(gateway._source_claims, [], "the claim of the call that never went is dropped")
+        gw_start._release_start_claims()
+        self.assertEqual(gw_start._source_claims, [], "the claim of the call that never went is dropped")
 
     def test_frame_machine_needs_the_machine_frame(self):
         with patch.object(gateway, "permission_reasons", lambda s: {"machineFrame": "Machine frame and Plane only"}):

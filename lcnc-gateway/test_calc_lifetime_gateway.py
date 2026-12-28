@@ -16,6 +16,7 @@ import err_notes  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from calc_lifetime import ActionLedger, Generation  # noqa: E402
@@ -97,8 +98,8 @@ class _Base(unittest.TestCase):
         p = patch.object(gw_state._bulk, "generation", self.gen)
         p.start()
         self.addCleanup(p.stop)
-        gateway._source_claims.clear()
-        self.addCleanup(gateway._source_claims.clear)
+        gw_start._source_claims.clear()
+        self.addCleanup(gw_start._source_claims.clear)
 
     def mdi(self, line="G10 L2 P1 X0", **kw):
         return gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, line), **kw)
@@ -192,7 +193,7 @@ class AReceiverThatFails(_Base):
             raise RuntimeError(kind)
         with self.assertRaisesRegex(RuntimeError, kind):
             _run(self.mdi(**{kind: boom}, **kw))
-        claim, = gateway._source_claims
+        claim, = gw_start._source_claims
         with self.ledger._lock:
             obs = [o for a in self.ledger._actions.values() for o in a.observers]
         # the next write runs: the window is released, the lock's thread is through
@@ -215,7 +216,7 @@ class AReceiverThatFails(_Base):
             raise RuntimeError("raised")
         with self.assertRaisesRegex(RuntimeError, "raised"):
             _run(self.mdi(raised=boom, wait=None))
-        claim, = gateway._source_claims
+        claim, = gw_start._source_claims
         obs, = [o for a in self.ledger._actions.values() for o in a.observers]
         self.assertEqual((claim.state, obs.write_failed, obs.outcome, self.coord), ("unsent", True, None, ["_coord_write_failed"]))
         self.assertEqual(_run(self.mdi("G10 L2 P1 X9", wait=None)), 0)

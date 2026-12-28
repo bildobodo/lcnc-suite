@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, patch
 import gw_link
 import gw_state
 import gw_toolsetter
+import gw_start
 import test_button_gates as base
 from hal_bridge import HalBridge
 from link_fixture import using
@@ -98,9 +99,9 @@ class TestStartClaimBookkeeping(base._Handlers):
         def auto(*args):writes.append(args)
         channel=type('C',(),{'auto':staticmethod(auto),'serial':0})()
         with using(cmd=channel), \
-             patch.object(gateway,'_source_claims',claims), \
+             patch.object(gw_start,'_source_claims',claims), \
              patch.object(gateway,'_source_lock',None), \
-             patch.object(gateway,'_begin_run_basis',begin), \
+             patch.object(gw_start,'_begin_run_basis',begin), \
              patch.object(gw_toolsetter,'_ts_program_writes',lambda:set()), \
              patch.object(gw_toolsetter,'_ts_mark_assumed',AsyncMock()):
             with self.assertRaises(gw_state._WriteRefused):

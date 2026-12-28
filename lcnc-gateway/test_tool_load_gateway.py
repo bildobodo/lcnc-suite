@@ -23,6 +23,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
+import gw_start  # noqa: E402
 import gateway_source  # noqa: E402
 import tool_proof  # noqa: E402
 from command_policy import (COMMAND_GATES, COMMAND_SCHEMA, NOT_ARMED, READ_ONLY_COMMANDS, REASON_MAX_CHARS,  # noqa: E402
@@ -774,7 +775,7 @@ class TestTheGuardsReads(_Load):
 
     def test_the_other_admissions_in_memory(self):
         def claim():
-            gateway._source_claims.append(gateway._StartClaim("mdi"))
+            gw_start._source_claims.append(gw_start._StartClaim("mdi"))
 
         def loading():
             gw_state._status_runtime._changing = True
@@ -974,8 +975,8 @@ class TestTheOwnersLink(_Load):
         # the preview's generation moves and the parse waits: the same class as an edit's reload
         self.hand_edit()
         began = []
-        real = gateway._calc_gen.began
-        with patch.object(gateway._calc_gen, "began", lambda what: began.append(what) or real(what)):
+        real = gw_start._calc_gen.began
+        with patch.object(gw_start._calc_gen, "began", lambda what: began.append(what) or real(what)):
             self.load()
         self.assertEqual(began, ["load_tool_table"])
 

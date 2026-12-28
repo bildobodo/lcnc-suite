@@ -20,6 +20,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_start  # noqa: E402
 import gateway_source  # noqa: E402
 import jog_lease  # noqa: E402
 import lcnc_trace  # noqa: E402
@@ -291,8 +292,8 @@ class TestArrivalTransaction(_Lane):
             a, b = self.client(1), self.client(2)
             release, owner = await self.hold_lock()
             voids = []
-            real_void = gateway._void_start_asks_at_stop
-            with mock.patch.object(gateway, "_void_start_asks_at_stop",
+            real_void = gw_start._void_start_asks_at_stop
+            with mock.patch.object(gw_start, "_void_start_asks_at_stop",
                                    lambda by: (voids.append(by), real_void(by))[1]):
                 j1 = gateway._stop_arrival("abort", 1, a, {"cmd": "abort", "req_id": "x1"})
                 await asyncio.sleep(0.05)   # the lane takes j1 and waits for the lock

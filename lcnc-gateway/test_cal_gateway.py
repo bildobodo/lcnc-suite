@@ -23,6 +23,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import side_read  # noqa: E402
@@ -309,7 +310,7 @@ class TestTheCall(_Base):
         swap_connection(FakeConnection(stat=self.stat, cmd=self.cmd, err=Flood()))
         refused("the bound without an empty poll")
         swap_connection(FakeConnection(stat=self.stat, cmd=self.cmd, err=self.err))
-        with unittest.mock.patch.object(gateway, "_source_claims", [object()]):
+        with unittest.mock.patch.object(gw_start, "_source_claims", [object()]):
             refused("a start not through")
 
     def test_an_error_left_standing_is_the_operator_s_to_clear(self):

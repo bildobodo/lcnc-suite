@@ -31,6 +31,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_start  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
@@ -1127,7 +1128,7 @@ class TestACallThatSentNothing(_Right):
             with self.subTest(msg["cmd"]):
                 self.cmd.broken = {name}
                 self.assertEqual(self.send(msg), {"ok": False, "error": gateway.NOT_SENT})
-                self.assertEqual([c.what for c in gateway._source_claims if c.state != "unsent"], [])
+                self.assertEqual([c.what for c in gw_start._source_claims if c.state != "unsent"], [])
 
     def test_a_jog_that_did_not_start_is_stopped_like_any_failed_one(self):
         real = self.cmd.jog

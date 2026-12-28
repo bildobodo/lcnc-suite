@@ -31,6 +31,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
@@ -232,7 +233,7 @@ class TestMTI35TheWriterAfterTheAdmissionsReads(_Commit):
     def test_the_other_admissions_in_memory_too(self):
         # a start claim, a run from line, a load, the owner: none is a read
         def claim():
-            gateway._source_claims.append(gateway._StartClaim("mdi"))
+            gw_start._source_claims.append(gw_start._StartClaim("mdi"))
 
         def loading():
             gw_state._status_runtime._changing = True
@@ -241,7 +242,7 @@ class TestMTI35TheWriterAfterTheAdmissionsReads(_Commit):
                               ("the owner", lambda: setattr(gw_instance, "_bound_instance", (5, 5)), gw_link.LINK_CHANGED)):
             with self.subTest(what):
                 self.fresh()
-                gateway._source_claims.clear()
+                gw_start._source_claims.clear()
                 gw_state._status_runtime._changing = False
                 msg, before = EDITS["add_tool"](self), self.files()
                 r = self.edit(msg, do)
@@ -262,7 +263,7 @@ class TestMTI35TheWriterAfterTheAdmissionsReads(_Commit):
 
     def test_the_early_writer_check_stays_first(self):
         self.writer.armed = False
-        gateway._source_claims.append(gateway._StartClaim("mdi"))
+        gw_start._source_claims.append(gw_start._StartClaim("mdi"))
         self.assertEqual(gateway._write_admission_refusal(self.writer.conn_key), NOT_ARMED)
 
 
@@ -432,13 +433,13 @@ class TestMTI35ProgramsAndMacros(_Folder):
             return why
         for begins in (False, True):
             with self.subTest(begins=begins):
-                before, gen = self.disk(), gateway._calc_gen.snapshot()
+                before, gen = self.disk(), gw_start._calc_gen.snapshot()
                 with patch.object(gw_state._bulk, "inflight", None), patch.object(gw_state._bulk, "last_file", None), \
                         patch.object(gateway, "_write_admission_refusal", admitted_then_parsed if begins else real):
                     r = self.run_job("save")
                 self.put_back(before)
                 self.assertTrue(r.get("ok"), r)
-                self.assertEqual(gateway._calc_gen.snapshot() != gen, begins, "the generation moved with the file")
+                self.assertEqual(gw_start._calc_gen.snapshot() != gen, begins, "the generation moved with the file")
 
     def test_unchanged_each_commits(self):
         for name in self.JOBS:

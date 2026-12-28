@@ -22,6 +22,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_start  # noqa: E402
 from link_fixture import current  # noqa: E402
 import features  # noqa: E402
 from linuxcnc import INTERP_READING  # noqa: E402
@@ -144,7 +145,7 @@ class TestTheChangeIsAdmitted(_Store, unittest.TestCase):
         self.assertIn("jog is active", self.refused("features", off("gamepad")))
 
     def test_an_open_start_claim_refused(self):
-        gateway._source_claims.append(gateway._StartClaim("mdi"))
+        gw_start._source_claims.append(gw_start._StartClaim("mdi"))
         self.assertIn("starting or running", self.refused("features", off("macros")))
 
     def test_a_command_in_flight_refused(self):

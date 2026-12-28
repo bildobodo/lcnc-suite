@@ -128,7 +128,8 @@ def _no_host_nml_and_the_connection_as_found(request):
     itself. A start's claim on the program source ends only on a status that
     proves the command done; a test that starts something ends without one, so
     the claims after a test are the ones before it."""
-    gw, known, gw_state, gw_instance = (sys.modules.get(name) for name in ("gateway", "gw_facts", "gw_state", "gw_instance"))
+    gw, known, gw_state, gw_instance, gw_start = (
+        sys.modules.get(name) for name in ("gateway", "gw_facts", "gw_state", "gw_instance", "gw_start"))
     saved_probe = before = source_before = trip_before = None
     read_ini = stop_limits = status_basis = None
     claims_before: list = []
@@ -139,7 +140,7 @@ def _no_host_nml_and_the_connection_as_found(request):
         gw_instance._nml_connectable = _host_nml_unreachable
         core = sys.modules["gw_link"]
         before = core._link
-        claims_before = list(gw._source_claims)
+        claims_before = list(gw_start._source_claims)
         trip_before = gw_state._unacked_trip
         # the gateway's own message source (F-FLOOD) is the reader's stream —
         # in a test there is no reader: a connection the test makes through
@@ -199,7 +200,7 @@ def _no_host_nml_and_the_connection_as_found(request):
     else:
         shared = aged = None
     if gw is not None:
-        gw._source_claims[:] = claims_before
+        gw_start._source_claims[:] = claims_before
     if gw is not None and core._link is not before:
         leaked = core._link
         with core._link_lock:

@@ -24,6 +24,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_start  # noqa: E402
 from link_fixture import connect_fake, current, writes_no_toolsetter_value  # noqa: E402
 from command_policy import COMMAND_GATES  # noqa: E402
 from test_button_gates import _Handlers, _payload, _run, closing_at_thread_read, controller_reads  # noqa: E402
@@ -205,11 +206,11 @@ class _Writer(_Handlers):
 
     def setUp(self):
         super().setUp()
-        clients, claims = dict(gw_state._clients), list(gateway._source_claims)
+        clients, claims = dict(gw_state._clients), list(gw_start._source_claims)
         self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(clients),
-                                 gateway._source_claims.__setitem__(slice(None), claims)))
+                                 gw_start._source_claims.__setitem__(slice(None), claims)))
         gw_state._clients.clear()
-        gateway._source_claims.clear()
+        gw_start._source_claims.clear()
         self.writer = gateway.ClientState(ip="d", ws=None, armed=True)
         gw_state._clients[921] = self.writer
         p = mock.patch.object(gw_state, "_unacked_trip", None)
@@ -327,7 +328,7 @@ class TestLoadWithoutAuto(_Writer):
         self.assertIsNone(self.cmd.args_of("program_open"))
 
     def test_a_start_in_progress_refuses_load_and_unload(self):
-        gateway._source_claims.append(object())
+        gw_start._source_claims.append(object())
         for msg in ({"cmd": "load_file", "path": self.prog}, {"cmd": "unload_file"}):
             r = self.send(msg)
             self.assertFalse(r["ok"], r)

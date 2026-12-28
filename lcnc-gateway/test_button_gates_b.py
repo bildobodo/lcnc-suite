@@ -21,6 +21,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_state  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
 import settings_store  # noqa: E402
@@ -120,17 +121,17 @@ class _Admission(_Handlers):
 
     def setUp(self):
         super().setUp()
-        saved = (dict(gw_state._clients), list(gateway._source_claims), gateway._rfl_task,
+        saved = (dict(gw_state._clients), list(gw_start._source_claims), gateway._rfl_task,
                  gateway._rfl_flag_task, gw_state._status_runtime._changing)
         self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(saved[0]),
-                                 gateway._source_claims.__setitem__(slice(None), saved[1]),
+                                 gw_start._source_claims.__setitem__(slice(None), saved[1]),
                                  setattr(gateway, "_rfl_task", saved[2]),
                                  setattr(gateway, "_rfl_flag_task", saved[3]),
                                  setattr(gw_state._status_runtime, "_changing", saved[4])))
         gw_state._clients.clear()
         self.writer = ClientState(ip="a", ws=None, armed=True)
         gw_state._clients[901] = self.writer
-        gateway._source_claims.clear()
+        gw_start._source_claims.clear()
         gateway._rfl_task = gateway._rfl_flag_task = None
         gw_state._status_runtime._changing = False
         publish_reader(self, gateway, dict(READER_AT_REST))
@@ -157,7 +158,7 @@ class TestWriteAdmission(_Admission):
         self.assertEqual(self.admit(), NOT_ARMED)
 
     def test_an_open_start_is_refused(self):
-        gateway._source_claims.append(object())
+        gw_start._source_claims.append(object())
         self.assertIsNotNone(self.admit())
 
     def test_run_from_line_starting_is_refused(self):
@@ -243,7 +244,7 @@ class TestProgramWriters(_Admission):
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "prog.ngc")))
 
     def test_a_start_while_the_body_arrives_refuses_at_the_publish(self):
-        up = _PausingUpload(b"G0 X1\n" * 400000, lambda: gateway._source_claims.append(object()))
+        up = _PausingUpload(b"G0 X1\n" * 400000, lambda: gw_start._source_claims.append(object()))
         with self.assertRaises(HTTPException) as e:
             self.upload(self.writer.conn_key, up)
         self.assertEqual(e.exception.status_code, 409)

@@ -11,6 +11,7 @@ import err_notes  # noqa: E402
 import gateway
 import gw_facts
 import gw_state
+import gw_start
 import link_fixture
 import test_button_gates as base
 from link_fixture import current
@@ -144,7 +145,7 @@ class TestCompensationDelivery(base._Handlers):
     def test_no_on_beside_a_start(self):
         """Idle as it reads: the start's claim, or a command the controller
         has not come to (Codex R826 MT826-02)."""
-        with unittest.mock.patch.object(gateway, "_source_claims", [object()]):
+        with unittest.mock.patch.object(gw_start, "_source_claims", [object()]):
             self.assertEqual(self._set(ON_CMD, True), ({"ok": False, "error": gateway._COMP_STARTING}, []))
         with unittest.mock.patch.object(current().stat, "echo_serial_number", self.cmd.serial - 1, create=True):
             self.assertEqual(self._set(ON_CMD, True), ({"ok": False, "error": gateway._COMP_STARTING}, []))

@@ -21,6 +21,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import test_cal_gateway as cal  # noqa: E402
@@ -204,13 +205,13 @@ class TestAStopAtEveryDoor(unittest.TestCase):
     def test_a_program_start(self):
         """… and it leaves no run and no claim behind (Codex R827 Q1)."""
         def held(reply, before):
-            run = gateway._run_basis
+            run = gw_start._run_basis
             self.assertIsNone(run, "a stop during its file work: no record at all")
-            self.assertEqual([c.state for c in gateway._source_claims if c.state != "unsent"], [])
+            self.assertEqual([c.state for c in gw_start._source_claims if c.state != "unsent"], [])
             return reply["ok"] is False
 
         def fresh(case):
-            gateway._run_basis = None
+            gw_start._run_basis = None
         self.sweep(_Ask, lambda c: {"cmd": "cycle_start", **program(c)}, held=held, before=fresh)
 
     def test_a_run_from_line(self):

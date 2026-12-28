@@ -25,6 +25,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
+import gw_start  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from unittest.mock import patch  # noqa: E402
@@ -68,7 +69,7 @@ class _Guard(_Commit):
         self.reader.clear()
         self.reader.update(READER_AT_REST)
         self.arrived()
-        gateway._source_claims.clear()
+        gw_start._source_claims.clear()
 
     def arrived(self, snapshot=None, stale=False):
         """The bridge's newest snapshot: the test's reader, or `snapshot`."""
@@ -499,7 +500,7 @@ class TestTheWriterAfterTheNewReads(_Guard):
         self.lost(lambda: gw_state._clients.pop(901, None), gw_state.CONN_UNKNOWN)
 
     def test_a_start_claimed(self):
-        self.lost(lambda: gateway._source_claims.append(gateway._StartClaim("mdi")),
+        self.lost(lambda: gw_start._source_claims.append(gw_start._StartClaim("mdi")),
                   "A program or macro is starting or running — wait")
 
     def test_another_link(self):
@@ -605,9 +606,9 @@ class TestTheLineLinuxCNCReads(_Guard):
 
     def test_the_refusal_comes_before_the_file_effect(self):
         # nothing is replaced: no parse is superseded for it either
-        gen = gateway._calc_gen.snapshot()
+        gen = gw_start._calc_gen.snapshot()
         self.refused(self.edit(cmd="save_tool", tool_number=5, remark=GHOST), too_long(5))
-        self.assertEqual(gateway._calc_gen.snapshot(), gen)
+        self.assertEqual(gw_start._calc_gen.snapshot(), gen)
 
 
 if __name__ == "__main__":

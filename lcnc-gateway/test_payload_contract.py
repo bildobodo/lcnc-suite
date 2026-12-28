@@ -23,6 +23,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
+import gw_start  # noqa: E402
 import command_policy as cp  # noqa: E402
 from gateway_util import step_span_refusal, STEP_TRAVEL_UNKNOWN, axis_joint_rows, limit_span  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
@@ -293,9 +294,9 @@ class _Dispatch(unittest.TestCase):
         jogs = dict(gateway._jogs.rows)
         self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(jogs)))
         gateway._jogs.rows.clear()
-        claims = list(gateway._source_claims)
-        self.addCleanup(lambda: gateway._source_claims.__setitem__(slice(None), claims))
-        gateway._source_claims.clear()
+        claims = list(gw_start._source_claims)
+        self.addCleanup(lambda: gw_start._source_claims.__setitem__(slice(None), claims))
+        gw_start._source_claims.clear()
 
     def send(self, msg, armed=True):
         # a machine every gate admits — standing, its fixture read — so a
@@ -304,7 +305,7 @@ class _Dispatch(unittest.TestCase):
         return _run(gateway.handle_command(msg, armed))
 
     def booked(self):
-        return (dict(gateway._jogs.rows), list(gateway._source_claims))
+        return (dict(gateway._jogs.rows), list(gw_start._source_claims))
 
 
 class TestRefusedBeforeAnyWrite(_Dispatch):

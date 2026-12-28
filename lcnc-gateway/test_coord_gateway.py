@@ -16,6 +16,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_coords  # noqa: E402
 import gw_toolsetter  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import coord_fixture  # noqa: E402
@@ -392,20 +393,20 @@ class TestStart(_Base):
         st.joint = tuple({"homing": 0} for _ in range(9))
         st.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 540, 430, 980, 640, -1, 970, 911, 80, -1)   # G54, G43
         b = gw_state._bulk
-        saved = (gateway._run_basis, gateway._run_seq, gw_state._status_runtime.program, b.last_file,
+        saved = (gw_start._run_basis, gw_start._run_seq, gw_state._status_runtime.program, b.last_file,
                  b.published_program, b.preview_version, b.published_source, b.published_toolsetter,
-                 dict(gateway._asks.open))
-        self.addCleanup(lambda: (setattr(gateway, "_run_basis", saved[0]), setattr(gateway, "_run_seq", saved[1]),
+                 dict(gw_start._asks.open))
+        self.addCleanup(lambda: (setattr(gw_start, "_run_basis", saved[0]), setattr(gw_start, "_run_seq", saved[1]),
                                  setattr(gw_state._status_runtime, "program", saved[2]),
                                  setattr(b, "last_file", saved[3]), setattr(b, "published_program", saved[4]),
                                  setattr(b, "preview_version", saved[5]), setattr(b, "published_source", saved[6]),
                                  setattr(b, "published_toolsetter", saved[7]),
-                                 gateway._asks.open.clear(), gateway._asks.open.update(saved[8])))
+                                 gw_start._asks.open.clear(), gw_start._asks.open.update(saved[8])))
         import time as _time
         gw_state._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, _time.monotonic())
         load_program(program, "/x.ngc")
-        pid = gateway._active_program_id()
+        pid = gw_start._active_program_id()
         b.last_file, b.published_program, b.preview_version = "/x.ngc", pid, 10
         b.published_source, b.published_toolsetter = "G0 X10 Y10\nM2\n", None
         clients = dict(gw_state._clients)
@@ -432,7 +433,7 @@ class TestStart(_Base):
                 um.patch.object(gateway, "_toolsetter_sync", no_sync), \
                 um.patch.object(gateway, "_toolsetter_basis", lambda: None), \
                 um.patch.object(gateway, "_basis_admit", lambda basis, admit: admit), \
-                um.patch.object(gateway, "_start_admit", lambda kind, armed, **_kw: (lambda: None)), \
+                um.patch.object(gw_start, "_start_admit", lambda kind, armed, **_kw: (lambda: None)), \
                 um.patch.object(gw_toolsetter, "_ts_open_drift", lambda: None), \
                 um.patch.object(gateway, "program_source", lambda f: "G0 X10 Y10\nM2\n"), \
                 um.patch.object(gw_state._bulk, "start_ctx", lambda f: {"file": f, "g5x_index": 1}), \
@@ -450,8 +451,8 @@ class TestStart(_Base):
         self.assertIsNone(r["coord"])
         self.assertIn("read", order)
         self.assertLess(order.index("read"), order.index("auto"), "the read before the AUTO write")
-        self.assertTrue(gateway._run_basis["verified"], gateway._run_basis.get("why"))
-        moment = gateway._run_basis["coord"]                 # v3 §5.4: the record keeps its read
+        self.assertTrue(gw_start._run_basis["verified"], gw_start._run_basis.get("why"))
+        moment = gw_start._run_basis["coord"]                 # v3 §5.4: the record keeps its read
         self.assertIsNone(moment["reason"])
         self.assertIsNotNone(moment["read"])
         # from the AUTO_RUN BEGIN the ledger is open again for a FUTURE start (v3 §5.4)
