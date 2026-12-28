@@ -26,6 +26,7 @@ import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_sources  # noqa: E402
 import gw_files  # noqa: E402
+import gw_facts  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
@@ -1044,6 +1045,118 @@ class RunMacro(_Folder):
         self.assertEqual(self.cmd.calls, [])
 
 
+class WhatIsReadBeforeAWrite(_Folder):
+    """The rules around a macro's file, each asked by itself: the same words
+    come again under the source lock, so a run alone does not show them."""
+    def test_the_values_are_refused_before_any_write(self):
+        def asked(name="face_top", revision=None, values=(0.5, 600)):
+            return gw_files._macro_call_precheck(gw_files.macro_dir_state(), name, revision or rev(FACE), list(values))
+        self.assertEqual(asked(), (None, None))
+        self.assertEqual(asked("park", rev(PARK), ())[1], "machine")
+        self.assertEqual(asked("gone"), ("Macro not found — reload the macros", None))
+        self.assertEqual(asked(revision=rev("old")), ("Macro changed — hold again", None))
+        self.state["problems"] = ["LinuxCNC not running"]
+        self.assertEqual(asked(), ("LinuxCNC not running", None))
+
+    def test_only_a_program_file_beside_the_programs_shadows(self):
+        name = "face_top.ngc"
+        self.assertIn("Name taken by a macro", gw_files._program_name_refusal(str(self.nc / name)) or "")
+        (self.nc / "sub").mkdir()
+        self.assertIsNone(gw_files._program_name_refusal(str(self.nc / "sub" / name)))
+        for key in ("dir", "prefix"):
+            with self.subTest(without=key), patch.dict(self.state, {key: None}):
+                self.assertIsNone(gw_files._program_name_refusal(str(self.nc / name)))
+
+    def test_a_hidden_file_and_another_kind_are_no_macros(self):
+        for name in (".face_top.ngc", "notes.txt", "face.ngc.part"):
+            (self.mdir / name).write_text(FACE)
+        self.assertEqual([m["name"] for m in gw_files._list_macros()["macros"]], ["face_top", "park"])
+
+    def test_no_folder_is_named(self):
+        self.state.update(dir=None, problems=["WEBUI_MACRO_DIR is not set"])
+        with self.assertRaises(gateway.HTTPException) as e:
+            gw_files._macro_path("face_top")
+        self.assertEqual((e.exception.status_code, e.exception.detail), (409, "WEBUI_MACRO_DIR is not set"))
+
+    def test_which_parse_a_published_file_reaches(self):
+        booked = []
+        for name in ("_file_effect", "_file_effect_if_another_parse"):
+            self.enterContext(patch.object(gw_sources, name, lambda what, name=name: booked.append((name, what))))
+        program = str(self.nc / "part.ngc")
+        self.enterContext(patch.object(gw_files, "_macro_folder_path", lambda: str(self.mdir)))
+        self.enterContext(patch.object(gw_sources, "_parse_file_names", lambda: (program, None)))
+        for path in (str(self.mdir / "face_top.ngc"), program, str(self.nc / "other.ngc")):
+            gw_files._file_publish_effect(path)
+        self.assertEqual(booked, [("_file_effect", "macro_file"), ("_file_effect", "program_file"),
+                                  ("_file_effect_if_another_parse", (program, None))])
+
+    def test_the_folders_path_is_asked_once_per_ini(self):
+        asked = []
+
+        class Ini:
+            def __init__(self, path):
+                asked.append(path)
+
+            def find(self, *_a):
+                return "../macros"
+        self.enterContext(link_fixture.replaced(_macro_dir_cache=(None, None)))
+        self.enterContext(patch.object(gateway.linuxcnc, "ini", Ini))
+        for ini in ("a.ini", "a.ini", "b.ini"):
+            with patch.dict(os.environ, {"LCNC_INI_FILE": str(self.cfg / ini)}):
+                self.assertEqual(os.path.realpath(gw_files._macro_folder_path() or ""), os.path.realpath(self.mdir))
+        self.assertEqual(asked, [str(self.cfg / "a.ini"), str(self.cfg / "b.ini")])
+
+    def test_without_a_folder_nothing_is_watched(self):
+        self.enterContext(link_fixture.replaced(_macro_dir_cache=(None, None)))
+        with patch.dict(os.environ):
+            os.environ.pop("LCNC_INI_FILE", None)
+            self.assertIsNone(gw_files._macro_folder_sig(), "never the folder the gateway runs in")
+
+
+class ProbeRoutines(unittest.TestCase):
+    def test_each_probe_routine_once_by_its_name(self):
+        with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
+            for folder, names in ((one, ("probe_b.ngc", "probe_a.ngc", "tool_probe.ngc", "probe_a.txt")),
+                                  (two, ("probe_a.ngc", "probe_c.ngc"))):
+                for name in names:
+                    Path(folder, name).write_text("")
+            with patch.object(gw_facts, "get_ini_config", lambda: {"subroutine_paths": [one, "/not/there", two]}):
+                self.assertEqual(gw_files.get_probe_macros(), ["probe_a", "probe_b", "probe_c"])
+
+
+class TheTaskOfThisIni(unittest.TestCase):
+    """_milltask_cwd reads /proc: the ONE milltask that runs this INI."""
+    def asked(self, *procs):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(os.path.realpath(t))
+            (root / "cfg").mkdir()
+            (root / "other").mkdir()
+            (root / "proc").mkdir()
+            for pid, (comm, ini, cwd) in enumerate(procs, 100):
+                d = root / "proc" / str(pid)
+                d.mkdir()
+                (d / "comm").write_text(comm + "\n")
+                (d / "cmdline").write_bytes(b"\0".join([comm.encode(), b"-ini", ini.encode(), b""]))
+                (d / "cwd").symlink_to(root / cwd)
+            listdir, real_open, readlink = os.listdir, open, os.readlink
+
+            def at(path):
+                return str(root) + path if isinstance(path, str) and path.startswith("/proc") else path
+            with patch.object(gw_files.os, "listdir", lambda p: listdir(at(p))), \
+                    patch.object(gw_files.os, "readlink", lambda p, **k: readlink(at(p), **k)), \
+                    patch("builtins.open", lambda p, *a, **k: real_open(at(p), *a, **k)):
+                got = gw_files._milltask_cwd(str(root / "cfg" / "m.ini"))
+            return got and os.path.relpath(got, root)
+
+    def test_the_one_with_this_ini(self):
+        self.assertEqual(self.asked(("milltask", "m.ini", "cfg")), "cfg")
+        self.assertEqual(self.asked(("milltask", "m.ini", "other"), ("milltask", "m.ini", "cfg")), "cfg")
+        self.assertEqual(self.asked(("linuxcncsvr", "m.ini", "cfg"), ("milltask", "m.ini", "cfg")), "cfg")
+        self.assertIsNone(self.asked(("linuxcncsvr", "m.ini", "cfg")))
+        self.assertIsNone(self.asked(("milltask", "m.ini", "other")))
+        self.assertIsNone(self.asked(("milltask", "m.ini", "cfg"), ("milltask", "m.ini", "cfg")), "two are no answer")
+
+
 class FolderState(unittest.TestCase):
     """macro_dir_state reads the INI through LinuxCNC's reader (stubbed)."""
     def state(self, values, cwd="CFG"):
@@ -1078,6 +1191,9 @@ class FolderState(unittest.TestCase):
         # the interpreter takes the first ten entries: an eleventh never counts
         many = ":".join(["../nc"] * 10 + ["../macros"])
         self.assertIn("SUBROUTINE_PATH", self.state({**ok, ("RS274NGC", "SUBROUTINE_PATH"): many})["problems"][0])
+        with patch.dict(os.environ), patch.object(gw_facts, "_ini_open", side_effect=AssertionError("asked without a name")):
+            os.environ.pop("LCNC_INI_FILE", None)
+            self.assertEqual(gw_files.macro_dir_state()["problems"], ["No machine configuration (LCNC_INI_FILE)"])
         self.assertIn("LinuxCNC not running", self.state(ok, cwd=None)["problems"][0])
         self.assertIn("outside the configuration folder", self.state(ok, cwd="/tmp")["problems"][0])
 
