@@ -710,7 +710,7 @@ class TestBesideSettingsWork(_Wire):
         self.until(ws, lambda: (c.cmd_inflight, c.cmd_queue.qsize()) == (cmd, queued))
 
     def test_a_stop_of_another_screen_holds_the_older_start_back(self):
-        for stop, why in ((STOP, gateway.STOP_CAME_BEHIND), ({"cmd": "abort"}, "Preempted by abort"),
+        for stop, why in ((STOP, gw_state.STOP_CAME_BEHIND), ({"cmd": "abort"}, "Preempted by abort"),
                           ({"cmd": "estop"}, "Preempted by estop")):
             with self.subTest(stop=stop["cmd"]), self.busy() as (ws, other, c, free):
                 self.cmd.calls.clear()
@@ -743,7 +743,7 @@ class TestBesideSettingsWork(_Wire):
                 self.waits(ws, c, older["cmd"])
                 ws.send_json({**stop, "req_id": "stop"})
                 older_, stop_ = self.answer(ws, "older", "stop")
-                self.assertEqual((older_["ok"], older_["error"]), (False, gateway.STOP_CAME_BEHIND))
+                self.assertEqual((older_["ok"], older_["error"]), (False, gw_state.STOP_CAME_BEHIND))
                 self.assertEqual((stop_["ok"], self.writes(), len(c.settings_work)), (len(jogs) != 2 or stop is not CHANGE,
                                                                                       jogs, 1))
                 free()
@@ -767,7 +767,7 @@ class TestBesideSettingsWork(_Wire):
                                                            linuxcnc.INTERP_WAITING))
                 ws.send_json({**stop, "req_id": "stop"})
                 older_, stop_ = self.answer(ws, "older", "stop")
-                self.assertEqual((older_["error"], stop_["ok"], len(c.settings_work)), (gateway.STOP_CAME_BEHIND, True, 1))
+                self.assertEqual((older_["error"], stop_["ok"], len(c.settings_work)), (gw_state.STOP_CAME_BEHIND, True, 1))
                 self.assertEqual([(n, a[0]) for n, a, _kw in self.cmd.calls], [call])
 
     def test_of_several_none_takes_the_place_of_the_one_before(self):
@@ -781,7 +781,7 @@ class TestBesideSettingsWork(_Wire):
                     self.until(ws, lambda: c.cmd_queue.qsize() == 5)
                     self.let.set()
                 *older, stop = self.answer(ws, "n0", "n1", "n2", "n3")
-                self.assertEqual([r["error"] for r in older], [gateway.STOP_CAME_BEHIND] * 3)
+                self.assertEqual([r["error"] for r in older], [gw_state.STOP_CAME_BEHIND] * 3)
                 self.waits(ws, c, "jog_cont")
                 self.assertEqual((stop["ok"], self.writes(), len(c.settings_work)), (True, [(JC, 0, 0, 5.0), (JS, 0, 0)], 1))
                 free()
@@ -797,7 +797,7 @@ class TestBesideSettingsWork(_Wire):
             with mock.patch.object(gateway, "_WS_CMD_QUEUE_MAX", 0):
                 ws.send_json({**STOP, "req_id": "stop"})
                 older, stop = self.answer(ws, "older", "stop")
-            self.assertEqual((older["error"], len(c.settings_work)), (gateway.STOP_CAME_BEHIND, 1))
+            self.assertEqual((older["error"], len(c.settings_work)), (gw_state.STOP_CAME_BEHIND, 1))
             self.assertIn("queue full", stop["error"])
 
     def test_a_stop_in_the_moment_the_settings_end(self):
@@ -867,7 +867,7 @@ class TestBesideSettingsWork(_Wire):
             free()
             early, = self.answer(ws, "early")
             # the stop the gateway owes a lease that ran out passed it, waiting
-            self.assertEqual((early["ok"], early["error"], self.writes()), (False, gateway.STOP_CAME_BEHIND, []))
+            self.assertEqual((early["ok"], early["error"], self.writes()), (False, gw_state.STOP_CAME_BEHIND, []))
 
     def test_a_renewal_counts_at_its_receipt(self):
         with self.busy() as (ws, _other, c, free):

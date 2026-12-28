@@ -5946,7 +5946,7 @@ async def _start_before_spindle(sctx: Optional[_StartCtx], stopped: Callable[[],
     file = gw_state._status_runtime.program.view.loaded
     files = await gw_state._beside(_start_files, file)
     if stopped():
-        raise gw_state._WriteRefused(STOP_CAME_BEHIND)
+        raise gw_state._WriteRefused(gw_state.STOP_CAME_BEHIND)
     text = _start_text_refusal(sctx, files[0])
     if text:
         raise gw_state._WriteRefused(text)
@@ -6367,7 +6367,7 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
         def _unless_stopped() -> None:
             if stopped is not None and stopped():
                 _refused_before()
-                raise gw_state._WriteRefused(STOP_CAME_BEHIND)
+                raise gw_state._WriteRefused(gw_state.STOP_CAME_BEHIND)
         _unless_stopped()
         mine = None if is_stop else getattr(gw_link._writing, "mine", None)
         own = mine is not None and mine[0] is conn    # this thread's own channel
@@ -9939,8 +9939,6 @@ def _beside_reader(client: "ClientState", msg: Dict[str, Any],
     job.add_done_callback(lambda _t: client.settings_work.pop(right.received))
 
 
-#: the answer to a command that still waited for settings when a stop came
-STOP_CAME_BEHIND = "Not done — a stop came after it"
 #: an E-Stop Reset that an E-Stop overtook, or whose E-Stop is not written yet
 ESTOP_HAS_THE_WORD = "E-Stop pressed — reset again"
 
@@ -11040,7 +11038,7 @@ async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_sp
                 await gw_link._in_write_status(conn, spin.look)
             # a stop waits for no answer, and it is the reason, not the answer
             if stopped():
-                raise gw_state._WriteRefused(STOP_CAME_BEHIND)
+                raise gw_state._WriteRefused(gw_state.STOP_CAME_BEHIND)
             # no program without its spindle: a DONE seen later takes back no
             # ERROR, and no answer is none (Codex R757 MT-I220)
             if _cmd_rc_failed(rc):
@@ -19577,7 +19575,7 @@ async def _execute_client_command(client_id: int, client, ws: Optional[WebSocket
     # in the command's own task: an Abort cancels it here like anywhere else
     if msg.get("cmd") not in _WS_STOP_CMDS and not await _begins(client, msg):
         _trace.emit("ws.command_ended_by_stop", level="warn", client_id=client_id, cmd=msg.get("cmd"))
-        _not_run(client, msg, STOP_CAME_BEHIND)
+        _not_run(client, msg, gw_state.STOP_CAME_BEHIND)
         return
     gw_phase._set_phase(f"handle_command cmd={msg.get('cmd', '?')} client#{client_id}")
     try:

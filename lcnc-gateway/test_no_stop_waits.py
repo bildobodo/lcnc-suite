@@ -235,7 +235,7 @@ class TestAStopAtEveryDoor(unittest.TestCase):
                 case.consent = {"ask_id": case.send(job(case))["ask"]["ask_id"], "kind": "unchecked"}
             with self.subTest(spindle=bool(spindle)):
                 self.sweep(_Ask, lambda c, job=job: {**job(c), "consent": c.consent}, before=asked,
-                           says=(gw_state.STOP_FIRST_PRESS, *([gateway.STOP_CAME_BEHIND] if spindle else [])))    # a spindle asks for itself
+                           says=(gw_state.STOP_FIRST_PRESS, *([gw_state.STOP_CAME_BEHIND] if spindle else [])))    # a spindle asks for itself
 
     def test_a_load(self):
         with mock.patch.object(gateway, "get_nc_files_dir", lambda: "/tmp"), \

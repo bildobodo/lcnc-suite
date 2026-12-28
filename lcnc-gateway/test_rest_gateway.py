@@ -294,7 +294,7 @@ class TestRightBehindAnother(order._Wire):
             self.until(ws, lambda: c.cmd_inflight == "mdi")
             ws.send_json({"cmd": "spindle_stop", "req_id": "s"})
             m, s = self.answer(ws, "m", "s")
-            self.assertEqual((m["error"], s["ok"], self.went()), (gateway.STOP_CAME_BEHIND, True, ["spindle"]))
+            self.assertEqual((m["error"], s["ok"], self.went()), (gw_state.STOP_CAME_BEHIND, True, ["spindle"]))
 
     @staticmethod
     def begins(client, msg, place=5):
@@ -357,7 +357,7 @@ class TestRightBehindAnother(order._Wire):
                 other.send_json({"cmd": "spindle_stop", "req_id": "s"})
                 self.assertTrue(self.answer(other, "s")[0]["ok"])
                 st.state = DONE
-                self.assertEqual([r["error"] for r in self.answer(ws, "m", "behind")], [gateway.STOP_CAME_BEHIND] * 2)
+                self.assertEqual([r["error"] for r in self.answer(ws, "m", "behind")], [gw_state.STOP_CAME_BEHIND] * 2)
                 self.assertEqual(self.went(), ["spindle"])
                 ws.send_json({**self.MDI, "req_id": "n"})
                 self.assertTrue(self.answer(ws, "n")[0]["ok"])
@@ -386,7 +386,7 @@ class TestRightBehindAnother(order._Wire):
             self.until(ws, lambda: c.cmd_inflight == "mdi")
             other.send_json({"cmd": "spindle_stop", "req_id": "s"})
             self.assertTrue(self.answer(other, "s")[0]["ok"])
-            self.assertEqual(self.answer(ws, "m")[0]["error"], gateway.STOP_CAME_BEHIND)
+            self.assertEqual(self.answer(ws, "m")[0]["error"], gw_state.STOP_CAME_BEHIND)
             self.assertEqual((self.went(), gateway._settling), (["spindle"], {}))
             ws.send_json({**self.MDI, "req_id": "n"})
             self.until(ws, lambda: c.cmd_inflight == "mdi")
@@ -410,7 +410,7 @@ class TestRightBehindAnother(order._Wire):
                     other.send_json({"cmd": "spindle_stop", "req_id": "s"})
                     self.until(ws, lambda: not gateway._settling)
                     st.state = DONE
-                    self.assertEqual(self.answer(ws, "m")[0]["error"], gateway.STOP_CAME_BEHIND)
+                    self.assertEqual(self.answer(ws, "m")[0]["error"], gw_state.STOP_CAME_BEHIND)
                 finally:
                     portal.call(lock.release)
                 self.assertTrue(self.answer(other, "s")[0]["ok"])
@@ -424,7 +424,7 @@ class TestRightBehindAnother(order._Wire):
             self.until(ws, lambda: len(gateway._settling) == 1)
             other.send_json({"cmd": "flood_off", "req_id": "f"})
             self.answer(other, "f")
-            self.assertEqual(self.answer(ws, "m")[0]["error"], gateway.STOP_CAME_BEHIND)
+            self.assertEqual(self.answer(ws, "m")[0]["error"], gw_state.STOP_CAME_BEHIND)
             self.assertNotIn("mdi", self.went())
 
     def line(self, *places):

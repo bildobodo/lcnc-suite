@@ -521,7 +521,7 @@ class TestTheStartsOwnAnswer(_Spin):
                     r = self.go(way, then=stop, after=2 * self.GRACE)
                 self.assertTrue(box["r"]["ok"], box)
                 self.assertLess(box["took"], 1.0)
-                self.assertEqual((r["ok"], self.why(r)), (False, gateway.STOP_CAME_BEHIND))
+                self.assertEqual((r["ok"], self.why(r)), (False, gw_state.STOP_CAME_BEHIND))
                 self.assertNotIn("auto", self.sent)
                 self.assertEqual(self.st.spindle, STANDS)
                 self.assertIsNone(self.book.shown())
@@ -571,7 +571,7 @@ class TestTheStartsOwnAnswer(_Spin):
                 self.assertLess(time.monotonic() - t0, 3.0)
                 self.assertEqual(self.sent, sent, r)
                 if "auto" not in sent:
-                    self.assertEqual((r["ok"], self.why(r)), (False, gateway.STOP_CAME_BEHIND))
+                    self.assertEqual((r["ok"], self.why(r)), (False, gw_state.STOP_CAME_BEHIND))
 
 
 class TestNothingToSay(_Spin):
@@ -899,7 +899,7 @@ class TestAStopBetweenItsWrites(_Spin):
             self.assertTrue(on.wait(3))
         with at(halt):
             r = self.go(way, then=then, after=2 * self.GRACE)
-        self.assertEqual((r["ok"], r["error"], self.sent), (False, gateway.STOP_CAME_BEHIND, ways_off))
+        self.assertEqual((r["ok"], r["error"], self.sent), (False, gw_state.STOP_CAME_BEHIND, ways_off))
         self.assertTrue(box["ok"], box)
         self.assertIsNone(self.book.shown())
 
@@ -994,7 +994,7 @@ class TestAStopBetweenItsWrites(_Spin):
         with mock.patch.object(gateway, "_start_before_spindle", before):
             r = self.go("direct", then=then)
         self.assertEqual((box["ok"], box["wrote"]), (True, [OFF]))
-        self.assertEqual((r["ok"], r["error"], self.sent), (False, gateway.STOP_CAME_BEHIND, [OFF]))
+        self.assertEqual((r["ok"], r["error"], self.sent), (False, gw_state.STOP_CAME_BEHIND, [OFF]))
 
     def test_the_gateways_own_switch_off_ends_nothing_of_others(self):
         """Another page's command waits for its settings: nobody stopped it."""
@@ -1109,7 +1109,7 @@ class TestAStopReceivedAfterTheStart(_Spin):
                     await asyncio.wait_for(came.wait(), 3)
                     await self.stopping(self.other_page(), stop)
                 r = self.go(way, then=then, after=2 * self.GRACE)
-                self.assertEqual((r["ok"], r["error"]), (False, gateway.STOP_CAME_BEHIND))
+                self.assertEqual((r["ok"], r["error"]), (False, gw_state.STOP_CAME_BEHIND))
                 self.assertNotIn("auto", self.sent)
                 self.assertEqual((self.sent[0], self.st.spindle), (FWD, STANDS))
                 self.assertIsNone(self.book.shown())

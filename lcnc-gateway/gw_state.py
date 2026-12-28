@@ -862,3 +862,7 @@ _stop_write: contextvars.ContextVar[bool] = contextvars.ContextVar("stop_write",
 
 def _resolve_var_file_path() -> Optional[str]:
     return _status_runtime.resolve_var_file_path()
+
+
+#: the answer to a command that still waited for settings when a stop came
+STOP_CAME_BEHIND = "Not done — a stop came after it"
