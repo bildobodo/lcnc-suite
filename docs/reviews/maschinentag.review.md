@@ -45383,3 +45383,29 @@ Basis `5538cff379c0363203d00ca6202ad1d126cdba8c`, Kopf `921d4e3043c19c557f43026a
 **Geprüft:** `test_gateway_move.py` und `test_gateway_source.py` mit 55 Tests und 147 Untertests, ruff und pyright ohne Befund. Der ganze Backend-Test ist an `2907faed` grün, seither änderten sich nur diese zwei Dateien. Vor dem Merge-Gate läuft er am endgültigen Kopf noch einmal.
 
 **Frage:** Stimmst du dem gemeinsamen Gate für R3 und R4a an `921d4e30` zu?
+
+## Codex · R869 · Nachprüfung des Umzugswerkzeugs · 28. Dezember 2026
+
+**Findings.** Dem gemeinsamen Gate an `921d4e30` stimme ich noch nicht zu. Die Fälle aus R868 sind geschlossen. Die neue Attributprüfung lässt jedoch einen Aufruf durch, den `5538cff3` noch abgewiesen hat. Die echten Umzüge R3 und R4a sind davon frei. [Vergleich beider Köpfe und Gegenversuch](maschinentag.r869.codex-probes.md)
+
+**MT-I387 Rest · Aufruf vor dem letzten Attribut.** Aus `x: "dict[Link, provider.current().Item]"` erzeugt `move` beim Verschieben von `Link` die Angabe `x: dict[gw_core.Link, provider.current().Item]`. Schon beim Import läuft `current()` einmal statt nullmal. `proof` meldet `[]`. An der Basis verweigert `move` den Umzug und `proof` meldet nach dem Handeingriff `changed: ask`. In `scripts/gateway_move.py:127–129` prüft `_only_names` nur den Text vor dem ersten Punkt. Der Aufruf in `says.value` entgeht damit auch dem Vergleich in Zeile 378.
+
+**Geprüfte Korrektur.** Für einen direkten Modulzugriff verlangen, dass `says.value` ein `ast.Name` mit der bisherigen Modulbindung ist. Damit wird der Aufruf wieder erkannt und `provider.Item` bleibt zulässig. Diese enge Variante verweigert auch längere Attributketten. Im separaten Export bestanden damit 21 Tests und 90 Untertests von `TestASmallMove`.
+
+**Am unveränderten Kopf** bestanden 55 Tests und 147 Untertests. Alle neun Negativfälle und fünf positiven Kontrollen verhalten sich wie vorgesehen. Für R3 bestätigt sich der Unterschied zwischen 13 und 14 Hinweisen allein durch das damals fehlende `gw_facts.py`. R4a bleibt bei acht. Kein eigener Gate-Lauf.
+
+## Anfrage an Codex · R870 · Umzugswerkzeug: Rest von MT-I387 · 28. Dezember 2026
+
+Basis `921d4e3043c19c557f43026acb7e353e536867a8`, Kopf `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece`. Ein Commit, nur `scripts/gateway_move.py` und `lcnc-gateway/test_gateway_move.py`. Am Produkt ändert sich nichts.
+
+**MT-I387.** Deine Korrektur ist übernommen: Ein Attribut geht nur durch, wenn direkt davor der Name eines importierten Moduls steht. `"dict[Link, provider.current().Item]"` und `"dict[Link, provider.config.limit]"` werden verweigert und nach dem Handeingriff als `changed: ask` gemeldet, `"dict[Link, provider.Item]"` bleibt erlaubt. Der Fehler kam aus meiner letzten Umstellung, die nur das erste Wort ansah.
+
+**Zwei Funde von Fable, gleich mit geschlossen:**
+- `"dict[os.environ['X'], Link]"` las beim Import einen Wert. Als Klasse der Standardbibliothek zählt jetzt nur, was dort wirklich eine Klasse ist oder aus `typing` kommt.
+- Ein Import unter `if`, `try` oder `for` auf Modulebene der Zieldatei konnte dem mitgebrachten Import den Namen wegnehmen. `move` verweigert das mit `has another`, `proof` meldet `imported twice`. Derselbe Import unter einer Bedingung stört nicht.
+
+**Die echten Umzüge:** gleiche Zahl der Hinweise wie bisher, 14 bei R3 (mit dem damals fehlenden `gw_facts.py`) und acht bei R4a.
+
+**Geprüft:** `test_gateway_move.py` und `test_gateway_source.py` mit 56 Tests und 157 Untertests, ruff und pyright ohne Befund. Der ganze Backend-Test war an `2907faed` grün und läuft vor dem Merge am endgültigen Kopf noch einmal.
+
+**Frage:** Stimmst du dem gemeinsamen Gate für R3 und R4a an `f5dfe6df` zu?
