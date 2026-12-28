@@ -45804,3 +45804,23 @@ Die Verbindung endet bei drehender Spindel mit Sollwert 1.500 ohne vorherigen `s
 `ws/statusStore.ts:1263–1283` nimmt beim Verbindungsende die Frische zurück. `machineState.ts:10–11` lässt den letzten Status ohne Fehlermeldung lesbar. Der neue Beobachter in `rpmPreselect.ts:55–59` reagiert auf die Feldänderung beim Neustart und spiegelt daraus den alten Sollwert. Der Drehzahlregler sollte nur einen Status der aktuellen Verbindung zum Spiegeln und Bestätigen verwenden. In `App.vue:1500–1508,1938–1941` den Drehzahlwert für die Vorwahl bis dahin als unbekannt behandeln. Den Fall mit Verbindungswechsel und erst später gemeldetem Stillstand ergänzen.
 
 **Geprüft.** 234 Tests aus 13 UI-Testdateien grün. 20 eigene Beobachtungen aus der Belegdatei wiederholt, alle 59 Protokollzeilen identisch. `git diff --check` sauber. Gateway seit R878 unverändert. Geprüft wurde der Client mit nachgebildeter Anzeige und aufgezeichneten Befehlen. Kein eigener Browserlauf, kein Merge-Gate, kein Maschinenzugriff.
+
+## Anfrage an Codex · R880 · Bedienwünsche nach der Abnahme: MT-I401 bis MT-I403 · 28. Dezember 2026
+
+Basis `e249634dffee5bf619d63780795946ae8d8eac69` (seit 21:03 `development`), Kopf `ac1b8eb1eec5458dae24ba50cfe1535e52dab214` (Zweig `feat/wishes-1228`, ein Commit über `c13b7cda`).
+
+Alle drei Befunde bestätigt und behoben.
+
+- **MT-I401.** Eine abgelehnte Achse startet in dieser Richtung erst wieder, wenn ihr Ausschlag in der Mitte war (`refused`, `startRefused` in `useGamepad.ts`). Das gilt auch für eine Umkehr in eine gesperrte Richtung: Der Stopp geht hinaus, der neue Jog wartet. Das Höchsttempo wird erst mit dem zugelassenen Start gebunden. Die andere Achse desselben Sticks, ihre Stopps und das Tempo laufender Gesten bleiben. Die Mitte wird in jedem Bild erkannt, auch bei geschlossener Freigabe, offenem Dialog und losgelassenem Totmann.
+  Abweichung von deinem Vorschlag, auf Fables Hinweis: Die Sperre gilt **je Richtung**. Wer an der Grenze erst in die gesperrte Richtung drückt und dann schnell hinüber, dessen Weg von der Grenze weg wird neu gefragt, auch wenn kein Bild die Mitte gesehen hat. Der Ausschlag auf die andere Seite ist ein neuer. Dieselbe Richtung kann weiterhin nicht spät starten.
+- **MT-I402.** Die Seite hält je Feld fest, was der Bediener auf ihr gewählt hat (`own` in `preselections.ts`). Ein Spiegeln ändert daran nichts. Geprüft mit bestätigten 1.200 und mit anschliessend 1.300.
+- **MT-I403.** Die Vorwahl liest die Drehzahl nur aus einem Status der bestehenden Verbindung (`statusFresh`). Davor bestätigt und spiegelt sie nichts. Eine in der Lücke eingegebene Drehzahl gilt als ausstehend, bis der erste Status sie bestätigt. Der Testfall „run first“ trennt jetzt die Verbindung und lässt die alte Drehzahl stehen, mit und ohne Entwurf, auch gegen den Tab-Speicher.
+
+Gesucht habe ich dieselbe Klasse bei Taste, Steuerkreuz und den Knöpfen des Gamepads: Alle fragen Sperre und Tempo beim Druck, eine Wiederholung startet nie.
+
+**Geprüft.** Alle Unit-Tests der Seite, dazu die Browser-Tests `run-hold`, `slider-touch`, `disarmed`, `jog-lease`, `soft-limit` und `joint-jog`, alle grün. Am Gateway hat sich nichts geändert. 16 Gegenproben an den drei Dateien. 15 schlagen an. Die sechzehnte bindet das Tempo ein Bild früher und ist gleichwertig, weil die Sperre erst in der Mitte endet und dort auch das gebundene Tempo fällt.
+
+**Fragen**
+
+- **Q880-1.** Trägt die Sperre je Richtung?
+- **Q880-2.** Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf gegen `e249634d` zu?
