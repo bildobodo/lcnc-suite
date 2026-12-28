@@ -35,6 +35,7 @@ import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_sources  # noqa: E402
 import gw_files  # noqa: E402
+import gw_tools  # noqa: E402
 import link_fixture  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
@@ -76,7 +77,7 @@ class _Commit(_Owner):
                   patch.object(gateway._trace, "emit_exc", lambda ev, *a, **k: self.events.append((ev, k)))):
             p.start()
             self.addCleanup(p.stop)
-        self.addCleanup(gateway._tool_table_watch.update, dict(gateway._tool_table_watch))
+        self.addCleanup(gw_tools._tool_table_watch.update, dict(gw_tools._tool_table_watch))
 
     def fresh(self):
         self.restored()
@@ -482,18 +483,18 @@ class TestMTI41TheReloadIsTheOwners(_Commit):
 
     def confirming(self, do):
         """`do` while the reload is being confirmed."""
-        real, done = gateway._tool_job_compare, []
+        real, done = gw_tools._tool_job_compare, []
 
         def compare(job):
             if not done:
                 done.append(1)
                 do()
             return real(job)
-        return patch.object(gateway, "_tool_job_compare", compare)
+        return patch.object(gw_tools, "_tool_job_compare", compare)
 
     def no_other_controller(self, r):
         self.assertEqual([c.loads for c in self.others], [0] * len(self.others), f"no other controller was asked: {r}")
-        job = gateway._tool_write_job
+        job = gw_tools._tool_write_job
         self.assertIsNot(job.link, None)
         self.assertIs(job.link, self.link0, "the job stays its own write's")
         self.assertEqual(set(self.libraries()), {INI}, "the metadata under the write's configuration")
@@ -502,8 +503,8 @@ class TestMTI41TheReloadIsTheOwners(_Commit):
         for what, do in self.changes().items():
             with self.subTest(what):
                 self.fresh()
-                with at(do), patch.object(gateway, "TOOL_RELOAD_WAIT_S", .05), \
-                        patch.object(gateway, "TOOL_RELOAD_POLL_S", .002):
+                with at(do), patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", .05), \
+                        patch.object(gw_tools, "TOOL_RELOAD_POLL_S", .002):
                     r = run()
                 self.assertEqual((r["ok"], r.get("reload")), (True, "reload not sent"), r)
                 self.assertEqual(self.io.loads, 0, "nor the old one, gone or not named any more")
@@ -519,15 +520,15 @@ class TestMTI41TheReloadIsTheOwners(_Commit):
         async def run(job, sent):
             gw_link._cmd_lock = None
             self.io.immediate = not sent
-            seq0 = gateway._tool_write_seq
-            watch = asyncio.ensure_future(gateway._tool_table_watch_loop())
+            seq0 = gw_tools._tool_write_seq
+            watch = asyncio.ensure_future(gw_tools._tool_table_watch_loop())
             task = asyncio.ensure_future(job())
             if sent:                       # the job waits for LinuxCNC: the Link goes now
-                while gateway._tool_write_seq == seq0 or gw_link._get_cmd_lock().locked():
+                while gw_tools._tool_write_seq == seq0 or gw_link._get_cmd_lock().locked():
                     await asyncio.sleep(.001)
                 swap_connection(None)
             await task
-            await gateway._tool_write_job.task
+            await gw_tools._tool_write_job.task
             self.restored()
             await asyncio.sleep(.1)
             watch.cancel()
@@ -539,11 +540,11 @@ class TestMTI41TheReloadIsTheOwners(_Commit):
                 with self.subTest(job.__name__, sent=sent):
                     self.fresh()
                     lost = contextlib.nullcontext() if sent else self.written(lambda: swap_connection(None))
-                    with lost, patch.object(gateway, "TOOL_TABLE_WATCH_S", .01), \
-                            patch.object(gateway, "TOOL_RELOAD_POLL_S", .002):
+                    with lost, patch.object(gw_tools, "TOOL_TABLE_WATCH_S", .01), \
+                            patch.object(gw_tools, "TOOL_RELOAD_POLL_S", .002):
                         asyncio.run(run(job, sent))
                     self.io.immediate = True
-                    self.assertEqual(gateway._tool_write_job.outcome, "controller changed" if sent else "reload not sent")
+                    self.assertEqual(gw_tools._tool_write_job.outcome, "controller changed" if sent else "reload not sent")
                     self.assertEqual(self.io.loads, int(sent), "no retry after a reconnect")
 
     def import_result(self):
@@ -598,7 +599,7 @@ class TestMTI41TheReloadIsTheOwners(_Commit):
     def test_the_import_names_an_unconfirmed_reload(self):
         self.fresh()
         self.io.immediate = False
-        with patch.object(gateway, "TOOL_RELOAD_WAIT_S", .03), patch.object(gateway, "TOOL_RELOAD_POLL_S", .002):
+        with patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", .03), patch.object(gw_tools, "TOOL_RELOAD_POLL_S", .002):
             r = self.run_import()
         self.io.immediate = True
         self.assertEqual((r["ok"], r.get("reload")), (True, "unconfirmed"), r)
@@ -610,7 +611,7 @@ class TestMTI41TheReloadIsTheOwners(_Commit):
         other.write_text("T99 P99 Z99 D9 ;\n")
 
         def swapped():
-            stack.append(patch.object(gateway, "get_tool_tbl_path", lambda: str(other)))
+            stack.append(patch.object(gw_sources, "get_tool_tbl_path", lambda: str(other)))
             for p in stack:
                 p.start()
             gw_instance._bound_instance = (222, 222)
@@ -619,7 +620,7 @@ class TestMTI41TheReloadIsTheOwners(_Commit):
                 self.fresh()
                 stack = []
                 base = ("base",)
-                gateway._tool_table_watch["sig"] = base
+                gw_tools._tool_table_watch["sig"] = base
                 try:
                     with self.written(swapped):
                         r = run()
@@ -627,7 +628,7 @@ class TestMTI41TheReloadIsTheOwners(_Commit):
                     for p in stack:
                         p.stop()
                 self.assertTrue(r["ok"], r)
-                self.assertEqual(gateway._tool_table_watch["sig"], base, "never another configuration's baseline")
+                self.assertEqual(gw_tools._tool_table_watch["sig"], base, "never another configuration's baseline")
 
     def test_the_changer_is_the_owners(self):
         # whether rule R applies is the owner's configuration's, not the one
@@ -635,7 +636,7 @@ class TestMTI41TheReloadIsTheOwners(_Commit):
         for run in (self.run_import, self.edit):
             with self.subTest(run.__name__):
                 self.fresh()
-                random = patch.object(gateway, "_tool_table_scope", lambda: tool_proof.SCOPE_RANDOM)
+                random = patch.object(gw_sources, "_tool_table_scope", lambda: tool_proof.SCOPE_RANDOM)
                 try:
                     with self.written(random.start):
                         r = run()
@@ -647,9 +648,9 @@ class TestMTI41TheReloadIsTheOwners(_Commit):
         for run in (self.run_import, self.edit):
             with self.subTest(run.__name__):
                 self.fresh()
-                gateway._tool_table_watch["sig"] = ("base",)
+                gw_tools._tool_table_watch["sig"] = ("base",)
                 self.assertTrue(run()["ok"])
-                self.assertEqual(gateway._tool_table_watch["sig"], gateway._tool_table_file_sig(str(self.table)))
+                self.assertEqual(gw_tools._tool_table_watch["sig"], gw_tools._tool_table_file_sig(str(self.table)))
 
 
 # ---- MT-I42: the rest of a written table --------------------------------------
@@ -696,7 +697,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             for what, (cut, word) in self.failures().items():
                 with self.subTest(cmd, what=what):
                     self.fresh()
-                    v0, before = gateway._tool_table_version, self.files()
+                    v0, before = gw_tools._tool_table_version, self.files()
                     with cut():
                         r = run()
                     self.assertEqual((r["ok"], r.get("reload"), r.get("metadata")), (True, word, None),
@@ -708,8 +709,8 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
                         self.assertEqual(lib[INI], library, "the edit's metadata")
                     else:
                         self.assertEqual(lib[INI]["1"]["oal"], 60, "the import's metadata")
-                    self.assertEqual(gateway._tool_table_version - v0, 1, "the clients read again, once")
-                    self.assertEqual(gateway._tool_write_job.outcome, word)
+                    self.assertEqual(gw_tools._tool_table_version - v0, 1, "the clients read again, once")
+                    self.assertEqual(gw_tools._tool_write_job.outcome, word)
                     self.assertIn("tools.reload_not_sent" if word == "reload not sent" else "tools.reload_failed",
                                   self.event_names())
 
@@ -718,8 +719,8 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             for what, (cut, word) in {**self.failures(), "reloaded": (None, "confirmed")}.items():
                 with self.subTest(cmd, what=what):
                     self.fresh()
-                    v0, before = gateway._tool_table_version, self.files()
-                    with patch.object(gateway, "save_tool_library", side_effect=OSError(28, "No space left on device")):
+                    v0, before = gw_tools._tool_table_version, self.files()
+                    with patch.object(gw_tools, "save_tool_library", side_effect=OSError(28, "No space left on device")):
                         if cut is None:
                             r = run()
                         else:
@@ -730,14 +731,14 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
                     after = self.files()
                     self.assertNotEqual(after[0], before[0], "the table stays written — nothing is put back")
                     self.assertEqual(after[1], before[1])
-                    self.assertEqual(gateway._tool_table_version - v0, 1)
+                    self.assertEqual(gw_tools._tool_table_version - v0, 1)
                     self.assertIn("tools.metadata_not_saved", self.event_names())
 
     def test_a_baseline_that_is_not_read_drops_nothing(self):
         # the watch's signature of our own write stands between the reload
         # and the metadata: it is no reason to skip them
         self.fresh()
-        with patch.object(gateway, "_tool_table_file_sig", side_effect=RuntimeError("boom")):
+        with patch.object(gw_tools, "_tool_table_file_sig", side_effect=RuntimeError("boom")):
             r = self.send(WITH_METADATA["save_tool"][0](self))
         self.assertEqual((r["ok"], r.get("reload"), r.get("metadata")), (True, "confirmed", None), r)
         self.assertEqual(self.libraries(), {INI: WITH_METADATA["save_tool"][1]})
@@ -774,21 +775,21 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
         for what, immediate in (("loaded at once", True), ("reload failed", False)):
             with self.subTest(what):
                 self.fresh()
-                seen, v0 = [], gateway._tool_table_version
-                real = gateway.save_tool_library
+                seen, v0 = [], gw_tools._tool_table_version
+                real = gw_tools.save_tool_library
 
                 def save(*a, **k):
                     time.sleep(0.05)
-                    seen.append(gateway._tool_table_version - v0)
+                    seen.append(gw_tools._tool_table_version - v0)
                     return real(*a, **k)
-                with patch.object(gateway, "save_tool_library", save):
+                with patch.object(gw_tools, "save_tool_library", save):
                     if immediate:
                         r = self.send(WITH_METADATA["add_tool"][0](self))
                     else:
                         with patch.object(self.io, "load_tool_table", side_effect=linuxcnc.error("x")):
                             r = self.send(WITH_METADATA["add_tool"][0](self))
                 self.assertTrue(r["ok"], r)
-                self.assertEqual((seen, gateway._tool_table_version - v0), ([0], 1))
+                self.assertEqual((seen, gw_tools._tool_table_version - v0), ([0], 1))
 
     def test_the_next_read_names_the_difference_where_there_is_one(self):
         # what the Tools tab shows after it: LinuxCNC still holds the old
@@ -853,7 +854,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             await asyncio.wait({task})
             return task, locked, got, took
         with patch.object(self.io, "load_tool_table", load), \
-                patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0), \
+                patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 5.0), \
                 patch.object(gw_state, "_hal_send", lambda *_a, **_k: None), \
                 patch.object(gateway, "_estop_hold", gateway._estop_hold):
             out = asyncio.run(run())
@@ -865,7 +866,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             with self.subTest(cancels=cancels):
                 self.fresh()
                 self.replies.clear()
-                msg, v0 = WITH_METADATA["save_tool"][0](self), gateway._tool_table_version
+                msg, v0 = WITH_METADATA["save_tool"][0](self), gw_tools._tool_table_version
                 task, locked, stop, took = self.cancelled(
                     lambda: gateway._execute_client_command(901, self.writer, None, msg), cancels, "abort")
                 self.assertEqual(locked, [True] * cancels, "the lock until the section ended")
@@ -876,24 +877,24 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
                 self.assertEqual((r["ok"], r["reload"]), (True, "reload failed"), r)
                 self.assertEqual(self.tools()[1], 49.0)
                 self.assertEqual(self.libraries(), {INI: WITH_METADATA["save_tool"][1]}, "the metadata of the edit")
-                self.assertEqual(gateway._tool_table_version - v0, 1)
+                self.assertEqual(gw_tools._tool_table_version - v0, 1)
 
     def test_a_cancelled_import_request(self):
         for cancels in (1, 2):
             with self.subTest(cancels=cancels):
                 self.fresh()
-                v0 = gateway._tool_table_version
+                v0 = gw_tools._tool_table_version
                 task, locked, _stop, _took = self.cancelled(self.imported, cancels, None)
                 self.assertEqual(locked, [True] * cancels, "the lock until the section ended")
                 self.assertTrue(task.cancelled(), "the request is gone: nobody to answer")
                 self.assertEqual(self.libraries()[INI]["1"]["oal"], 60, "the metadata of the import")
-                self.assertEqual(gateway._tool_table_version - v0, 1)
+                self.assertEqual(gw_tools._tool_table_version - v0, 1)
 
     def test_an_abort_in_a_refused_edit_answers_preempted(self):
         # nothing was written: the cancel goes on as before
         self.fresh()
         reached, release = threading.Event(), threading.Event()
-        real = gateway._stat_tool_table
+        real = gw_tools._stat_tool_table
         calls = []
 
         def table(*a, **k):
@@ -915,7 +916,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             await asyncio.wait({task})
             return task
         before = self.files()
-        with patch.object(gateway, "_stat_tool_table", table):
+        with patch.object(gw_tools, "_stat_tool_table", table):
             task = asyncio.run(run())
         self.assertTrue(task.cancelled())
         self.assertEqual(self.files(), before)
@@ -949,7 +950,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             self.assertTrue(gw_link._get_cmd_lock().locked())
             release.set()
             await asyncio.wait({task})
-            job = gateway._tool_write_job
+            job = gw_tools._tool_write_job
             await job.task
             del task
             gc.collect()
@@ -982,7 +983,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             await asyncio.sleep(0.02)
             release.set()
             await asyncio.wait({task})
-            job = gateway._tool_write_job
+            job = gw_tools._tool_write_job
             await job.task
             return task, job
         with patch.object(gateway, "write_tool_table", write):

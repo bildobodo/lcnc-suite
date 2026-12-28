@@ -303,7 +303,7 @@ class TestTheOwedStop(_Lease):
         created = []
         with mock.patch.object(gateway.asyncio, "create_task",
                                side_effect=lambda coro: created.append(coro) or mock.Mock()), \
-                mock.patch.object(gateway, "register_bg_task"), \
+                mock.patch.object(gw_state, "register_bg_task"), \
                 mock.patch.object(gateway, "_arm_lease_timer") as arm:
             gateway._on_lease_timer((ck or self.ck, lease_id))
         gw_link._cmd_lock = None
@@ -412,7 +412,7 @@ class TestTheReportedFailure(_Lease):
             end = asyncio.create_task(gateway.handle_command(msg, True, self.ck))
             await asyncio.sleep(0)
             self.run_out(1)
-            with mock.patch.object(gateway, "register_bg_task", tasks.append):
+            with mock.patch.object(gw_state, "register_bg_task", tasks.append):
                 gateway._on_lease_timer((self.ck, 1))
             await asyncio.sleep(0)
             gw_link._cmd_lock.release()

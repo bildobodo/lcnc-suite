@@ -31,6 +31,7 @@ import gw_instance  # noqa: E402
 import gw_start  # noqa: E402
 import gw_settings  # noqa: E402
 import gw_files  # noqa: E402
+import gw_tools  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import settings_store  # noqa: E402
@@ -312,7 +313,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             asked.append(1)
             gone.wait(20)
             return {str(t): {"type": "flat_end_mill", "oal": 60 + t} for t in (1, 2, 3)}, False
-        with a_loaded_machine(), patch.object(gateway, "load_tool_library_marked", stands), \
+        with a_loaded_machine(), patch.object(gw_tools, "load_tool_library_marked", stands), \
                 ws_worker.TestClient(gateway.app) as client:
             stat = raw_status(gw_link.current_link().status)
             stat.tool_in_spindle = 1
@@ -333,7 +334,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
     def test_the_first_frame_of_a_tool_has_its_geometry(self):
         """A file that answers: no frame draws the plain cylinder first."""
         with a_loaded_machine(), ws_worker.TestClient(gateway.app) as client, \
-                patch.object(gateway, "load_tool_library_marked",
+                patch.object(gw_tools, "load_tool_library_marked",
                              lambda: ({str(t): {"type": "flat_end_mill", "oal": 60 + t} for t in (1, 2)}, False)):
             stat = raw_status(gw_link.current_link().status)
             stat.tool_in_spindle = 1

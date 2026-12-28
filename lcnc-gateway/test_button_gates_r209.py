@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 import test_button_gates as base
 import gw_state
+import gw_tools
 from hal_bridge import HalBridge
 
 gateway,linuxcnc=base.gateway,base.linuxcnc
@@ -33,11 +34,11 @@ def new_bridge(**kwargs):
 class TestBusyM6(base._Handlers):
     def test_busy_confirmation_is_unbooked_and_not_queued_then_retry_works(self):
         rt=gw_state._status_runtime
-        saved=(rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed)
+        saved=(rt.tool_change_seq,rt.tool_change_tool,gw_tools._tool_change_confirmed)
         rt.tool_change_seq,rt.tool_change_tool=41,7
-        gateway._tool_change_confirmed=None
+        gw_tools._tool_change_confirmed=None
         def restore():
-            rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed=saved
+            rt.tool_change_seq,rt.tool_change_tool,gw_tools._tool_change_confirmed=saved
         self.addCleanup(restore)
         base.publish_reader(self, gateway, {'tool_change': True, 'tool_prep_number': 7})
         rx=base.receiver()
@@ -58,7 +59,7 @@ class TestBusyM6(base._Handlers):
                 t0=time.monotonic();first=confirm();elapsed=time.monotonic()-t0
                 self.assertFalse(first['ok'])
                 self.assertIn('not sent',first['error'])
-                self.assertIsNone(gateway._tool_change_confirmed)
+                self.assertIsNone(gw_tools._tool_change_confirmed)
                 self.assertEqual(sock.fragments,[])
                 release.set();t.join(1)
                 # An awaited executor barrier proves the refused operation
@@ -70,10 +71,10 @@ class TestBusyM6(base._Handlers):
             release.set();t.join(1)
         print(json.dumps({'case':'busy_m6','first':first,'retry':second,
                           'seconds':round(elapsed,3),'frames':sock.fragments,
-                          'pins':rx['comp'],'booked':gateway._tool_change_confirmed}))
+                          'pins':rx['comp'],'booked':gw_tools._tool_change_confirmed}))
         self.assertTrue(second['ok'])
         self.assertIs(rx['comp']['tool-changed'],True)
-        self.assertEqual(gateway._tool_change_confirmed,41)
+        self.assertEqual(gw_tools._tool_change_confirmed,41)
         self.assertLess(elapsed,.5)
 
 

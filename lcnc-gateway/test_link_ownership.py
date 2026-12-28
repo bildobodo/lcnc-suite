@@ -37,6 +37,7 @@ import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_files  # noqa: E402
+import gw_sources  # noqa: E402
 import gateway_source  # noqa: E402
 import linuxcnc  # noqa: E402
 import link_fixture  # noqa: E402
@@ -1976,17 +1977,17 @@ def test_another_linuxcnc_asks_the_ini_for_its_tool_table(tmp_path, monkeypatch,
         (tmp_path / name).write_text("")
     monkeypatch.setenv("LCNC_INI_FILE", str(tmp_path / "m.ini"))
     monkeypatch.setattr(gw_facts, "_ini_open", lambda _p: types.SimpleNamespace(find=lambda *_a: now[0]))
-    gateway._forget_the_tool_table()
-    assert gateway.get_tool_tbl_path() == str(tmp_path / "a.tbl")
+    gw_sources._forget_the_tool_table()
+    assert gw_sources.get_tool_tbl_path() == str(tmp_path / "a.tbl")
     now[0] = "b.tbl"
-    assert gateway.get_tool_tbl_path() == str(tmp_path / "a.tbl")
+    assert gw_sources.get_tool_tbl_path() == str(tmp_path / "a.tbl")
     gw_link._revoke_link("a test")
-    assert gateway.get_tool_tbl_path() == str(tmp_path / "a.tbl")
+    assert gw_sources.get_tool_tbl_path() == str(tmp_path / "a.tbl")
     link_fixture.publish(_ModeStat(linuxcnc.MODE_MANUAL))
-    assert gateway.get_tool_tbl_path() == str(tmp_path / "a.tbl")
+    assert gw_sources.get_tool_tbl_path() == str(tmp_path / "a.tbl")
     with link_fixture.replaced(_lcnc_pid=found, _hal_disconnect=lambda: None):
         assert gw_instance.check_lcnc_instance(seen)
-    assert gateway.get_tool_tbl_path() == str(tmp_path / "b.tbl")
+    assert gw_sources.get_tool_tbl_path() == str(tmp_path / "b.tbl")
     link_fixture.swap_connection(None)
 
 
@@ -2000,7 +2001,7 @@ def test_what_the_gateway_keeps_of_a_connection_is_put_back_after_each_test():
     import session_caches
     assert gw_link._on_link_change == (gw_facts._session.clear, gw_files._forget_the_program_folder,
                                        gw_state._status_runtime.invalidate_var_file_path)
-    assert gw_instance._instance_told.let_go is gateway._forget_the_tool_table
+    assert gw_instance._instance_told.let_go is gw_sources._forget_the_tool_table
     for forgets in ("_forget_the_program_folder", "_forget_the_tool_table"):
         body = ast.parse(gateway_source.source_of(forgets)).body[0]
         named = {name for node in ast.walk(body) if isinstance(node, ast.Global) for name in node.names}

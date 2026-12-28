@@ -46,7 +46,7 @@ class ScanCycles(unittest.IsolatedAsyncioTestCase):
     async def cycle(self, idle, homed=True):
         gw_state._comp_open_step()
         gateway._scan_step(idle, homed)
-        for t in [t for t in gateway._bg_tasks if t.get_coro().__name__ == "_look_at_scan"]:
+        for t in [t for t in gw_state._bg_tasks if t.get_coro().__name__ == "_look_at_scan"]:
             await t
 
     def said(self):

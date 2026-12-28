@@ -10,6 +10,9 @@ stop then does — the lanes, HAL, the clients' waking — stands above
 (`_stop_arrival`, `_stop_turn`), as does everything that sends a command.
 
 Used as `gw_state.name`, never `from gw_state import` (gateway_source.py)."""
+import contextlib
+from typing import Iterable, Iterator
+from side_read import SideRead
 import asyncio
 import collections
 import hmac
@@ -876,3 +879,42 @@ def _reader_fresh_get(field: str):
     MT684-03). Displays keep _reader_get and the reader_stale banner."""
     snap = _reader_fresh_snapshot()
     return None if snap is None else snap.get(field)
+
+
+def _look(side: SideRead[gw_link._T], key: Any) -> side_read.Answer[gw_link._T]:
+    """Beside the status cycle, asked by it; here and now, by anyone else."""
+    return side.ask(key) if gw_facts._in_status_cycle() else side.now(key)
+
+
+@contextlib.contextmanager
+def _follow_up(name: str, lk: Optional[gw_link.Link], *allowed: Tuple[Any, ...],
+               read_rows: Optional[Iterable[int]] = None) -> Iterator[None]:
+    """A write the gateway owes after something the machine already TOOK —
+    entered only where that is proven (admission package stage 3a, plan v5
+    §7; the closed list: test_write_right holds it against the source). Only
+    the right is replaced: the pinned Link, the action and the abort sign of
+    the context stay."""
+    token = _write_right.set(_arming.FollowUp(name, lk, frozenset(allowed),
+                                              None if read_rows is None else frozenset(read_rows)))
+    try:
+        yield
+    finally:
+        _write_right.reset(token)
+
+
+_bg_tasks: set[asyncio.Task] = set()
+
+
+def register_bg_task(t: asyncio.Task) -> asyncio.Task:
+    """Register a long-lived task so lifespan can cancel it. Returns the task."""
+    _bg_tasks.add(t)
+    t.add_done_callback(_bg_tasks.discard)
+    return t
+
+
+def _file_time(asked: Tuple[Optional[str], Any]) -> Optional[float]:
+    """The file's time; None: none to be had (absent, no such path)."""
+    try:
+        return os.path.getmtime(asked[0]) if asked[0] else None
+    except OSError:
+        return None

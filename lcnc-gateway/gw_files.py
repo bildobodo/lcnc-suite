@@ -9,6 +9,7 @@ import errno
 from stat import S_ISREG
 import os
 import tempfile
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from typing import Any, Dict, Optional, Tuple
@@ -653,3 +654,13 @@ def _unlink_renamed(path: str) -> None:
     """The old name of a renamed macro leaves (its own seam for the tests)."""
     with _file_publish_effect(path):   # a macro name gone: a subroutine-path input (P2b-3)
         os.unlink(path)
+
+
+def get_tool_library_dir():
+    ini_path = os.environ.get('LCNC_INI_FILE')
+    if ini_path:
+        configured = gw_facts._ini_open(ini_path).find('DISPLAY', 'TOOL_LIBRARY_DIR')
+        if configured:
+            path = Path(configured).expanduser()
+            return path if path.is_absolute() else Path(ini_path).parent / path
+    return Path(get_nc_files_dir())

@@ -37,6 +37,7 @@ import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_settings  # noqa: E402
+import gw_tools  # noqa: E402
 import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import using  # noqa: E402
@@ -154,7 +155,7 @@ class TestAFrameSaysTheArmAsItIs(unittest.TestCase):
         """The connection is put to `first`, and to `then` while the next
         frame waits for its tool data: (that answer, the frames after it)."""
         entered, go_on = threading.Event(), threading.Event()
-        real, wanted = gateway._ToolMetaRead.read, threading.Event()
+        real, wanted = gw_tools._ToolMetaRead.read, threading.Event()
 
         async def read(this, *a, **k):
             if wanted.is_set() and not entered.is_set():
@@ -167,13 +168,13 @@ class TestAFrameSaysTheArmAsItIs(unittest.TestCase):
             ws.send_json({"cmd": "arm", "armed": armed})
             return _drain(ws, 8.0, 0.5, stop=lambda f: _is_reply(f) and f.get("armed") is armed)
 
-        with _Harness(), unittest.mock.patch.object(gateway._ToolMetaRead, "read", read), \
-             unittest.mock.patch.object(gateway, "_tool_meta_version", gateway._tool_meta_version):
+        with _Harness(), unittest.mock.patch.object(gw_tools._ToolMetaRead, "read", read), \
+             unittest.mock.patch.object(gw_tools, "_tool_meta_version", gw_tools._tool_meta_version):
             with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
                 ws.send_json({"cmd": "hello", "session": "armframe", "resume_armed": False})
                 say(ws, first)
                 wanted.set()
-                gateway._tool_meta_version += 1      # an edit of the library: read anew
+                gw_tools._tool_meta_version += 1      # an edit of the library: read anew
                 self.assertTrue(entered.wait(5.0), "no frame waited for the tool data")
                 said = say(ws, then)[-1][1]
                 go_on.set()

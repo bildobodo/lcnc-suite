@@ -19,6 +19,7 @@ import gw_state
 import gw_toolsetter
 import gw_start
 import gw_lane
+import gw_tools
 import test_button_gates as base
 from hal_bridge import HalBridge
 from link_fixture import using
@@ -138,11 +139,11 @@ class TestConcurrentRecovery(base._Handlers):
     def setUp(self):
         super().setUp()
         rt=gw_state._status_runtime
-        saved=(rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed)
+        saved=(rt.tool_change_seq,rt.tool_change_tool,gw_tools._tool_change_confirmed)
         rt.tool_change_seq,rt.tool_change_tool=41,7
-        gateway._tool_change_confirmed=None
+        gw_tools._tool_change_confirmed=None
         def restore():
-            rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed=saved
+            rt.tool_change_seq,rt.tool_change_tool,gw_tools._tool_change_confirmed=saved
         self.addCleanup(restore)
         base.publish_reader(self, gateway, {'tool_change': True, 'tool_prep_number': 7})
         gw_state._shared_status=base._payload(tool_change_requested=True,tool_change_tool=7,
@@ -174,7 +175,7 @@ class TestConcurrentRecovery(base._Handlers):
             base._run(run())
         print(json.dumps({'case':self.id().split('.')[-1],'replies':replies,
                           'fragments':sock.fragments,'pins':rx['comp'],
-                          'booked':gateway._tool_change_confirmed,'open':b._wd_frame_open,
+                          'booked':gw_tools._tool_change_confirmed,'open':b._wd_frame_open,
                           'parser_warnings':rx['warnings']}))
         return replies,rx
 
@@ -182,7 +183,7 @@ class TestConcurrentRecovery(base._Handlers):
         replies,rx=self.exercise(True)
         self.assertFalse(replies['confirm']['ok'] and not rx['comp'].get('tool-changed'),
                          'Second writer invalidated an active frame; confirm still reported success')
-        self.assertFalse(gateway._tool_change_confirmed==41 and not rx['comp'].get('tool-changed'),
+        self.assertFalse(gw_tools._tool_change_confirmed==41 and not rx['comp'].get('tool-changed'),
                          'No M6 pin effect but permanently booked')
 
     def test_control_heartbeat_after_confirmation_keeps_both_messages(self):
@@ -191,5 +192,5 @@ class TestConcurrentRecovery(base._Handlers):
         self.assertTrue(replies['heartbeat'])
         self.assertTrue(rx['comp']['tool-changed'])
         self.assertTrue(rx['comp']['heartbeat'])
-        self.assertEqual(gateway._tool_change_confirmed,41)
+        self.assertEqual(gw_tools._tool_change_confirmed,41)
         self.assertFalse(replies['repeat']['ok'])

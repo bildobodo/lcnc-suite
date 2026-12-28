@@ -32,6 +32,7 @@ import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_settings  # noqa: E402
 import gw_files  # noqa: E402
+import gw_tools  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_fixture  # noqa: E402
 from link_fixture import (  # noqa: E402
@@ -2354,19 +2355,19 @@ class TestToolPersistenceLock(unittest.TestCase):
 
     def test_import_persist_holds_cmd_lock_for_both_writes(self):
         seen = {}
-        orig_w, orig_s = gateway.write_tool_table, gateway.save_tool_library
+        orig_w, orig_s = gateway.write_tool_table, gw_tools.save_tool_library
         # Spy: record whether _cmd_lock is held at the moment each file is written.
         # (the writer answers the bytes it wrote — the write job's input)
         gateway.write_tool_table = lambda p, t: (seen.__setitem__("table", gw_link._cmd_lock.locked()), b"")[1]
-        gateway.save_tool_library = lambda lib, **k: seen.__setitem__("lib", gw_link._cmd_lock.locked())
+        gw_tools.save_tool_library = lambda lib, **k: seen.__setitem__("lib", gw_link._cmd_lock.locked())
         connect_fake(self)
         current().stat.interp_state = linuxcnc.INTERP_IDLE
         from writer_fixture import armed_writer   # the import's writer (button gates BG-14)
         key = armed_writer(self)
         try:
-            _run(gateway._persist_imported_tools("/tmp/ignored.tbl", [], {}, key, owner=gateway._tool_owner()))
+            _run(gateway._persist_imported_tools("/tmp/ignored.tbl", [], {}, key, owner=gw_tools._tool_owner()))
         finally:
-            gateway.write_tool_table, gateway.save_tool_library = orig_w, orig_s
+            gateway.write_tool_table, gw_tools.save_tool_library = orig_w, orig_s
         self.assertTrue(seen.get("table"), "_cmd_lock not held during tool-table write")
         self.assertTrue(seen.get("lib"), "_cmd_lock not held during tool-library write")
 
@@ -2652,7 +2653,7 @@ class TestTerminateParseProc(unittest.TestCase):
                     gw_state._bulk.gcode_parse_proc = None  # _refresh's finally clears it
 
             async def _drive():
-                task = gateway.register_bg_task(asyncio.ensure_future(_owner()))
+                task = gw_state.register_bg_task(asyncio.ensure_future(_owner()))
                 await asyncio.sleep(0.02)             # let the owner reach its await
                 captured = gw_state._bulk.gcode_parse_proc  # <-- capture BEFORE cancel (the fix)
                 task.cancel()
@@ -2669,7 +2670,7 @@ class TestTerminateParseProc(unittest.TestCase):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
-            gateway._bg_tasks.clear()
+            gw_state._bg_tasks.clear()
             gw_state._bulk.gcode_parse_proc = None
 
 

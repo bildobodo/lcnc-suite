@@ -4,6 +4,10 @@ one effect that writes it (`_file_effect`), which ends every calculation begun
 on the old text. Which file it is, and what is in it, its own part knows.
 
 Used as `gw_sources.name`, never `from gw_sources import` (gateway_source.py)."""
+import asyncio
+import os
+from typing import Coroutine
+from tool_proof import SCOPE_RANDOM as _TOOL_SCOPE_RANDOM, SCOPE_DATABASE as _TOOL_SCOPE_DATABASE
 import contextlib
 import linuxcnc
 from dataclasses import dataclass
@@ -178,3 +182,96 @@ def _write_admission_refusal(conn_key=None, *, tool_table: bool = False,
         if why:
             return why
     return standing()
+
+
+async def _section(coro: Coroutine[Any, Any, gw_link._T], on_cancel: Optional[Callable[[], None]] = None) -> gw_link._T:
+    """A step of the command lock's holder that runs to its END, whatever
+    cancels it: a task of its own, which has the turn meanwhile."""
+    task = asyncio.ensure_future(coro)
+    with gw_link._get_cmd_lock().by(task):
+        return await gw_link._thread_to_end(task, on_cancel=on_cancel)
+
+
+def _forget_the_tool_table() -> None:
+    """Another LinuxCNC: the INI may name another table, or have changed. Not
+    at every change of the connection — who asks next reads the INI again."""
+    global _tool_tbl_path, _tool_tbl_ini
+    _tool_tbl_path = _tool_tbl_ini = None
+
+
+_tool_tbl_path: Optional[str] = None
+
+
+_tool_tbl_ini: Optional[str] = None
+
+
+def get_tool_tbl_path() -> Optional[str]:
+    """Resolve the tool table file path from the LinuxCNC INI.
+
+    Uses LCNC_INI_FILE (exported by the launcher) as the single source of
+    truth — independent of the gateway↔LinuxCNC status connection, so this
+    works during the boot window before `try_connect_lcnc` succeeds.
+    """
+    global _tool_tbl_path, _tool_tbl_ini
+    ini_path = os.environ.get("LCNC_INI_FILE")
+    if not ini_path:
+        return None
+    if _tool_tbl_path is not None:
+        if ini_path != _tool_tbl_ini:
+            _tool_tbl_path = None
+            _tool_tbl_ini = None
+        else:
+            return _tool_tbl_path
+    try:
+        ini = gw_facts._ini_open(ini_path)
+        tbl = ini.find("EMCIO", "TOOL_TABLE")
+        if not tbl:
+            return None
+        if not os.path.isabs(tbl):
+            tbl = os.path.join(os.path.dirname(ini_path), tbl)
+        tbl = os.path.realpath(tbl)
+        if os.path.isfile(tbl):
+            _tool_tbl_path = tbl
+            _tool_tbl_ini = ini_path
+            return _tool_tbl_path
+    except Exception as e:
+        _trace.emit_exc("tool_tbl.path_resolve_failed", e, ini_path=ini_path)
+    return None
+
+
+_tool_scope_cache: Optional[Tuple[str, Optional[str]]] = None
+
+
+def _tool_table_scope() -> Optional[str]:
+    """None — rule R applies (a nonrandom changer without a tool database);
+    else why it does not (tool_proof SCOPE_*): io reads [EMCIO]
+    RANDOM_TOOLCHANGER as an integer (nonzero = random) and any
+    [EMCIO] DB_PROGRAM as a tool database (ioControl.cc iniTool). A value
+    that does not read is never taken for nonrandom (A2). Cached per INI."""
+    global _tool_scope_cache
+    ini_path = os.environ.get("LCNC_INI_FILE")
+    if not ini_path:
+        return _TOOL_SCOPE_UNKNOWN
+    cached = _tool_scope_cache
+    if cached is not None and cached[0] == ini_path:
+        return cached[1]
+    try:
+        ini = gw_facts._ini_open(ini_path)
+        database = ini.find("EMCIO", "DB_PROGRAM")
+        random_tc = ini.find("EMCIO", "RANDOM_TOOLCHANGER")
+    except Exception as e:  # noqa: BLE001 — named; the scope stays unknown, never nonrandom
+        _trace.emit_exc("tools.scope_unread", e, ini_path=ini_path)
+        return _TOOL_SCOPE_UNKNOWN
+    scope: Optional[str]
+    if database is not None:
+        scope = _TOOL_SCOPE_DATABASE
+    elif random_tc is None:
+        scope = None
+    else:
+        try:
+            scope = _TOOL_SCOPE_RANDOM if int(random_tc.strip()) != 0 else None
+        except ValueError:
+            scope = _TOOL_SCOPE_UNKNOWN
+            _trace.emit("tools.scope_unread", level="warn", ini_path=ini_path, random_toolchanger=random_tc)
+    _tool_scope_cache = (ini_path, scope)
+    return scope

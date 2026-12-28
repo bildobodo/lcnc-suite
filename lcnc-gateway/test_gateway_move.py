@@ -97,10 +97,10 @@ class TestTheGuardsAfterAMove(_Moved):
                     self.assertTrue(self.run_guard(*guard, self.beside(body.format(core=core, link=link), part)))
 
     def test_a_caller_swapped_for_another_is_found_though_the_number_stays(self):
-        src = self.after["gateway.py"]
         a, b = "async def _errand_turn(", "async def _errand_turn_of_another_name("
-        self.assertEqual(src.count(a), 1)
-        self.assertTrue(self.run_guard(*self.GUARDS[0], {**self.after, "gateway.py": src.replace(a, b)}))
+        [home] = [name for name, text in self.after.items() if a in text]
+        self.assertEqual(self.after[home].count(a), 1)
+        self.assertTrue(self.run_guard(*self.GUARDS[0], {**self.after, home: self.after[home].replace(a, b)}))
 
     def changed(self, a, b, src=None):
         src = src or self.after
@@ -127,14 +127,14 @@ class TestTheGuardsAfterAMove(_Moved):
 
     def test_the_words_are_read_in_any_form(self):
         """Codex R862 MT-I381."""
-        moved = gm.move(self.before, ["TOOL_LOAD_OTHER"], CORE)
-        self.assertEqual(self.run_guard(*self.GUARDS[11], moved), [])
         said = 'TOOL_LOAD_OTHER = "Another LinuxCNC or table file — check again"'
-        self.assertIn(said, moved[CORE])
+        [home] = [name for name, text in self.before.items() if said in text]
+        self.assertNotEqual(home, "gateway.py", "in a part, as it is")
+        self.assertEqual(self.run_guard(*self.GUARDS[11], self.before), [])
         for b in ('TOOL_LOAD_OTHER = "File loaded"', 'TOOL_LOAD_OTHER: str = "File loaded"', 'TOOL_LOAD_OTHER = f"File {1}"',
                   'TOOL_LOAD_OTHER = " ".join(("File", "loaded"))'):
             with self.subTest(b):
-                self.assertTrue(self.run_guard(*self.GUARDS[11], {**moved, CORE: moved[CORE].replace(said, b)}))
+                self.assertTrue(self.run_guard(*self.GUARDS[11], {**self.before, home: self.before[home].replace(said, b)}))
 
     def test_a_wait_in_a_part_is_one_of_the_gateways(self):
         """The run-time guard knows the gateway's code by its file."""

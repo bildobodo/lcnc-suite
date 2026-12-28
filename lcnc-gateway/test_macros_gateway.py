@@ -386,7 +386,7 @@ class Routes(_Folder):
     def test_the_tool_table_downloads_as_linuxcnc_reads_it(self):
         table = self.cfg / "tool.tbl"
         table.write_bytes(b"T1 P1 Z12.5 D6 ;end mill\nT2 P2 Z-3 D10 ;\xc3\xa4\n")
-        with patch.object(gateway, "get_tool_tbl_path", lambda: str(table)):
+        with patch.object(gw_sources, "get_tool_tbl_path", lambda: str(table)):
             self.assertEqual(self.call("GET", "/tool-table", auth=False).status_code, 401)
             r = self.call("GET", "/tool-table")
             self.assertEqual(r.status_code, 200)
@@ -394,7 +394,7 @@ class Routes(_Folder):
             self.assertEqual(r.headers["X-File-Name"], "tool.tbl")
             table.unlink()
             self.assertEqual(self.call("GET", "/tool-table").status_code, 404)
-        with patch.object(gateway, "get_tool_tbl_path", lambda: None):
+        with patch.object(gw_sources, "get_tool_tbl_path", lambda: None):
             self.assertEqual(self.call("GET", "/tool-table").status_code, 404)
 
     def test_names_outside_the_rule_are_refused(self):

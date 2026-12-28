@@ -28,6 +28,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_tools  # noqa: E402
 import gateway_util  # noqa: E402
 import status_runtime  # noqa: E402
 import coord_fixture  # noqa: E402
@@ -1057,17 +1058,17 @@ class TestDisconnectSign(unittest.TestCase):
         def held():
             entered.set()
             return None if release.wait(5) else "timed out"
-        saved = dict(gw_state._clients), set(gateway._bg_tasks)
+        saved = dict(gw_state._clients), set(gw_state._bg_tasks)
         self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(saved[0]),
-                                 gateway._bg_tasks.clear(), gateway._bg_tasks.update(saved[1])))
+                                 gw_state._bg_tasks.clear(), gw_state._bg_tasks.update(saved[1])))
         connect_fake(self)
 
         async def go():
             gw_state._clients.clear()
-            gateway._bg_tasks.clear()
+            gw_state._bg_tasks.clear()
             sign, ctx = threading.Event(), contextvars.copy_context()
             ctx.run(gw_state._cmd_abort_sign.set, sign)
-            task = gateway.register_bg_task(asyncio.create_task(
+            task = gw_state.register_bg_task(asyncio.create_task(
                 gw_state._admitted_hal_write({"x": 1}, held), context=ctx))
             busy, idle = (gateway.ClientState(ip="t", ws=None) for _ in range(2))
             busy.cmd_abort_sign, busy.cmd_inflight_msg = sign, {"cmd": "mdi", "text": "x"}
@@ -1313,7 +1314,7 @@ class TestConfirmToolChange(_Base):
         for name in ("tool_change_seq", "tool_change_tool"):
             self.addCleanup(setattr, rt, name, getattr(rt, name))
         rt.tool_change_seq, rt.tool_change_tool = 41, 7
-        gateway._tool_change_confirmed = None
+        gw_tools._tool_change_confirmed = None
         self.reader.snapshot(tool_change=True, tool_prep_number=7, z_eoffset_enable=False)
         gw_state._shared_status = _payload(tool_change_requested=True)
 
@@ -1324,7 +1325,7 @@ class TestConfirmToolChange(_Base):
         calls = self._hal_calls()
         self.assertEqual(self._confirm(), {"ok": True})
         self.assertEqual(calls, [{"tool_changed": True}])
-        self.assertEqual(gateway._tool_change_confirmed, 41)
+        self.assertEqual(gw_tools._tool_change_confirmed, 41)
 
     def _changed_as_the_thread_decides(self, **snap):
         """The reader changes after the loop's check, as the write thread's
@@ -1337,7 +1338,7 @@ class TestConfirmToolChange(_Base):
             r = self._confirm()
         self.assertEqual(count[0], 1, "the thread's decision opened once")
         self.assertEqual(calls, [], r)
-        self.assertIsNone(gateway._tool_change_confirmed)
+        self.assertIsNone(gw_tools._tool_change_confirmed)
         return r
 
     def test_withdrawn_between_the_check_and_the_thread(self):
@@ -1356,11 +1357,11 @@ class TestConfirmToolChange(_Base):
         for what, pins in (("on", on), ("left", left)):
             for tilts in (True, False):
                 with self.subTest(what, tilts=tilts), mock.patch.object(gateway._status_runtime_mod, "can_tilt", lambda *_a, t=tilts: t):
-                    gateway._tool_change_confirmed = None
+                    gw_tools._tool_change_confirmed = None
                     self.reader.snapshot(**pins)
                     calls = self._hal_calls()
                     self.assertIs(self._confirm()["ok"], not tilts)
-                    self.assertEqual((calls, gateway._tool_change_confirmed), ([], None) if tilts else ([{"tool_changed": True}], 41))
+                    self.assertEqual((calls, gw_tools._tool_change_confirmed), ([], None) if tilts else ([{"tool_changed": True}], 41))
 
     def test_switched_on_between_the_check_and_the_thread(self):
         with mock.patch.object(gateway._status_runtime_mod, "can_tilt", lambda *_a: True):
@@ -1380,7 +1381,7 @@ class TestConfirmToolChange(_Base):
                 release.wait(5)
             sent.append(dict(req))
             return True
-        real = gateway._tool_change_request_refusal
+        real = gw_tools._tool_change_request_refusal
         n = [0]
 
         def refusal(request, snap):
@@ -1420,7 +1421,7 @@ class TestConfirmToolChange(_Base):
             except asyncio.CancelledError:
                 return "cancelled"
         with mock.patch.object(gw_state, "_hal_write", hal), \
-                mock.patch.object(gateway, "_tool_change_request_refusal", refusal):
+                mock.patch.object(gw_tools, "_tool_change_request_refusal", refusal):
             outcome = asyncio.run(go())
         return outcome, sent
 
@@ -1428,7 +1429,7 @@ class TestConfirmToolChange(_Base):
         outcome, sent = self._preempt_case(hold_in="write")
         self.assertEqual(outcome, "cancelled")
         self.assertEqual(sent, [{"tool_changed": True}], "exactly one message")
-        self.assertEqual(gateway._tool_change_confirmed, 41, "booked although preempted (MT684-02)")
+        self.assertEqual(gw_tools._tool_change_confirmed, 41, "booked although preempted (MT684-02)")
         r = self._confirm()
         self.assertEqual(r["error"], "Tool change already confirmed")
 
@@ -1436,7 +1437,7 @@ class TestConfirmToolChange(_Base):
         outcome, sent = self._preempt_case(hold_in="admit")
         self.assertEqual(outcome, "cancelled")
         self.assertEqual(sent, [], "a write not begun at the abort stays unwritten (R685)")
-        self.assertIsNone(gateway._tool_change_confirmed)
+        self.assertIsNone(gw_tools._tool_change_confirmed)
 
 
 # ---------------------------------------------------------------------------

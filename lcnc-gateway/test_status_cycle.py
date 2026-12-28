@@ -192,7 +192,7 @@ class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
         with patch.object(gateway, "_reader_request", request), patch.object(gw_state, "_write_refusal", lambda *_a: None):
             scans = gateway._surface_scans
             gateway._surface_scan_ended()
-            await asyncio.gather(*[t for t in gateway._bg_tasks if t.get_coro().__name__ == "_comp_reload"])
+            await asyncio.gather(*[t for t in gw_state._bg_tasks if t.get_coro().__name__ == "_comp_reload"])
         self.assertEqual(asked, ["compensation.reload-req"])
         self.assertEqual((gateway._surface_scans, self.b.surface_initialized), (scans + 1, False), "its file is read anew")
 

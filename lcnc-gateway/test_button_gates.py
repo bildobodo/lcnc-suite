@@ -27,6 +27,7 @@ import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_tools  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
 from command_policy import (  # noqa: E402
@@ -475,12 +476,12 @@ class TestToolChangeConfirmHandler(_Handlers):
     def setUp(self):
         super().setUp()
         rt = gw_state._status_runtime
-        saved = (rt.tool_change_seq, rt.tool_change_tool, gateway._tool_change_confirmed)
+        saved = (rt.tool_change_seq, rt.tool_change_tool, gw_tools._tool_change_confirmed)
         rt.tool_change_seq, rt.tool_change_tool = 5, 7
-        gateway._tool_change_confirmed = None
+        gw_tools._tool_change_confirmed = None
 
         def restore():
-            rt.tool_change_seq, rt.tool_change_tool, gateway._tool_change_confirmed = saved
+            rt.tool_change_seq, rt.tool_change_tool, gw_tools._tool_change_confirmed = saved
         self.addCleanup(restore)
 
     def _confirm(self, *, stale, pending, request=5, tool=7):
@@ -766,11 +767,11 @@ class TestToolChangeDelivery(_Handlers):
     def setUp(self):
         super().setUp()
         rt=gw_state._status_runtime
-        saved=(rt.tool_change_seq, rt.tool_change_tool, gateway._tool_change_confirmed)
+        saved=(rt.tool_change_seq, rt.tool_change_tool, gw_tools._tool_change_confirmed)
         rt.tool_change_seq,rt.tool_change_tool=41,7
-        gateway._tool_change_confirmed=None
+        gw_tools._tool_change_confirmed=None
         def restore():
-            rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed=saved
+            rt.tool_change_seq,rt.tool_change_tool,gw_tools._tool_change_confirmed=saved
         self.addCleanup(restore)
         publish_reader(self, gateway, {'tool_change': True, 'tool_prep_number': 7})
         self.bridge=HalBridge(set_phase=lambda _:None,on_reader_connect=lambda:None,hello=lambda:{},
@@ -792,7 +793,7 @@ class TestToolChangeDelivery(_Handlers):
             second=self.confirm()
         _trace_probe({'case':self.id().split('.')[-1], 'first':first, 'retry':second,
                'socket_attempts':sock.attempts,'delivered':sock.delivered,
-               'booked_confirmed':gateway._tool_change_confirmed})
+               'booked_confirmed':gw_tools._tool_change_confirmed})
         self.assertFalse(first['ok'], 'A dropped packet cannot be reported as confirmed')
         self.assertTrue(second['ok'], 'The still-pending unchanged request must be recoverable')
 
@@ -941,11 +942,11 @@ class TestPartialToolConfirmation(_Handlers):
     def setUp(self):
         super().setUp()
         rt=gw_state._status_runtime
-        saved=(rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed)
+        saved=(rt.tool_change_seq,rt.tool_change_tool,gw_tools._tool_change_confirmed)
         rt.tool_change_seq,rt.tool_change_tool=41,7
-        gateway._tool_change_confirmed=None
+        gw_tools._tool_change_confirmed=None
         def restore():
-            rt.tool_change_seq,rt.tool_change_tool,gateway._tool_change_confirmed=saved
+            rt.tool_change_seq,rt.tool_change_tool,gw_tools._tool_change_confirmed=saved
         self.addCleanup(restore)
         publish_reader(self, gateway, {'tool_change': True, 'tool_prep_number': 7})
         self.bridge=HalBridge(set_phase=lambda _:None,on_reader_connect=lambda:None,hello=lambda:{},
@@ -967,10 +968,10 @@ class TestPartialToolConfirmation(_Handlers):
             third=self.confirm()
         _trace_probe(json.dumps({'case':self.id().split('.')[-1], 'first':first,'second':second,'third':third,
             'written_fragments':sock.fragments,'pins':self.rx['comp'],'parser_warnings':self.rx['warnings'],
-            'booked':gateway._tool_change_confirmed}))
+            'booked':gw_tools._tool_change_confirmed}))
         self.assertFalse(second['ok'] and not self.rx['comp'].get('tool-changed'),
             'Retry reported successful although the real receiver dropped the joined JSON')
-        self.assertFalse(gateway._tool_change_confirmed==41 and not self.rx['comp'].get('tool-changed'),
+        self.assertFalse(gw_tools._tool_change_confirmed==41 and not self.rx['comp'].get('tool-changed'),
             'No tool-changed pin, but all further confirmations permanently refused')
     def test_control_complete_message_sets_pin_and_is_booked_once(self):
         sock=PartialSocket(self.rx,partial=False)
@@ -980,7 +981,7 @@ class TestPartialToolConfirmation(_Handlers):
         self.assertTrue(first['ok'])
         self.assertFalse(second['ok'])
         self.assertTrue(self.rx['comp']['tool-changed'])
-        self.assertEqual(gateway._tool_change_confirmed,41)
+        self.assertEqual(gw_tools._tool_change_confirmed,41)
         self.assertEqual(len(sock.fragments),1)
 
 

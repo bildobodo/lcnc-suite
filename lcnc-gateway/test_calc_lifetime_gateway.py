@@ -21,6 +21,8 @@ import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_sources  # noqa: E402
 import gw_files  # noqa: E402
+import gw_drift  # noqa: E402
+import gw_tools  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from calc_lifetime import ActionLedger, Generation  # noqa: E402
@@ -129,7 +131,7 @@ class _Base(unittest.TestCase):
                 how = "error"
             finally:
                 gw_lane._current_action.reset(ctx_token)
-            gateway._release_action(a, how)
+            gw_drift._release_action(a, how)
         _run(go())
         return a
 
@@ -406,8 +408,8 @@ class TheFileWritersBegin(_Base):
         seen = []
         with patch.object(gw_sources, "_write_admission_refusal", return_value=None), \
              patch.object(gateway, "write_tool_table", lambda *_a: seen.append(self.gen.snapshot())):
-            gateway._write_tool_table_admitted("/t.tbl", [], "k", lambda: None,   # the edit's check: passed
-                                               gateway._tool_owner(), lambda library: None)
+            gw_tools._write_tool_table_admitted("/t.tbl", [], "k", lambda: None,   # the edit's check: passed
+                                               gw_tools._tool_owner(), lambda library: None)
         self.assertEqual(len(seen), 1)
         self.assertNotEqual(seen[0], snap, "the generation moved BEFORE the file")
         self.assertFalse(gw_state._bulk._publish_in_generation(snap, lambda: None, 1, "/p.ngc", "publish"))
@@ -476,24 +478,24 @@ class TheDriftDecision(_Base):
         self.assertEqual(gateway._drift_decision_status(), before, "nothing written: no decision opened")
 
     def test_the_idle_transition_opens_one_and_the_evaluation_closes_it(self):
-        gateway._dd_idle_edge(True)
+        gw_drift._dd_idle_edge(True)
         self.assertNotEqual(gateway._drift_decision_status()["state"], "pending", "idle from the start opens none")
-        gateway._dd_idle_edge(False)
-        gateway._dd_idle_edge(True)
+        gw_drift._dd_idle_edge(False)
+        gw_drift._dd_idle_edge(True)
         self.assertEqual(gateway._drift_decision_status()["state"], "pending")
-        gateway._dd_decide("none")
+        gw_drift._dd_decide("none")
         self.assertEqual(gateway._drift_decision_status()["state"], "none")
-        gateway._dd_decide("parse", 5)
+        gw_drift._dd_decide("parse", 5)
         self.assertEqual(gateway._drift_decision_status()["state"], "none", "a decision stands until the next pending")
 
     def test_a_named_parse_carries_its_end(self):
-        gateway._dd_pending("idle")
-        gateway._dd_decide("parse", 7)
+        gw_drift._dd_pending("idle")
+        gw_drift._dd_decide("parse", 7)
         self.assertNotIn("published", gateway._drift_decision_status())
         gw_state._bulk._note_job_end(7, {"version": 12})
         self.assertEqual(gateway._drift_decision_status()["published"], 12)
-        gateway._dd_pending("idle")
-        gateway._dd_decide("parse", 8)
+        gw_drift._dd_pending("idle")
+        gw_drift._dd_decide("parse", 8)
         gw_state._bulk._note_job_end(8, {"why": "discarded"})
         self.assertEqual(gateway._drift_decision_status()["why"], "discarded")
 
@@ -501,13 +503,13 @@ class TheDriftDecision(_Base):
         """Codex R446 MT-I26: an idle edge opens a decision without an input
         write — the same generation; its ROUND tells it from the last one, on
         every frame of it, and a decided round keeps its number."""
-        gateway._dd_idle_edge(False)
-        gateway._dd_idle_edge(True)
+        gw_drift._dd_idle_edge(False)
+        gw_drift._dd_idle_edge(True)
         first = gateway._drift_decision_status()
-        gateway._dd_decide("none")
+        gw_drift._dd_decide("none")
         decided = gateway._drift_decision_status()
-        gateway._dd_idle_edge(False)
-        gateway._dd_idle_edge(True)
+        gw_drift._dd_idle_edge(False)
+        gw_drift._dd_idle_edge(True)
         nxt = gateway._drift_decision_status()
         self.assertEqual(first["gen"], nxt["gen"], "no input write: the same generation")
         self.assertEqual(decided["round"], first["round"], "the decision stays in its round")
@@ -519,8 +521,8 @@ class TheDriftDecision(_Base):
         other jobs end — the bounded store drops 7, the decision still says
         how 7 ended (published, and ended without a publication)."""
         for end, key, val in (({"version": 107}, "published", 107), ({"why": "cancelled:generation"}, "why", "cancelled:generation")):
-            gateway._dd_pending("idle")
-            gateway._dd_decide("parse", 7)
+            gw_drift._dd_pending("idle")
+            gw_drift._dd_decide("parse", 7)
             gw_state._bulk._note_job_end(7, end)
             for job in range(8, 8 + 3 * 16):
                 gw_state._bulk._note_job_end(job, {"version": 100 + job})
@@ -529,12 +531,12 @@ class TheDriftDecision(_Base):
 
     def test_a_job_that_ended_before_the_decision_named_it(self):
         gw_state._bulk._note_job_end(9, {"version": 33})
-        gateway._dd_pending("idle")
-        gateway._dd_decide("parse", 9)
+        gw_drift._dd_pending("idle")
+        gw_drift._dd_decide("parse", 9)
         self.assertEqual(gateway._drift_decision_status()["published"], 33)
 
     def test_a_parse_of_this_generation_already_running_is_the_decision(self):
-        gateway._dd_pending("idle")
+        gw_drift._dd_pending("idle")
         gw_state._bulk.refresh_running = True
         gw_state._bulk.inflight = {"job": 4, "gen": tuple(self.gen.snapshot())}
         d = gateway._drift_decision_status()
@@ -544,7 +546,7 @@ class TheDriftDecision(_Base):
         gw_state._bulk.refresh_running = True
         gw_state._bulk.inflight = {"job": 4, "gen": tuple(self.gen.snapshot())}
         self.gen.began("mdi")
-        gateway._dd_pending("action:mdi")
+        gw_drift._dd_pending("action:mdi")
         self.assertEqual(gateway._drift_decision_status()["state"], "pending")
 
 
@@ -729,7 +731,7 @@ class TheFileWritersOwnTheirEnd(_Base):
     def setUp(self):
         super().setUp()
         self.ended = []
-        p = patch.object(gateway, "_trace_ended_actions", lambda: self.ended.extend(self.ledger.take_ended()))
+        p = patch.object(gw_drift, "_trace_ended_actions", lambda: self.ended.extend(self.ledger.take_ended()))
         p.start()
         self.addCleanup(p.stop)
 
@@ -811,9 +813,9 @@ class TheFileWritersOwnTheirEnd(_Base):
             busy["metadata"] = gw_lane._actions.busy()
         with patch.object(gw_sources, "_write_admission_refusal", return_value=None), \
              patch.object(gateway, "write_tool_table", side_effect=write), \
-             patch.object(gateway, "_reload_tool_table", side_effect=reload), \
-             patch.object(gateway, "save_tool_library", side_effect=save):
-            _run(gateway._persist_imported_tools("/t.tbl", [], {}, conn_key="k", owner=gateway._tool_owner()))
+             patch.object(gw_tools, "_reload_tool_table", side_effect=reload), \
+             patch.object(gw_tools, "save_tool_library", side_effect=save):
+            _run(gateway._persist_imported_tools("/t.tbl", [], {}, conn_key="k", owner=gw_tools._tool_owner()))
         self.assertEqual(dict(busy), {"write": "held:tool_import", "reload": "held:tool_import", "metadata": "held:tool_import"})
         ended = self.all_ended()
         self.assertEqual([(a.what, a.outcome, [o.what for o in a.observers]) for a in ended],
@@ -824,7 +826,7 @@ class TheFileWritersOwnTheirEnd(_Base):
         with patch.object(gw_sources, "_write_admission_refusal", return_value=None), \
              patch.object(gateway, "write_tool_table", side_effect=OSError(5, "I/O error")):
             with self.assertRaises(OSError):
-                _run(gateway._persist_imported_tools("/t.tbl", [], {}, conn_key="k", owner=gateway._tool_owner()))
+                _run(gateway._persist_imported_tools("/t.tbl", [], {}, conn_key="k", owner=gw_tools._tool_owner()))
         self.assertEqual([(a.what, a.outcome) for a in self.all_ended()], [("tool_import", "unknown")])
         self.assertIsNone(gw_lane._actions.busy())
 

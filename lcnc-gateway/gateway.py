@@ -13,7 +13,6 @@ import subprocess
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
-import copy
 import itertools
 import contextvars
 import threading
@@ -22,7 +21,7 @@ import linuxcnc
 
 from dataclasses import dataclass
 from dataclasses import replace as _dc_replace
-from typing import (AbstractSet, Any, AsyncIterator, Awaitable, Callable, Coroutine, Dict, FrozenSet, Iterable, Iterator, List, Literal, Mapping, NamedTuple, Optional,
+from typing import (AbstractSet, Any, AsyncIterator, Awaitable, Callable, Dict, FrozenSet, Iterable, Iterator, List, Literal, Mapping, NamedTuple, Optional,
                     Sequence, Set, Tuple, Union)
 from fastapi.staticfiles import StaticFiles
 import re
@@ -133,16 +132,10 @@ from toolsetter_rules import canonical as canonical_param, setup as toolsetter_s
 from command_policy import HOMING_UNKNOWN, needs_rest, command_effect, NOT_ARMED, MOTION_UNKNOWN, MACHINE_MOVING, motion_still_of, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, CALIBRATION_GATE, COMMAND_GATES, STATELESS_GATES, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
 from tool_table import (
     parse_tool_table,
-    parse_tool_table_bytes,
     tool_table_bytes,
     write_tool_table,
-    ToolTableUnreadable,
     ToolTableUnwritable,
-    _merge_tool_data,
     _TOOL_META_FIELDS,
-    FORM_PAYLOAD_FIELDS,
-    tool_visual_metadata,
-    tool_row_conflict,
 )
 from settings_store import (VALID_SECTIONS as _VALID_SETTINGS_SECTIONS, DEVICE_SECTIONS as _DEVICE_SECTIONS, NO_INI as _NO_INI, Stale as _SettingsStale,
                             UnknownDevice as _UnknownDevice, DeviceExists as _DeviceExists,
@@ -167,22 +160,12 @@ from status_runtime import PollFailed
 import bulk_pipeline as _bulk_mod
 from cycle_parts import PARTS as _PARTS
 from calc_lifetime import Action as _Action, inflight_outdated
-from tool_store import ToolLibraryStore, ToolLibraryUnreadable
-import tool_proof as _tool_proof_mod
-from tool_proof import (scan_table as _tool_scan, compare as _tool_compare, changed_while_read as _tool_changed,
-                        edit_basis_refusal as _tool_edit_refusal, EDIT_CHANGED as _TOOL_EDIT_CHANGED,
-                        load_refusal as _tool_load_refusal_of, LoadRead as _ToolLoadJudged,
-                        load_differences as _tool_load_differences, memory_rev as _tool_memory_rev,
-                        content_rev as _tool_content_rev, spindle_read as _spindle_read,
-                        CHANGED as _TOOL_CHANGED_WHILE_READ, LOAD_TABLE_UNREAD as _TOOL_LOAD_TABLE_UNREAD,
-                        SCOPE_RANDOM as _TOOL_SCOPE_RANDOM,
-                        SCOPE_DATABASE as _TOOL_SCOPE_DATABASE, SCOPE_UNKNOWN as _TOOL_SCOPE_UNKNOWN)
+from tool_proof import (spindle_read as _spindle_read)
 from tool_import import initial_z_offset
 from tool_files import list_entries as list_tool_files, resolve_entry as resolve_tool_file, EXTENSIONS as TOOL_LIBRARY_EXTENSIONS
 import macro_files
 import camera_source as _camera_source
 from camera_broker import CameraBroker, CameraStream
-from tool_refresh import metadata_refresh_revision, plan_metadata_refresh
 
 
 # === LIFECYCLE DIAGNOSTICS (permanent — promoted from temp probe) ===
@@ -346,6 +329,8 @@ _DELTA_FULL_INTERVAL = _ws_fanout_mod.DELTA_FULL_INTERVAL
 import msgspec as _msgspec
 import gw_link
 import gw_instance
+import gw_turn
+import gw_tools
 
 
 
@@ -357,13 +342,6 @@ import gw_instance
 _QUIET_PERIOD = 1.0 / _IDLE_POLL_HZ
 _QUIET_HALF_TICK = 0.5 / POLL_HZ
 _QUIET_REPORT_S = 10.0
-# A tool_meta read that failed or answered from the library's fallback is
-# asked again after this long (Codex R653 MT-I118): each retry is a booking
-# frame, so not every tick.
-_TOOL_META_RETRY_S = 5.0
-#: so long a frame waits for the geometry of a tool just selected (a page would
-#: draw the plain cylinder for one frame), once: then it goes without
-_TOOL_META_FIRST_S = 0.05
 _quiet_encoder = _msgspec.msgpack.Encoder(order="deterministic")
 _quiet_unencodable_traced = False
 
@@ -554,63 +532,10 @@ async def require_token(request: Request):
 
 
 
-def _facts_in_memory() -> bool:
-    """What _command_facts reads, all of it kept?"""
-    seq = gw_link._link.seq if gw_link._link is not None else None
-    configured = os.environ.get("LCNC_INI_FILE")
-    return (None not in (gw_facts._session.machine_limits, gw_facts._session.ini_config, gw_facts._session.kins_decl, gw_facts._session.coord_without_homing,
-                         gw_facts._session.spindle_before_homing, gw_facts._session.joint_jog, gw_facts._session.axis_joint_map, gw_coords._coord_inst,
-                         gw_facts._session.linear_units, gw_facts._session.kins_mode_commands)
-            and gw_state._coord_cfg is not None and gw_state._coord_cfg["seq"] == seq
-            and (not configured or (_tool_scope_cache is not None and _tool_scope_cache[0] == configured
-                                    and gw_files._macro_dir_cache[0] == configured)))
 
 
-def _command_facts() -> None:
-    """Before a command's own work, in a thread with the lock's door open
-    (3b-3, Codex R827: `_hal_pin_vars` read the INI on the event loop with an
-    empty cache): what commands read of the installation once per Link — the
-    INI's facts, the parameter file's numbers, the start record, the settings.
-    Kept, a command's decision finds them in memory; unreadable, it is asked
-    for again before the next command — for THIS one it stays unread, answered
-    from memory (_command_inis): asked again in its gate or its write, a disk
-    that does not answer held up the stop behind it (a stop that comes in
-    meanwhile finds it unread too). A stop asks for none of it."""
-    conn = gw_link.current_link()
-    if conn is None:
-        return
-    with gw_link._write_status(conn, files=True):
-        gw_state._write_prework(conn)
-        gw_facts.get_ini_config()
-        gw_facts.get_machine_limits()
-        gw_coords._coord_instance()
-        gw_facts._declared_linear_unit()
-        gw_facts._kins_mode_commands()
-        _tool_table_scope()
-        gw_files._macro_folder_path()
-        get_tool_tbl_path()
-        gw_settings._settings_store.features()
-        if not _facts_in_memory():
-            gw_facts._keep_command_inis(True)
 
 
-@contextlib.asynccontextmanager
-async def _errand_turn() -> AsyncIterator[None]:
-    """The command lock for a write that is no command's own: a step of run
-    from line, a follow-up planned by the poller, a tool import. A sequence
-    outlives its command, and so what that one had read or not: each turn has
-    its facts before its work, as a command has them — asked for with the
-    door open, and one that stays unread stays so for this turn (Codex R837
-    MT-I341). A stop that comes in meanwhile holds back what follows where a
-    command's right came along (run from line); a follow-up and an import are
-    held by their own admission."""
-    async with gw_link._get_cmd_lock():
-        try:
-            if not _facts_in_memory():
-                await gw_state._beside(_command_facts)
-            yield
-        finally:
-            gw_facts._keep_command_inis(False)
 
 
 
@@ -719,6 +644,7 @@ import gw_lane
 import gw_sources
 import gw_settings
 import gw_files
+import gw_drift
 
 _hal_last_hb = False
 # How long the HAL heartbeat outlives the last sign of life of any screen
@@ -1500,7 +1426,7 @@ def _watch_client(client_id: int, client: "ClientState") -> None:
         # task of its own, which ends the reader too — a hidden page is sent
         # nothing that would fail and end it (Fable's second look F1)
         _connection_ends(client, "heartbeat timeout")
-        register_bg_task(asyncio.get_running_loop().create_task(_end_ws_connection(
+        gw_state.register_bg_task(asyncio.get_running_loop().create_task(_end_ws_connection(
             client.ws, client, client_id, client.reader_task, "heartbeat timeout", 1000, "Heartbeat timeout")))
 
 
@@ -1538,7 +1464,7 @@ def _start_client_watch() -> None:
     global _client_watch_task
     if _shutting_down or (_client_watch_task is not None and not _client_watch_task.done()):
         return
-    _client_watch_task = register_bg_task(asyncio.get_running_loop().create_task(_client_watch_loop()))
+    _client_watch_task = gw_state.register_bg_task(asyncio.get_running_loop().create_task(_client_watch_loop()))
     _client_watch_task.add_done_callback(_client_watch_ended)
 
 
@@ -1555,11 +1481,11 @@ def _start_heartbeat():
     global _heartbeat_task, _lag_monitor_task, _loop_tick_task
     _start_client_watch()
     if _heartbeat_task is None or _heartbeat_task.done():
-        _heartbeat_task = register_bg_task(asyncio.get_event_loop().create_task(_heartbeat_loop()))
+        _heartbeat_task = gw_state.register_bg_task(asyncio.get_event_loop().create_task(_heartbeat_loop()))
     if _lag_monitor_task is None or _lag_monitor_task.done():
-        _lag_monitor_task = register_bg_task(asyncio.get_event_loop().create_task(_loop_lag_monitor()))
+        _lag_monitor_task = gw_state.register_bg_task(asyncio.get_event_loop().create_task(_loop_lag_monitor()))
     if _loop_tick_task is None or _loop_tick_task.done():
-        _loop_tick_task = register_bg_task(asyncio.get_event_loop().create_task(_loop_tick()))
+        _loop_tick_task = gw_state.register_bg_task(asyncio.get_event_loop().create_task(_loop_tick()))
 
 
 # ---- Shared status poller ----
@@ -1578,10 +1504,6 @@ _WATCH_WITHOUT_A_PAGE_S = 0.1
 # joined mid-program) sees the same elapsed time. Anchored to time.monotonic()
 # so wall-clock NTP corrections don't jump the counter.
 _shared_timing: dict = {}  # poll_ms, errors_ms, parse_ms, poller_ts
-#: bumped at a gateway table write job's end (LinuxCNC shows it), by the file
-#: watch and the metadata refresh; per-client trackers in status_loop send a
-#: `tool_table_changed` ping so other clients refetch
-_tool_table_version: int = int(time.time())
 
 # Halshow live loop — pushes value deltas to clients viewing the Settings → Halshow tab.
 # Topology (pin/signal/param structure, links) is built once via halcmd subprocess on subscribe;
@@ -1623,12 +1545,6 @@ def _get_var_file_lock() -> asyncio.Lock:
     return _var_file_lock
 
 
-async def _section(coro: Coroutine[Any, Any, gw_link._T], on_cancel: Optional[Callable[[], None]] = None) -> gw_link._T:
-    """A step of the command lock's holder that runs to its END, whatever
-    cancels it: a task of its own, which has the turn meanwhile."""
-    task = asyncio.ensure_future(coro)
-    with gw_link._get_cmd_lock().by(task):
-        return await gw_link._thread_to_end(task, on_cancel=on_cancel)
 
 
 
@@ -1752,7 +1668,7 @@ def _surface_step() -> None:
 
     # the file there is at the first connect, then each finished scan's
     if not gw_state._bulk.surface_initialized and _cur_ini:
-        got = _look(_surface_side, _surface_key(_cur_ini))
+        got = gw_state._look(_surface_side, _surface_key(_cur_ini))
         if got.ready:
             gw_state._bulk.surface_read(got.value)
 
@@ -1875,7 +1791,7 @@ def _scan_run_step(polled_at: float, polled_link: Optional[gw_link.Link]) -> Non
     if run.open and ini:
         # the scan it came to is in the key: what was read before that is known
         # is a point short of it, not another scan's file (Codex R830 MT-I333)
-        got = _look(_scan_side, (os.path.dirname(ini), run.n, run.result.scan_id if run.result else None))
+        got = gw_state._look(_scan_side, (os.path.dirname(ini), run.n, run.result.scan_id if run.result else None))
         if got.ready:
             run.look(got.value, time.monotonic())
 
@@ -1910,7 +1826,7 @@ def _scan_step(idle: bool, homed: Optional[bool]) -> None:
             _scan_waits is not None and _comp_is_off())))):
         return
     _scan_looks = True
-    register_bg_task(asyncio.create_task(_look_at_scan(lk, os.path.dirname(ini), idle)))
+    gw_state.register_bg_task(asyncio.create_task(_look_at_scan(lk, os.path.dirname(ini), idle)))
 
 
 async def _look_at_scan(lk: gw_link.Link, folder: str, idle: bool) -> None:
@@ -1972,13 +1888,13 @@ def _surface_scan_ended() -> None:
     _surface_scans += 1
     gw_state._bulk.surface_is_another()
     # the scan's own connection, taken before anything waits (stage 3a)
-    register_bg_task(asyncio.create_task(_comp_reload(gw_link.current_link())))
+    gw_state.register_bg_task(asyncio.create_task(_comp_reload(gw_link.current_link())))
 
 
 async def _comp_reload(scan_lk: Optional[gw_link.Link]) -> None:
     """compensation.py told to load the file. It may not be loaded in all configs."""
     try:
-        with _follow_up("comp_reload", scan_lk, _CALL_COMP_RELOAD):
+        with gw_state._follow_up("comp_reload", scan_lk, _CALL_COMP_RELOAD):
             why_reload = gw_state._write_refusal(_CALL_COMP_RELOAD)
         if why_reload:
             raise gw_state._WriteRefused(why_reload)
@@ -2009,7 +1925,7 @@ def _comp_grid_step(st: Any) -> None:
     if not ini or (gw_state._bulk.grid_initialized and (ver is None or ver == gw_state._bulk.last_comp_hal_ver)):
         return
     lk = gw_link.current_link()
-    got = _look(_grid_side, (ini, lk.seq if lk is not None else None, ver))
+    got = gw_state._look(_grid_side, (ini, lk.seq if lk is not None else None, ver))
     if not got.ready:
         return
     gw_state._bulk.grid_read(got.value, ver)
@@ -2027,7 +1943,7 @@ def _surface_map_status() -> Optional[Dict[str, Any]]:
     (none, or not read yet). `earlier`: made before this gateway or before
     the last homing — the dialog asks for the part then."""
     ini = getattr(gw_link._stat_now(), "ini_filename", None)
-    got = _look(_map_side, _surface_key(ini)).value if ini else None
+    got = gw_state._look(_map_side, _surface_key(ini)).value if ini else None
     if got is None:
         return None
     return {"id": got["id"], "at": got["at"], "points": got["points"], "fixture": got["fixture"], "zero_z": got["zero"][2],
@@ -2101,35 +2017,20 @@ def _map_refusal(want: int, asked: bool) -> Optional[str]:
     return _MAP_EARLIER if now["earlier"] and not asked else None
 
 
-def _look(side: SideRead[gw_link._T], key: Any) -> side_read.Answer[gw_link._T]:
-    """Beside the status cycle, asked by it; here and now, by anyone else."""
-    return side.ask(key) if gw_facts._in_status_cycle() else side.now(key)
 
 
-def _file_time(asked: Tuple[Optional[str], Any]) -> Optional[float]:
-    """The file's time; None: none to be had (absent, no such path)."""
-    try:
-        return os.path.getmtime(asked[0]) if asked[0] else None
-    except OSError:
-        return None
 
 
-_program_time_side: SideRead[Optional[float]] = SideRead("program time", _file_time, refresh_s=0.1)
-_table_time_side: SideRead[Optional[float]] = SideRead("tool table time", _file_time, refresh_s=0.1)
+_program_time_side: SideRead[Optional[float]] = SideRead("program time", gw_state._file_time, refresh_s=0.1)
 
 
 def _program_time(path: str) -> side_read.Answer[Optional[float]]:
     """The program file's time, bound to the latest parse: that one looked at
     the file itself, a time read before it is no edit after it."""
     asked = (path, gw_state._bulk.last_scheduled_job)
-    return _look(_program_time_side, asked)
+    return gw_state._look(_program_time_side, asked)
 
 
-def _tool_table_time(tlo_meta: Any) -> Optional[float]:
-    """The tool table's time; None: unreadable, or not looked at since the
-    publication it is compared with."""
-    asked = ((tlo_meta or {}).get("table_path"), gw_state._bulk.preview_version)
-    return _look(_table_time_side, asked).value
 
 
 def _preview_step(st: Any) -> Tuple[bool, float]:
@@ -2147,7 +2048,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
     # edit) keeps active_file constant, so without the mtime check the
     # preview would never re-parse and the UI would show stale content.
     if gw_state._bulk.published_tlo is not None:
-        _tool_table_time(gw_state._bulk.published_tlo)     # (asked every cycle: at a drift check it is of now)
+        gw_tools._tool_table_time(gw_state._bulk.published_tlo)     # (asked every cycle: at a drift check it is of now)
     if st.active_file:
         _read = _program_time(st.active_file)
         if not _read.ready:
@@ -2208,7 +2109,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
                     st.active_file,
                     gw_state._bulk.reparse_pending_reason or ("file" if file_changed else "reparse"),
                     _spawn_preview_task, program_id=st.program_id):
-                _dd_decide("parse", gw_state._bulk.last_scheduled_job)
+                gw_drift._dd_decide("parse", gw_state._bulk.last_scheduled_job)
         else:
             # The running parse is for another file/mtime, or the
             # operator asked for a fresh one: its result is stale
@@ -2327,7 +2228,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         gw_state._bulk.inputs_looked_at()
         _mdrift = None
         if gw_state._bulk.published_tlo is not None:
-            _tt_cur, _rows = _tool_table_now(gw_state._bulk.published_tlo)
+            _tt_cur, _rows = gw_tools._tool_table_now(gw_state._bulk.published_tlo)
             _mdrift = evaluate_tlo_drift(
                 gw_state._bulk.published_tlo, _tt_cur, None,
                 table_rows=_rows, table_only=True)
@@ -2375,7 +2276,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         _dd_unsettled = False   # an edge still settling decides nothing yet (P2b-2)
         _tlo_meta = gw_state._bulk.published_tlo
         if _tlo_meta is not None:
-            _tt_cur, _rows = _tool_table_now(_tlo_meta)
+            _tt_cur, _rows = gw_tools._tool_table_now(_tlo_meta)
             _drift = evaluate_tlo_drift(
                 _tlo_meta, _tt_cur, st.tool_number, table_rows=_rows)
             if _drift is None:
@@ -2481,11 +2382,11 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         if _drift:
             _de = _drift_edge(st, st.active_file, _drift, _ts_reason)
             if _de == "scheduled":
-                _dd_decide("parse", gw_state._bulk.last_scheduled_job)
+                gw_drift._dd_decide("parse", gw_state._bulk.last_scheduled_job)
             elif _de == "failed":
-                _dd_decide("none")   # no parse comes: the attempt failed on these inputs (M1)
+                gw_drift._dd_decide("none")   # no parse comes: the attempt failed on these inputs (M1)
         elif not _dd_unsettled and _ts_hold_reason(st) is None:
-            _dd_decide("none")   # a complete evaluation: no edge (P2b-2)
+            gw_drift._dd_decide("none")   # a complete evaluation: no edge (P2b-2)
     elif not st.active_file and (gw_state._bulk.last_file is not None
                                  or gw_state._bulk.preview_available()):
         # Unload: one contract (clear_preview — it was dead code
@@ -2609,8 +2510,8 @@ async def _status_poller():
                     # Re-push extra pins: the kins pin needs STAT (INI path),
                     # so a reader that connected before LinuxCNC did must be
                     # reconfigured now.
-                    register_bg_task(asyncio.create_task(_reader_configure_extra_pins()))
-                    register_bg_task(asyncio.create_task(_ensure_prov_var_rows()))
+                    gw_state.register_bg_task(asyncio.create_task(_reader_configure_extra_pins()))
+                    gw_state.register_bg_task(asyncio.create_task(_ensure_prov_var_rows()))
                     _poll_fails = 0
                 else:
                     if pid is not None and gw_instance._ever_connected:
@@ -2632,8 +2533,8 @@ async def _status_poller():
                         if await loop.run_in_executor(_connect_pool, gw_instance.try_connect_lcnc):
                             _reconnect_fails = 0
                             _hal_connect()
-                            register_bg_task(asyncio.create_task(_reader_configure_extra_pins()))
-                            register_bg_task(asyncio.create_task(_ensure_prov_var_rows()))
+                            gw_state.register_bg_task(asyncio.create_task(_reader_configure_extra_pins()))
+                            gw_state.register_bg_task(asyncio.create_task(_ensure_prov_var_rows()))
                     else:
                         gw_link._revoke_link("the instance check found no LinuxCNC")
                         continue
@@ -2728,7 +2629,7 @@ async def _status_poller():
 
             with _PARTS.part("idle edge"):
                 # the idle transition opens a drift decision (P2b-2)
-                _dd_idle_edge(st.interp_state == linuxcnc.INTERP_IDLE)
+                gw_drift._dd_idle_edge(st.interp_state == linuxcnc.INTERP_IDLE)
                 if gw_state._bulk.unloading and not st.active_file:
                     gw_state._bulk.unload_is(False)   # the unload settled (P2b-3)
             with _PARTS.part("preview"):
@@ -2915,9 +2816,9 @@ def _end_idle_rest() -> None:
 def _start_status_poller():
     global _status_watch_task
     if gw_facts._status_poller_task is None or gw_facts._status_poller_task.done():
-        gw_facts._the_poller_is(register_bg_task(asyncio.get_event_loop().create_task(_status_poller())))
+        gw_facts._the_poller_is(gw_state.register_bg_task(asyncio.get_event_loop().create_task(_status_poller())))
     if _status_watch_task is None or _status_watch_task.done():
-        _status_watch_task = register_bg_task(asyncio.get_event_loop().create_task(_status_watch_loop()))
+        _status_watch_task = gw_state.register_bg_task(asyncio.get_event_loop().create_task(_status_watch_loop()))
 
 
 #: no publication for this long, with a page and a connection there: said to
@@ -2983,7 +2884,7 @@ def _start_reader_recv_loop():
     """Start the long-running webui-reader IPC client task once."""
     global _reader_task
     if _reader_task is None or _reader_task.done():
-        _reader_task = register_bg_task(asyncio.get_event_loop().create_task(_reader_recv_loop()))
+        _reader_task = gw_state.register_bg_task(asyncio.get_event_loop().create_task(_reader_recv_loop()))
 
 
 def _start_message_reader() -> None:
@@ -2996,7 +2897,7 @@ def _start_message_reader() -> None:
     link = getattr(_message_source, "link", None)
     if link is None or _message_task is not None:
         return
-    _message_task = register_bg_task(asyncio.get_event_loop().create_task(link.run()))
+    _message_task = gw_state.register_bg_task(asyncio.get_event_loop().create_task(link.run()))
 
 
 
@@ -3203,8 +3104,8 @@ gw_state._the_runtime_is(_status_runtime_mod.StatusRuntime(
     get_stat=lambda: gw_link._stat_now(),
     get_err=lambda: gw_link._err_now(),
     reader_get=gw_state._hal_bridge.reader_get,
-    get_tool_tbl_path=lambda: get_tool_tbl_path(),
-    load_tool_library=lambda: load_tool_library(),
+    get_tool_tbl_path=lambda: gw_sources.get_tool_tbl_path(),
+    load_tool_library=lambda: gw_tools.load_tool_library(),
     get_fb_scale=lambda: _fb_scale,
     get_kins_switchable=lambda: gw_facts._kins_is_switchable(),
     get_kins_read=lambda: gw_facts._kins_are_read(),
@@ -3263,11 +3164,6 @@ _write_var_file_updates = _status_runtime_mod.write_var_file_updates
 
 
 
-def _forget_the_tool_table() -> None:
-    """Another LinuxCNC: the INI may name another table, or have changed. Not
-    at every change of the connection — who asks next reads the INI again."""
-    global _tool_tbl_path, _tool_tbl_ini
-    _tool_tbl_path = _tool_tbl_ini = None
 
 
 # What belongs to a Link: the session caches read through it (INI config,
@@ -3278,7 +3174,7 @@ def _forget_the_tool_table() -> None:
 # its result into the new Link's caches).
 gw_link._link_tells(gw_facts._session.clear, gw_files._forget_the_program_folder, gw_state._status_runtime.invalidate_var_file_path)
 gw_instance._instance_tells(gw_instance._InstanceTells(
-    launcher=lambda: _launcher_bind, source=lambda: _message_source, let_go=_forget_the_tool_table,
+    launcher=lambda: _launcher_bind, source=lambda: _message_source, let_go=gw_sources._forget_the_tool_table,
     connected=lambda: gw_state._status_runtime.reset_warn_flags(), changed=lambda: gw_state._status_runtime.invalidate_wcs_mtime()))
 
 # Best-effort connection at startup (gateway still runs if LinuxCNC isn't up yet)
@@ -3350,61 +3246,12 @@ def _stop_limits() -> MachineLimits:
 
 
 
-# ---- Tool Table ----
-TOOL_LIBRARY_PATH = gw_facts.BASE_DIR / "tool_library.json"
-_tool_tbl_path: Optional[str] = None
-_tool_tbl_ini: Optional[str] = None
-# Raised on every tool-metadata change (a library write, the metadata
-# refresh): each connection resends `tool_meta` until its own mark holds
-# the version (Q-F16-1 v3.2 §4 — a shared flag was cleared by the first
-# connection that read it, Codex R651 MT651-01).
-_tool_meta_version = 0
 
 
-def _tool_table_changed() -> None:
-    """Every client reads the table again."""
-    global _tool_table_version
-    _tool_table_version += 1
 
 
-def _tool_library_changed() -> None:
-    """What was built from the tool library is built anew."""
-    global _tool_meta_version
-    _tool_meta_version += 1
 
 
-def get_tool_tbl_path() -> Optional[str]:
-    """Resolve the tool table file path from the LinuxCNC INI.
-
-    Uses LCNC_INI_FILE (exported by the launcher) as the single source of
-    truth — independent of the gateway↔LinuxCNC status connection, so this
-    works during the boot window before `try_connect_lcnc` succeeds.
-    """
-    global _tool_tbl_path, _tool_tbl_ini
-    ini_path = os.environ.get("LCNC_INI_FILE")
-    if not ini_path:
-        return None
-    if _tool_tbl_path is not None:
-        if ini_path != _tool_tbl_ini:
-            _tool_tbl_path = None
-            _tool_tbl_ini = None
-        else:
-            return _tool_tbl_path
-    try:
-        ini = gw_facts._ini_open(ini_path)
-        tbl = ini.find("EMCIO", "TOOL_TABLE")
-        if not tbl:
-            return None
-        if not os.path.isabs(tbl):
-            tbl = os.path.join(os.path.dirname(ini_path), tbl)
-        tbl = os.path.realpath(tbl)
-        if os.path.isfile(tbl):
-            _tool_tbl_path = tbl
-            _tool_tbl_ini = ini_path
-            return _tool_tbl_path
-    except Exception as e:
-        _trace.emit_exc("tool_tbl.path_resolve_failed", e, ini_path=ini_path)
-    return None
 
 
 # parse_tool_table / write_tool_table / _merge_tool_data now live in
@@ -3426,386 +3273,50 @@ def get_tool_tbl_path() -> Optional[str]:
 # every client read again. The ping claims no state: it goes however the
 # newest job ended, or nobody would read a committed edit.
 
-#: the bound of the post-write wait — COOPERATIVE: checked between
-#: STAT.tool_table calls (each in a thread); one call can wait on the mmap's entry
-#: mutex with the GIL held (tooldata_mmap.cc: 10 s per entry before it goes
-#: on without it — an existing exposure the status loop shares), so this is
-#: no hard 2 s and no instant-cancel guarantee (Codex R465)
-TOOL_RELOAD_WAIT_S = 2.0
-TOOL_RELOAD_POLL_S = 0.01
-#: a read's attempts (rule R) and their spacing — an io save's window is
-#: microseconds; after a gateway write the job made the first attempt hold
-TOOL_READ_ATTEMPTS = 3
-TOOL_READ_RETRY_S = 0.02
-
-
-@dataclass
-class _ToolLoad:
-    """A load REQUESTED of the file as it stands (TF-2) and what was observed
-    of it afterwards: values only, never that LinuxCNC took the request (plan
-    v3 §1.4: a dropped one and a foreign write of the same values look the
-    same)."""
-    rev: str                        # the sha256 of the file's bytes the request was admitted on
-    basis: str                      # the read it was admitted on: "partial" / "complete"
-    values: Optional[str] = None    # "shown" / "not shown"; None: still observed
-    why: Optional[str] = None       # not shown: in time / file changed / controller changed / superseded / unknown
-
-
-@dataclass
-class _ToolWriteJob:
-    """One gateway write of tool.tbl — its file IS replaced — and what came
-    of the rest: the reload, the wait for LinuxCNC to show it, the metadata.
-    All of it is the write's own owner's (Codex R471 MT-I41)."""
-    seq: int
-    scan: Any                       # tool_proof.scan_table of the bytes written
-    owner: gw_sources._ToolOwner             # the Link, instance, configuration and table it belongs to
-    task: Optional[asyncio.Task] = None
-    # the reload's outcome: confirmed / unconfirmed / not checked / superseded / controller changed /
-    # reload not sent / reload failed (the NML write raised: its effect is unknown) / failed (the wait) / cancelled
-    outcome: Optional[str] = None
-    metadata: Optional[str] = None  # None: saved; else what came of it ("not saved")
-    preempted: bool = False         # the writing client's wait was cut while its section still ran
-    load: Optional["_ToolLoad"] = None  # a LOAD REQUEST (TF-2): no file was written
-
-    @property
-    def link(self) -> Optional[gw_link.Link]:
-        return self.owner.link
-
-    @property
-    def scope(self) -> Optional[str]:
-        return self.owner.scope
-
-
-_tool_write_seq = 0
-#: the NEWEST write's job (its `outcome` None: LinuxCNC's load still awaited)
-_tool_write_job: Optional[_ToolWriteJob] = None
-
-
-def _book_tool_write(**what: Any) -> _ToolWriteJob:
-    """The newest write's (or load's) job, under the next number."""
-    global _tool_write_seq, _tool_write_job
-    _tool_write_seq += 1
-    _tool_write_job = job = _ToolWriteJob(seq=_tool_write_seq, **what)
-    return job
-
-
-#: the post-write jobs of the command running in this context (handle_command
-#: waits for them once _cmd_lock is released — the editing client's reply
-#: follows LinuxCNC's load of its write)
-_tool_jobs_of_command: contextvars.ContextVar[Optional[List[_ToolWriteJob]]] = \
-    contextvars.ContextVar("_tool_jobs_of_command", default=None)
-
-
-def _stat_tool_table(owner: Optional[gw_link.Link] = None) -> Optional[tuple]:
-    """STAT.tool_table as read NOW (it reads the mmap live — no poll), or
-    None when it cannot be read (no Link, the binding's error); an EMPTY
-    tuple (binding not initialised) is passed on as read — rule R calls both
-    "controller not read", never "no tools"."""
-    try:
-        s = owner.stat if owner is not None else gw_link._stat_now()
-        if s is None:
-            return None
-        return tuple(s.tool_table)
-    except (AttributeError, TypeError, linuxcnc.error, gw_link.NotConnected) as e:
-        _trace.emit("tools.stat_table_unread", level="warn", exc=type(e).__name__, msg=str(e))
-        return None
 
 
 
 
-def _tool_owner() -> gw_sources._ToolOwner:
-    """The owner NOW: the command's Link (current_link: none when its pin is
-    no longer the published one — refusal() then says so). It may open the
-    INI: a coroutine asks beside the event loop (_beside)."""
-    return gw_sources._ToolOwner(link=gw_link.current_link(), instance=gw_instance._bound_instance, ini_key=gw_facts._current_ini_path(),
-                      table=get_tool_tbl_path(), scope=_tool_table_scope())
 
 
-_tool_scope_cache: Optional[Tuple[str, Optional[str]]] = None
 
 
-def _tool_table_scope() -> Optional[str]:
-    """None — rule R applies (a nonrandom changer without a tool database);
-    else why it does not (tool_proof SCOPE_*): io reads [EMCIO]
-    RANDOM_TOOLCHANGER as an integer (nonzero = random) and any
-    [EMCIO] DB_PROGRAM as a tool database (ioControl.cc iniTool). A value
-    that does not read is never taken for nonrandom (A2). Cached per INI."""
-    global _tool_scope_cache
-    ini_path = os.environ.get("LCNC_INI_FILE")
-    if not ini_path:
-        return _TOOL_SCOPE_UNKNOWN
-    cached = _tool_scope_cache
-    if cached is not None and cached[0] == ini_path:
-        return cached[1]
-    try:
-        ini = gw_facts._ini_open(ini_path)
-        database = ini.find("EMCIO", "DB_PROGRAM")
-        random_tc = ini.find("EMCIO", "RANDOM_TOOLCHANGER")
-    except Exception as e:  # noqa: BLE001 — named; the scope stays unknown, never nonrandom
-        _trace.emit_exc("tools.scope_unread", e, ini_path=ini_path)
-        return _TOOL_SCOPE_UNKNOWN
-    scope: Optional[str]
-    if database is not None:
-        scope = _TOOL_SCOPE_DATABASE
-    elif random_tc is None:
-        scope = None
-    else:
-        try:
-            scope = _TOOL_SCOPE_RANDOM if int(random_tc.strip()) != 0 else None
-        except ValueError:
-            scope = _TOOL_SCOPE_UNKNOWN
-            _trace.emit("tools.scope_unread", level="warn", ini_path=ini_path, random_toolchanger=random_tc)
-    _tool_scope_cache = (ini_path, scope)
-    return scope
 
 
-def _read_table_bytes(tbl_path: str) -> Tuple[bytes, bool, float]:
-    """The file's bytes from one fd (fstat, read, fstat, then the path's
-    stat): (bytes, the three signatures agree — else it changed under the
-    read —, when it was last modified). OSError propagates."""
-    with open(tbl_path, "rb") as f:
-        st0 = os.fstat(f.fileno())
-        data = f.read()
-        st1 = os.fstat(f.fileno())
-    st2 = os.stat(tbl_path)
-
-    def sig(st: os.stat_result) -> Tuple[int, int, int, int]:
-        return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
-    return data, sig(st0) == sig(st1) == sig(st2), st1.st_mtime
 
 
-def _owner_tool_table(owner: gw_sources._ToolOwner) -> Optional[tuple]:
-    """STAT.tool_table of the OWNER's Link — never of one published since."""
-    return None if owner.link is None else _stat_tool_table(owner.link)
 
 
-def _spindle_tool(conn: Optional[gw_link.Link]) -> Optional[int]:
-    """The tool in the spindle (0: none) as `conn`'s status polled NOW says
-    it, or None (no Link, a failed poll, no such field)."""
-    if conn is None:
-        return None
-    try:
-        conn.stat.poll()
-        raw = getattr(conn.stat, "tool_in_spindle", None)
-        return int(raw) if raw is not None else None
-    except (AttributeError, ValueError, TypeError, linuxcnc.error) as e:
-        _trace.emit("tools.current_tool_poll_failed", level="warn",
-                    exc=type(e).__name__, msg=str(e))
-        return None
 
 
-def _tool_files_attempt(tbl_path: str, scope: Optional[str],
-                        owner: Optional[gw_sources._ToolOwner] = None) -> Tuple[bytes, Any, Dict[str, Any]]:
-    """ONE attempt of rule R, in ONE thread: the file's bytes from one fd
-    (_read_table_bytes — differing signatures: the file changed under the
-    read, nothing is proven), THEN STAT.tool_table — the `owner`'s, else the
-    command's — (during an io save the memory already holds the new values,
-    so a memory read after the bytes never pairs a torn prefix with an older
-    memory it would match), then the comparison. (data, scan, proof). OSError
-    propagates (the file not read)."""
-    data, same, _mtime = _read_table_bytes(tbl_path)
-    scan = _tool_scan(data)
-    if not same:
-        return data, scan, _tool_changed(scan)
-    if scope is not None:
-        return data, scan, _tool_compare(scan, None, scope)
-    return data, scan, _tool_compare(scan, _stat_tool_table() if owner is None else _owner_tool_table(owner), scope)
 
 
-#: the tool table file is not what this write put there any more
-TOOL_RELOAD_FILE_CHANGED = "Tool table file changed again — load it in LinuxCNC"
 
 
-async def _reload_tool_table(data: bytes, owner: gw_sources._ToolOwner) -> _ToolWriteJob:
-    """Ask the write's OWN controller to load the table just written (`data`,
-    its bytes) and book the write's JOB (not started: _finish_tool_write
-    starts it once the metadata are written too). The file IS replaced, so
-    this never raises: a reload that did not happen is the job's outcome
-    (Codex R471 MT-I42). Only the owner's Link is ever asked (MT-I41), judged
-    in the write's thread right before the NML write: a Link, an instance or
-    a configuration that is no longer the gateway's — or no connection —
-    ends it as "reload not sent", nothing reached a controller, and nothing
-    is sent again after a reconnect; a write that raised once it had begun
-    is "reload failed": whether LinuxCNC took it is unknown, the next read
-    of the table says what it holds. The file's signature after OUR write
-    becomes the watch's baseline (P4-2: the watch does not count our own
-    write a second time) — under the owner's name, and only while the
-    gateway still is the owner's. Inside a writer section (under _cmd_lock).
-
-    A follow-up of the replaced file (admission package stage 3a): it goes
-    out whoever disarmed meanwhile — the file and the controller would part
-    otherwise —, once, and only for the bytes this write put there: the file
-    is read again before it, between two questions to the owner — the second
-    one the write's last (Codex R697 MT697-03). LinuxCNC opens the file itself
-    after that; a change in between it alone sees. The command lock is LENT
-    for that read: a disk that hangs holds up every other command, no stop
-    (R704 MT-I162)."""
-    outcome: Optional[str] = None
-    began: List[bool] = []
-
-    def file_changed() -> Optional[str]:
-        try:
-            now, same, _mtime = _read_table_bytes(owner.table or "")
-        except OSError as e:
-            return f"Tool table not read — {e.strerror or type(e).__name__}"
-        return None if same and now == data else TOOL_RELOAD_FILE_CHANGED
-    try:
-        if owner.link is None:
-            raise gw_link.NotConnected()
-        with _follow_up("tool_table_reload", owner.link, ("load_tool_table",)):
-            why = owner.refusal()
-            if why is None:
-                why = await gw_state._beside(file_changed)
-            if why:
-                raise gw_state._WriteRefused(why)
-            await gw_lane._cmd_blocking(owner.link, gw_link.op(linuxcnc.command.load_tool_table), wait=None,
-                                admit=owner.refusal, began=lambda: began.append(True))
-    except Exception as e:  # noqa: BLE001 — named: the table is written, its reload alone did not happen
-        tried = began and not isinstance(e, gw_lane._NotSent)
-        outcome = "reload failed" if tried else "reload not sent"
-        _trace.emit("tools.reload_failed" if tried else "tools.reload_not_sent", level="warn",
-                    seq=_tool_write_seq + 1, exc=type(e).__name__, msg=str(e))
-    if owner.table:
-        try:
-            sig = await gw_state._beside(_tool_table_file_sig, owner.table, owner)
-        except Exception as e:  # noqa: BLE001 — named; the watch then counts our write too: one ping more
-            sig = None
-            _trace.emit_exc("tools.watch_baseline_failed", e)
-        if sig is not None and owner.refusal() is None:
-            _tool_table_watch["sig"] = sig
-    return _book_tool_write(scan=_tool_scan(data), owner=owner, outcome=outcome)
 
 
-async def _finish_tool_write(data: bytes, library: dict, owner: gw_sources._ToolOwner) -> _ToolWriteJob:
-    """The rest of a tool-table write whose file IS replaced — a state of its
-    own, never an error of the write (Codex R471 MT-I42): the reload on the
-    owner's controller, then the metadata prepared before the write, under
-    the owner's configuration, WHATEVER came of the reload, then the job's
-    start. A metadata write that fails is the job's `metadata` ("not saved";
-    the table stays written, nothing is put back — atomic_write_bytes
-    replaced nothing). The job starts last: its end is the version ping, and
-    a client that reads on it finds the table AND its metadata. Inside a
-    writer section, whose end this is."""
-    job = await _reload_tool_table(data, owner)
-    try:
-        await gw_state._beside(save_tool_library, library, ini_key=owner.ini_key)
-    except Exception as e:  # noqa: BLE001 — named: the table is written, its metadata alone are not
-        job.metadata = "not saved"
-        _trace.emit_exc("tools.metadata_not_saved", e, seq=job.seq, ini_key=owner.ini_key)
-    job.task = register_bg_task(asyncio.ensure_future(_confirm_tool_write(job)))
-    jobs = _tool_jobs_of_command.get()
-    if jobs is not None:
-        jobs.append(job)
-    return job
 
 
-def _tool_job_compare(job: _ToolWriteJob) -> Dict[str, Any]:
-    """Rule R of a job's written bytes against its controller's table NOW."""
-    return _tool_compare(job.scan, _stat_tool_table(job.link), None)
 
 
-async def _confirm_tool_write(job: _ToolWriteJob) -> None:
-    """The write job's wait: STAT.tool_table every TOOL_RELOAD_POLL_S until
-    rule R finds the WRITTEN bytes complete against it (LinuxCNC loaded
-    them), at most TOOL_RELOAD_WAIT_S (cooperative — see there). Bound to
-    its write, judged again after EACH comparison (a thread: a newer write or
-    another controller can come meanwhile): a newer write job ends it and it
-    publishes nothing; another controller — the write's owner no longer the
-    gateway's (Link, instance, configuration) — ends it unproven. It never
-    writes, reloads or replays a table, and it never raises: the write is
-    committed, a wait that fails (traced) answers no error for it. Its end —
-    confirmed, unconfirmed (traced with what differs), not checkable (a
-    random changer, a tool database), no reload (its outcome is named
-    already), another controller, a failure or a cancel — bumps the version
-    once while it is the newest job: every client reads the table again (the
-    ping claims no state)."""
-    t0 = time.monotonic()
-    proof: Optional[Dict[str, Any]] = None
-    try:
-        if job.outcome is not None:     # no reload to wait for (_reload_tool_table named it)
-            return
-        if job.scope is not None:
-            job.outcome = "not checked"
-            return
-        deadline = t0 + TOOL_RELOAD_WAIT_S
-        while True:
-            # the STAT read and the comparison off the loop: a table of
-            # 1000 tools is a few ms of Python per poll (the GIL is shared —
-            # the loop gets its switch interval, never a whole poll's stall)
-            proof = await asyncio.to_thread(_tool_job_compare, job)
-            if job.seq != _tool_write_seq:
-                job.outcome = "superseded"
-                return
-            if job.owner.refusal() is not None:
-                job.outcome = "controller changed"
-                _trace.emit("tools.reload_controller_changed", level="warn", seq=job.seq)
-                return
-            if proof["state"] == "complete":
-                job.outcome = "confirmed"
-                return
-            if time.monotonic() >= deadline:
-                job.outcome = "unconfirmed"
-                _trace.emit("tools.reload_unconfirmed", level="warn", seq=job.seq,
-                            ms=round((time.monotonic() - t0) * 1000), why=proof["why"],
-                            differs=[d["T"] for d in proof["differs"]][:20], missing=proof["missing"][:20],
-                            extra=proof["extra"][:20])
-                return
-            await asyncio.sleep(TOOL_RELOAD_POLL_S)
-    except Exception as e:  # noqa: BLE001 — named: the write is committed, its wait alone failed
-        job.outcome = "failed"
-        _trace.emit_exc("tools.reload_wait_failed", e, seq=job.seq)
-    finally:
-        if job.outcome is None:
-            job.outcome = "cancelled"
-        if job.outcome != "superseded" and job.seq == _tool_write_seq:
-            _tool_table_changed()
-        if job.outcome == "confirmed":
-            _trace.emit("tools.reload_confirmed", seq=job.seq, ms=round((time.monotonic() - t0) * 1000))
 
 
-def _tool_write_outcome(job: _ToolWriteJob) -> Dict[str, Any]:
-    """What a reply to a WRITTEN table says of the rest — the WS edits' and
-    the import's one source: `reload`, the outcome's name ("not awaited": its
-    wait was cut), and `metadata` only when the metadata were not saved. A
-    load request's reply is _tool_load_outcome."""
-    if job.load is not None:
-        return _tool_load_outcome(job.load)
-    out: Dict[str, Any] = {"reload": job.outcome or "not awaited"}
-    if job.metadata is not None:
-        out["metadata"] = job.metadata
-    return out
 
 
-async def _after_tool_write(job: _ToolWriteJob, reply: Dict[str, Any]) -> Dict[str, Any]:
-    """A committed table write's reply, once LinuxCNC shows the write — run
-    AFTER _cmd_lock is released (handle_command): it holds no lock, so no
-    stop waits for it but the writing client's own queued commands (its
-    worker is FIFO; an abort / E-Stop preempts it). The wait is the job's;
-    a preemption here — or before, while the write's section still ran
-    (`preempted`) — ends only this client's wait: the write is committed and
-    its job goes on, so the reply stays the write's `ok`, naming that
-    LinuxCNC's load was not awaited ("Preempted by abort" for a written table
-    would tell the operator it may not be)."""
-    task = job.task
-    # a load request on a `complete` basis: the values matched before it, so a
-    # wait adds nothing — the reply goes at once, its job runs on to the bound
-    waited = job.load is None or job.load.basis != "complete"
-    if task is not None and waited and not job.preempted:
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            _preempted_tool_wait(job)
-    return {**reply, **_tool_write_outcome(job)}
 
 
-def _preempted_tool_wait(job: _ToolWriteJob) -> None:
-    """A cancel (abort, E-Stop, a disconnect) reached a client whose table IS
-    written: it ends the client's wait and goes no further."""
-    job.preempted = True
-    me = asyncio.current_task()
-    while me is not None and me.cancelling():
-        me.uncancel()
-    _trace.emit("tools.reload_wait_cancelled", level="warn", seq=job.seq)
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 # ---- LinuxCNC asked to load the file (TF-2, plan v3, Codex R476–R479) -------
@@ -3819,373 +3330,46 @@ def _preempted_tool_wait(job: _ToolWriteJob) -> None:
 # (ioControl.cc 2.9.4: SET_OFFSET puts, then saves; a refused save keeps the
 # value), and STAT carries neither pocket nor remark.
 
-TOOL_LOAD_OTHER = "Another LinuxCNC or table file — check again"
-TOOL_LOAD_FILE_CHANGED = "The file changed — check again"
-TOOL_LOAD_MEMORY_CHANGED = "LinuxCNC's table changed — check again"
-TOOL_LOAD_REMOVED_CHANGED = "Removed tools not confirmed — check again"
-TOOL_LOAD_PREEMPTED = "Preempted — nothing requested"
 
 
-@dataclass(frozen=True)
-class _ToolLoadRead:
-    """One attempt for a load: the bytes, then LinuxCNC's table and spindle
-    tool of the owner's Link (`table` None: not read, or no rule R)."""
-    data: bytes
-    saved_at: float
-    scan: Any
-    proof: Dict[str, Any]
-    table: Optional[tuple]
-    spindle: Optional[int]
-
-    @property
-    def rev(self) -> str:
-        return _tool_content_rev(self.data)
-
-    @property
-    def memory(self) -> Optional[str]:
-        return _tool_memory_rev(self.table, self.spindle)
 
 
-def _tool_load_awaited() -> bool:
-    """Is the newest write's or load's job still observed?"""
-    job = _tool_write_job
-    return job is not None and job.outcome is None
 
 
-def _tool_load_words(data: bytes, scan: Any, proof: Dict[str, Any], spindle: Optional[int]) -> Optional[str]:
-    """Why LinuxCNC is not asked to load the file as read (tool_proof.
-    load_refusal — ONE function for the preview, the read and the commit)."""
-    return _tool_load_refusal_of(_ToolLoadJudged(data, scan, proof, spindle, _tool_load_awaited()))
 
 
-def _link_name(conn: Optional[gw_link.Link]) -> Optional[str]:
-    """A Link's name on the wire: this gateway's run and the Link's number."""
-    return None if conn is None else f"{gw_state._TRIP_EPOCH}.{conn.seq}"
 
 
-def _tool_load_owner(owner: gw_sources._ToolOwner) -> Dict[str, Optional[str]]:
-    """What a comparison is of, and a request must still be of."""
-    name = _tool_table_name(owner.table, owner.instance) if owner.table else {"path": None, "instance": None}
-    return {"path": name["path"], "instance": name["instance"], "ini": owner.ini_key, "link": _link_name(owner.link)}
 
 
-def _tool_load_read(owner: gw_sources._ToolOwner) -> _ToolLoadRead:
-    """ONE attempt, in ONE thread: the file, then the owner's STAT (polled
-    here for its spindle tool). OSError propagates."""
-    data, same, saved_at = _read_table_bytes(owner.table or "")
-    return _tool_load_against(owner, data, same, saved_at, None)
 
 
-def _tool_load_against(owner: gw_sources._ToolOwner, data: bytes, same: bool, saved_at: float,
-                       polled: Optional[Any]) -> _ToolLoadRead:
-    """The file's bytes as read against LinuxCNC's table NOW and its spindle
-    tool: `polled` the status the caller has just polled (its
-    tool_in_spindle, never a poll of its own), else the owner's Link polled
-    here."""
-    scan = _tool_scan(data)
-    table = _owner_tool_table(owner) if owner.scope is None else None
-    proof = _tool_compare(scan, table, owner.scope) if same else _tool_changed(scan)
-    if polled is None:
-        spindle = _spindle_tool(owner.link)
-    else:
-        raw = getattr(polled, "tool_in_spindle", None)
-        spindle = raw if type(raw) is int else None
-    return _ToolLoadRead(data, saved_at, scan, proof, table, spindle)
 
 
-def _tool_load_preview(owner: gw_sources._ToolOwner) -> Dict[str, Any]:
-    """The preview's reply but its owner's last word (in a thread)."""
-    read = _tool_load_read(owner)
-    refusal = _tool_load_words(read.data, read.scan, read.proof, read.spindle)
-    reply: Dict[str, Any] = {"ok": True, "refusal": refusal, "base": None, "basis": read.proof["state"],
-                             "saved_at": read.saved_at, "spindle": read.spindle}
-    if refusal is not None:
-        return reply
-    names = {row["T"]: row["remark"] for row in read.scan[0]}
-    try:
-        library = load_tool_library(strict=True, ini_key=owner.ini_key)
-        names.update({int(t): m["description"] for t, m in library.items()
-                      if t.isdecimal() and isinstance(m, dict) and m.get("description")})
-    except ToolLibraryUnreadable as e:      # the names alone are missing: the load touches no library
-        _trace.emit("tools.library_unread", level="warn", msg=str(e))
-    differences = _tool_load_differences(read.scan, read.table or (), read.proof, names)
-    off = bool(differences["removed"]) and not _tool_proof_mod.REMOVAL_ALLOWED
-    reply.update(base={**_tool_load_owner(owner), "rev": read.rev, "memory": read.memory},
-                 removal_refusal=_tool_proof_mod.REMOVAL_OFF if off else None, **differences)
-    return reply
 
 
-async def _preview_tool_load() -> Dict[str, Any]:
-    """tool_table_preview: what a load of the file would change in LinuxCNC's
-    table, or why it is not asked — a read (it sends nothing). Its owner
-    (Link, instance, configuration) is judged last: a change on the way
-    discards the result."""
-    owner = await gw_state._beside(_tool_owner)
-    if not owner.table:
-        return {"ok": False, "error": "Tool table path not available"}
-    try:
-        reply = await gw_state._beside(_tool_load_preview, owner)
-    except OSError as e:
-        _trace.emit("tools.table_unread", level="warn", tbl_path=owner.table, exc=type(e).__name__, msg=str(e))
-        return {"ok": False, "error": f"Tool table not read — {e.strerror or type(e).__name__}"}
-    why = owner.refusal()
-    return {"ok": False, "error": why} if why else reply
 
 
-def _tool_load_commit(owner: gw_sources._ToolOwner, base: Dict[str, Any], removed: List[int], data: bytes, same: bool,
-                      saved_at: float, polled: Any, got: List[_ToolLoadRead]) -> Optional[str]:
-    """The comparison again, inside the LAST admission (Codex R491 MT-I47):
-    the file's bytes this commit read, against LinuxCNC's table read right
-    after that admission's own poll and the spindle tool OF that poll — the
-    one controller state the standstill, the prepared tool and the
-    interpreter were judged on too, never one read before it. Both sides
-    still what the operator was shown, the file still one LinuxCNC may be
-    asked to load, the tools it removes exactly the confirmed ones. Why not,
-    else None and the read in `got`."""
-    read = _tool_load_against(owner, data, same, saved_at, polled)
-    memory = read.memory
-    if memory is not None and memory != base["memory"]:     # (an unread side is no change: load_refusal names it)
-        return TOOL_LOAD_MEMORY_CHANGED
-    why = _tool_load_words(read.data, read.scan, read.proof, read.spindle)
-    if why:
-        return why
-    if memory is None:
-        return _TOOL_LOAD_TABLE_UNREAD
-    if sorted(removed) != read.proof["missing"]:
-        return TOOL_LOAD_REMOVED_CHANGED
-    if removed and not _tool_proof_mod.REMOVAL_ALLOWED:
-        return _tool_proof_mod.REMOVAL_OFF
-    got.append(read)
-    return None
 
 
-async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) -> Dict[str, Any]:
-    """tool_table_load: ask LinuxCNC once to load its tool table file. The
-    caller holds _cmd_lock (handle_command). Everything that decides it runs
-    in the write's own thread right before the NML write (_cmd_blocking's
-    `admit`) but the file's read, which comes right before it with the lock's
-    door open (3b-3: no stop waits for a disk; LinuxCNC opens the file itself
-    after the write — a change in between it alone sees, as at a reload):
-    the shared tool-table admission first (no reads for a writer
-    already refused), ONE read of the file's bytes (their revision), then the
-    admission once more with those bytes — standstill and a prepared tool
-    (tool guard) — and, on ITS poll, the comparison again (_tool_load_commit:
-    one controller state decides it all, Codex R491 MT-I47), whose last word
-    is the writer, the owner and the claims, from memory alone (MT-I35);
-    _cmd_blocking then checks the Link.
-    An abort before the write began sends nothing; from the begin on the
-    request is booked as a JOB (the next `seq`) whatever cancels the client,
-    and the reply says it was requested. A refusal raises _WriteRefused (the
-    bounded reply), traced."""
-    owner = await gw_state._beside(_tool_owner)
-    if owner.link is None or _tool_load_owner(owner) != {k: base[k] for k in ("path", "instance", "ini", "link")}:
-        _trace.emit("tools.load_refused", level="warn", reason=TOOL_LOAD_OTHER)
-        return {"ok": False, "error": TOOL_LOAD_OTHER}
-    conn = owner.link
-    got: List[_ToolLoadRead] = []
-    jobs: List[_ToolWriteJob] = []
-    preempted = threading.Event()
-    file: Tuple[bytes, bool, float] = (b"", False, 0.0)
-
-    def before_the_read() -> Optional[str]:
-        return gw_sources._write_admission_refusal(conn_key, tool_table=True, owner=owner)
-
-    def read_it() -> Union[str, Tuple[bytes, bool, float]]:
-        try:
-            read = _read_table_bytes(owner.table or "")
-        except OSError as e:
-            _trace.emit("tools.table_unread", level="warn", tbl_path=owner.table, exc=type(e).__name__, msg=str(e))
-            return f"Tool table not read — {e.strerror or type(e).__name__}"
-        return read if _tool_content_rev(read[0]) == base["rev"] else TOOL_LOAD_FILE_CHANGED
-
-    def admit() -> Optional[str]:
-        # its image is taken here, AFTER the file's read (R491 MT-I47)
-        data, same, saved_at = file
-        got.clear()
-        why = gw_sources._write_admission_refusal(
-            conn_key, tool_table=True, owner=owner, load=data,
-            controller=lambda polled: _tool_load_commit(owner, base, removed, data, same, saved_at, polled, got))
-        return why or (TOOL_LOAD_PREEMPTED if preempted.is_set() else None)
-
-    async def section() -> None:
-        nonlocal file
-        began: List[bool] = []
-        unclear: Optional[str] = None
-        try:
-            why = await gw_link._in_write_status(conn, before_the_read)
-            read_now = why or await gw_state._beside(read_it)
-            if isinstance(read_now, str):
-                raise gw_state._WriteRefused(read_now)
-            file = read_now
-            await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.load_tool_table), wait=None, admit=admit,
-                                began=lambda: began.append(True))
-        except Exception as e:  # noqa: BLE001 — before its begin: refused; after it: whether it reached LinuxCNC is unknown
-            if not began or isinstance(e, gw_lane._NotSent):
-                _trace.emit("tools.load_refused", level="warn", reason=str(e), exc=type(e).__name__)
-                raise
-            unclear = f"{type(e).__name__}: {e}"
-        read = got[0]
-        job = _book_tool_write(scan=read.scan, owner=owner,
-                               load=_ToolLoad(rev=read.rev, basis=read.proof["state"],
-                                              why="unknown" if unclear else None))
-        jobs.append(job)
-        _trace.emit("tools.load_requested", level="warn" if unclear else "info", seq=job.seq, rev=read.rev,
-                    basis=read.proof["state"], changed=len(read.proof["differs"]), added=len(read.proof["extra"]),
-                    removed_count=len(removed), removed=sorted(removed)[:20], unclear=unclear)
-        job.task = register_bg_task(asyncio.ensure_future(_observe_tool_load(job)))
-        mine = _tool_jobs_of_command.get()
-        if mine is not None:
-            mine.append(job)
-    try:
-        await _section(section(), on_cancel=preempted.set)
-    except asyncio.CancelledError:
-        if not jobs:
-            raise               # nothing reached LinuxCNC
-        _preempted_tool_wait(jobs[-1])
-    return {"ok": True}
 
 
-def _tool_load_round(job: _ToolWriteJob) -> str:
-    """One round of a load job's observation, in a thread: "shown" — V, the
-    bound bytes complete against the owner's table, and then S, one whole
-    attempt of that owner complete on the same revision —, "file changed" (a
-    whole read of another revision), else "not yet". An unreadable file
-    proves neither."""
-    owner, load = job.owner, job.load
-    assert load is not None
-    try:
-        if _tool_job_compare(job)["state"] != "complete":
-            data, same, _mtime = _read_table_bytes(owner.table or "")
-            return "file changed" if same and _tool_content_rev(data) != load.rev else "not yet"
-        data, _scan_now, proof = _tool_files_attempt(owner.table or "", owner.scope, owner)
-    except OSError as e:
-        _trace.emit("tools.table_unread", level="warn", tbl_path=owner.table, exc=type(e).__name__, msg=str(e))
-        return "not yet"
-    if proof["why"] == _TOOL_CHANGED_WHILE_READ:
-        return "not yet"
-    if _tool_content_rev(data) != load.rev:
-        return "file changed"
-    return "shown" if proof["state"] == "complete" else "not yet"
 
 
-async def _observe_tool_load(job: _ToolWriteJob) -> None:
-    """A load request's observation, outside _cmd_lock: do LinuxCNC's values
-    show the file's (_tool_load_round), at most TOOL_RELOAD_WAIT_S
-    (cooperative, as a write's wait). On a `partial` basis it looks every
-    TOOL_RELOAD_POLL_S and ends with the first answer; on a `complete` one
-    the values match before LinuxCNC took anything, so it looks ONCE, at the
-    bound — a load that failed and left the table empty is read then. Bound
-    to its request: a newer job or another controller ends it unproven. It
-    sends nothing and never raises. Its end bumps the table version once
-    while it is the newest job: every client reads again, and what the read
-    shows is the truth — this says what was seen, no more."""
-    load = job.load
-    assert load is not None
-    t0 = time.monotonic()
-    try:
-        if load.why is not None:        # the NML write raised once begun: its outcome is unknown
-            return
-        deadline = t0 + TOOL_RELOAD_WAIT_S
-        if load.basis == "complete":
-            await asyncio.sleep(TOOL_RELOAD_WAIT_S)
-            deadline = time.monotonic()     # one look, the last
-        while True:
-            seen = await asyncio.to_thread(_tool_load_round, job)
-            if job.seq != _tool_write_seq:
-                load.why = "superseded"
-            elif job.owner.refusal() is not None:
-                load.why = "controller changed"
-            elif seen == "shown":
-                load.values = "shown"
-            elif seen == "file changed":
-                load.why = "file changed"
-            elif time.monotonic() >= deadline:
-                load.why = "in time"
-            if load.values is not None or load.why is not None:
-                return
-            await asyncio.sleep(TOOL_RELOAD_POLL_S)
-    except Exception as e:  # noqa: BLE001 — named: the request is sent, its observation alone failed
-        load.why = "unknown"
-        _trace.emit_exc("tools.load_observation_failed", e, seq=job.seq)
-    finally:
-        if load.values is None:
-            load.values, load.why = "not shown", load.why or "unknown"
-        job.outcome = load.values
-        if load.why != "superseded" and job.seq == _tool_write_seq:
-            _tool_table_changed()
-        ms = round((time.monotonic() - t0) * 1000)
-        if load.values == "shown":
-            _trace.emit("tools.load_values_shown", seq=job.seq, ms=ms)
-        else:
-            _trace.emit("tools.load_values_not_shown", level="warn", seq=job.seq, why=load.why, ms=ms)
 
 
-def _tool_load_outcome(load: _ToolLoad) -> Dict[str, Any]:
-    """What a load request's reply says: it was requested, and apart from
-    that what LinuxCNC's table showed ("not awaited": a `complete` basis, or
-    the client's wait was cut)."""
-    out: Dict[str, Any] = {"load": "requested", "values": load.values or "not awaited", "basis": load.basis}
-    if load.why is not None:
-        out["why"] = load.why
-    return out
 
 
-# ---- The tool table file watched (P4-2, machine day F15, Codex MT433-01) ----
-# LinuxCNC writes tool.tbl itself (a G10 L1 of an M600 measurement); nothing
-# told the clients — the Tools tab and the strip showed the old length until
-# a reload. Once a second, off the loop, the file's signature (inode, mtime,
-# size) on its canonical path and the bound instance: a change bumps the
-# version (`tools.table_file_changed`); an unreadable file says so once and
-# claims no new known state (the baseline stays). The row check of an edit
-# is the writer's (_tool_edit_check) — this ping only makes the clients read.
-TOOL_TABLE_WATCH_S = 1.0
-_tool_table_watch: Dict[str, Any] = {"sig": None, "failed": False}
 
 
-def _tool_table_file_sig(path: str, owner: Optional[gw_sources._ToolOwner] = None) -> Optional[Tuple[str, str, int, int, int]]:
-    """The file's signature under the bound instance — or, for a write's own
-    baseline, under the instance it belongs to (`owner`)."""
-    try:
-        st = os.stat(path)
-    except OSError:
-        return None
-    ident = _tool_table_identity(path) if owner is None else _tool_table_name(path, owner.instance)
-    return (ident["path"], ident["instance"], st.st_ino, st.st_mtime_ns, st.st_size)
 
 
-def _tool_table_watch_step(sig: Optional[Tuple[str, str, int, int, int]]) -> bool:
-    """One watch reading: True when it is a change the clients must read.
-    The first reading (and the first after another path or instance) sets the
-    baseline and is a change only when there was another one before."""
-    if sig is None:
-        if not _tool_table_watch["failed"]:
-            _tool_table_watch["failed"] = True
-            _trace.emit("tools.table_file_unread", level="warn")
-        return False
-    _tool_table_watch["failed"] = False
-    old = _tool_table_watch["sig"]
-    _tool_table_watch["sig"] = sig
-    if old is None or old == sig:
-        return False
-    _trace.emit("tools.table_file_changed", same_table=old[:2] == sig[:2], ino=sig[2], size=sig[4])
-    _tool_table_changed()
-    return True
 
 
-async def _tool_table_watch_loop() -> None:
-    while True:
-        await asyncio.sleep(TOOL_TABLE_WATCH_S)
-        path = await gw_state._beside(get_tool_tbl_path)
-        if not path:
-            continue
-        try:
-            _tool_table_watch_step(await asyncio.to_thread(_tool_table_file_sig, path))
-        except Exception as e:  # noqa: BLE001 — named; the next second tries again
-            _trace.emit("tools.table_watch_failed", level="warn", exc=type(e).__name__, msg=str(e))
 
 
 async def _persist_imported_tools(tbl_path: str, tbl_tools: list, library: dict,
-                                  conn_key=None, *, owner: gw_sources._ToolOwner) -> _ToolWriteJob:
+                                  conn_key=None, *, owner: gw_sources._ToolOwner) -> gw_tools._ToolWriteJob:
     """Persist a full tool-table replacement (the REST Fusion import) atomically
     w.r.t. every other tool / NML operation (issue #24).
 
@@ -4228,9 +3412,9 @@ async def _persist_imported_tools(tbl_path: str, tbl_tools: list, library: dict,
         with gw_sources._file_effect("tool_table_file"):   # begun right before the file is replaced, ended at its end (P2b-3)
             return write_tool_table(tbl_path, tbl_tools)
 
-    async def section() -> _ToolWriteJob:
+    async def section() -> gw_tools._ToolWriteJob:
         data = await gw_link._in_write_status(owner.link, _replace, files=True)
-        return await _finish_tool_write(data, library, owner)
+        return await gw_tools._finish_tool_write(data, library, owner)
     # table, reload and metadata are ONE input action (Codex R446 MT-I25):
     # it holds the idle parse from before the file's change to the section's
     # end; its writes book their observers to it
@@ -4238,15 +3422,15 @@ async def _persist_imported_tools(tbl_path: str, tbl_tools: list, library: dict,
     token = gw_lane._current_action.set(act)
     how = "error"
     try:
-        async with _errand_turn():
-            job: _ToolWriteJob = await _section(section())
+        async with gw_turn._errand_turn():
+            job: gw_tools._ToolWriteJob = await gw_sources._section(section())
         how = "ok"
     except asyncio.CancelledError:
         how = "cancelled"
         raise
     finally:
         gw_lane._current_action.reset(token)
-        _release_action(act, how)
+        gw_drift._release_action(act, how)
     if job.task is not None:
         await asyncio.shield(job.task)    # outside _cmd_lock: LinuxCNC shows the import
     return job
@@ -4254,122 +3438,24 @@ async def _persist_imported_tools(tbl_path: str, tbl_tools: list, library: dict,
 
 
 
-def _tool_lib_error(event: str, level: str, e: Exception) -> None:
-    _trace.emit(event, level=level, path=str(TOOL_LIBRARY_PATH),
-                exc=type(e).__name__, msg=str(e))
 
 
-# tool_library.json persistence lives in tool_store.py (issue #33). The store
-# owns the mtime cache + the strict refuse-to-clobber write; the current-INI key
-# (_current_ini_path → STAT) and trace are injected. Thin wrappers below keep the
-# existing call sites stable.
-def _tool_library_seed_path():
-    table = get_tool_tbl_path()
-    return Path(table).with_suffix('.seed.json') if table else None
 
 
-_tool_lib_store = ToolLibraryStore(TOOL_LIBRARY_PATH, gw_facts._current_ini_path,
-                                   on_error=_tool_lib_error,
-                                   seed_path=_tool_library_seed_path)
 
 
-def load_tool_library(*, strict: bool = False, ini_key: Optional[str] = None) -> dict:
-    return _tool_lib_store.load(strict, ini_key=ini_key)
 
 
-def load_tool_library_marked() -> Tuple[dict, bool]:
-    """The status loop's tool_meta read: the tolerant library and whether it
-    answered from a fallback (ToolLibraryStore.load_marked, MT-I118)."""
-    return _tool_lib_store.load_marked()
 
 
-def _read_tool_meta(key: Tuple[tuple, int]) -> Tuple[Any, bool, Optional[Tuple[str, str]]]:
-    """(tool_meta or None, read — not answered from a fallback —, what the
-    read raised) for the selection `key[0]` = (tool number, versions …)."""
-    try:
-        lib, fallback = load_tool_library_marked()
-        # a missing key is no entry; a value that is no object — JSON null
-        # too — is no geometry: a failed read, never "no entry" booked
-        # (the library's own form: load_marked, R654; null: Codex R655)
-        entry = lib.get(str(key[0][0]), {})
-        if not isinstance(entry, dict):
-            raise TypeError(f"entry is {type(entry).__name__}, not an object")
-        return (tool_visual_metadata(entry) or None) if entry else None, not fallback, None
-    except Exception as e:  # noqa: BLE001 - closed by construction (Fable QF10-01): whatever the read raises (a deeply nested file's RecursionError, the INI lookup) is a failed read, traced by its type — never the end of the status loop
-        return None, False, (type(e).__name__, str(e))
 
 
-_tool_meta_side = SideRead("tool geometry", _read_tool_meta)
-_tool_meta_tries = itertools.count(1)
 
 
-class _ToolMetaRead:
-    """One connection's tool_meta read (Q-F16-1 v3.2 §4): the mark itself is
-    `ClientState.tool_meta_sent`, booked by the loop only after the frame went
-    out. A read that raised or that the tolerant library answered from its
-    fallback books nothing and is asked again after _TOOL_META_RETRY_S (Codex
-    R653 MT-I118); the wait belongs to the selection that failed — a new one
-    is read at once (Fable QF9-01) — and such a read forces no frame unless it
-    brings this connection a different tool_meta (QF9-02): compared WITH its
-    tool number, the same geometry for another tool is new (Codex R654 MT-I118).
-    The file is read beside the loop: a frame waits _TOOL_META_FIRST_S for it,
-    once per selection, then goes without (Codex R817 MT-I299)."""
-
-    __slots__ = ("retry_at", "failed_sel", "last_meta", "waited_sel", "tries")
-
-    def __init__(self) -> None:
-        self.retry_at = 0.0
-        self.failed_sel: Optional[tuple] = None
-        # (tool number, tool_meta) this connection last got
-        self.last_meta: Optional[Tuple[int, Any]] = None
-        self.waited_sel: Optional[tuple] = None
-        self.tries = 0      # which read is waited for: one selected or tried anew is its own
-
-    def due(self, sel: tuple, sent: Optional[tuple]) -> bool:
-        """A selection this connection has not got yet — a failed one only
-        after its retry wait."""
-        return sel != sent and (sel != self.failed_sel or time.monotonic() >= self.retry_at)
-
-    async def read(self, tool_number: Optional[int], sel: tuple) -> Tuple[Any, bool, bool]:
-        """(tool_meta or None, ok, book): `ok` — the read neither raised nor
-        answered from a fallback, so the mark may be booked; `book` — the
-        frame is forced (a booking). Under way: nothing of it — the next
-        frame asks again, and takes only what was read for its selection."""
-        if tool_number is None:
-            return None, True, True
-        until = 0.0
-        if self.waited_sel != sel:
-            self.waited_sel, until = sel, time.monotonic() + _TOOL_META_FIRST_S
-            self.tries = next(_tool_meta_tries)     # (the file as it is now, not as an earlier page read it)
-        answer = _tool_meta_side.ask((sel, self.tries))
-        while not answer.ready and answer.why is None:
-            if time.monotonic() >= until:
-                return None, False, False
-            await asyncio.sleep(0.002)
-            answer = _tool_meta_side.ask((sel, self.tries))
-        meta: Any = None
-        if answer.value is not None:
-            meta, ok, failed = answer.value
-            if ok:
-                return meta, True, True
-            self.tries = next(_tool_meta_tries)
-            if failed is not None and self.failed_sel != sel:
-                _trace.emit("status.tool_meta_failed", level="warn", tool=tool_number, exc=failed[0], msg=failed[1])
-        self.failed_sel = sel
-        self.retry_at = time.monotonic() + _TOOL_META_RETRY_S
-        if meta is None or (tool_number, meta) == self.last_meta:
-            return None, False, False
-        return meta, False, True
 
 
-def load_tool_library_with_rev(*, strict: bool = False, ini_key: Optional[str] = None) -> Tuple[dict, str]:
-    """The library and its revision, of one object (ToolLibraryStore.rev_of)."""
-    library = load_tool_library(strict=strict, ini_key=ini_key)
-    return library, _tool_lib_store.rev_of(library)
 
 
-def save_tool_library(library: dict, *, ini_key: Optional[str] = None):
-    _tool_lib_store.save(library, ini_key=ini_key)
 
 
 # _TOOL_META_FIELDS now lives in tool_table.py (imported at top, #33).
@@ -4474,7 +3560,7 @@ gw_state._bulk.generation = gw_start._calc_gen   # the publication checks it (bu
 # generation at its first sight.
 gw_state._status_runtime.program.gen_now = lambda: gw_start._calc_gen.snapshot()[0]
 gw_state._bulk.epoch = gw_state._TRIP_EPOCH
-gw_state._bulk.on_job_end = lambda job, end: _dd_job_ended(job, end)   # the decision keeps its job's end (R446 MT-I27)
+gw_state._bulk.on_job_end = lambda job, end: gw_drift._dd_job_ended(job, end)   # the decision keeps its job's end (R446 MT-I27)
 
 
 def _var_file_write_began(why: str) -> Callable[[str, Dict[str, Any]], Any]:
@@ -4595,7 +3681,7 @@ def _observe_actions(polled_at: float, owner: gw_link.Link) -> None:
     for o in gw_lane._actions.overdue_files():
         # named, never ended: the writer still runs (Codex R447 MT-I25 A)
         _trace.emit("action.file_overdue", level="warn", what=o.what, limit_s=o.limit_s)
-    _trace_ended_actions()
+    gw_drift._trace_ended_actions()
 
 
 #: the debounce after an input action's observed end (the drift gate's 2 s)
@@ -4610,74 +3696,27 @@ def _actions_quiet() -> bool:
     return q is not None and q >= ACTION_QUIET_S
 
 
-# ---- The drift decision (P2b-2, plan v4 — variant 1, MT439-02) ----
-# An idle check waits for the gateway's FIRST drift decision after an idle
-# transition or an input action's end — `pending` until the next complete
-# evaluation of the drift edges says `none`, or a parse is scheduled
-# (`parse {job}`; its end — published version or why not — rides along) —
-# per (program generation, input generation). The page waits at most 3 s
-# for a decision (its named one-time fallback), a named parse under the
-# parse's own bound and its adoption.
-# (from the start: none — no idle transition or action of this process yet;
-# the field rides every frame, so a page never has to guess)
-# Each decision is a ROUND with its own number on the wire (Codex R446
-# MT-I26): an idle edge opens a new round without any input write, so the
-# generation alone cannot tell two rounds apart — the page's deadline and its
-# one fallback belong to the round, never to a guess from `pending`.
-_dd_round = 0
-_drift_decision: Optional[Dict[str, Any]] = {"state": "none", "gen": [0, 0], "round": 0, "why": "start"}
-_dd_prev_idle: Optional[bool] = None
 
 
-def _dd_pending(why: str) -> None:
-    global _drift_decision, _dd_round
-    _dd_round += 1
-    _drift_decision = {"state": "pending", "gen": list(gw_start._calc_gen.snapshot()), "round": _dd_round, "why": why}
 
 
-def _dd_decide(state: str, job: Optional[int] = None) -> None:
-    """The pending decision ends: `none` or `parse` (with its job) — in its
-    round. A decision already made stays until the next pending. A named
-    job's end is kept IN the decision (Codex R446 MT-I27: the bounded job
-    store may drop it while the decision is still sent)."""
-    global _drift_decision
-    if _drift_decision is None or _drift_decision["state"] != "pending":
-        return
-    _drift_decision = {"state": state, "gen": _drift_decision["gen"], "round": _drift_decision["round"],
-                       **({"job": job} if job is not None else {})}
-    if job is not None and job in gw_state._bulk.job_ends:
-        _drift_decision.update(gw_state._bulk.job_ends[job])   # it ended already
-    _trace.emit("gcode.drift_decision", state=state, job=job, gen=_drift_decision["gen"],
-                round=_drift_decision["round"])
 
 
-def _dd_job_ended(job: int, end: Dict[str, Any]) -> None:
-    """A parse job ended (bulk_pipeline's on_job_end): the decision that
-    names it keeps its terminal state for as long as it is sent."""
-    d = _drift_decision
-    if d is not None and d.get("state") == "parse" and d.get("job") == job:
-        d.update(end)
 
 
-def _dd_idle_edge(idle: bool) -> None:
-    """The interpreter's idle transition opens a decision."""
-    global _dd_prev_idle
-    if idle and _dd_prev_idle is False:
-        _dd_pending("idle")
-    _dd_prev_idle = idle
 
 
 def _drift_decision_status() -> Optional[Dict[str, Any]]:
     """The wire's `drift_decision`: the decision, and for a named parse
     its end once it ended — {"published": version} or {"why": …}."""
-    d = _drift_decision
+    d = gw_drift._drift_decision
     if d is None:
         return None
     if d["state"] == "pending" and gw_state._bulk.refresh_running and gw_state._bulk.inflight is not None \
             and gw_state._bulk.inflight.get("gen") == tuple(d["gen"]):
         # a parse of exactly this generation already runs: it is the decision
-        _dd_decide("parse", gw_state._bulk.inflight.get("job"))
-        d = _drift_decision or d
+        gw_drift._dd_decide("parse", gw_state._bulk.inflight.get("job"))
+        d = gw_drift._drift_decision or d
     return dict(d)
 
 
@@ -4789,14 +3828,6 @@ gw_state._bulk.get_active_program = gw_start._active_program_id
 gw_state._bulk.admit_begin = _parse_begin_refusal
 
 
-def _release_action(action: Optional[_Action], how: str) -> None:
-    """An input action's queue ownership ends (P2b-3): its handler ended —
-    `ok` / `error` / `cancelled` — or its queued job was dropped (superseded
-    by a stop, the client gone). Its observers own it on."""
-    if action is None:
-        return
-    gw_lane._actions.release(action, how)
-    _trace_ended_actions()
 
 
 def _handler_end(task: "asyncio.Task[Any]") -> str:
@@ -4819,13 +3850,6 @@ def _handler_end(task: "asyncio.Task[Any]") -> str:
 
 
 
-def _trace_ended_actions() -> None:
-    for a in gw_lane._actions.take_ended():
-        if a.outcome != "refused_before_write":
-            _dd_pending(f"action:{a.what}")   # its end opens a drift decision (P2b-2)
-        _trace.emit("action.ended", what=a.what, outcome=a.outcome, handler=a.handler,
-                    writes=sum(1 for o in a.observers if o.state != "refused"),
-                    held_ms=round(((a.end_t or a.t) - a.t) * 1000))
 
 
 
@@ -5173,7 +4197,7 @@ def _coord_instance_step() -> None:
     for beside it; until it was read the path is unknown."""
     inst = gw_instance._bound_instance
     if gw_coords._coord_inst is None or gw_coords._coord_inst["instance"] != (tuple(inst) if inst else None):
-        got = _look(gw_coords._coord_side, inst)
+        got = gw_state._look(gw_coords._coord_side, inst)
         if got.value is not None:
             gw_coords._take_coord_instance(got.value)
 
@@ -5432,7 +4456,7 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
         raise
     finally:
         gw_lane._current_action.reset(act_token)
-        _release_action(act, act_how)
+        gw_drift._release_action(act, act_how)
         _coord_reads.remove(req)
         gw_coords._coord_job_ends(job)
     texts = [t for _k, t in req.texts]
@@ -5728,7 +4752,7 @@ async def _wcs_read_back(what: str, rows: Sequence[int], owner: gw_link.Link) ->
     the read is the command's own."""
     if not rows:
         return await _wcs_read_back_rows(what, rows, owner)
-    with _follow_up("wcs_read_back", owner, _CALL_SYNCH, _CALL_MDI_MODE, read_rows=rows):
+    with gw_state._follow_up("wcs_read_back", owner, _CALL_SYNCH, _CALL_MDI_MODE, read_rows=rows):
         return await _wcs_read_back_rows(what, rows, owner)
 
 
@@ -6306,7 +5330,7 @@ def _sl_tick(polled_link: Any) -> Optional[Dict[str, Any]]:
     if rec.fence_due and not rec.fence_written:
         rec.fence_written = True
         _trace.emit("sl.fence_stop_due", level="info", axis=rec.axis, jog_serial=rec.jog_serial)
-        register_bg_task(asyncio.create_task(_sl_fence_stop(rec)))
+        gw_state.register_bg_task(asyncio.create_task(_sl_fence_stop(rec)))
     latch = gw_lane._sl_latch
     if latch is not None and (rec.finished or latch[0].done_t is not None or now >= latch[1]
                               or rec.link_changed):
@@ -6857,25 +5881,13 @@ def reject_if_auto_running() -> Optional[Dict[str, Any]]:
     return None
 
 
-def _tool_table_now(tlo_meta):
-    """The tool-table inputs of the TLO drift edges: the table file's time
-    now (None when unreadable) and the live STAT rows [(id, z)] for every
-    tool (schema 8: a re-measure of a tool that is NOT loaded stales the
-    per-segment pose too). STAT was polled this tick."""
-    cur = _tool_table_time(tlo_meta)
-    try:
-        rows = [(int(t.id), float(t.zoffset))
-                for t in (getattr(gw_link._stat_now(), "tool_table", None) or [])]
-    except (AttributeError, TypeError, ValueError):
-        rows = None
-    return cur, rows
 
 
 def _spawn_preview_task(coro):
     """spawn callable for BulkPipeline.schedule_refresh — the gateway's
     background-task registry + loop, kept out of bulk_pipeline."""
     task = asyncio.create_task(coro)
-    register_bg_task(task)
+    gw_state.register_bg_task(task)
     return task
 
 
@@ -7207,7 +6219,7 @@ def _on_lease_timer(key: Tuple[str, int]) -> None:
         return
     lease.stop_scheduled = True
     task = asyncio.create_task(_expire_jog_lease(lease))
-    register_bg_task(task)
+    gw_state.register_bg_task(task)
     task.add_done_callback(_retrieve_task_exc)
 
 
@@ -7472,221 +6484,28 @@ def _program_change_admission(conn_key: Optional[str]) -> Optional[Dict[str, Any
     return None if mine else _WITHDRAW_PROOF
 
 
-def _tool_basis_refusal(proof: Dict[str, Any], scan: Any, load_why: Optional[str]) -> Optional[str]:
-    """Why an edit on this read is refused, or None (tool_proof). Here is
-    known whether LinuxCNC's load of the file as it stands is still awaited:
-    the newest write's job waits and the file holds exactly its rows — the
-    table then differs only until the load. `load_why`: why LinuxCNC may not
-    be asked to load it (_tool_load_words)."""
-    job = _tool_write_job
-    loading = job is not None and job.outcome is None and job.scan == scan
-    return _tool_edit_refusal(proof, scan, loading, load_why)
 
 
-def _tool_edit_basis(tbl_path: str) -> List[Dict[str, Any]]:
-    """The table an edit rewrites, from ONE byte read in this thread: admitted
-    by rule R (MT-TF1, Codex R465: a clean prefix of a torn file passes the
-    strict parse and would lose its missing rest in the rewrite — the basis
-    must be `complete` against LinuxCNC's table; _ToolBasisRefused naming
-    the cause and the way out, never a repair by load_tool_table: that would
-    replace LinuxCNC's whole table with the cut file), and read STRICTLY (a
-    line the reader does not understand would be dropped by the rewrite —
-    Codex R323 FI-I50; the refusal names it before, the strict parse stands
-    behind it: ToolTableUnreadable). The rows of those same bytes."""
-    data, scan, proof = _tool_files_attempt(tbl_path, _tool_table_scope())
-    # a partial read: what is wrong with the file (or with what is known of
-    # it) is named by the load's own rule
-    load_why = (_tool_load_words(data, scan, proof, _spindle_tool(gw_link.current_link()))
-                if proof["state"] == "partial" else None)
-    why = _tool_basis_refusal(proof, scan, load_why)
-    if why is not None:
-        _trace.emit("tools.edit_basis_refused", level="warn", state=proof["state"], why=proof["why"], reason=why,
-                    differs=[d["T"] for d in proof["differs"]][:20], missing=proof["missing"][:20],
-                    extra=proof["extra"][:20], duplicates=proof["duplicates"][:20], unread=scan[1][:20],
-                    ends_newline=proof["ends_newline"])
-        raise _ToolBasisRefused(why, proof["state"])
-    return parse_tool_table_bytes(data, True)
 
 
-class _ToolBasisRefused(PermissionError):
-    """MT-TF1: the table an edit would rewrite is not proven by LinuxCNC's
-    own (rule R; `state`: partial or unchecked) — nothing written. A
-    PermissionError: the bounded reply."""
-
-    def __init__(self, why: str, state: str):
-        super().__init__(why)
-        self.state = state
 
 
-async def _tool_table_for_edit(tbl_path: str) -> Tuple[Optional[List[Dict[str, Any]]], gw_sources._ToolOwner, Optional[str]]:
-    """(tools, owner, None) — the table as a tool edit rewrites it
-    (_tool_edit_basis) and what it was read under — or (None, owner, the
-    refusal): nothing is written."""
-    owner = await gw_state._beside(_tool_owner)
-    try:
-        return await gw_state._beside(_tool_edit_basis, tbl_path), owner, None
-    except ToolTableUnreadable as e:
-        _trace.emit("tools.table_unreadable", level="warn", tbl_path=tbl_path, msg=str(e))
-        return None, owner, f"{e} — nothing written"
-    except _ToolBasisRefused as e:
-        return None, owner, owner.refusal() or str(e)
-    except OSError as e:
-        _trace.emit("tools.table_unread", level="warn", tbl_path=tbl_path, exc=type(e).__name__, msg=str(e))
-        return None, owner, f"Tool table not read ({e.strerror}) — nothing written"
 
 
-TOOL_CHANGED = "Tool changed meanwhile — reopen"
 
 
-class _ToolEditConflict(Exception):
-    """The row a tool edit was opened on is not the row the table holds now
-    (P4-2): the names of what differs. Nothing was written."""
-
-    def __init__(self, fields: List[str]):
-        super().__init__(", ".join(fields))
-        self.fields = fields
 
 
-def _tool_conflict_reply(cmd: str, tool: int, e: "_ToolEditConflict") -> Dict[str, Any]:
-    _trace.emit("tools.edit_conflict", level="warn", cmd=cmd, tool=tool, fields=e.fields)
-    return {"ok": False, "conflict": True, "error": TOOL_CHANGED, "fields": e.fields}
 
 
-def _tool_table_identity(tbl_path: str) -> Dict[str, str]:
-    """The table a tool row belongs to (P4-2, MT433-01): its canonical path
-    and the LinuxCNC instance this gateway is bound to — never the file's
-    inode (the gateway's own writer replaces the file: every write would be
-    a new table)."""
-    return _tool_table_name(tbl_path, gw_instance._bound_instance)
 
 
-def _tool_table_name(tbl_path: str, inst: Optional[Tuple[int, int]]) -> Dict[str, str]:
-    """The table's identity under `inst`: a read or an edit is named by the
-    instance it began under (_ToolOwner), never by the one bound at its end."""
-    return {"path": tbl_path,            # resolved already (get_tool_tbl_path): no disk is asked here
-            "instance": f"{inst[0]}:{inst[1]}" if inst is not None else "unbound"}
 
 
-def _tool_edit_check(tbl_path: str, base: List[Dict[str, Any]], owner: gw_sources._ToolOwner,
-                     expected: Optional[Dict[str, Any]] = None,
-                     tool: Optional[int] = None) -> Callable[[], Optional[List[str]]]:
-    """The writer-side check of EVERY tool edit (save / add / delete /
-    renumber), run in the write's own thread right before the write, on ONE
-    byte read of the table NOW: read strictly (unreadable is unknown,
-    refused), admitted by rule R (MT-TF1, Codex R465 — the basis check at
-    the edit's start replaces neither this one nor the base compare; a
-    refusal raises _ToolBasisRefused — the basis WAS complete, so a partial
-    read here is a change meanwhile), the row the dialog was opened on
-    (`expected`, save / renumber: P4-2, Codex MT433-01) still the row there
-    — in the table named by what the edit began under (`owner`) —, and the
-    table still the one the edit was built from (`base`: LinuxCNC writes the
-    file itself — a G10 L1 of an M600, a foreign NML client's tool_offset —
-    and a rewrite from an older read would put another row back). It decides
-    no admission: that is asked again AFTER it (_write_tool_table_admitted)."""
-    base = copy.deepcopy(base)
-
-    def check() -> Optional[List[str]]:
-        try:
-            rows = _tool_edit_basis(tbl_path)
-        except ToolTableUnreadable:
-            return ["table unreadable"]
-        except _ToolBasisRefused as e:
-            why = owner.refusal() or (_TOOL_EDIT_CHANGED if e.state == "partial" else str(e))
-            raise _ToolBasisRefused(why, e.state) from None
-        if expected is not None:
-            conflict = tool_row_conflict(expected, _tool_table_name(tbl_path, owner.instance), rows,
-                                         load_tool_library(ini_key=owner.ini_key), tool if tool is not None else -1)
-            if conflict:
-                return conflict
-        return None if rows == base else ["table"]
-    return check
 
 
-def _write_tool_table_admitted(tbl_path: str, tools: list, conn_key,
-                               check: Callable[[], Optional[List[str]]], owner: gw_sources._ToolOwner,
-                               update_library: Callable[[dict], Any]) -> Tuple[bytes, dict]:
-    """A WS tool edit's write, admitted at the write itself, in its thread
-    (button gates BG-14): its connection armed NOW (BG-23); the handler
-    holds _cmd_lock, which every start needs — but not the event loop, which
-    disarms or unregisters the writer. The admission is asked TWICE (Codex
-    R468 MT-I35): before `check` (no reads for a writer already refused) and
-    AFTER it, right before the file is replaced — `check` reads the table,
-    STAT and the library in this thread, and a disarm, a lost connection or
-    a start during those reads writes nothing. A refusal is a
-    PermissionError — the bounded reply (MT-TF1's _ToolBasisRefused one of
-    them); a row or a table that changed since the edit read it is a
-    _ToolEditConflict (`check`, _tool_edit_check — every edit has one) — all
-    before anything is written. `owner`: what the basis was read under (the
-    Link, the instance) is still the gateway's. The library the edit changes
-    is read HERE, before the second admission, strictly and under the owner's
-    configuration, and changed HERE (`update_library`, a copy, in place): an
-    unreadable one — or one the change fails on — refuses before anything is
-    written, and the metadata that follows the table needs no look at the
-    Link, which may go meanwhile (it was read and saved as "default" then).
-    The file about to be written is built before that admission too — a line
-    LinuxCNC would read as something else refuses by name — and is what the
-    admission judges the reload on (tool guard: standstill, a prepared tool).
-    A stop that came in while the files were read holds the edit back like
-    any command (_held_back). A write once begun is not taken back: the
-    section runs to its end (_persist_tool_edit), its reload the table's own
-    follow-up. The bytes written, and the library to save."""
-    why = gw_sources._write_admission_refusal(conn_key, tool_table=True, owner=owner)
-    if why:
-        raise PermissionError(why)
-    conflict = check()
-    if conflict:
-        raise _ToolEditConflict(conflict)
-    try:
-        library = copy.deepcopy(load_tool_library(strict=True, ini_key=owner.ini_key))
-    except ToolLibraryUnreadable as e:
-        _trace.emit("tools.library_unread", level="warn", msg=str(e))
-        raise PermissionError(f"Tool library {e} — check tool_library.json") from None
-    update_library(library)
-    try:
-        data = tool_table_bytes(tools)
-    except ToolTableUnwritable as e:
-        _trace.emit("tools.line_refused", level="warn", reason=str(e))
-        raise PermissionError(str(e)) from None
-    why = gw_sources._write_admission_refusal(conn_key, tool_table=True, owner=owner, load=data) or gw_start._held_back()
-    if why:
-        _trace.emit("tools.edit_admission_lost", level="warn", reason=why)
-        raise PermissionError(why)
-    with gw_sources._file_effect("tool_table_file"):   # begun right before the file is replaced, ended at its end (P2b-3)
-        return write_tool_table(tbl_path, tools), library
 
 
-async def _persist_tool_edit(tbl_path: str, tools: list, conn_key, update_library,
-                             *, check: Callable[[], Optional[List[str]]], owner: gw_sources._ToolOwner,
-                             meta_dirty: bool = False) -> None:
-    """A WS tool edit's persist as ONE section, to its END (button gates
-    BG-22, Codex R211): the table write (admitted in its thread, `check`
-    there — _tool_edit_check; `update_library(library)` changes the library
-    read there), then the rest (_finish_tool_write): the reload, the
-    metadata, the write job. The caller holds _cmd_lock (handle_command). An
-    abort preempts WS handlers: a cancel — a second one too — waits for the
-    section (_thread_to_end), so the lock never passes to the next writer
-    under a write still running, and an admitted table never goes without
-    its reload and its metadata; then it goes on as the handler's end when
-    nothing was written, and ends only the client's wait when the table IS
-    (the reply names the write, Codex R471 MT-I42). A refusal raises
-    before anything is written. The cost to the abort that waits for the
-    lock: one table write, one load_tool_table (no wait_complete), one
-    library read and write — the wait for LinuxCNC to show the table is the
-    write job's, after the lock (handle_command → _after_tool_write)."""
-    written: List[_ToolWriteJob] = []
-
-    async def section():
-        data, library = await gw_link._in_write_status(owner.link, _write_tool_table_admitted, tbl_path, tools, conn_key,
-                                               check, owner, update_library, files=True)
-        written.append(await _finish_tool_write(data, library, owner))
-        if meta_dirty:
-            _tool_library_changed()
-    try:
-        await _section(section())
-    except asyncio.CancelledError:
-        if not written:
-            raise       # refused or failed: nothing is written
-        _preempted_tool_wait(written[-1])
 
 
 DEVICE_UNBOUND = "Device not bound — reload the page"
@@ -7829,20 +6648,6 @@ _CALL_MDI_MODE: Tuple[Any, ...] = ("mode", linuxcnc.MODE_MDI)
 _CALL_COMP_RELOAD: Tuple[Any, ...] = ("set_p", "compensation.reload-req")
 
 
-@contextlib.contextmanager
-def _follow_up(name: str, lk: Optional[gw_link.Link], *allowed: Tuple[Any, ...],
-               read_rows: Optional[Iterable[int]] = None) -> Iterator[None]:
-    """A write the gateway owes after something the machine already TOOK —
-    entered only where that is proven (admission package stage 3a, plan v5
-    §7; the closed list: test_write_right holds it against the source). Only
-    the right is replaced: the pinned Link, the action and the abort sign of
-    the context stay."""
-    token = gw_state._write_right.set(_arming.FollowUp(name, lk, frozenset(allowed),
-                                              None if read_rows is None else frozenset(read_rows)))
-    try:
-        yield
-    finally:
-        gw_state._write_right.reset(token)
 
 
 def _cut_short(refused: BaseException) -> str:
@@ -7975,7 +6780,7 @@ def _revoke(client: "ClientState", why: str, echo: Optional[Dict[str, Any]] = No
     elif why in ("not_connected", "link_changed"):
         _trace.emit("safety.link_disarmed", level="warn", client_id=client_id, why=why)
     if owes:
-        register_bg_task(asyncio.get_running_loop().create_task(
+        gw_state.register_bg_task(asyncio.get_running_loop().create_task(
             _settle_disarm(client_id, client, why, lk, session, hold, echo)))
 
 
@@ -8091,7 +6896,7 @@ def _beside_reader(client: "ClientState", msg: Dict[str, Any],
             if reply is not None and not _client_reply(client, reply) and not reply["ok"]:
                 _trace.emit("ws.settings_refused_after_disconnect", level="warn", cmd=msg["cmd"],
                             section=reply.get("section"), error=reply["error"])
-    job = register_bg_task(asyncio.get_running_loop().create_task(run()))
+    job = gw_state.register_bg_task(asyncio.get_running_loop().create_task(run()))
     client.settings_work[right.received] = job
     job.add_done_callback(lambda _t: client.settings_work.pop(right.received))
 
@@ -8220,7 +7025,7 @@ def _drop_at_end(client_id: int, items: Sequence[Tuple[Dict[str, Any], Optional[
     """Queued commands an ended connection never runs: only their actions'
     hold ends; each is named once in the trace. Returns the commands."""
     for msg, act in items:
-        _release_action(act, "dropped")
+        gw_drift._release_action(act, "dropped")
         if msg.get("cmd") == "arm":
             _trace.emit("ws.arm_dropped_on_disconnect", level="warn", client_id=client_id, queued=True)
     cmds = [msg.get("cmd") for msg, _ in items]
@@ -8258,7 +7063,7 @@ async def _end_ws_connection(ws, client, client_id: int, reader_task: Optional["
     # the end of ONE of its waits and goes on with the next (websockets legacy,
     # up to 20 s) — a wait_for around it bounded nothing with a peer that reads
     # and never answers.
-    closing = register_bg_task(asyncio.get_running_loop().create_task(_close_quietly(ws, code, reason)))
+    closing = gw_state.register_bg_task(asyncio.get_running_loop().create_task(_close_quietly(ws, code, reason)))
     await asyncio.wait({closing}, timeout=_END_CLOSE_S)
     if client.reader_live and not client.end_cancelled and reader_task is not None and not reader_task.done():
         client.end_cancelled = True
@@ -8497,48 +7302,10 @@ async def _ws_device_save(client, msg: Dict[str, Any]) -> Dict[str, Any]:
     return {"type": "reply", "ok": True, "device": pid, **echo}
 
 
-# The tool-change request the gateway last confirmed (button gates BG-17):
-# a request is confirmed once.
-_tool_change_confirmed: Optional[int] = None
 
 
-def _tool_change_request_refusal(request, snap: Optional[Mapping[str, Any]]) -> Optional[str]:
-    """Does this confirmation answer the CURRENT request? None = yes, else the
-    refusal (button gates BG-17, Codex R205): a press begun on one request
-    must not confirm the one that replaced it — the number the dialog showed
-    must be the current one, and the tool asked for now must be the one that
-    number was given for (the next request raised between two polls) — and a
-    request is confirmed once: a second client's late confirm is refused.
-    Booked only after the message was delivered (_book_tool_change_confirmed,
-    BG-20).
-
-    The request pin and the prepared tool come from ONE fresh reader
-    snapshot of the live connection, `snap` (admission package stage 1, Codex
-    R683 MT683-02): judged before the queue and again inside the write's
-    thread, right before the HAL message — a request withdrawn or replaced
-    between the two is never confirmed. Only a FRESH pending request is
-    confirmed (BG-12): no snapshot is no request — asserting tool-changed
-    into a handshake nobody asked for desynchronises it; the reader_stale
-    banner says why, Abort stays."""
-    if snap is None:
-        return "Tool change request unknown — HAL reader stale"
-    if snap.get("tool_change") is not True:
-        return "No tool change pending"
-    current = gw_state._status_runtime.tool_change_seq
-    prep = snap.get("tool_prep_number")
-    if (not isinstance(request, int) or isinstance(request, bool) or request != current
-            or prep is None or int(round(float(prep))) != gw_state._status_runtime.tool_change_tool):
-        return "Tool change request changed — confirm again"
-    if request == _tool_change_confirmed:
-        return "Tool change already confirmed"
-    return None
 
 
-def _book_tool_change_confirmed(request: int) -> None:
-    """The request whose confirmation was DELIVERED (BG-20) — the one a
-    second confirm is refused for."""
-    global _tool_change_confirmed
-    _tool_change_confirmed = request
 
 
 #: the run-from-line job the dialog confirmed, frozen (start message v3 §D.1,
@@ -8628,7 +7395,7 @@ def _rfl_start(*args, start_ctx: Optional[gw_start._StartCtx] = None, **kwargs) 
     gw_start._rfl_queued(start_ctx.attempt if start_ctx is not None else None)
     task = asyncio.create_task(_rfl_sequence(*args, start_ctx=start_ctx, **kwargs))
     gw_start._rfl_begins(task)
-    register_bg_task(task)
+    gw_state.register_bg_task(task)
     return task
 
 
@@ -8670,7 +7437,7 @@ def _rfl_clear_flag() -> None:
                     continue
                 def in_time() -> Optional[str]:
                     return None if time.monotonic() < deadline else "no time left to clear it"
-                with _follow_up("skip_flag_clear", lk, _CALL_MDI_MODE, ("mdi", gw_lane._SKIP_FLAG_CLEAR)):
+                with gw_state._follow_up("skip_flag_clear", lk, _CALL_MDI_MODE, ("mdi", gw_lane._SKIP_FLAG_CLEAR)):
                     try:
                         ok, why = await _rfl_mdi_step(gw_lane._SKIP_FLAG_CLEAR, timeout_s=10.0, admit=in_time)
                     except gw_lane._NotAtRest as refused:   # changed since the look: the wait goes on
@@ -8693,7 +7460,7 @@ def _rfl_clear_flag() -> None:
         gw_start._rfl_phase("flag_clear_failed", False,
                    f"skip flag #3116 not cleared ({why}) — the next start clears it first")
 
-    gw_start._rfl_flag_clearing(register_bg_task(asyncio.create_task(clear())))
+    gw_start._rfl_flag_clearing(gw_state.register_bg_task(asyncio.create_task(clear())))
 
 
 async def _rfl_program_changed(identity) -> Optional[str]:
@@ -8754,7 +7521,7 @@ async def _rfl_mdi_step(text: str, timeout_s: float, began: Optional[Callable[[]
     """One locked MDI dispatch + lock-free completion wait. Returns (ok, reason).
     `began`: called in the write's thread right before the line goes out.
     `admit`: the step's own admission, at the switch and at the line."""
-    async with _errand_turn():
+    async with gw_turn._errand_turn():
         blocked = reject_if_auto_running()
         if blocked:
             return False, blocked.get("error", "busy")
@@ -9328,7 +8095,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
         if not await still_bound():
             return
         gw_start._rfl_phase("starting")
-        async with _errand_turn():
+        async with gw_turn._errand_turn():
             # The handler's admission is minutes old: the same current read
             # decides — early, and again at the write itself, after the mode
             # switch (button gates BG-09 / BG-12, Codex R206).
@@ -9395,7 +8162,7 @@ def _ts_fill_soon() -> None:
     global _ts_fill
     if _ts_fill is None or _ts_fill.done():
         _ts_fill = asyncio.create_task(gw_toolsetter._ts_ensure())
-        register_bg_task(_ts_fill)
+        gw_state.register_bg_task(_ts_fill)
 
 
 
@@ -9435,7 +8202,7 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[gw_lin
     if attempt is None:
         attempt = gw_toolsetter._ts_attempt_key()   # a direct call; the poll passes the one it created
     try:
-        async with _errand_turn():
+        async with gw_turn._errand_turn():
             async with gw_lane._file_turn(_get_var_file_lock()):
                 # the parameter file, the synch's mode check, the synch, its
                 # wait, the file read AND the booking on ONE Link (package 2b,
@@ -9443,7 +8210,7 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[gw_lin
                 # replaced meanwhile books nothing
                 if lk is None or not gw_link._link_is_current(lk):
                     raise gw_link.NotConnected(gw_link.LINK_CHANGED)
-                with gw_link._pinned_link(), _follow_up("toolsetter_read_back", lk, _CALL_SYNCH):
+                with gw_link._pinned_link(), gw_state._follow_up("toolsetter_read_back", lk, _CALL_SYNCH):
                     path = await gw_state._beside(gw_state._resolve_var_file_path)
                     if not path:
                         _trace.emit("toolsetter.read_back_failed", level="warn", why="no parameter file")
@@ -9761,7 +8528,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
             try:
                 async with gw_lane._file_turn(_get_var_file_lock()):
                     await _var_file_thread(_var_file_write_began("var_file"), var_file, applied)
-                    gw_state._status_runtime.mark_var_file_written(var_file, await _var_file_thread(_file_time, (var_file,)))
+                    gw_state._status_runtime.mark_var_file_written(var_file, await _var_file_thread(gw_state._file_time, (var_file,)))
                 persisted = True
             except Exception as e:  # noqa: BLE001 — the take-over stands; the file's failure is named
                 file_error = f"{type(e).__name__}: {e}"
@@ -10198,7 +8965,7 @@ def _cal_migrate_step(polled: Optional[gw_link.Link]) -> None:
     if polled is None or not _cal_migration_due() or (_cal_migrating is not None and not _cal_migrating.done()):
         return
     if gw_facts._link_facts.ask(polled.seq).ready:
-        _cal_migrating = register_bg_task(asyncio.create_task(_cal_migrate_once()))
+        _cal_migrating = gw_state.register_bg_task(asyncio.create_task(_cal_migrate_once()))
 
 
 def _cal_migration_due() -> bool:
@@ -10786,8 +9553,8 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
     # (button gates BG-23, Codex R211). A command of the stop class may come in
     # while the holder works on a file (CommandLock.lent) — a jog_change with
     # its stops, its start is refused there like everyone's a stop has passed.
-    jobs: List[_ToolWriteJob] = []
-    token = _tool_jobs_of_command.set(jobs)
+    jobs: List[gw_tools._ToolWriteJob] = []
+    token = gw_tools._tool_jobs_of_command.set(jobs)
     try:
         async with _stop_turn(_place_in_line()) if msg.get("cmd") in _WS_STOP_CMDS else gw_link._get_cmd_lock():
             if msg.get("cmd") not in _WS_STOP_CMDS:
@@ -10841,11 +9608,11 @@ async def _handle_locked(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
                         # LinuxCNC, a write that failed (Codex R713 MT-I173)
                         _estop_holds_hal("turn")
     finally:
-        _tool_jobs_of_command.reset(token)
+        gw_tools._tool_jobs_of_command.reset(token)
     # a tool-table write's reply follows LinuxCNC's load of it — AFTER the
     # lock (P6 tool files read, Codex R465 MT465-01): nothing waits behind it
     if jobs and isinstance(reply, dict) and reply.get("ok"):
-        reply = await _after_tool_write(jobs[-1], reply)
+        reply = await gw_tools._after_tool_write(jobs[-1], reply)
     return reply
 
 
@@ -10911,7 +9678,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
                             began=lambda: _cal.note_end_of_machine(WHY_ESTOP))
         _settle_leases_ended_by(("estop", "abort"))   # written: every motion stops (MT-I08)
         gw_lane._actions.end_all("aborted")   # task flushed its queues: no proof follows (P2b-3)
-        _trace_ended_actions()
+        gw_drift._trace_ended_actions()
         return {"ok": True}
 
     if cmd == "estop_reset":
@@ -11072,7 +9839,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         gw_lane._jogs.none_runs()
         _settle_leases_ended_by(("abort",))   # written: the jogs stop with it (MT-I08)
         gw_lane._actions.end_all("aborted")   # task flushed its queues: no proof follows (P2b-3)
-        _trace_ended_actions()
+        gw_drift._trace_ended_actions()
         return {"ok": True}
     return _UNHANDLED
 
@@ -11413,17 +10180,17 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "save_tool":
         require_armed(armed)
         tool_num = finite_int(msg["tool_number"], lo=0)
-        tbl_path = await gw_state._beside(get_tool_tbl_path)
+        tbl_path = await gw_state._beside(gw_sources.get_tool_tbl_path)
         if not tbl_path:
             return {"ok": False, "error": "Tool table path not available"}
 
         # Update tool.tbl — all file I/O off the loop; _cmd_lock stays held
         # so the read-modify-write is still serialized (B3). ToolLibraryStore
         # is lock-guarded, so an offloaded status-loop read can't race it.
-        tbl_tools, owner, refusal = await _tool_table_for_edit(tbl_path)
+        tbl_tools, owner, refusal = await gw_tools._tool_table_for_edit(tbl_path)
         if tbl_tools is None:   # (None exactly with its refusal)
             return {"ok": False, "error": refusal}
-        check = _tool_edit_check(tbl_path, tbl_tools, owner, msg["expected"], tool_num)
+        check = gw_tools._tool_edit_check(tbl_path, tbl_tools, owner, msg["expected"], tool_num)
         found = False
         for t in tbl_tools:
             if t["T"] == tool_num:
@@ -11448,27 +10215,27 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
                 if field in msg:
                     library[key][field] = msg[field]
         try:
-            await _persist_tool_edit(tbl_path, tbl_tools, conn_key, update, meta_dirty=True, check=check,
+            await gw_tools._persist_tool_edit(tbl_path, tbl_tools, conn_key, update, meta_dirty=True, check=check,
                                      owner=owner)
-        except _ToolEditConflict as e:
-            return _tool_conflict_reply("save_tool", tool_num, e)
+        except gw_tools._ToolEditConflict as e:
+            return gw_tools._tool_conflict_reply("save_tool", tool_num, e)
         return {"ok": True}
 
     if cmd == "add_tool":
         require_armed(armed)
         tool_num = finite_int(msg["tool_number"], lo=0)
-        tbl_path = await gw_state._beside(get_tool_tbl_path)
+        tbl_path = await gw_state._beside(gw_sources.get_tool_tbl_path)
         if not tbl_path:
             return {"ok": False, "error": "Tool table path not available"}
 
-        tbl_tools, owner, refusal = await _tool_table_for_edit(tbl_path)
+        tbl_tools, owner, refusal = await gw_tools._tool_table_for_edit(tbl_path)
         if tbl_tools is None:   # (None exactly with its refusal)
             return {"ok": False, "error": refusal}
         for t in tbl_tools:
             if t["T"] == tool_num:
                 return {"ok": False, "error": f"Tool T{tool_num} already exists"}
 
-        check = _tool_edit_check(tbl_path, tbl_tools, owner)
+        check = gw_tools._tool_edit_check(tbl_path, tbl_tools, owner)
         tbl_tools.append({
             "T": tool_num,
             "P": finite_int(msg.get("pocket", tool_num), lo=0),
@@ -11483,9 +10250,9 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
                 if field in msg:
                     library[key][field] = msg[field]
         try:
-            await _persist_tool_edit(tbl_path, tbl_tools, conn_key, update, check=check, owner=owner)
-        except _ToolEditConflict as e:
-            return _tool_conflict_reply("add_tool", tool_num, e)
+            await gw_tools._persist_tool_edit(tbl_path, tbl_tools, conn_key, update, check=check, owner=owner)
+        except gw_tools._ToolEditConflict as e:
+            return gw_tools._tool_conflict_reply("add_tool", tool_num, e)
         return {"ok": True}
 
     if cmd == "delete_tool":
@@ -11502,11 +10269,11 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         if current == tool_num:
             return {"ok": False, "error": f"Cannot delete T{tool_num} — currently in spindle"}
 
-        tbl_path = await gw_state._beside(get_tool_tbl_path)
+        tbl_path = await gw_state._beside(gw_sources.get_tool_tbl_path)
         if not tbl_path:
             return {"ok": False, "error": "Tool table path not available"}
 
-        tbl_tools, owner, refusal = await _tool_table_for_edit(tbl_path)
+        tbl_tools, owner, refusal = await gw_tools._tool_table_for_edit(tbl_path)
         if tbl_tools is None:   # (None exactly with its refusal)
             return {"ok": False, "error": refusal}
         new_tools = [t for t in tbl_tools if t["T"] != tool_num]
@@ -11514,11 +10281,11 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": f"Tool T{tool_num} not found"}
 
         try:
-            await _persist_tool_edit(tbl_path, new_tools, conn_key,
+            await gw_tools._persist_tool_edit(tbl_path, new_tools, conn_key,
                                      lambda library: library.pop(str(tool_num), None),
-                                     check=_tool_edit_check(tbl_path, tbl_tools, owner), owner=owner)
-        except _ToolEditConflict as e:
-            return _tool_conflict_reply("delete_tool", tool_num, e)
+                                     check=gw_tools._tool_edit_check(tbl_path, tbl_tools, owner), owner=owner)
+        except gw_tools._ToolEditConflict as e:
+            return gw_tools._tool_conflict_reply("delete_tool", tool_num, e)
         return {"ok": True}
 
     if cmd == "renumber_tool":
@@ -11529,14 +10296,14 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         require_armed(armed)
         old_num = finite_int(msg["old_tool_number"], lo=0)
         new_num = finite_int(msg["tool_number"], lo=0)
-        tbl_path = await gw_state._beside(get_tool_tbl_path)
+        tbl_path = await gw_state._beside(gw_sources.get_tool_tbl_path)
         if not tbl_path:
             return {"ok": False, "error": "Tool table path not available"}
 
-        tbl_tools, owner, refusal = await _tool_table_for_edit(tbl_path)
+        tbl_tools, owner, refusal = await gw_tools._tool_table_for_edit(tbl_path)
         if tbl_tools is None:   # (None exactly with its refusal)
             return {"ok": False, "error": refusal}
-        check = _tool_edit_check(tbl_path, tbl_tools, owner, msg["expected"], old_num)
+        check = gw_tools._tool_edit_check(tbl_path, tbl_tools, owner, msg["expected"], old_num)
         src = next((t for t in tbl_tools if t["T"] == old_num), None)
         if src is None:
             return {"ok": False, "error": f"Tool T{old_num} not found"}
@@ -11569,16 +10336,16 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
                     meta[field] = msg[field]
             library[str(new_num)] = meta
         try:
-            await _persist_tool_edit(tbl_path, tbl_tools, conn_key, update, check=check, owner=owner)
-        except _ToolEditConflict as e:
-            return _tool_conflict_reply("renumber_tool", old_num, e)
+            await gw_tools._persist_tool_edit(tbl_path, tbl_tools, conn_key, update, check=check, owner=owner)
+        except gw_tools._ToolEditConflict as e:
+            return gw_tools._tool_conflict_reply("renumber_tool", old_num, e)
         return {"ok": True, "tool_number": new_num}
 
     if cmd == "tool_table_load":
         # LinuxCNC asked to load its tool table FILE as it stands (TF-2): no
         # file, no library is written
         require_armed(armed)
-        return await _send_tool_load(msg["base"], [finite_int(t, lo=0) for t in msg["removed"]], conn_key)
+        return await gw_tools._send_tool_load(msg["base"], [finite_int(t, lo=0) for t in msg["removed"]], conn_key)
 
     if cmd == "tool_change":
         require_armed(armed)
@@ -12521,7 +11288,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             """The request, its tool and its number, and — the program goes on
             by it — its class, on ONE image (Codex R683 MT683-02, R842 MT-I353)."""
             read = gw_state._controller_read(armed)
-            return _tool_change_request_refusal(request, read.hal) or gw_state._gate_on("toolChangeConfirm", read, armed)
+            return gw_tools._tool_change_request_refusal(request, read.hal) or gw_state._gate_on("toolChangeConfirm", read, armed)
         refused = confirm_refusal()
         if refused or not isinstance(request, int):   # (the refusal admits only an int)
             return {"ok": False, "error": refused}
@@ -12532,7 +11299,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             # names the same request — the binding keeps it off any other.
             # In the same inner task as the message (Codex R684 MT684-02).
             if delivered is True:
-                _book_tool_change_confirmed(request)
+                gw_tools._book_tool_change_confirmed(request)
         try:
             # … and all of it again inside the write's thread
             delivered = await gw_state._admitted_hal_write({"tool_changed": True}, confirm_refusal, book=confirm_book)
@@ -12845,7 +11612,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             _trace.emit("touchoff.plane", level="info", mask=mask, values=values)
             _cnote = None
             if _cpost:
-                with _follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows=gw_coords._COORD_PLANE_ROWS):
+                with gw_state._follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows=gw_coords._COORD_PLANE_ROWS):
                     _cnote = (await _coord_read_safe(_cconn, gw_coords._COORD_PLANE_ROWS, deliberate=False,
                                                      why="touchoff_after"))[1]
             return _wcs_link_lost(_cconn) or {"ok": True, "route": "plane", "index": 6, "coord": _cnote,
@@ -12881,7 +11648,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # the post-write full read: the effect proof of the new row (v4 §4.1)
         _cnote = None
         if _cpost:
-            with _follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows={p}):
+            with gw_state._follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows={p}):
                 _cnote = (await _coord_read_safe(_cconn, {p}, deliberate=False, why="touchoff_after"))[1]
         st = _cconn.stat
         try:
@@ -13193,81 +11960,6 @@ _COMMAND_GROUPS = (_cmds_machine_state, _cmds_mdi_and_frames, _cmds_tool_table, 
 
 
 
-async def _read_tool_files(tbl_path: str, have_library: object = None) -> Dict[str, Any]:
-    """get_tool_table (P6 "tool files read", rule R): up to
-    TOOL_READ_ATTEMPTS attempts TOOL_READ_RETRY_S apart while the read is
-    `partial` (each: the bytes, then LinuxCNC's table, in one thread), then
-    the library read STRICTLY (unreadable: ok false with the reason — never
-    cached or empty metadata as the library). Runs under _cmd_lock
-    (handle_command) like every gateway writer section: it reads a writer's
-    after-state, never its middle (variant A, Codex R465 — it waits behind
-    any other command). The reply: `tools`, `current_tool`, `table` as
-    before, and `proof` {state complete / partial / unchecked, proven,
-    differs, missing, extra, duplicates, why, attempts}, `unread`
-    [{line, T}], `edit_refusal` (what an edit on this read is refused with —
-    cause and way out, tool_proof.partial_reason — else None), `load_refusal`
-    (why LinuxCNC is not asked to load this file, tool_proof.load_refusal —
-    else None, TF-2), `owner` {ini, link} (this read's), `rev` {table:
-    sha256 of the bytes read, library: sha256 of the canonical section},
-    `version`. `partial` is no error: the rows go out with their names. The
-    /tool-table download, the M6 info and the import preview are no rule-R
-    reads (Codex R465).
-    The read is ONE owner's (_ToolOwner, Codex R468 MT-I37): its Link, its
-    instance and its library's configuration are captured at the start, the
-    reply is named by them, and it is published only while they still are
-    the gateway's — judged LAST, right before the reply, since the library
-    and STAT reads come after the comparison. A change on the way discards
-    the result (LINK_CHANGED): never a `complete` whose controller is gone,
-    never the old proof under another instance's name. No lock over the
-    file reads.
-    `have_library` (P6-c plan v8 §1.8): the library revision the caller holds.
-    When it is this read's, the rows leave out the form payload
-    (tool_table.FORM_PAYLOAD_FIELDS, and nothing else) and `library.state` is
-    "same", else "full"; any other value of it is "full"."""
-    owner = await gw_state._beside(_tool_owner)
-    table = _tool_table_name(tbl_path, owner.instance)
-    scope = owner.scope
-    attempt = 0
-    try:
-        while True:
-            attempt += 1
-            data, scan, proof = await gw_state._beside(_tool_files_attempt, tbl_path, scope, owner)
-            if proof["state"] != "partial" or attempt >= TOOL_READ_ATTEMPTS:
-                break
-            await asyncio.sleep(TOOL_READ_RETRY_S)
-    except OSError as e:
-        _trace.emit("tools.table_unread", level="warn", tbl_path=tbl_path, exc=type(e).__name__, msg=str(e))
-        return {"ok": False, "error": f"Tool table not read — {e.strerror or type(e).__name__}"}
-    try:
-        library, lib_rev = await gw_state._beside(load_tool_library_with_rev, strict=True, ini_key=owner.ini_key)
-    except ToolLibraryUnreadable as e:
-        _trace.emit("tools.library_unread", level="warn", msg=str(e))
-        return {"ok": False, "error": f"Tool library {e} — check tool_library.json"}
-    rows, unread = scan[0], scan[1]
-    merged = _merge_tool_data(rows, library)
-    same = have_library == lib_rev
-    if same:
-        for row in merged:
-            for name in FORM_PAYLOAD_FIELDS:
-                row.pop(name, None)
-    if proof["state"] == "partial":
-        _trace.emit("tools.read_partial", level="warn", attempts=attempt, why=proof["why"],
-                    differs=[d["T"] for d in proof["differs"]][:20], missing=proof["missing"][:20],
-                    extra=proof["extra"][:20], unread=len(unread), ends_newline=proof["ends_newline"])
-    current_tool = _spindle_tool(owner.link)
-    load_why = await gw_state._beside(_tool_load_words, data, scan, proof, current_tool)
-    reply = {"ok": True, "tools": merged, "current_tool": current_tool,
-             "table": table, "proof": {**proof, "attempts": attempt}, "unread": unread,
-             "edit_refusal": _tool_basis_refusal(proof, scan, load_why), "load_refusal": load_why,
-             "owner": {"ini": owner.ini_key, "link": _link_name(owner.link)},
-             "rev": {"table": _tool_content_rev(data), "library": lib_rev},
-             "library": {"state": "same" if same else "full", "rev": lib_rev},
-             "version": _tool_table_version}
-    why = owner.refusal()      # last: all of the above is this owner's, or nothing is published
-    if why:
-        _trace.emit("tools.read_owner_changed", level="warn", state=proof["state"])
-        return {"ok": False, "error": why}
-    return reply
 
 
 async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optional[str] = None):
@@ -13278,13 +11970,13 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
     # ---- Read-only commands (no LinuxCNC connection or arming needed) ----
     try:
         if cmd == "get_tool_table":
-            tbl_path = await gw_state._beside(get_tool_tbl_path)
+            tbl_path = await gw_state._beside(gw_sources.get_tool_tbl_path)
             if not tbl_path:
                 return {"ok": False, "error": "Tool table path not available"}
-            return await _read_tool_files(tbl_path, msg.get("have_library"))
+            return await gw_tools._read_tool_files(tbl_path, msg.get("have_library"))
 
         if cmd == "tool_table_preview":
-            return await _preview_tool_load()
+            return await gw_tools._preview_tool_load()
 
         if cmd == "get_probe_results":
             ini = getattr(gw_link._stat_now(), "ini_filename", None)
@@ -13327,8 +12019,8 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
     # require_armed()/reject_if_auto_running() guards remain as defense in depth.
     # Denials are bounded + traced — never silently dropped
     # (feedback_no_silent_fallbacks).
-    if cmd not in _WS_STOP_CMDS and not _facts_in_memory():
-        await gw_state._beside(_command_facts)       # before the gate: the machine's declaration is one of them
+    if cmd not in _WS_STOP_CMDS and not gw_turn._facts_in_memory():
+        await gw_state._beside(gw_turn._command_facts)       # before the gate: the machine's declaration is one of them
     if cmd in _STOPS_JUDGED_NOW:
         # Pause and the spindle stop ask a state, and the published one may be
         # of before the start they are to stop, or stand (Codex R817 Q2): the
@@ -13584,12 +12276,12 @@ async def _reserved_fixture_heal(lk: Optional[gw_link.Link]) -> None:
         # and on ONE Link: the switch to MDI and the G54 that relies on it
         # (Codex R359 VM-I06, the same rule outside a command); the tick's
         # rules again once the lock is held, and at each write
-        async with _errand_turn():
+        async with gw_turn._errand_turn():
             if lk is None or not gw_link._link_is_current(lk):
                 _trace.emit("twp.reserved_fixture_heal_deferred", level="info",
                             index=_reserved_heal_pending, why=gw_link.LINK_CHANGED)
                 return
-            with gw_link._pinned_link(), _follow_up("reserved_fixture_heal", lk, _CALL_MDI_MODE, ("mdi", "G54")):
+            with gw_link._pinned_link(), gw_state._follow_up("reserved_fixture_heal", lk, _CALL_MDI_MODE, ("mdi", "G54")):
                 verdict, why = _reserved_heal_check()
                 if verdict == "superseded":
                     # a lost owner defers and keeps the job (Codex R361 VM-I10,
@@ -13782,7 +12474,7 @@ async def _stamp_wcs_rows(indices, values_by_index, named: AbstractSet[str],
             line = (f"#{n['kins']}={kins_val:.6f} #{n['a']}={a_val:.6f} "
                     f"#{n['x']}={xyz[0]:.6f} #{n['y']}={xyz[1]:.6f} "
                     f"#{n['z']}={xyz[2]:.6f} #{n['stamped']}={PROV_STAMPED:.6f}")
-            with _follow_up("wcs_stamp", owner, ("mdi", line)):
+            with gw_state._follow_up("wcs_stamp", owner, ("mdi", line)):
                 rc = await gw_lane._cmd_blocking(owner, gw_link.op(linuxcnc.command.mdi, line), wait=5,
                                          coord_own=gw_coords._OwnParamWrite(line))
             if gw_lane._cmd_rc_failed(rc):
@@ -13918,7 +12610,7 @@ async def _wcs_record_after_remap(owner: gw_link.Link) -> None:
     MT-I247). Not read: unknown."""
     path = await gw_state._beside(gw_state._resolve_var_file_path)
     try:
-        with _follow_up("plane_record_back", owner, _CALL_SYNCH):
+        with gw_state._follow_up("plane_record_back", owner, _CALL_SYNCH):
             if path:
                 await _wcs_records_read(owner, path, [1])
     except _NOT_WRITTEN as refused:
@@ -14020,7 +12712,7 @@ async def _ensure_prov_var_rows(owner: Optional[gw_link.Link] = None, admit: Opt
                 put.update({str(n["stamped"]): PROV_STAMPED, str(n["kins"]): PROV_UNKNOWN_KINS})
             if put:
                 await _var_file_thread(_var_file_write_began("var_file_rows"), path, put)
-                gw_state._status_runtime.mark_var_file_written(path, await _var_file_thread(_file_time, (path,)))
+                gw_state._status_runtime.mark_var_file_written(path, await _var_file_thread(gw_state._file_time, (path,)))
                 _ino, have = await _var_file_thread(read_var_snapshot, path, keys)
         still = [k for k in keys if have[k] is None]
         if still:
@@ -14604,7 +13296,7 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
     word_out = False
     # one watch from the switch to the resume: what was proven once is not so
     # any more after a hole in what was seen since (Codex R827 MT-I324)
-    watch = register_bg_task(asyncio.create_task(_comp_watch(proof)))
+    watch = gw_state.register_bg_task(asyncio.create_task(_comp_watch(proof)))
     reply: Dict[str, Any] = {}
     refused: Optional[Exception] = None
     gone: Optional[Callable[[], bool]] = None
@@ -14869,13 +13561,7 @@ def _build_wcs_rotation_patches() -> Dict[str, str]:
 # them on shutdown. uvicorn replaces our module-level signal handlers, so the
 # only deterministic shutdown path is FastAPI's lifespan exit.
 _shutting_down: bool = False
-_bg_tasks: set[asyncio.Task] = set()
 
-def register_bg_task(t: asyncio.Task) -> asyncio.Task:
-    """Register a long-lived task so lifespan can cancel it. Returns the task."""
-    _bg_tasks.add(t)
-    t.add_done_callback(_bg_tasks.discard)
-    return t
 
 
 def _cancel_bg_tasks() -> List["asyncio.Task"]:
@@ -14885,7 +13571,7 @@ def _cancel_bg_tasks() -> List["asyncio.Task"]:
     Returns the tasks, for the caller's bounded gather."""
     for c in list(gw_state._clients.values()):
         _connection_ends(c, "shutdown")
-    tasks = list(_bg_tasks)
+    tasks = list(gw_state._bg_tasks)
     for t in tasks:
         t.cancel()
     return tasks
@@ -14930,25 +13616,25 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # it again: a no-op.
     _start_message_reader()
     # Bound-instance liveness, independent of connected clients (session binding).
-    register_bg_task(asyncio.create_task(gw_instance._instance_watch_loop()))
+    gw_state.register_bg_task(asyncio.create_task(gw_instance._instance_watch_loop()))
     # The tool table file: LinuxCNC's own writes reach the clients (P4-2)
-    register_bg_task(asyncio.create_task(_tool_table_watch_loop()))
+    gw_state.register_bg_task(asyncio.create_task(gw_tools._tool_table_watch_loop()))
     # Warm the machine-path caches now (both resolve from LCNC_INI_FILE, which the
     # launcher exports before uvicorn, and neither touches NML) so the first
     # /upload or tool op doesn't pay an INI parse / makedirs on the event loop (B4).
     try:
         gw_files.get_nc_files_dir()
-        get_tool_tbl_path()
+        gw_sources.get_tool_tbl_path()
     except Exception as e:
         _trace.emit_exc("boot.path_warmup_failed", e)
     # One-shot estop-loop writer check (review B2 stretch): runs after the
     # safety-chain grace window, feeds _safety_chain_reason's extra_reason.
-    register_bg_task(asyncio.create_task(_estop_loop_check_once()))
+    gw_state.register_bg_task(asyncio.create_task(_estop_loop_check_once()))
     # Touch-off provenance rows: the boot-time try_connect_lcnc() ran before
     # the loop existed, so the reconnect-site registrations never fire for a
     # machine that was already up. Run the (memoized, connection-checked)
     # heal once here too.
-    register_bg_task(asyncio.create_task(_ensure_prov_var_rows()))
+    gw_state.register_bg_task(asyncio.create_task(_ensure_prov_var_rows()))
     # Opt-in event-loop attribution (issue #35): with WEBUI_ASYNCIO_DEBUG=1 asyncio
     # logs "Executing <coro …> took N seconds" for any callback holding the loop
     # >50 ms (half the [HB-WAKE] threshold), naming the exact culprit behind a
@@ -15040,7 +13726,7 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # 3. Cancel background tasks. Must precede step 4: _heartbeat_loop toggles
     # the heartbeat field via _hal_send; if still running when step 4 writes
     # the deterministic LOW, the watchdog could see a flipped value on the wire.
-    if _bg_tasks:
+    if gw_state._bg_tasks:
         tasks = _cancel_bg_tasks()
         try:
             await asyncio.wait_for(
@@ -15654,7 +14340,7 @@ async def get_tool_table():
     """The tool table FILE as LinuxCNC reads it ([EMCIO] TOOL_TABLE), for
     the Tools tab's Download (operator 2026-10-03): its bytes unchanged, its
     name in X-File-Name."""
-    path = await gw_state._beside(get_tool_tbl_path)
+    path = await gw_state._beside(gw_sources.get_tool_tbl_path)
     if not path:
         raise HTTPException(status_code=404, detail="No tool table in the configuration")
     try:
@@ -15667,54 +14353,10 @@ async def get_tool_table():
 
 # ---- CAM Tool Library Import ----
 
-def _metadata_refresh_context(machine_unit: Optional[str]) -> tuple[str, str]:
-    """Use a connected, identified configuration; never refresh the default bucket."""
-    ini_key = gw_facts._current_ini_path()
-    configured_ini = os.environ.get("LCNC_INI_FILE")
-    tbl_path = get_tool_tbl_path()
-    if (not configured_ini or not os.path.isabs(ini_key)
-            or os.path.realpath(ini_key) != os.path.realpath(configured_ini)
-            or not tbl_path or machine_unit not in ("mm", "in")):
-        raise ValueError("Current machine configuration is unavailable for metadata refresh")
-    return ini_key, tbl_path
 
 
-async def _plan_current_metadata_refresh(raw: bytes, parsed: list, skipped: list,
-                                         machine_unit: str) -> dict:
-    # Caller holds _cmd_lock, shared with every WS tool edit. Keep I/O, copying
-    # and JSON hashing off the event loop, just like the import decoder.
-    ini_key, tbl_path = await gw_state._beside(_metadata_refresh_context, machine_unit)
-
-    def build():
-        table = parse_tool_table(tbl_path)
-        library = load_tool_library()
-        plan = plan_metadata_refresh(parsed, skipped, table, library)
-        plan["revision"] = metadata_refresh_revision(raw, table, library, ini_key, machine_unit)
-        plan["ini_key"] = ini_key
-        plan["existing_count"] = len(table)
-        return plan
-
-    plan = await gw_state._beside(build)
-    if await gw_state._beside(_metadata_refresh_context, machine_unit) != (ini_key, tbl_path):
-        raise ValueError("Machine configuration changed; preview the library again")
-    return plan
 
 
-async def _save_refreshed_metadata(plan: dict, conn_key=None) -> None:
-    # A disconnected HTTP request must not release _cmd_lock while its executor
-    # write is still running. Finish that write and publish its version first.
-    async def persist():
-        def _save():
-            why = gw_sources._write_admission_refusal(conn_key, tool_table=True)
-            if why:
-                raise HTTPException(status_code=409, detail=why)
-            save_tool_library(plan["library"], ini_key=plan["ini_key"])
-        await gw_link._in_write_status(gw_link._link, _save, files=True)
-        _tool_table_changed()
-        _tool_library_changed()
-
-    # to its end through a second cancel too (button gates BG-22)
-    await _section(persist())
 
 
 @app.post("/import-tool-library", dependencies=[Depends(require_token)])
@@ -15734,7 +14376,7 @@ async def import_tool_library(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="No tools found in library")
 
     # Count existing tools for warning (file read off the loop)
-    tbl_path = await gw_state._beside(get_tool_tbl_path)
+    tbl_path = await gw_state._beside(gw_sources.get_tool_tbl_path)
     existing_count = 0
     if tbl_path:
         try:
@@ -15747,8 +14389,8 @@ async def import_tool_library(file: UploadFile = File(...)):
     try:
         if (await gw_state._beside(gw_facts.get_ini_config)).get("linear_units") != machine_unit:
             raise ValueError("Machine units are unavailable; metadata refresh is disabled")
-        async with _errand_turn():
-            refresh_plan = await _plan_current_metadata_refresh(raw, parsed, skipped, machine_unit)
+        async with gw_turn._errand_turn():
+            refresh_plan = await gw_tools._plan_current_metadata_refresh(raw, parsed, skipped, machine_unit)
         refresh = {k: refresh_plan[k] for k in ("rows", "updated", "skipped", "revision")}
         existing_count = refresh_plan["existing_count"]
     except (ValueError, OSError) as e:
@@ -15783,18 +14425,18 @@ async def refresh_tool_library_metadata(file: UploadFile = File(...), revision: 
         raise HTTPException(status_code=413, detail="Tool library too large (max 16 MB)")
     machine_unit = (await gw_state._beside(gw_facts.get_ini_config)).get("linear_units")
     try:
-        await gw_state._beside(_metadata_refresh_context, machine_unit)
+        await gw_state._beside(gw_tools._metadata_refresh_context, machine_unit)
         assert machine_unit is not None   # the context admits only "mm" / "in"
         parsed, skipped = await gw_state._bulk.decode_tool_offloaded(raw, machine_unit)
-        async with _errand_turn():
+        async with gw_turn._errand_turn():
             if (await gw_state._beside(gw_facts.get_ini_config)).get("linear_units") != machine_unit:
                 raise ValueError("Machine units changed; preview the library again")
-            plan = await _plan_current_metadata_refresh(raw, parsed, skipped, machine_unit)
+            plan = await gw_tools._plan_current_metadata_refresh(raw, parsed, skipped, machine_unit)
             if plan["revision"] != revision:
                 raise HTTPException(status_code=409, detail="Tool data changed; preview the library again")
             if not plan["updated"]:
                 raise ValueError("No unambiguous existing tools to refresh")
-            await _save_refreshed_metadata(plan, x_conn_key)
+            await gw_tools._save_refreshed_metadata(plan, x_conn_key)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"ok": True, "updated": len(plan["updated"]), "skipped": len(plan["skipped"])}
@@ -15821,7 +14463,7 @@ async def apply_tool_library_import(
     if not parsed:
         raise HTTPException(status_code=400, detail="No tools found")
 
-    owner = await gw_state._beside(_tool_owner)
+    owner = await gw_state._beside(gw_tools._tool_owner)
     tbl_path = owner.table
     if not tbl_path:
         raise HTTPException(status_code=500, detail="Tool table path not available")
@@ -15858,27 +14500,19 @@ async def apply_tool_library_import(
     job = await _persist_imported_tools(tbl_path, tbl_tools, library, x_conn_key, owner=owner)
 
     # the table IS written: what came of its reload and its metadata by name
-    return {"ok": True, "added": len(parsed), "skipped": len(_skipped), **_tool_write_outcome(job)}
+    return {"ok": True, "added": len(parsed), "skipped": len(_skipped), **gw_tools._tool_write_outcome(job)}
 
 
-def get_tool_library_dir():
-    ini_path = os.environ.get('LCNC_INI_FILE')
-    if ini_path:
-        configured = gw_facts._ini_open(ini_path).find('DISPLAY', 'TOOL_LIBRARY_DIR')
-        if configured:
-            path = Path(configured).expanduser()
-            return path if path.is_absolute() else Path(ini_path).parent / path
-    return Path(gw_files.get_nc_files_dir())
 
 
 @app.get('/tool-library-files', dependencies=[Depends(require_token)])
 def list_tool_library_files(subdir: str = '', deep: bool = False):
     try:
-        return list_tool_files(get_tool_library_dir(), subdir, deep)
+        return list_tool_files(gw_files.get_tool_library_dir(), subdir, deep)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except (FileNotFoundError, NotADirectoryError):
-        raise HTTPException(status_code=404, detail=f'Tool-library directory not found: {get_tool_library_dir()}')
+        raise HTTPException(status_code=404, detail=f'Tool-library directory not found: {gw_files.get_tool_library_dir()}')
     except PermissionError:
         raise HTTPException(status_code=403, detail='Permission denied')
 
@@ -15886,7 +14520,7 @@ def list_tool_library_files(subdir: str = '', deep: bool = False):
 @app.get('/tool-library-file', dependencies=[Depends(require_token)])
 def get_tool_library_file(path: str):
     try:
-        _, target = resolve_tool_file(get_tool_library_dir(), path)
+        _, target = resolve_tool_file(gw_files.get_tool_library_dir(), path)
         if not target.is_file():
             raise HTTPException(status_code=404, detail='Tool library not found')
         if target.suffix.lower() not in TOOL_LIBRARY_EXTENSIONS:
@@ -16180,7 +14814,7 @@ def _ensure_halshow_loop() -> None:
     """Start the live-update task if it isn't already running."""
     global _halshow_loop_task
     if _halshow_loop_task is None or _halshow_loop_task.done():
-        _halshow_loop_task = register_bg_task(asyncio.create_task(_halshow_loop()))
+        _halshow_loop_task = gw_state.register_bg_task(asyncio.create_task(_halshow_loop()))
 
 
 async def _halshow_loop() -> None:
@@ -16411,7 +15045,7 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
         if gw_lane._cmd_rc_failed(rc):
             return {"ok": False, "confirmed": False, "error": "LinuxCNC did not take the G30 values"}
         try:
-            with _follow_up("g30_confirm", conn, _CALL_SYNCH):   # LinuxCNC took them: shown, whoever disarmed
+            with gw_state._follow_up("g30_confirm", conn, _CALL_SYNCH):   # LinuxCNC took them: shown, whoever disarmed
                 after = await _g30_synch_read(path, list(keys.values()))
         except _G30Unconfirmed as e:
             return {"ok": False, "confirmed": False, "error": str(e)}
@@ -16604,7 +15238,7 @@ def _client_reply(client: Any, frame: Dict[str, Any]) -> bool:
         ws = getattr(client, "ws", None)
         if ws is not None:
             try:
-                register_bg_task(gw_state._ws_fanout.close_from_here(ws, getattr(client, "ip", "?")))
+                gw_state.register_bg_task(gw_state._ws_fanout.close_from_here(ws, getattr(client, "ip", "?")))
             except RuntimeError:   # no running loop (a direct call in a test): nothing to close on
                 pass
         return False
@@ -16769,7 +15403,7 @@ def _start_stop_lane() -> None:
     lane.wake = asyncio.Event()
     if lane.jobs:
         lane.wake.set()
-    lane.task = register_bg_task(loop.create_task(_stop_lane_run()))
+    lane.task = gw_state.register_bg_task(loop.create_task(_stop_lane_run()))
 
 
 def _stop_lane_owes(kind: str) -> bool:
@@ -16949,7 +15583,7 @@ def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -
                 _trace.emit_exc("stop.drain_failed", e, client_id=cid, by=by)
         for _cid, _c, drop in dropped:                   # 2
             for _m, _t, act, _r in drop:
-                _release_action(act, "superseded")       # never run: only its hold ends
+                gw_drift._release_action(act, "superseded")       # never run: only its hold ends
         voided = gw_start._void_start_asks_at_stop(by)            # 3
         _preempt_inflight(by=by, from_client=from_client)   # 4
         for _cid, c in list(gw_state._clients.items()):           # 5
@@ -17006,7 +15640,7 @@ async def _orphan_stops(client_id: int, client: Any, inflight: Optional[asyncio.
         try:
             await asyncio.wait({t})
         finally:
-            _release_action(act, _handler_end(t) if t.done() else "dropped")
+            gw_drift._release_action(act, _handler_end(t) if t.done() else "dropped")
         exc = t.exception() if t.done() and not t.cancelled() else None
         _trace.emit("ws.stop_written_after_disconnect", level="warn", client_id=client_id,
                     cmd=msg.get("cmd"), exc=type(exc).__name__ if exc is not None else None)
@@ -17268,7 +15902,7 @@ async def ws_endpoint(ws: WebSocket):
             _q_report_at = time.monotonic() + _QUIET_REPORT_S
             # tool_meta after a failed or fallback read (MT-I118): when to ask
             # again, and the selection already traced as failed
-            _tm_read = _ToolMetaRead()
+            _tm_read = gw_tools._ToolMetaRead()
             while True:
                 try:
                     # The settings reconcile FIRST, for every connection —
@@ -17406,7 +16040,7 @@ async def ws_endpoint(ws: WebSocket):
                     # shared-encode path stays engaged.
                     # tool_meta: this connection's own mark (v3.2 §4) — the triple
                     # selected NOW; it becomes the mark only once this frame is out
-                    _tm_sel = (st.tool_number, _tool_meta_version, _tool_table_version)
+                    _tm_sel = (st.tool_number, gw_tools._tool_meta_version, gw_tools._tool_table_version)
                     _tool_meta_tick = _tm_read.due(_tm_sel, client.tool_meta_sent)
                     _tm_meta, _tm_ok, _tm_book = None, True, _tool_meta_tick   # book the mark / force the frame
                     if _tool_meta_tick:
@@ -17771,12 +16405,12 @@ async def ws_endpoint(ws: WebSocket):
                     # LinuxCNC shows the save/add/delete/renumber/import, or the
                     # bound ran out), by the file watch and the metadata refresh.
                     # Initial connect resyncs because _last_*=0.
-                    if _tool_table_version != _last_tool_table_version:
-                        _last_tool_table_version = _tool_table_version
+                    if gw_tools._tool_table_version != _last_tool_table_version:
+                        _last_tool_table_version = gw_tools._tool_table_version
                         try:
                             await _send_or_end({
                                 "type": "tool_table_changed",
-                                "version": _tool_table_version,
+                                "version": gw_tools._tool_table_version,
                             })
                         except RuntimeError:
                             pass  # safe-silent: WS closed between iteration start and send
@@ -17805,7 +16439,7 @@ async def ws_endpoint(ws: WebSocket):
                     await asyncio.sleep(0.5)
             gw_phase._set_phase(f"status_loop.exit client#{client_id}")
 
-        status_task = register_bg_task(asyncio.create_task(status_loop()))
+        status_task = gw_state.register_bg_task(asyncio.create_task(status_loop()))
 
         # Per-client command worker (2026-09-03): the reader below handles
         # liveness/bookkeeping frames only and queues everything else here.
@@ -17851,11 +16485,11 @@ async def ws_endpoint(ws: WebSocket):
                 _wsign = threading.Event()
                 _wctx.run(gw_state._cmd_abort_sign.set, _wsign)
                 client.cmd_abort_sign = _wsign
-                inflight = register_bg_task(asyncio.create_task(
+                inflight = gw_state.register_bg_task(asyncio.create_task(
                     _execute_client_command(client_id, client, ws, _wmsg), context=_wctx))
                 inflight.add_done_callback(_retrieve_task_exc)
                 if _wact is not None:
-                    inflight.add_done_callback(lambda _t, _a=_wact: _release_action(_a, _handler_end(_t)))
+                    inflight.add_done_callback(lambda _t, _a=_wact: gw_drift._release_action(_a, _handler_end(_t)))
                 client.cmd_inflight_task = inflight
                 try:
                     gw_phase._set_phase(f"ws.worker.handle cmd={_wcmd} client#{client_id}")
@@ -17920,9 +16554,9 @@ async def ws_endpoint(ws: WebSocket):
                     client.cmd_abort_sign = None
                     gw_phase._set_phase(f"ws.worker.done cmd={_wcmd} client#{client_id}")
 
-        cmd_task = register_bg_task(asyncio.create_task(cmd_worker()))
+        cmd_task = gw_state.register_bg_task(asyncio.create_task(cmd_worker()))
         # The connection's ONE reply sender (outbox, R506 MT505-03).
-        outbox_task = register_bg_task(asyncio.create_task(_outbox_sender(
+        outbox_task = gw_state.register_bg_task(asyncio.create_task(_outbox_sender(
             client_id, client, end=lambda why: _end_ws_connection(ws, client, client_id, _reader_task, why))))
 
     _disc_reason = "unknown"
@@ -18353,7 +16987,7 @@ async def ws_endpoint(ws: WebSocket):
             _trace.emit("ws.stops_handed_off", level="warn", client_id=client_id,
                         inflight=(_inflight_msg or {}).get("cmd") if _detached is not None else None,
                         queued=[it[0].get("cmd") for it in _orphans])
-            register_bg_task(asyncio.get_running_loop().create_task(
+            gw_state.register_bg_task(asyncio.get_running_loop().create_task(
                 _orphan_stops(client_id, client, _detached, _inflight_msg, _orphans)))
         # The reply outbox ends with its connection: what is still in it is
         # undeliverable (a stop's outcome named in the trace).
@@ -18433,7 +17067,7 @@ def _camera_fps_invalid(raw: str) -> None:
 # One camera slot, one producer, every viewer a booking (camera_broker.py).
 _camera_broker = CameraBroker(
     config=_camera_config,
-    register_bg_task=register_bg_task,
+    register_bg_task=gw_state.register_bg_task,
     trace=_trace.emit,
 )
 

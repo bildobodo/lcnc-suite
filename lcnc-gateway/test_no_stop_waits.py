@@ -25,6 +25,7 @@ import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_settings  # noqa: E402
 import gw_files  # noqa: E402
+import gw_turn  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import test_cal_gateway as cal  # noqa: E402
@@ -312,7 +313,7 @@ class TestAStopAtEveryDoor(unittest.TestCase):
 
 class TestTheInstallationsFacts(unittest.TestCase):
     """What a command needs of the INI, the start record and the settings is
-    read once per Link, beside the lock (gateway._command_facts)."""
+    read once per Link, beside the lock (gw_turn._command_facts)."""
     COLD_FACTS = True
 
     class Ini:
@@ -341,18 +342,18 @@ class TestTheInstallationsFacts(unittest.TestCase):
         gw_state._coord_cfg = None
 
     def counted(self, case, msgs):
-        reads, real = [], gateway._command_facts
+        reads, real = [], gw_turn._command_facts
 
         def facts():
             door = gw_link._get_cmd_lock()._open
             real()
-            reads.append(door and gateway._facts_in_memory())       # all of them, here
+            reads.append(door and gw_turn._facts_in_memory())       # all of them, here
         gw_state._shared_status = starts._payload(inpos=True, current_vel=0.0)
         gw_link._cmd_lock = None
 
         async def go():
             return [await gateway.handle_command(m, True, case.key) for m in msgs]
-        with mock.patch.object(gateway, "_command_facts", facts):
+        with mock.patch.object(gw_turn, "_command_facts", facts):
             return asyncio.run(go()), reads
 
     def test_read_once_and_with_the_door_open(self):
@@ -360,7 +361,7 @@ class TestTheInstallationsFacts(unittest.TestCase):
             self.cold(case)
             replies, reads = self.counted(case, [{"cmd": "mdi", "text": "G0 X1"}, {"cmd": "mdi", "text": "G0 X2"}])
             self.assertEqual(([r["ok"] for r in replies], reads), ([True, True], [True]), replies)
-            self.assertTrue(gateway._facts_in_memory())
+            self.assertTrue(gw_turn._facts_in_memory())
 
     def test_no_ini_is_opened_under_the_shut_lock(self):
         """… by a command's own work either: the unit the values are in, asked
@@ -403,7 +404,7 @@ class TestTheInstallationsFacts(unittest.TestCase):
                     table.write_text("T2 P2 Z20 D2\n")
                 facts = {**self.Ini.FACTS, ("EMCIO", "TOOL_TABLE"): str(table)}
                 case.enterContext(mock.patch.dict(os.environ, LCNC_INI_FILE=ini))
-                case.enterContext(mock.patch.multiple(gateway, _tool_tbl_path=None, _tool_scope_cache=None))
+                case.enterContext(link_fixture.replaced(_tool_tbl_path=None, _tool_scope_cache=None))
                 case.enterContext(mock.patch.object(self.Ini, "FACTS", facts))
                 case.enterContext(mock.patch.object(gw_link, "_ini_file", self.Ini))
                 current().stat.ini_filename = ini
@@ -450,16 +451,16 @@ class TestTheInstallationsFacts(unittest.TestCase):
             broken[0] = False
             (reply,), _reads = self.counted(case, [msg])
             self.assertTrue(reply["ok"], reply)
-            self.assertTrue(gateway._facts_in_memory())
+            self.assertTrue(gw_turn._facts_in_memory())
             self.assertGreaterEqual(asked(), 1)
 
     def test_anew_on_another_link(self):
         with made(_Ask) as case:
             self.cold(case)
             self.counted(case, [{"cmd": "mdi", "text": "G0 X1"}])
-            self.assertTrue(gateway._facts_in_memory())
+            self.assertTrue(gw_turn._facts_in_memory())
             with mock.patch.dict(gw_state._coord_cfg, seq=gw_link._link.seq - 1):
-                self.assertFalse(gateway._facts_in_memory(), "the coordinate facts are the link's before")
+                self.assertFalse(gw_turn._facts_in_memory(), "the coordinate facts are the link's before")
 
     def test_a_stop_asks_for_none(self):
         for cmd in ("abort", "cycle_pause", "spindle_stop", "jog_stop"):
@@ -533,7 +534,7 @@ class TestAnErrandsTurn(unittest.TestCase):
                 with self.assertRaises(gw_state._WriteRefused) as said:
                     await step
                 return reply, str(said.exception)
-            with mock.patch.object(gateway, "_command_facts", lambda: (begun.set(), go_on.wait(5))), \
+            with mock.patch.object(gw_turn, "_command_facts", lambda: (begun.set(), go_on.wait(5))), \
                     mock.patch.dict(gw_state._clients, {1: page, 2: other}), \
                     mock.patch.object(case.cmd, "abort", lambda: setattr(case.cmd, "serial", case.cmd.serial + 1), create=True):
                 reply, said = asyncio.run(go())

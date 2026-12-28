@@ -47,6 +47,7 @@ import gateway  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_machine  # noqa: E402
+import gw_tools  # noqa: E402
 import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 from side_read import SideRead  # noqa: E402
@@ -363,15 +364,15 @@ class _Route(unittest.TestCase):
         self.h.__enter__()
         self.addCleanup(self.h.__exit__)
         saved = (gw_state._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gw_state._quiet_from,
-                 gateway._HB_STALL_SEC, gateway.load_tool_library_marked, gateway._tool_meta_version,
+                 gateway._HB_STALL_SEC, gw_tools.load_tool_library_marked, gw_tools._tool_meta_version,
                  gw_machine.get_machine_units, gw_state._quiet_tol, gw_facts._link_facts,
-                 gateway._TOOL_META_RETRY_S)
+                 gw_tools._TOOL_META_RETRY_S)
 
         def restore():
             (gw_state._ADAPTIVE_POLL_ENABLED, status_runtime.quiet_reason, gw_state._quiet_from,
-             gateway._HB_STALL_SEC, gateway.load_tool_library_marked, gateway._tool_meta_version,
+             gateway._HB_STALL_SEC, gw_tools.load_tool_library_marked, gw_tools._tool_meta_version,
              gw_machine.get_machine_units, gw_state._quiet_tol, gw_facts._link_facts,
-             gateway._TOOL_META_RETRY_S) = saved
+             gw_tools._TOOL_META_RETRY_S) = saved
         self.addCleanup(restore)
         gw_state._ADAPTIVE_POLL_ENABLED = True
         gw_state._quiet_from = 0.0
@@ -608,14 +609,14 @@ class AQuietMachine(_Route):
             if bump["armed"]:
                 bump["armed"] = False
                 lib["7"] = dict(lib["7"], oal=70)
-                gateway._tool_meta_version += 1
+                gw_tools._tool_meta_version += 1
             return snap, False
-        gateway.load_tool_library_marked = load
+        gw_tools.load_tool_library_marked = load
         with TestClient(gateway.app) as client:
             with self.opened(client, "tm-a") as a, self.opened(client, "tm-b") as b:
                 self.pump([a, b], 3.6)
                 bump["armed"] = True
-                gateway._tool_meta_version += 1
+                gw_tools._tool_meta_version += 1
                 got_a, got_b = self.pump([a, b], 1.5)
         metas_a = [f["tool_meta"] for _t, f in got_a if "tool_meta" in f]
         metas_b = [f["tool_meta"] for _t, f in got_b if "tool_meta" in f]
@@ -683,7 +684,7 @@ class AQuietMachine(_Route):
         most every _TOOL_META_RETRY_S) and gets the value once it is read."""
         self.stat.tool_in_spindle = 7
         self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
-        gateway._TOOL_META_RETRY_S = 0.4
+        gw_tools._TOOL_META_RETRY_S = 0.4
         reads = []
         script = {"mode": "ok"}
 
@@ -697,13 +698,13 @@ class AQuietMachine(_Route):
                 return {"7": {"type": "flat_end_mill", "flute_length": 20, "oal": 60}}, True
             oal = 70 if script["mode"] == "ok70" else 60
             return {"7": {"type": "flat_end_mill", "flute_length": 20, "oal": oal}}, False
-        gateway.load_tool_library_marked = load
+        gw_tools.load_tool_library_marked = load
         with TestClient(gateway.app) as client:
             with self.opened(client, "tm-fail") as ws:
                 self.settle(ws)
                 t_inj = time.monotonic()
                 script["mode"] = "raise"
-                gateway._tool_meta_version += 1
+                gw_tools._tool_meta_version += 1
                 got = self.frames(ws, 2.5)
         metas = [f["tool_meta"].get("oal") for _t, f in got if "tool_meta" in f]
         self.assertEqual(metas[-1:], [70], (metas, reads))
@@ -721,7 +722,7 @@ class AQuietMachine(_Route):
         a tool change during it is read on the next pass."""
         self.stat.tool_in_spindle = 7
         self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
-        gateway._TOOL_META_RETRY_S = 3.0
+        gw_tools._TOOL_META_RETRY_S = 3.0
         script = {"raise": False}
         lib = {"7": {"type": "flat_end_mill", "flute_length": 20, "oal": 60},
                "8": {"type": "flat_end_mill", "flute_length": 20, "oal": 80}}
@@ -731,12 +732,12 @@ class AQuietMachine(_Route):
                 script["raise"] = False
                 raise OSError("temporarily unreadable")
             return {k: dict(v) for k, v in lib.items()}, False
-        gateway.load_tool_library_marked = load
+        gw_tools.load_tool_library_marked = load
         with TestClient(gateway.app) as client:
             with self.opened(client, "tm-new") as ws:
                 self.settle(ws)
                 script["raise"] = True
-                gateway._tool_meta_version += 1
+                gw_tools._tool_meta_version += 1
                 self.frames(ws, 0.3)
                 t_switch = time.monotonic()
                 self.stat.tool_in_spindle = 8
@@ -751,13 +752,13 @@ class AQuietMachine(_Route):
         comparison carries the tool number."""
         self.stat.tool_in_spindle = 7
         self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
-        gateway._TOOL_META_RETRY_S = 3.0
+        gw_tools._TOOL_META_RETRY_S = 3.0
         geo = {"type": "flat_end_mill", "flute_length": 20, "oal": 60}
         script = {"fallback": False}
 
         def load():
             return {"7": dict(geo), "8": dict(geo)}, script["fallback"]
-        gateway.load_tool_library_marked = load
+        gw_tools.load_tool_library_marked = load
         with TestClient(gateway.app) as client:
             with self.opened(client, "tm-equal") as ws:
                 self.settle(ws)
@@ -775,7 +776,7 @@ class AQuietMachine(_Route):
         a return to 7 is read and brings 7's tool_meta."""
         self.stat.tool_in_spindle = 7
         self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
-        gateway._TOOL_META_RETRY_S = 3.0
+        gw_tools._TOOL_META_RETRY_S = 3.0
         lib = {"7": {"type": "flat_end_mill", "flute_length": 20, "oal": 60},
                "8": {"type": "flat_end_mill", "flute_length": 20, "oal": 80}}
         script = {"fallback": False}
@@ -784,7 +785,7 @@ class AQuietMachine(_Route):
         def load():
             reads.append((round(time.monotonic(), 2), self.stat.tool_in_spindle, script["fallback"]))
             return {k: dict(v) for k, v in lib.items()}, script["fallback"]
-        gateway.load_tool_library_marked = load
+        gw_tools.load_tool_library_marked = load
         with TestClient(gateway.app) as client:
             with self.opened(client, "tm-return") as ws:
                 self.settle(ws)
@@ -813,7 +814,7 @@ class AQuietMachine(_Route):
             r = store.load_marked()
             reads.append((time.monotonic(), r[1]))
             return r
-        gateway.load_tool_library_marked = load
+        gw_tools.load_tool_library_marked = load
         return path, reads
 
     def wrong_form(self, bad):
@@ -823,22 +824,22 @@ class AQuietMachine(_Route):
         the bad one, and the reads."""
         self.stat.tool_in_spindle = 7
         self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
-        gateway._TOOL_META_RETRY_S = 0.4
+        gw_tools._TOOL_META_RETRY_S = 0.4
         geo = {"type": "flat_end_mill", "flute_length": 20}
         path, reads = self.real_store({"/ini": {"7": dict(geo, oal=60)}})
         with TestClient(gateway.app) as client:
             with self.opened(client, "tm-form") as ws:
                 self.settle(ws)
                 path.write_text(json.dumps(bad))
-                gateway._tool_meta_version += 1
-                version = gateway._tool_meta_version
+                gw_tools._tool_meta_version += 1
+                version = gw_tools._tool_meta_version
                 gen0, dec0 = gw_state._status_gen, len(self.decisions)
                 bad_frames = self.frames(ws, 1.5)
                 pubs, passes = gw_state._status_gen - gen0, len(self.decisions) - dec0
                 path.write_text(json.dumps({"/ini": {"7": dict(geo, oal=70)}}))
                 t_fixed = time.monotonic()
                 good = self.frames(ws, 1.5)
-        self.assertEqual(gateway._tool_meta_version, version)
+        self.assertEqual(gw_tools._tool_meta_version, version)
         return bad_frames, pubs, passes, good, t_fixed, reads
 
     def check_wrong_form(self, bad):
@@ -920,18 +921,18 @@ class TheToolMetaRead(unittest.TestCase):
     tool number; an entry that is no object is a failed read."""
 
     def setUp(self):
-        self.addCleanup(setattr, gateway, "load_tool_library_marked", gateway.load_tool_library_marked)
-        self.addCleanup(setattr, gateway, "_TOOL_META_RETRY_S", gateway._TOOL_META_RETRY_S)
-        gateway._TOOL_META_RETRY_S = 5.0
+        self.addCleanup(setattr, gw_tools, "load_tool_library_marked", gw_tools.load_tool_library_marked)
+        self.addCleanup(setattr, gw_tools, "_TOOL_META_RETRY_S", gw_tools._TOOL_META_RETRY_S)
+        gw_tools._TOOL_META_RETRY_S = 5.0
         self.geo = {"type": "flat_end_mill", "flute_length": 20, "oal": 60}
 
     def read(self, r, tool, lib, fallback=False):
-        gateway.load_tool_library_marked = lambda: (lib, fallback)
+        gw_tools.load_tool_library_marked = lambda: (lib, fallback)
         with mock.patch.object(gateway._trace, "emit"):
             return asyncio.run(r.read(tool, (tool, 0, 0)))
 
     def test_a_fallback_with_the_same_geometry_for_another_tool_is_new(self):
-        r = gateway._ToolMetaRead()
+        r = gw_tools._ToolMetaRead()
         r.last_meta = (7, dict(self.geo))
         lib = {"7": dict(self.geo), "8": dict(self.geo)}
         self.assertEqual(self.read(r, 8, lib, True), (self.geo, False, True))
@@ -939,22 +940,22 @@ class TheToolMetaRead(unittest.TestCase):
 
     def test_an_entry_that_is_no_object_is_a_failed_read(self):
         for entry in ([], ["oal"], "oal", 5, None, False):   # None: JSON null (Codex R655)
-            r = gateway._ToolMetaRead()
+            r = gw_tools._ToolMetaRead()
             self.assertEqual(self.read(r, 7, {"7": entry}), (None, False, False), entry)
             self.assertEqual(r.failed_sel, (7, 0, 0), entry)
         # no entry at all, or an empty one, is a read: nothing to show, booked
-        self.assertEqual(self.read(gateway._ToolMetaRead(), 7, {}), (None, True, True))
-        self.assertEqual(self.read(gateway._ToolMetaRead(), 7, {"7": {}}), (None, True, True))
+        self.assertEqual(self.read(gw_tools._ToolMetaRead(), 7, {}), (None, True, True))
+        self.assertEqual(self.read(gw_tools._ToolMetaRead(), 7, {"7": {}}), (None, True, True))
 
     def test_whatever_the_read_raises_is_a_failed_read(self):
         """Fable QF10-01: a deeply nested file's RecursionError or the INI
         lookup's error stays in the read — never the status loop's end."""
         for exc in (RecursionError("maximum recursion depth exceeded"), RuntimeError("no link")):
-            r = gateway._ToolMetaRead()
+            r = gw_tools._ToolMetaRead()
 
             def boom(exc=exc):
                 raise exc
-            gateway.load_tool_library_marked = boom
+            gw_tools.load_tool_library_marked = boom
             with mock.patch.object(gateway._trace, "emit") as emit:
                 self.assertEqual(asyncio.run(r.read(7, (7, 0, 0))), (None, False, False), exc)
             self.assertEqual(emit.call_args.kwargs.get("exc"), type(exc).__name__)
@@ -1094,7 +1095,7 @@ class AnActiveMachine(_Route):
         failed read is SENT, and still books no mark — the read comes again."""
         self.stat.tool_in_spindle = 7
         self.addCleanup(lambda: delattr(self.stat, "tool_in_spindle"))
-        gateway._TOOL_META_RETRY_S = 0.4
+        gw_tools._TOOL_META_RETRY_S = 0.4
         script = {"mode": "ok60"}
 
         def load():
@@ -1103,12 +1104,12 @@ class AnActiveMachine(_Route):
                 raise OSError("temporarily unreadable")
             oal = 70 if script["mode"] == "ok70" else 60
             return {"7": {"type": "flat_end_mill", "flute_length": 20, "oal": oal}}, False
-        gateway.load_tool_library_marked = load
+        gw_tools.load_tool_library_marked = load
         with TestClient(gateway.app) as client:
             with self.opened(client, "tm-active") as ws:
                 self.frames(ws, 0.8)
                 script["mode"] = "raise"
-                gateway._tool_meta_version += 1
+                gw_tools._tool_meta_version += 1
                 got = self.frames(ws, 1.5)
         metas = [f["tool_meta"].get("oal") for _t, f in got if "tool_meta" in f]
         self.assertEqual(metas[-1:], [70], metas)

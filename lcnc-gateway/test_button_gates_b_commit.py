@@ -34,6 +34,7 @@ import gw_start  # noqa: E402
 import gw_sources  # noqa: E402
 import gw_settings  # noqa: E402
 import gw_files  # noqa: E402
+import gw_tools  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current, without_connection  # noqa: E402
 from command_policy import NOT_ARMED, STATE_UNKNOWN  # noqa: E402
@@ -173,12 +174,12 @@ class TestWsToolEditsReadTheCurrentWriter(_Admission):
             return settled_job(owner)
         # the basis read (and the write thread's re-read) — the proof is
         # test_tool_proof_gateway's, here the read is the moment of the hook
-        with patch.object(gateway, "_tool_edit_basis", read), \
-                patch.object(gateway, "get_tool_tbl_path", lambda: self.TBL), \
+        with patch.object(gw_tools, "_tool_edit_basis", read), \
+                patch.object(gw_sources, "get_tool_tbl_path", lambda: self.TBL), \
                 patch.object(gateway, "write_tool_table", lambda *a: writes.append(a)), \
-                patch.object(gateway, "load_tool_library", lambda **k: {}), \
-                patch.object(gateway, "save_tool_library", lambda *a, **k: None), \
-                patch.object(gateway, "_reload_tool_table", reload), \
+                patch.object(gw_tools, "load_tool_library", lambda **k: {}), \
+                patch.object(gw_tools, "save_tool_library", lambda *a, **k: None), \
+                patch.object(gw_tools, "_reload_tool_table", reload), \
                 patch.object(gateway, "_client_reply", reply):
             asyncio.run(gateway._execute_client_command(901, self.writer, None, dict(msg)))
         return replies, writes
@@ -209,13 +210,13 @@ class TestWsToolEditsReadTheCurrentWriter(_Admission):
     def test_an_edit_tells_the_pages_the_library_changed(self):
         """A page gets the tool's metadata anew once its version moved — and
         only for an edit that was written."""
-        before = gateway._tool_meta_version
+        before = gw_tools._tool_meta_version
         self.run_edit(self.MSGS["save_tool"], lambda: setattr(self.writer, "armed", False))
-        self.assertEqual(gateway._tool_meta_version, before)
+        self.assertEqual(gw_tools._tool_meta_version, before)
         self.writer.armed = True
         replies, _writes = self.run_edit(self.MSGS["save_tool"], lambda: None)
         self.assertTrue(replies[-1]["ok"], replies)
-        self.assertEqual(gateway._tool_meta_version, before + 1)
+        self.assertEqual(gw_tools._tool_meta_version, before + 1)
 
 
 class TestAnAdmittedPersistEndsUnderItsLock(_Admission):
@@ -267,7 +268,7 @@ class TestAnAdmittedPersistEndsUnderItsLock(_Admission):
                                                           "expected": row_expect(str(table), _row(0.), {"writer": "A"}, 1)})
                          if ws_first else
                          gateway._persist_imported_tools(str(table), _row(12.), {"writer": "A"}, self.writer.conn_key,
-                                                         owner=gateway._tool_owner()))
+                                                         owner=gw_tools._tool_owner()))
                 a = asyncio.create_task(first)
                 b = None
                 try:
@@ -277,7 +278,7 @@ class TestAnAdmittedPersistEndsUnderItsLock(_Admission):
                         await asyncio.sleep(.01)
                     locked = gw_link._get_cmd_lock().locked()
                     b = asyncio.create_task(gateway._persist_imported_tools(
-                        str(table), _row(99.), {"writer": "B"}, self.writer.conn_key, owner=gateway._tool_owner()))
+                        str(table), _row(99.), {"writer": "B"}, self.writer.conn_key, owner=gw_tools._tool_owner()))
                     await asyncio.sleep(.04)
                     overtook = second_entered.is_set()
                 finally:
@@ -300,12 +301,12 @@ class TestAnAdmittedPersistEndsUnderItsLock(_Admission):
                 self.assertEqual([(r["ok"], r["reload"]) for r in replies], [(True, "not checked")] * len(answered))
                 self.assertIn("99", table.read_text())
                 self.assertEqual(json.loads(meta.read_text()), {"writer": "B"})
-            with patch.object(gateway, "get_tool_tbl_path", lambda: str(table)), \
+            with patch.object(gw_sources, "get_tool_tbl_path", lambda: str(table)), \
                     patch.object(gateway, "_client_reply", reply), \
                     patch.object(gateway, "write_tool_table", write), \
-                    patch.object(gateway, "load_tool_library", lambda **k: {"writer": "A"}), \
-                    patch.object(gateway, "save_tool_library", save), \
-                    patch.object(gateway, "_reload_tool_table", reload):
+                    patch.object(gw_tools, "load_tool_library", lambda **k: {"writer": "A"}), \
+                    patch.object(gw_tools, "save_tool_library", save), \
+                    patch.object(gw_tools, "_reload_tool_table", reload):
                 asyncio.run(run())
 
     def test_a_cancelled_import_keeps_the_serialization(self):

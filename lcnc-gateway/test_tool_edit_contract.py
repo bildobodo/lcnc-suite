@@ -30,6 +30,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_sources  # noqa: E402
+import gw_tools  # noqa: E402
 from link_fixture import current, using  # noqa: E402
 from test_button_gates import _payload  # noqa: E402
 from test_button_gates_b import _Admission  # noqa: E402
@@ -120,8 +121,8 @@ class _ToolEdit(_Admission):
         def reply(_client, m):   # the handler's reply into its outbox (central Abort, R506)
             replies.append(m)
             return True
-        with patch.object(gateway, "get_tool_tbl_path", lambda: str(self.table)), \
-                patch.object(gateway, "_tool_lib_store", self.store), \
+        with patch.object(gw_sources, "get_tool_tbl_path", lambda: str(self.table)), \
+                patch.object(gw_tools, "_tool_lib_store", self.store), \
                 using(cmd=cmd), \
                 patch.object(gateway, "_client_reply", reply):
             asyncio.run(gateway._execute_client_command(901, self.writer, None, dict(msg)))
@@ -265,7 +266,7 @@ class TestAnEditOpenedOnAnotherRowWritesNothing(_ToolEdit):
         before_table, before_library = self.table.read_text(), self.library()
         reply, reloads = self.send(msg)
         self.assertEqual((reply["ok"], reply.get("conflict"), reply.get("error")),
-                         (False, True, gateway.TOOL_CHANGED), reply)
+                         (False, True, gw_tools.TOOL_CHANGED), reply)
         self.assertEqual(reply.get("fields"), fields)
         self.assertEqual(self.table.read_text(), before_table, "the file untouched")
         self.assertEqual(self.library(), before_library, "the metadata untouched")

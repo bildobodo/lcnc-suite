@@ -40,6 +40,7 @@ import gw_lane  # noqa: E402
 import gw_sources  # noqa: E402
 import gw_settings  # noqa: E402
 import gw_files  # noqa: E402
+import gw_tools  # noqa: E402
 import gateway_source  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
@@ -1057,7 +1058,7 @@ class TestTheFollowUpsReachNothingElse(_Right):
         async def go():
             gw_state._write_right.set(gateway._receipt_right(self.writer))
             lk = gw_link.link()
-            with gateway._follow_up("wcs_stamp", lk, ("mdi", "M1"), **scope):
+            with gw_state._follow_up("wcs_stamp", lk, ("mdi", "M1"), **scope):
                 if change is not None:
                     change()
                 async with gw_link._get_cmd_lock():
@@ -1578,7 +1579,7 @@ class TestTheToolTablesLoad(_Tools):
                 "cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)})
         gw_link._cmd_lock = None
         with mock.patch.object(gateway, "write_tool_table", committed), \
-                mock.patch.object(gateway, "TOOL_RELOAD_WAIT_S", .1):
+                mock.patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", .1):
             asyncio.run(go())
         return self.replies[-1]
 
@@ -1590,7 +1591,7 @@ class TestTheToolTablesLoad(_Tools):
         r = self.run_it(lambda: self.table.write_text(TABLE.replace("Z50", "Z77")))
         self.assertEqual((r["reload"], self.io.loads), ("reload not sent", 0), r)
         self.assertEqual([k.get("msg") for e, k in self.events if e == "tools.reload_not_sent"],
-                         [gateway.TOOL_RELOAD_FILE_CHANGED], self.events)
+                         [gw_tools.TOOL_RELOAD_FILE_CHANGED], self.events)
 
     def test_a_table_that_cannot_be_read_again_is_not(self):
         r = self.run_it(lambda: self.table.unlink())
@@ -1623,7 +1624,7 @@ class TestATableThatHangs(_Tools):
     def hanging(self, before, during):
         """`before()`, then an edit whose second read of the file hangs while
         `during(edit)` runs; returns the edit's reply."""
-        reached, release, read = threading.Event(), threading.Event(), gateway._read_table_bytes
+        reached, release, read = threading.Event(), threading.Event(), gw_tools._read_table_bytes
 
         def hangs(path):
             if getattr(gw_state._write_right.get(), "name", "") == "tool_table_reload":
@@ -1646,8 +1647,8 @@ class TestATableThatHangs(_Tools):
             await _settled()
             return reply
         gw_link._cmd_lock = None
-        with mock.patch.object(gateway, "_read_table_bytes", hangs), \
-                mock.patch.object(gateway, "TOOL_RELOAD_WAIT_S", .1):
+        with mock.patch.object(gw_tools, "_read_table_bytes", hangs), \
+                mock.patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", .1):
             return asyncio.run(go())
 
     async def jogging(self):
@@ -1774,7 +1775,7 @@ class TestATableThatHangs(_Tools):
 
     def test_changed_under_the_second_read_it_is_not_loaded(self):
         """The same bytes out of a file replaced meanwhile prove nothing."""
-        read = gateway._read_table_bytes
+        read = gw_tools._read_table_bytes
 
         async def nothing(*_edit):
             pass
@@ -1782,19 +1783,19 @@ class TestATableThatHangs(_Tools):
         def torn(path):
             data, same, mtime = read(path)
             return data, same and getattr(gw_state._write_right.get(), "name", "") != "tool_table_reload", mtime
-        with mock.patch.object(gateway, "_read_table_bytes", torn):
+        with mock.patch.object(gw_tools, "_read_table_bytes", torn):
             r = self.hanging(nothing, nothing)
         self.assertEqual((r["reload"], self.io.loads), ("reload not sent", 0))
 
     def test_no_longer_the_owners_it_is_not_read_at_all(self):
-        owner = gateway._tool_owner()
+        owner = gw_tools._tool_owner()
         link_fixture.publish(current().stat, _RecordingCmd(), gw_link.link().err)
 
         async def go():
             async with gw_link._get_cmd_lock():
-                return await gateway._reload_tool_table(b"", owner)
+                return await gw_tools._reload_tool_table(b"", owner)
         gw_link._cmd_lock = None
-        with mock.patch.object(gateway, "_read_table_bytes", side_effect=AssertionError("read")) as read:
+        with mock.patch.object(gw_tools, "_read_table_bytes", side_effect=AssertionError("read")) as read:
             job = asyncio.run(go())
         self.assertEqual((read.call_count, job.outcome), (0, "reload not sent"))
 

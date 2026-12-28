@@ -128,8 +128,9 @@ def _no_host_nml_and_the_connection_as_found(request):
     itself. A start's claim on the program source ends only on a status that
     proves the command done; a test that starts something ends without one, so
     the claims after a test are the ones before it."""
-    gw, known, gw_state, gw_instance, gw_start, gw_lane = (
-        sys.modules.get(name) for name in ("gateway", "gw_facts", "gw_state", "gw_instance", "gw_start", "gw_lane"))
+    gw, known, gw_state, gw_instance, gw_start, gw_lane, gw_drift, gw_turn = (
+        sys.modules.get(name) for name in ("gateway", "gw_facts", "gw_state", "gw_instance", "gw_start", "gw_lane",
+                                           "gw_drift", "gw_turn"))
     saved_probe = before = source_before = trip_before = None
     read_ini = stop_limits = status_basis = None
     claims_before: list = []
@@ -157,9 +158,9 @@ def _no_host_nml_and_the_connection_as_found(request):
         gw._status_basis = link_fixture.basis_by_hand(status_basis)
         # a Link whose installation facts were read by an earlier command: the
         # thread beside the lock for the first one is a test's own (COLD_FACTS)
-        facts = gw._facts_in_memory
+        facts = gw_turn._facts_in_memory
         if not getattr(request.cls or request.module, "COLD_FACTS", False):
-            gw._facts_in_memory = lambda: True
+            gw_turn._facts_in_memory = lambda: True
         # … the kinematics' declaration among them: unread it closes what asks
         # for a machine that cannot tilt (test_admission_fields
         # TestTheDeclarationIsRead reads for real)
@@ -170,8 +171,8 @@ def _no_host_nml_and_the_connection_as_found(request):
         # an action one test began and no status ended runs out later — and would
         # open a drift decision in the middle of another test
         gw_lane._actions = type(gw_lane._actions)()
-        gw._drift_decision = {"state": "none", "gen": [0, 0], "round": gw._dd_round, "why": "start"}
-        gw._dd_prev_idle = None
+        gw_drift._drift_decision = {"state": "none", "gen": [0, 0], "round": gw_drift._dd_round, "why": "start"}
+        gw_drift._dd_prev_idle = None
         # an ON one test sent is no ON of the next, nor is a scan it let end
         gw_state._comp_open = gw_state._comp_owed = None
         gw._scan_looks, gw._scan_owed, gw._scan_waits = False, None, None
@@ -184,7 +185,7 @@ def _no_host_nml_and_the_connection_as_found(request):
         known._read_ini_config = read_ini
         gw._stop_limits = stop_limits
         gw._status_basis = status_basis
-        gw._facts_in_memory = facts
+        gw_turn._facts_in_memory = facts
         known._kins_are_read = kins_read
         for name, (held, was) in kept.items():
             setattr(held, name, was)

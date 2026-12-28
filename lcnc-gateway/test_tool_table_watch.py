@@ -19,6 +19,8 @@ linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
 import gw_instance  # noqa: E402
+import gw_sources  # noqa: E402
+import gw_tools  # noqa: E402
 from link_fixture import without_connection  # noqa: E402
 
 
@@ -28,9 +30,9 @@ class TestTheWatch(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.table = Path(tmp.name) / "tool.tbl"
         self.table.write_text("T1 P1 Z50 D6 ;\n")
-        saved = dict(gateway._tool_table_watch)
-        self.addCleanup(lambda: gateway._tool_table_watch.update(saved))
-        gateway._tool_table_watch.update(sig=None, failed=False)
+        saved = dict(gw_tools._tool_table_watch)
+        self.addCleanup(lambda: gw_tools._tool_table_watch.update(saved))
+        gw_tools._tool_table_watch.update(sig=None, failed=False)
         self.events = []
         real = gateway._trace.emit
 
@@ -42,9 +44,9 @@ class TestTheWatch(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def step(self):
-        v0 = gateway._tool_table_version
-        changed = gateway._tool_table_watch_step(gateway._tool_table_file_sig(str(self.table)))
-        return changed, gateway._tool_table_version - v0
+        v0 = gw_tools._tool_table_version
+        changed = gw_tools._tool_table_watch_step(gw_tools._tool_table_file_sig(str(self.table)))
+        return changed, gw_tools._tool_table_version - v0
 
     def rewrite(self, text):
         # LinuxCNC's own save: a new file in place (another size and time)
@@ -62,13 +64,13 @@ class TestTheWatch(unittest.TestCase):
 
     def test_an_unreadable_file_claims_no_new_state(self):
         self.step()
-        base = gateway._tool_table_watch["sig"]
+        base = gw_tools._tool_table_watch["sig"]
         hidden = self.table.with_suffix(".hidden")
         os.replace(self.table, hidden)
         self.assertEqual(self.step(), (False, 0))
         self.assertEqual(self.step(), (False, 0))
         self.assertEqual(self.events.count("tools.table_file_unread"), 1, "said once")
-        self.assertEqual(gateway._tool_table_watch["sig"], base, "the baseline stays")
+        self.assertEqual(gw_tools._tool_table_watch["sig"], base, "the baseline stays")
         os.replace(hidden, self.table)
         self.assertEqual(self.step(), (False, 0), "the same file back is no change")
 
@@ -80,17 +82,17 @@ class TestTheWatch(unittest.TestCase):
     def test_the_gateways_own_write_is_the_new_baseline(self):
         self.step()
         self.rewrite("T1 P1 Z49 D6 ;\n")              # our persist wrote the file …
-        with patch.object(gateway, "get_tool_tbl_path", lambda: str(self.table)), \
-                patch.object(gateway, "save_tool_library", lambda *a, **k: None), without_connection():
-            v0 = gateway._tool_table_version
+        with patch.object(gw_sources, "get_tool_tbl_path", lambda: str(self.table)), \
+                patch.object(gw_tools, "save_tool_library", lambda *a, **k: None), without_connection():
+            v0 = gw_tools._tool_table_version
 
             async def reload_and_its_job():
-                job = await gateway._finish_tool_write(self.table.read_bytes(), {}, gateway._tool_owner())
+                job = await gw_tools._finish_tool_write(self.table.read_bytes(), {}, gw_tools._tool_owner())
                 await job.task   # no reload sent (no controller): the job ends at once …
                 return job
             job = asyncio.run(reload_and_its_job())
         self.assertEqual(job.outcome, "reload not sent")
-        self.assertEqual(gateway._tool_table_version - v0, 1, "… and bumped once")
+        self.assertEqual(gw_tools._tool_table_version - v0, 1, "… and bumped once")
         self.assertEqual(self.step(), (False, 0), "the watch does not count it again")
 
     def test_the_loop_reads_the_file_off_the_event_loop(self):
@@ -102,14 +104,14 @@ class TestTheWatch(unittest.TestCase):
 
         async def main():
             seen["loop"] = threading.get_ident()
-            task = asyncio.ensure_future(gateway._tool_table_watch_loop())
+            task = asyncio.ensure_future(gw_tools._tool_table_watch_loop())
             t0 = time.monotonic()
             while "thread" not in seen and time.monotonic() - t0 < 3:
                 await asyncio.sleep(0.02)
             task.cancel()
-        with patch.object(gateway, "TOOL_TABLE_WATCH_S", 0.01), \
-                patch.object(gateway, "get_tool_tbl_path", lambda: str(self.table)), \
-                patch.object(gateway, "_tool_table_file_sig", sig):
+        with patch.object(gw_tools, "TOOL_TABLE_WATCH_S", 0.01), \
+                patch.object(gw_sources, "get_tool_tbl_path", lambda: str(self.table)), \
+                patch.object(gw_tools, "_tool_table_file_sig", sig):
             asyncio.run(main())
         self.assertIn("thread", seen, "the loop never read the file")
         self.assertNotEqual(seen["thread"], seen["loop"])

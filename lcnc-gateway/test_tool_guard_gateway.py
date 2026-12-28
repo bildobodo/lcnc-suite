@@ -27,6 +27,7 @@ import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_start  # noqa: E402
 import gw_sources  # noqa: E402
+import gw_tools  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from unittest.mock import patch  # noqa: E402
@@ -329,7 +330,7 @@ class TestWhatIsNotKnown(_Guard):
                     self.prepare(2, 5, 5)
                     taken = publishing(a, b, after)
                     got = gw_sources._write_admission_refusal(self.writer.conn_key, tool_table=True,
-                                                           owner=gateway._tool_owner(), load=data)
+                                                           owner=gw_tools._tool_owner(), load=data)
                     self.assertEqual(got, why)
                     self.assertIn("tool_change", taken)
         # and through the command: the first admission takes it too, so after
@@ -386,7 +387,7 @@ class TestWhatIsNotKnown(_Guard):
     def test_a_random_changer_and_a_tool_database(self):
         # only the import reaches a write there (UNCHECKED_EDITS_BLOCKED)
         for scope in (tool_proof.SCOPE_RANDOM, tool_proof.SCOPE_DATABASE, tool_proof.SCOPE_UNKNOWN):
-            with self.subTest(scope), patch.object(gateway, "_tool_table_scope", lambda scope=scope: scope):
+            with self.subTest(scope), patch.object(gw_sources, "_tool_table_scope", lambda scope=scope: scope):
                 self.fresh()
                 self.prepare(2, 5, 5)
                 self.refused(self.importing(2, 5, 8), f"Prepared tool not checked ({scope}) — send T0")

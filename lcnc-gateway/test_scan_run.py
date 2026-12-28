@@ -12,6 +12,7 @@ from fastapi import HTTPException
 
 import gateway
 import gw_facts
+import gw_state
 import link_fixture
 import gateway_source
 import scan_run as sr
@@ -242,7 +243,7 @@ class TestInTheGateway(ScanCycles):
         self.write(scan())
         self.call()
         self.ctl["echo_serial_number"] = 8
-        with patch.object(gateway, "_look", lambda *_a: types.SimpleNamespace(ready=False)):    # its file not read yet
+        with patch.object(gw_state, "_look", lambda *_a: types.SimpleNamespace(ready=False)):    # its file not read yet
             await self.cycle(True)
         await self.cycle(True)
         self.assertEqual(self.shown(), ("stopped", 0, 0, sr.WHOSE))
@@ -330,7 +331,7 @@ class TestInTheGateway(ScanCycles):
             await super().cycle(False)
         self.assertEqual(self.reloads, [1])
         self.ctl["echo_serial_number"] = 8
-        with patch.object(gateway, "_look", lambda *_a: types.SimpleNamespace(ready=False)):    # its file not read yet either
+        with patch.object(gw_state, "_look", lambda *_a: types.SimpleNamespace(ready=False)):    # its file not read yet either
             for _ in range(2):
                 await self.cycle(True)
         self.assertEqual(self.shown(), ("stopped", 0, 0, None))

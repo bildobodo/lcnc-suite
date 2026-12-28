@@ -12,6 +12,8 @@ from typing import Any, Iterable, Tuple, Union
 
 from fake_linuxcnc import _ToolRow
 from tool_table import parse_tool_table_bytes
+import gw_sources
+import gw_tools
 
 #: the file's letters → the STAT entry's fields (tool_proof.STAT_FIELDS)
 _FIELDS = {"X": "xoffset", "Y": "yoffset", "Z": "zoffset", "A": "aoffset", "B": "boffset",
@@ -162,15 +164,13 @@ def table_of(entries: Iterable[Any]) -> Tuple[Any, ...]:
 def settled_job(owner: Any, outcome: str = "not checked") -> Any:
     """A tool-table write's job with nothing to wait for — what a test that
     stands in for the reload (gateway._reload_tool_table) returns."""
-    import gateway
-    return gateway._ToolWriteJob(seq=-1, scan=None, owner=owner, outcome=outcome)
+    return gw_tools._ToolWriteJob(seq=-1, scan=None, owner=owner, outcome=outcome)
 
 
 def nonrandom(testcase: Any) -> None:
     """The configuration's changer read as nonrandom without a tool database
     (rule R applies) for the test — a test's gateway has no INI to read it
     from (_tool_table_scope); restored after it."""
-    import gateway
-    saved = gateway._tool_table_scope
-    gateway._tool_table_scope = lambda: None
-    testcase.addCleanup(setattr, gateway, "_tool_table_scope", saved)
+    saved = gw_sources._tool_table_scope
+    gw_sources._tool_table_scope = lambda: None
+    testcase.addCleanup(setattr, gw_sources, "_tool_table_scope", saved)

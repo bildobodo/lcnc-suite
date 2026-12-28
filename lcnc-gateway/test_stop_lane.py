@@ -22,6 +22,7 @@ import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_drift  # noqa: E402
 import gateway_source  # noqa: E402
 import jog_lease  # noqa: E402
 import lcnc_trace  # noqa: E402
@@ -191,7 +192,7 @@ class TestQ505DropSet(_Lane):
             self.assertTrue(own[2].held, "a kept stop keeps its hold")
             self.assertFalse(any(x.held for x in (other[0], other[1], other[2], other[4])))
             for kept in (own[2], other[3]):          # no worker here runs them
-                gateway._release_action(kept, "dropped")
+                gw_drift._release_action(kept, "dropped")
             sup = {f["client_id"]: f for f in self.tags("ws.command_superseded")}
             self.assertEqual(sup[2]["cmds"], ["mdi", "jog_cont", "read_g30", "arm"])
             self.assertEqual((sup[2]["by"], sup[2]["from_client"]), ("abort", 1))

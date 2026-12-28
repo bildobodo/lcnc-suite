@@ -148,6 +148,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_sources  # noqa: E402
+import gw_tools  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 
 
@@ -179,15 +180,15 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
 
         for p in [patch.dict(os.environ, {"LCNC_INI_FILE": self.ini}),
                   patch.object(gw_facts, "_current_ini_path", lambda: self.ini),
-                  patch.object(gateway, "get_tool_tbl_path", lambda: str(self.table)),
+                  patch.object(gw_sources, "get_tool_tbl_path", lambda: str(self.table)),
                   patch.object(gw_facts, "get_ini_config", lambda: {"linear_units": "mm"}),
-                  patch.object(gateway, "load_tool_library", self.store.load),
-                  patch.object(gateway, "save_tool_library", save),
+                  patch.object(gw_tools, "load_tool_library", self.store.load),
+                  patch.object(gw_tools, "save_tool_library", save),
                   patch.object(gw_link, "_cmd_lock", command_lock.CommandLock()),
-                  patch.object(gateway, "_tool_table_version", 10),
-                  patch.object(gateway, "_tool_meta_version", 3),
+                  patch.object(gw_tools, "_tool_table_version", 10),
+                  patch.object(gw_tools, "_tool_meta_version", 3),
                   patch.object(gateway, "write_tool_table", side_effect=AssertionError("table write")),
-                  patch.object(gateway, "_reload_tool_table", side_effect=AssertionError("NML reload"))]:
+                  patch.object(gw_tools, "_reload_tool_table", side_effect=AssertionError("NML reload"))]:
             p.start()
             self.addCleanup(p.stop)
 
@@ -214,8 +215,8 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(meta["1"]["local_note"], "keep")
         self.assertEqual(meta["8"]["description"], "unrelated")
         self.assertEqual(self.saved_under_lock, [True])
-        self.assertEqual(gateway._tool_table_version, 11)
-        self.assertEqual(gateway._tool_meta_version, 4)   # every connection resends tool_meta
+        self.assertEqual(gw_tools._tool_table_version, 11)
+        self.assertEqual(gw_tools._tool_meta_version, 4)   # every connection resends tool_meta
 
     async def test_it_sends_no_reload_so_nothing_of_one_is_asked(self):
         # tool guard: a jog, a prepared tool of another pocket, a preparation
@@ -262,11 +263,11 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
 
     async def test_save_failure_does_not_publish_a_successful_version(self):
         preview = await self.preview()
-        with patch.object(gateway, "save_tool_library", side_effect=OSError("disk failure")):
+        with patch.object(gw_tools, "save_tool_library", side_effect=OSError("disk failure")):
             with self.assertRaises(OSError):
                 await gateway.refresh_tool_library_metadata(self.upload(), preview["revision"], x_conn_key=self.conn_key)
         self.assertEqual(self.table.read_bytes(), self.table_bytes)
-        self.assertEqual(gateway._tool_table_version, 10)
+        self.assertEqual(gw_tools._tool_table_version, 10)
 
     async def test_http_upload_requires_authentication_and_review_revision(self):
         import httpx
@@ -298,7 +299,7 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
                 raise TimeoutError("Test did not release writer")
             self.store.save(library, ini_key=ini_key)
 
-        with patch.object(gateway, "save_tool_library", delayed_save):
+        with patch.object(gw_tools, "save_tool_library", delayed_save):
             task = asyncio.create_task(gateway.refresh_tool_library_metadata(self.upload(), preview["revision"], x_conn_key=self.conn_key))
             try:
                 self.assertTrue(await asyncio.to_thread(started.wait, 2))
@@ -310,7 +311,7 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await task
         self.assertFalse(gw_link._cmd_lock.locked())
-        self.assertEqual(gateway._tool_table_version, 11)
+        self.assertEqual(gw_tools._tool_table_version, 11)
         self.assertEqual(self.table.read_bytes(), self.table_bytes)
 
     async def test_corrupt_sidecar_is_not_replaced_with_cached_metadata(self):
@@ -321,7 +322,7 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
             await gateway.refresh_tool_library_metadata(self.upload(), preview["revision"], x_conn_key=self.conn_key)
         self.assertEqual(caught.exception.status_code, 400)
         self.assertEqual(path.read_bytes(), b'{broken JSON')
-        self.assertEqual(gateway._tool_table_version, 10)
+        self.assertEqual(gw_tools._tool_table_version, 10)
         self.assertEqual(self.table.read_bytes(), self.table_bytes)
 
 

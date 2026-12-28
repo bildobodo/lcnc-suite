@@ -26,6 +26,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_sources  # noqa: E402
+import gw_tools  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -95,8 +96,8 @@ class _Tools(_Admission):
         def reply(_client, m):   # the handler's reply into its outbox (central Abort, R506)
             self.replies.append(m)
             return True
-        for p in (patch.object(gateway, "get_tool_tbl_path", lambda: str(self.table)),
-                  patch.object(gateway, "_tool_lib_store", self.store),
+        for p in (patch.object(gw_sources, "get_tool_tbl_path", lambda: str(self.table)),
+                  patch.object(gw_tools, "_tool_lib_store", self.store),
                   patch.object(gateway, "_client_reply", reply),
                   patch.object(gateway._trace, "emit", lambda ev, *a, **k: self.events.append((ev, k)))):
             p.start()
@@ -138,8 +139,8 @@ class TestTheReadReply(_Tools):
         self.assertEqual(r["unread"], [])
         self.assertEqual(r["rev"]["table"], tool_proof.content_rev(self.table.read_bytes()))
         self.assertEqual(r["rev"]["library"], tool_proof.library_rev(LIBRARY))
-        self.assertEqual(r["version"], gateway._tool_table_version)
-        self.assertEqual(r["table"], gateway._tool_table_identity(str(self.table)))
+        self.assertEqual(r["version"], gw_tools._tool_table_version)
+        self.assertEqual(r["table"], gw_tools._tool_table_identity(str(self.table)))
 
     def test_partial_after_the_attempts_with_the_tools_named(self):
         current().stat.tool_table = table_of([entry(1, Z=50, D=6), entry(2, Z=47.690467, D=6),
@@ -154,7 +155,7 @@ class TestTheReadReply(_Tools):
         self.assertTrue(r["ok"], "partial is no error: the rows go out")
         self.assertEqual((p["state"], p["attempts"], p["proven"]), ("partial", 3, [1, 2]))
         self.assertEqual((p["differs"], p["missing"]), ([{"T": 3, "fields": ["Z"]}], [4]))
-        self.assertEqual(slept, [gateway.TOOL_READ_RETRY_S] * 2)
+        self.assertEqual(slept, [gw_tools.TOOL_READ_RETRY_S] * 2)
         self.assertEqual([t["T"] for t in r["tools"]], [1, 2, 3], "the file's rows, named in the proof")
         self.assertIn("tools.read_partial", self.event_names())
 
@@ -162,14 +163,14 @@ class TestTheReadReply(_Tools):
         good = current().stat.tool_table
         current().stat.tool_table = table_of([entry(1, Z=50, D=6)])
         calls = []
-        real = gateway._tool_files_attempt
+        real = gw_tools._tool_files_attempt
 
         def attempt(*a):
             calls.append(1)
             if len(calls) == 2:
                 current().stat.tool_table = good
             return real(*a)
-        with patch.object(gateway, "_tool_files_attempt", attempt):
+        with patch.object(gw_tools, "_tool_files_attempt", attempt):
             r = self.read()
         self.assertEqual((r["proof"]["state"], r["proof"]["attempts"]), ("complete", 2))
 
@@ -182,7 +183,7 @@ class TestTheReadReply(_Tools):
                          ([], "unchecked", tool_proof.NOT_READ))
 
     def test_a_random_changer_reads_unchecked_with_its_rows(self):
-        with patch.object(gateway, "_tool_table_scope", lambda: tool_proof.SCOPE_RANDOM):
+        with patch.object(gw_sources, "_tool_table_scope", lambda: tool_proof.SCOPE_RANDOM):
             r = self.read()
         self.assertEqual((r["proof"]["state"], r["proof"]["why"]), ("unchecked", tool_proof.SCOPE_RANDOM))
         self.assertEqual(len(r["tools"]), 3)
@@ -252,14 +253,14 @@ class TestGW1TheReadSeesAWritersAfterState(_Tools):
     def case(self, cancels):
         async def run():
             stall, release = asyncio.Event(), asyncio.Event()
-            real_save = gateway.save_tool_library
+            real_save = gw_tools.save_tool_library
 
             def save(library, **k):
                 fut.get_loop().call_soon_threadsafe(stall.set)
                 asyncio.run_coroutine_threadsafe(release.wait(), fut.get_loop()).result(5)
                 real_save(library, **k)
             fut = asyncio.get_running_loop().create_future()
-            with patch.object(gateway, "save_tool_library", save):
+            with patch.object(gw_tools, "save_tool_library", save):
                 writer = asyncio.ensure_future(gateway.handle_command(
                     {"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "flutes": 3,
                      "expected": self.expect(1)}, True, self.writer.conn_key))
@@ -297,7 +298,7 @@ class TestThePostWriteWait(_Tools):
     def test_the_reply_follows_linuxcnc_showing_the_write(self):
         self.io.immediate = False
         polls = []
-        real = gateway._stat_tool_table
+        real = gw_tools._stat_tool_table
 
         def stat_table(owner=None):
             if owner is not None:                  # the job's polls (the basis reads pass no owner)
@@ -305,65 +306,65 @@ class TestThePostWriteWait(_Tools):
                 if polls.count(False) == 3:
                     self.io.show()                 # io took the reload: LinuxCNC shows the rows
             return real(owner)
-        v0 = gateway._tool_table_version
-        with patch.object(gateway, "_stat_tool_table", stat_table), \
-                patch.object(gateway, "TOOL_RELOAD_POLL_S", 0.001):
+        v0 = gw_tools._tool_table_version
+        with patch.object(gw_tools, "_stat_tool_table", stat_table), \
+                patch.object(gw_tools, "TOOL_RELOAD_POLL_S", 0.001):
             r = self.send({"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)})
         self.assertGreaterEqual(polls.count(False), 3,
                                 "the reply waited for LinuxCNC with _cmd_lock FREE (the wait is outside it)")
         self.assertEqual((r["ok"], r["reload"]), (True, "confirmed"), r)
         self.assertEqual(self.io.loads, 1)
-        self.assertEqual(gateway._tool_table_version - v0, 1, "ONE ping, at the job's end")
+        self.assertEqual(gw_tools._tool_table_version - v0, 1, "ONE ping, at the job's end")
         self.assertEqual(self.read()["proof"]["attempts"], 1, "the read after an edit is complete at once")
 
     def test_the_bound_ends_it_unconfirmed_and_traced(self):
         self.io.immediate = False
-        v0 = gateway._tool_table_version
+        v0 = gw_tools._tool_table_version
         t0 = time.monotonic()
-        with patch.object(gateway, "TOOL_RELOAD_WAIT_S", 0.05), patch.object(gateway, "TOOL_RELOAD_POLL_S", 0.005):
+        with patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 0.05), patch.object(gw_tools, "TOOL_RELOAD_POLL_S", 0.005):
             r = self.send({"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)})
         self.assertLess(time.monotonic() - t0, 2.0)
         self.assertEqual((r["ok"], r["reload"]), (True, "unconfirmed"))
         ev = dict(self.events)["tools.reload_unconfirmed"]
         self.assertEqual(ev["differs"], [1])
-        self.assertEqual(gateway._tool_table_version - v0, 1)
+        self.assertEqual(gw_tools._tool_table_version - v0, 1)
 
     def test_a_newer_write_supersedes_an_old_wait_which_writes_nothing_back(self):
         self.io.immediate = False
 
         async def run():
             gw_link._cmd_lock = None
-            with patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gateway, "TOOL_RELOAD_POLL_S", 0.002):
+            with patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gw_tools, "TOOL_RELOAD_POLL_S", 0.002):
                 first = asyncio.ensure_future(gateway.handle_command(
                     {"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)},
                     True, self.writer.conn_key))
-                while gateway._tool_write_seq == seq0:
+                while gw_tools._tool_write_seq == seq0:
                     await asyncio.sleep(0.001)
-                job1_seq = gateway._tool_write_seq
+                job1_seq = gw_tools._tool_write_seq
                 await asyncio.sleep(0.02)
                 self.assertFalse(first.done(), "job 1 waits: LinuxCNC does not show it")
                 self.io.show()                     # LinuxCNC loads job 1's table …
                 self.io.immediate = True           # … and the next one at once
-                v_mid = gateway._tool_table_version
+                v_mid = gw_tools._tool_table_version
                 second = await gateway.handle_command(
                     {"cmd": "save_tool", "tool_number": 2, "z_offset": 40.0, "expected": self.expect(2)},
                     True, self.writer.conn_key)
                 r1 = await first
                 return job1_seq, v_mid, r1, second
-        seq0 = gateway._tool_write_seq
-        v0 = gateway._tool_table_version
+        seq0 = gw_tools._tool_write_seq
+        v0 = gw_tools._tool_table_version
         # job 1's polls (the job reads its own Link: `owner`) see nothing
         # while it is the newest job — job 2 must be what ends it
-        real = gateway._stat_tool_table
+        real = gw_tools._stat_tool_table
 
         def stat_table(owner=None):
-            return None if owner is not None and gateway._tool_write_seq == seq0 + 1 else real(owner)
-        with patch.object(gateway, "_stat_tool_table", stat_table):
+            return None if owner is not None and gw_tools._tool_write_seq == seq0 + 1 else real(owner)
+        with patch.object(gw_tools, "_stat_tool_table", stat_table):
             job1_seq, v_mid, r1, r2 = asyncio.run(run())
         self.assertEqual(r2["reload"], "confirmed")
         self.assertEqual(r1["reload"], "superseded", "bound to ITS write: a newer job ends it")
-        self.assertEqual(gateway._tool_write_seq, job1_seq + 1)
-        self.assertEqual(gateway._tool_table_version - v0, 1, "the old job published nothing")
+        self.assertEqual(gw_tools._tool_write_seq, job1_seq + 1)
+        self.assertEqual(gw_tools._tool_table_version - v0, 1, "the old job published nothing")
         self.assertEqual(v_mid, v0)
         rows = {t["T"]: t for t in parse_tool_table(str(self.table))}
         self.assertEqual((rows[1]["Z"], rows[2]["Z"]), (49.0, 40.0), "the newer edit stands")
@@ -374,59 +375,59 @@ class TestThePostWriteWait(_Tools):
 
         async def run():
             gw_link._cmd_lock = None
-            with patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gateway, "TOOL_RELOAD_POLL_S", 0.002):
+            with patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gw_tools, "TOOL_RELOAD_POLL_S", 0.002):
                 t = asyncio.ensure_future(gateway.handle_command(
                     {"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)},
                     True, self.writer.conn_key))
-                while gateway._tool_write_seq == seq0:
+                while gw_tools._tool_write_seq == seq0:
                     await asyncio.sleep(0.001)
                 await asyncio.sleep(0.01)
                 use(self, cmd=self.io)             # a NEW Link (a reconnect)
                 return await t
-        seq0, v0 = gateway._tool_write_seq, gateway._tool_table_version
+        seq0, v0 = gw_tools._tool_write_seq, gw_tools._tool_table_version
         r = asyncio.run(run())
         self.assertEqual(r["reload"], "controller changed")
-        self.assertEqual(gateway._tool_table_version - v0, 1, "the ping goes: the edit is committed, the clients read")
+        self.assertEqual(gw_tools._tool_table_version - v0, 1, "the ping goes: the edit is committed, the clients read")
 
     def test_a_controller_that_changes_during_the_comparison_confirms_nothing(self):
         # the comparison runs in a thread: what it found belongs to the Link
         # it read — judged again after it
-        real = gateway._tool_job_compare
+        real = gw_tools._tool_job_compare
 
         def compare(job):
             proof = real(job)
             use(self, cmd=self.io)                 # a NEW Link while the thread compares
             return proof
-        with patch.object(gateway, "_tool_job_compare", compare):
+        with patch.object(gw_tools, "_tool_job_compare", compare):
             r = self.send({"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)})
         self.assertEqual(r["reload"], "controller changed", "never 'confirmed' by another controller's wait")
 
     def test_a_newer_write_during_the_comparison_supersedes(self):
-        real = gateway._tool_job_compare
+        real = gw_tools._tool_job_compare
 
         def compare(job):
             proof = real(job)
             if job.seq == seq0 + 1:
-                gateway._tool_write_seq += 1       # a newer write booked while the thread compares
+                gw_tools._tool_write_seq += 1       # a newer write booked while the thread compares
             return proof
-        seq0, v0 = gateway._tool_write_seq, gateway._tool_table_version
-        with patch.object(gateway, "_tool_job_compare", compare):
+        seq0, v0 = gw_tools._tool_write_seq, gw_tools._tool_table_version
+        with patch.object(gw_tools, "_tool_job_compare", compare):
             r = self.send({"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)})
-        self.assertEqual((r["reload"], gateway._tool_table_version - v0), ("superseded", 0), "judged after the comparison")
+        self.assertEqual((r["reload"], gw_tools._tool_table_version - v0), ("superseded", 0), "judged after the comparison")
 
     def test_a_wait_that_fails_answers_no_error_for_a_committed_write(self):
         def boom(_job):
             raise RuntimeError("STAT read exploded")
-        v0 = gateway._tool_table_version
-        with patch.object(gateway, "_tool_job_compare", boom), \
+        v0 = gw_tools._tool_table_version
+        with patch.object(gw_tools, "_tool_job_compare", boom), \
                 patch.object(gateway._trace, "emit_exc", lambda ev, *a, **k: self.events.append((ev, k))):
             r = self.send({"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "flutes": 5, "expected": self.expect(1)})
             gw_link._cmd_lock = None
             asyncio.run(gateway._persist_imported_tools(str(self.table), [{"T": 4, "P": 4, "Z": 1.0, "D": 2.0}], {},
-                                                        self.writer.conn_key, owner=gateway._tool_owner()))   # the REST import's wait: no 500 either
+                                                        self.writer.conn_key, owner=gw_tools._tool_owner()))   # the REST import's wait: no 500 either
         self.assertEqual((r["ok"], r["reload"]), (True, "failed"), r)
         self.assertEqual(self.event_names().count("tools.reload_wait_failed"), 2, "named, never silent")
-        self.assertEqual(gateway._tool_table_version - v0, 2, "and both pinged")
+        self.assertEqual(gw_tools._tool_table_version - v0, 2, "and both pinged")
         self.assertEqual([t["T"] for t in parse_tool_table(str(self.table))], [4])
 
     def test_no_reload_sent_ends_the_job_at_once(self):
@@ -457,8 +458,8 @@ class TestTheWaitIsNotInAStopsWay(_Tools):
         self.io.immediate = False
         self.other = ClientState(ip="b", ws=None, armed=True)
         gw_state._clients[902] = self.other
-        for p in (patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0),
-                  patch.object(gateway, "TOOL_RELOAD_POLL_S", 0.002),
+        for p in (patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 5.0),
+                  patch.object(gw_tools, "TOOL_RELOAD_POLL_S", 0.002),
                   patch.object(gw_state, "_hal_send", lambda *_a, **_k: None),
                   patch.object(gateway, "_estop_hold", gateway._estop_hold)):
             p.start()
@@ -469,7 +470,7 @@ class TestTheWaitIsNotInAStopsWay(_Tools):
         reload); then up to 4 s (inside the job's patched 5 s bound) for its
         section to end — the lock's state after that is the test's to judge."""
         t0 = time.monotonic()
-        while gateway._tool_write_seq == seq0:
+        while gw_tools._tool_write_seq == seq0:
             if time.monotonic() - t0 > 5:
                 raise AssertionError("the write never booked its job")
             await asyncio.sleep(0.001)
@@ -493,13 +494,13 @@ class TestTheWaitIsNotInAStopsWay(_Tools):
     def ws_case(self, by):
         async def run():
             gw_link._cmd_lock = None
-            seq0 = gateway._tool_write_seq
+            seq0 = gw_tools._tool_write_seq
             msg = {"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "flutes": 4, "expected": self.expect(1)}
             task = asyncio.ensure_future(gateway._execute_client_command(901, self.writer, None, msg))
             self.writer.cmd_inflight, self.writer.cmd_inflight_task = "save_tool", task
             self.writer.cmd_inflight_since_mono = time.monotonic()
             await self.until_waiting(seq0)
-            job = next(iter(t for t in gateway._bg_tasks if not t.done() and
+            job = next(iter(t for t in gw_state._bg_tasks if not t.done() and
                             getattr(t.get_coro(), "__name__", "") == "_confirm_tool_write"))
             lock_free = not gw_link._get_cmd_lock().locked()
             self.assertTrue(lock_free, "the wait holds no _cmd_lock")
@@ -510,10 +511,10 @@ class TestTheWaitIsNotInAStopsWay(_Tools):
                 pass
             self.assertFalse(task.cancelled(), "a committed write answers ok — never 'Preempted'")
             still_waiting = not job.done()
-            v_before = gateway._tool_table_version
+            v_before = gw_tools._tool_table_version
             self.io.show()                         # LinuxCNC loads it now: the job confirms and pings
             await job
-            return lock_free, victims, stop_reply, stop_s, still_waiting, gateway._tool_table_version - v_before
+            return lock_free, victims, stop_reply, stop_s, still_waiting, gw_tools._tool_table_version - v_before
         lock_free, victims, stop_reply, stop_s, still_waiting, pinged = asyncio.run(run())
         self.assertTrue(lock_free, "the wait holds no _cmd_lock")
         self.assertEqual(victims, 1, "the WS handler in its wait is preempted")
@@ -538,7 +539,7 @@ class TestTheWaitIsNotInAStopsWay(_Tools):
 
         async def run():
             gw_link._cmd_lock = None
-            seq0 = gateway._tool_write_seq
+            seq0 = gw_tools._tool_write_seq
             req = asyncio.ensure_future(gateway.apply_tool_library_import(
                 UploadFile(file=io.BytesIO(raw), filename="tools.json"), x_conn_key=self.writer.conn_key))
             await self.until_waiting(seq0)
@@ -646,14 +647,14 @@ class TestMTTF1TheBasisMustBeComplete(_Tools):
         # the basis read admitted, the write thread's re-read refused: the
         # second check is its own (a stub basis read cannot open the write)
         calls = []
-        real = gateway._tool_edit_basis
+        real = gw_tools._tool_edit_basis
 
         def basis(path):
             calls.append(1)
             if len(calls) == 2:
                 current().stat.tool_table = table_of([entry(1, Z=1)])
             return real(path)
-        with patch.object(gateway, "_tool_edit_basis", basis):
+        with patch.object(gw_tools, "_tool_edit_basis", basis):
             self.refused(self.EDITS["save_tool"](self), tool_proof.EDIT_CHANGED,
                          "the write thread's own admission")
         self.assertEqual(len(calls), 2, "the basis read AND the write thread's")
@@ -730,17 +731,17 @@ class TestMTTF1TheBasisMustBeComplete(_Tools):
 
         async def run():
             gw_link._cmd_lock = None
-            with patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gateway, "TOOL_RELOAD_POLL_S", 0.002):
+            with patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gw_tools, "TOOL_RELOAD_POLL_S", 0.002):
                 first = asyncio.ensure_future(gateway.handle_command(
                     {"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)},
                     True, self.writer.conn_key))
-                while gateway._tool_write_seq == seq0:
+                while gw_tools._tool_write_seq == seq0:
                     await asyncio.sleep(0.001)
                 during = await gateway.handle_command(
                     {"cmd": "add_tool", "tool_number": 8, "z_offset": 1.0}, True, self.writer.conn_key)
                 self.io.show()
                 return during, await first
-        seq0 = gateway._tool_write_seq
+        seq0 = gw_tools._tool_write_seq
         during, first = asyncio.run(run())
         self.assertEqual((during["ok"], during.get("error")), (False, tool_proof.EDIT_LOADING))
         self.assertEqual(first["reload"], "confirmed")
@@ -748,7 +749,7 @@ class TestMTTF1TheBasisMustBeComplete(_Tools):
         # the load never shown: once the wait ended the difference is named
         load_into(current().stat, self.table)
         self.io.immediate = False
-        with patch.object(gateway, "TOOL_RELOAD_WAIT_S", 0.02), patch.object(gateway, "TOOL_RELOAD_POLL_S", 0.002):
+        with patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 0.02), patch.object(gw_tools, "TOOL_RELOAD_POLL_S", 0.002):
             self.send({"cmd": "save_tool", "tool_number": 1, "z_offset": 48.0, "expected": self.expect(1)})
         r = self.send({"cmd": "add_tool", "tool_number": 8, "z_offset": 1.0})
         self.assertEqual(r["error"], "T1 differs from LinuxCNC — load the file or restart")
@@ -769,7 +770,7 @@ class TestMTI35TheAdmissionAfterTheCheck(_Tools):
         """The reply of `msg` with `hook` run while the write thread's check
         reads — in that thread, or (`held`) on the event loop while the
         thread waits."""
-        real, calls = gateway._stat_tool_table, []
+        real, calls = gw_tools._stat_tool_table, []
         reached, release = threading.Event(), threading.Event()
 
         def table(*a, **kw):
@@ -796,7 +797,7 @@ class TestMTI35TheAdmissionAfterTheCheck(_Tools):
                     release.set()
             await task
         before = (self.table.read_bytes(), (self.dir / "tool_library.json").read_bytes())
-        with patch.object(gateway, "_stat_tool_table", table):
+        with patch.object(gw_tools, "_stat_tool_table", table):
             asyncio.run(run())
         return self.replies[-1], before, len(calls)
 
@@ -837,13 +838,13 @@ class TestMTI35TheAdmissionAfterTheCheck(_Tools):
                 self.assertEqual(self.io.loads, 0)
 
     def test_the_early_admission_stays_no_reads_for_a_refused_writer(self):
-        real, calls = gateway._stat_tool_table, []
+        real, calls = gw_tools._stat_tool_table, []
 
         def table(*a, **kw):
             calls.append(1)
             self.writer.armed = False          # during the BASIS read, the first one
             return real(*a, **kw)
-        with patch.object(gateway, "_stat_tool_table", table):
+        with patch.object(gw_tools, "_stat_tool_table", table):
             r = self.send(self.EDITS["save_tool"](self))
         self.assertEqual((r["ok"], r["error"], len(calls)), (False, NOT_ARMED, 1), "refused before the check's reads")
 
@@ -929,24 +930,24 @@ class TestMTI37TheReadIsOneOwners(_Owner):
                 self.assertIn("tools.read_owner_changed", self.event_names())
 
     def test_before_the_stat_read(self):
-        real = gateway._stat_tool_table
+        real = gw_tools._stat_tool_table
 
         def at(do):
             def table(*a, **k):
                 do()
                 return real(*a, **k)
-            return patch.object(gateway, "_stat_tool_table", table)
+            return patch.object(gw_tools, "_stat_tool_table", table)
         self.check(at)
 
     def test_after_the_stat_read(self):
-        real = gateway._stat_tool_table
+        real = gw_tools._stat_tool_table
 
         def at(do):
             def table(*a, **k):
                 got = real(*a, **k)
                 do()
                 return got
-            return patch.object(gateway, "_stat_tool_table", table)
+            return patch.object(gw_tools, "_stat_tool_table", table)
         self.check(at)
 
     def test_during_the_library_read(self):
@@ -963,13 +964,13 @@ class TestMTI37TheReadIsOneOwners(_Owner):
 
     def test_while_the_reply_is_built(self):
         # the last read before the reply: judged after it
-        real = gateway._merge_tool_data
+        real = gw_tools._merge_tool_data
 
         def at(do):
             def merge(*a):
                 do()
                 return real(*a)
-            return patch.object(gateway, "_merge_tool_data", merge)
+            return patch.object(gw_tools, "_merge_tool_data", merge)
         self.check(at)
 
     def test_a_read_begun_without_a_connection_is_no_later_ones(self):
@@ -993,7 +994,7 @@ class TestMTI37TheReadIsOneOwners(_Owner):
             swap_connection(FakeConnection(stat=self.conn.stat, cmd=self.io, err=self.conn.err))
             return got
         with patch.object(self.store, "load", load):
-            r = asyncio.run(gateway._read_tool_files(str(self.table)))
+            r = asyncio.run(gw_tools._read_tool_files(str(self.table)))
         self.assertEqual(r, {"ok": False, "error": gw_link.LINK_CHANGED})
 
     def test_another_configurations_library_is_none_of_this_read(self):
@@ -1035,7 +1036,7 @@ class TestMTI37TheEditIsOneOwners(_Owner):
                 with self.subTest(what, cmd=cmd):
                     self.restored()
                     msg = make(self)
-                    real, calls = gateway._stat_tool_table, []
+                    real, calls = gw_tools._stat_tool_table, []
 
                     def table(*a, **k):
                         got = real(*a, **k)
@@ -1044,7 +1045,7 @@ class TestMTI37TheEditIsOneOwners(_Owner):
                             do()
                         return got
                     before = (self.table.read_bytes(), self.library())
-                    with patch.object(gateway, "_stat_tool_table", table):
+                    with patch.object(gw_tools, "_stat_tool_table", table):
                         r = self.send(msg)
                     self.assertEqual((r["ok"], r.get("error")), (False, gw_link.LINK_CHANGED), r)
                     self.assertEqual((self.table.read_bytes(), self.library()), before, "nothing written")
@@ -1114,7 +1115,7 @@ class TestMTI37TheEditIsOneOwners(_Owner):
                 with self.at_the_table_write(do):
                     asyncio.run(gateway._persist_imported_tools(
                         str(self.table), [{"T": 4, "P": 4, "Z": 1.0, "D": 2.0}], {"4": {"flutes": 3}},
-                        self.writer.conn_key, owner=gateway._tool_owner()))
+                        self.writer.conn_key, owner=gw_tools._tool_owner()))
                 self.assertEqual(self.all_libraries(), {INI: {"4": {"flutes": 3}}})
 
     def test_an_import_whose_owner_changed_before_its_write_replaces_nothing(self):
@@ -1122,7 +1123,7 @@ class TestMTI37TheEditIsOneOwners(_Owner):
             with self.subTest(what):
                 self.restored()
                 gw_link._cmd_lock = None
-                owner, before = gateway._tool_owner(), (self.table.read_bytes(), self.all_libraries())
+                owner, before = gw_tools._tool_owner(), (self.table.read_bytes(), self.all_libraries())
                 do()
                 with self.assertRaises(HTTPException) as e:
                     asyncio.run(gateway._persist_imported_tools(
@@ -1164,7 +1165,7 @@ class TestQ4651TheSwitchPoint(_Tools):
 
     def setUp(self):
         super().setUp()
-        p = patch.object(gateway, "_tool_table_scope", lambda: tool_proof.SCOPE_RANDOM)
+        p = patch.object(gw_sources, "_tool_table_scope", lambda: tool_proof.SCOPE_RANDOM)
         p.start()
         self.addCleanup(p.stop)
 
@@ -1190,14 +1191,14 @@ class TestTheScopeFromTheIni(unittest.TestCase):
 
             def find(self, section, key):
                 return values.get((section, key))
-        gateway._tool_scope_cache = None
+        gw_sources._tool_scope_cache = None
         with patch.dict(os.environ, {"LCNC_INI_FILE": "/cfg/m.ini"}), \
                 patch.object(gateway.linuxcnc, "ini", Ini), \
                 patch.object(gateway._trace, "emit", lambda *a, **k: None):
             try:
-                return gateway._tool_table_scope()
+                return gw_sources._tool_table_scope()
             finally:
-                gateway._tool_scope_cache = None
+                gw_sources._tool_scope_cache = None
 
     def test_the_scopes(self):
         self.assertIsNone(self.scope({}))
@@ -1209,9 +1210,9 @@ class TestTheScopeFromTheIni(unittest.TestCase):
         self.assertEqual(self.scope({("EMCIO", "DB_PROGRAM"): ""}), tool_proof.SCOPE_DATABASE)
 
     def test_no_ini_is_unknown(self):
-        gateway._tool_scope_cache = None
+        gw_sources._tool_scope_cache = None
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(gateway._tool_table_scope(), tool_proof.SCOPE_UNKNOWN)
+            self.assertEqual(gw_sources._tool_table_scope(), tool_proof.SCOPE_UNKNOWN)
 
 
 if __name__ == "__main__":

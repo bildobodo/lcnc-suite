@@ -25,7 +25,7 @@ class ToolFilesTest(unittest.IsolatedAsyncioTestCase):
             (root / 'escape.json').symlink_to(outside)
             (root / 'escape-dir').symlink_to(root.parent, target_is_directory=True)
             transport = httpx.ASGITransport(app=gateway.app)
-            with patch.object(gateway, 'get_tool_library_dir', lambda: root), patch.object(gateway, 'WEBUI_TOKEN', 'test-token'):
+            with patch.object(gw_files, 'get_tool_library_dir', lambda: root), patch.object(gateway, 'WEBUI_TOKEN', 'test-token'):
                 async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
                     for url in ['/tool-library-files', '/tool-library-file?path=subfolder/tools.json']:
                         self.assertEqual((await client.get(url)).status_code, 401)
@@ -63,7 +63,7 @@ class ToolFilesTest(unittest.IsolatedAsyncioTestCase):
                                          (None, Path('/programs')),
                                          ('', Path('/programs'))]:
                 with patch.object(gateway.linuxcnc, 'ini', return_value=SimpleNamespace(find=lambda *_: configured)):
-                    self.assertEqual(gateway.get_tool_library_dir(), expected)
+                    self.assertEqual(gw_files.get_tool_library_dir(), expected)
 
     def test_shared_program_folder_filters_tools_and_programs_separately(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -25,6 +25,7 @@ import gw_start  # noqa: E402
 import gw_sources  # noqa: E402
 import gw_settings  # noqa: E402
 import gw_files  # noqa: E402
+import gw_tools  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
 import settings_store  # noqa: E402
@@ -290,12 +291,12 @@ class TestToolTableWriters(_Admission):
         async def _reload(_data, owner):
             self.writes.append("reload")
             return settled_job(owner)
-        p = mock.patch.object(gateway, "_reload_tool_table", _reload)
+        p = mock.patch.object(gw_tools, "_reload_tool_table", _reload)
         p.start()
         self.addCleanup(p.stop)
 
     def persist(self, key):
-        return _run(gateway._persist_imported_tools("/tmp/bg-unused.tbl", [], {}, key, owner=gateway._tool_owner()))
+        return _run(gateway._persist_imported_tools("/tmp/bg-unused.tbl", [], {}, key, owner=gw_tools._tool_owner()))
 
     def test_an_armed_writer_replaces_the_table(self):
         self.persist(self.writer.conn_key)
@@ -510,7 +511,7 @@ class TestWsToolEditAdmittedAtTheWrite(_Admission):
             f.write("T1 P1 D3 ;\n")
         load_into(current().stat, tbl)     # LinuxCNC holds it: the basis is proven (MT-TF1)
         nonrandom(self)
-        p = mock.patch.object(gateway, "get_tool_tbl_path", lambda: tbl)
+        p = mock.patch.object(gw_sources, "get_tool_tbl_path", lambda: tbl)
         p.start()
         self.addCleanup(p.stop)
         publish_reader(self, gateway, {**READER_AT_REST, "tool_change": True})   # fresh: a request now

@@ -26,6 +26,7 @@ import gw_instance  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_sources  # noqa: E402
+import gw_tools  # noqa: E402
 import gateway_source  # noqa: E402
 import tool_proof  # noqa: E402
 from command_policy import (COMMAND_GATES, COMMAND_SCHEMA, NOT_ARMED, READ_ONLY_COMMANDS, REASON_MAX_CHARS,  # noqa: E402
@@ -46,7 +47,7 @@ class _Load(_Guard):
 
     def setUp(self):
         super().setUp()
-        for p in (patch.object(gateway, "TOOL_RELOAD_WAIT_S", .06), patch.object(gateway, "TOOL_RELOAD_POLL_S", .002)):
+        for p in (patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", .06), patch.object(gw_tools, "TOOL_RELOAD_POLL_S", .002)):
             p.start()
             self.addCleanup(p.stop)
 
@@ -56,7 +57,7 @@ class _Load(_Guard):
         use(self, stat=self.conn.stat, cmd=self.io, err=self.conn.err)
         self.link0 = gw_link._link
         self.conn.stat.tool_in_spindle = 0
-        gateway._tool_write_job = None
+        gw_tools._tool_write_job = None
 
     def restored(self):
         super().restored()
@@ -82,7 +83,7 @@ class _Load(_Guard):
 
     def held_side(self):
         """What a load must never touch."""
-        return self.table.read_bytes(), (self.dir / "tool_library.json").read_bytes(), dict(gateway._tool_table_watch)
+        return self.table.read_bytes(), (self.dir / "tool_library.json").read_bytes(), dict(gw_tools._tool_table_watch)
 
     def not_requested(self, reply, why):
         self.assertEqual((reply["ok"], reply.get("error")), (False, why), reply)
@@ -143,25 +144,25 @@ class TestThePreview(_Load):
     def test_it_is_a_free_read_of_one_attempt_that_sends_nothing(self):
         self.hand_edit()
         before, reads = self.held_side(), []
-        real = gateway._read_table_bytes
-        with patch.object(gateway, "_read_table_bytes", lambda path: reads.append(1) or real(path)):
+        real = gw_tools._read_table_bytes
+        with patch.object(gw_tools, "_read_table_bytes", lambda path: reads.append(1) or real(path)):
             p = self.preview()                  # (disarmed: handle_command's armed False)
         self.assertEqual((p["ok"], len(reads)), (True, 1))
         self.assertEqual((self.held_side(), self.io.loads), (before, 0))
-        self.assertEqual(gateway._tool_write_job, None)
+        self.assertEqual(gw_tools._tool_write_job, None)
 
     def test_its_owner_is_judged_last(self):
         for what, do in self.changes().items():
             with self.subTest(what):
                 self.fresh()
                 self.hand_edit()
-                real = gateway.load_tool_library
+                real = gw_tools.load_tool_library
 
                 def library(*a, **kw):          # the last read of the preview
                     got = real(*a, **kw)
                     do()
                     return got
-                with patch.object(gateway, "load_tool_library", library):
+                with patch.object(gw_tools, "load_tool_library", library):
                     p = self.preview()
                 self.assertEqual((p["ok"], p.get("error")), (False, gw_link.LINK_CHANGED), p)
 
@@ -169,7 +170,7 @@ class TestThePreview(_Load):
         self.hand_edit()
         self.conn.stat.tool_in_spindle = 5
         order = []
-        real_bytes, real_stat, real_poll = gateway._read_table_bytes, gateway._stat_tool_table, self.conn.stat.poll
+        real_bytes, real_stat, real_poll = gw_tools._read_table_bytes, gw_tools._stat_tool_table, self.conn.stat.poll
 
         def stat_table(owner=None):
             self.assertIs(owner, self.link0, "the OWNER's STAT")
@@ -179,8 +180,8 @@ class TestThePreview(_Load):
         def poll():
             order.append("poll")
             return real_poll()
-        with patch.object(gateway, "_read_table_bytes", lambda p: order.append("bytes") or real_bytes(p)), \
-                patch.object(gateway, "_stat_tool_table", stat_table), \
+        with patch.object(gw_tools, "_read_table_bytes", lambda p: order.append("bytes") or real_bytes(p)), \
+                patch.object(gw_tools, "_stat_tool_table", stat_table), \
                 patch.object(self.conn.stat, "poll", poll):
             p = self.preview()
         self.assertEqual((order, p["spindle"]), (["bytes", "table", "poll"], 5))
@@ -189,7 +190,7 @@ class TestThePreview(_Load):
         self.table.unlink()
         self.assertEqual(self.preview(), {"ok": False, "error": "Tool table not read — No such file or directory"})
         self.hand_edit()
-        with patch.object(gateway, "get_tool_tbl_path", lambda: None):
+        with patch.object(gw_sources, "get_tool_tbl_path", lambda: None):
             self.assertEqual(self.preview(), {"ok": False, "error": "Tool table path not available"})
         swap_connection(None)
         self.assertEqual(self.preview()["refusal"], tool_proof.LOAD_TABLE_UNREAD)
@@ -203,7 +204,7 @@ class TestThePreview(_Load):
             await gateway.handle_command(dict(msg), True, self.writer.conn_key)
             # its job has ended by now (the reply waits for it): loadable again
             ended = await gateway.handle_command({"cmd": "tool_table_preview"}, False)
-            gateway._tool_write_job.outcome = None
+            gw_tools._tool_write_job.outcome = None
             return ended, await gateway.handle_command({"cmd": "tool_table_preview"}, False)
         msg = self.message()
         ended, awaited = asyncio.run(run())
@@ -254,14 +255,14 @@ class TestTheFourSequences(_Load):
         self.hand_edit()
         self.io.immediate, self.io.then = immediate, then
         self.before = self.held_side()
-        v0 = gateway._tool_table_version
+        v0 = gw_tools._tool_table_version
         self.events.clear()
         r = self.load()
         self.assertEqual((r["ok"], r["load"], r["basis"]), (True, "requested", "partial"), r)
         self.assertEqual(self.io.loads, 1, "exactly one request")
-        self.assertEqual(gateway._tool_table_version - v0, 1, "ONE ping, at the job's end")
+        self.assertEqual(gw_tools._tool_table_version - v0, 1, "ONE ping, at the job's end")
         self.assertEqual(self.held_side()[1:], self.before[1:], "no library, no watch baseline")
-        job = gateway._tool_write_job
+        job = gw_tools._tool_write_job
         self.assertEqual((job.load.values, job.load.why, job.outcome), (r["values"], r.get("why"), r["values"]))
         return r
 
@@ -301,7 +302,7 @@ class TestTheFourSequences(_Load):
 
     def test_a_changed_file_ends_it_at_once(self):
         # a round that sees another revision never waits for the bound
-        with patch.object(gateway, "TOOL_RELOAD_WAIT_S", 30.0):
+        with patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 30.0):
             r = self.request(then=lambda: self.hand_edit(EDITED.replace("Z80", "Z81")))
         self.assertEqual((r["values"], r["why"]), ("not shown", "file changed"))
 
@@ -345,16 +346,16 @@ class TestACompleteBasis(_Load):
             release, reached = asyncio.Event(), asyncio.Event()
 
             async def sleep(s, *a):
-                if s == gateway.TOOL_RELOAD_WAIT_S:         # the job's bound: the test's to let pass
+                if s == gw_tools.TOOL_RELOAD_WAIT_S:         # the job's bound: the test's to let pass
                     reached.set()
                     await release.wait()
                     return
                 await real_sleep(s, *a)
             rounds = []
-            real_round = gateway._tool_load_round
+            real_round = gw_tools._tool_load_round
             with patch.object(asyncio, "sleep", sleep), \
-                    patch.object(gateway, "_tool_load_round", lambda j: rounds.append(1) or real_round(j)):
-                v0 = gateway._tool_table_version
+                    patch.object(gw_tools, "_tool_load_round", lambda j: rounds.append(1) or real_round(j)):
+                v0 = gw_tools._tool_table_version
                 # (a task, never a wait_for: a cancelled wait is answered as a preempted one)
                 asked = asyncio.ensure_future(gateway.handle_command(msg, True, self.writer.conn_key))
                 at_bound_task = asyncio.ensure_future(reached.wait())
@@ -367,14 +368,14 @@ class TestACompleteBasis(_Load):
                     await asked
                     raise
                 r = asked.result()
-                job = gateway._tool_write_job
+                job = gw_tools._tool_write_job
                 out.update(running=job.outcome is None and not job.task.done(), rounds=len(rounds),
-                           pinged=gateway._tool_table_version - v0, lock_free=not gw_link._get_cmd_lock().locked())
+                           pinged=gw_tools._tool_table_version - v0, lock_free=not gw_link._get_cmd_lock().locked())
                 if at_bound:
                     at_bound()
                 release.set()
                 await job.task
-                out.update(after=gateway._tool_table_version - v0, rounds_after=len(rounds))
+                out.update(after=gw_tools._tool_table_version - v0, rounds_after=len(rounds))
             return r, job
         msg = self.message()
         r, job = asyncio.run(run())
@@ -413,7 +414,7 @@ class TestWhatEndsTheObservation(_Load):
 
     def observed(self, do):
         """The load job's end with `do` run inside its first round."""
-        real, done = gateway._tool_job_compare, []
+        real, done = gw_tools._tool_job_compare, []
 
         def compare(job):
             proof = real(job)
@@ -422,14 +423,14 @@ class TestWhatEndsTheObservation(_Load):
                 do()
             return proof
         self.hand_edit()
-        v0 = gateway._tool_table_version
-        with patch.object(gateway, "_tool_job_compare", compare), patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0):
+        v0 = gw_tools._tool_table_version
+        with patch.object(gw_tools, "_tool_job_compare", compare), patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 5.0):
             r = self.load()
-        return r, gateway._tool_table_version - v0
+        return r, gw_tools._tool_table_version - v0
 
     def test_a_newer_write_or_load(self):
         def newer():
-            gateway._tool_write_seq += 1
+            gw_tools._tool_write_seq += 1
         r, pinged = self.observed(newer)
         self.assertEqual((r["values"], r["why"], pinged), ("not shown", "superseded", 0), "the newer one pings")
 
@@ -446,7 +447,7 @@ class TestWhatEndsTheObservation(_Load):
         self.hand_edit()
         self.io.immediate = False
         seen = []
-        real_attempt, real_compare = gateway._tool_files_attempt, gateway._tool_job_compare
+        real_attempt, real_compare = gw_tools._tool_files_attempt, gw_tools._tool_job_compare
 
         def attempt(*a):
             seen.append("S")
@@ -456,7 +457,7 @@ class TestWhatEndsTheObservation(_Load):
             seen.append("V")
             return real_compare(job)
         msg = self.message()
-        with patch.object(gateway, "_tool_files_attempt", attempt), patch.object(gateway, "_tool_job_compare", compare):
+        with patch.object(gw_tools, "_tool_files_attempt", attempt), patch.object(gw_tools, "_tool_job_compare", compare):
             self.io.then = self.io.run
             r = self.send(msg)
         self.assertEqual((r["values"], seen), ("shown", ["V", "S"]))
@@ -474,26 +475,26 @@ class TestWhatEndsTheObservation(_Load):
     def test_v_alone_does_not_show(self):
         # V holds; the whole read of S is partial (LinuxCNC moved on between them)
         self.hand_edit()
-        real = gateway._tool_files_attempt
+        real = gw_tools._tool_files_attempt
 
         def attempt(*a):
             self.conn.stat.tool_table = self.conn.stat.tool_table[:2]
             return real(*a)
         msg = self.message()
-        with patch.object(gateway, "_tool_files_attempt", attempt):
+        with patch.object(gw_tools, "_tool_files_attempt", attempt):
             r = self.send(msg)
         self.assertEqual((r["values"], r["why"]), ("not shown", "in time"))
 
     def test_a_file_changing_under_the_read_decides_nothing(self):
         self.hand_edit()
-        real, n = gateway._read_table_bytes, []
+        real, n = gw_tools._read_table_bytes, []
         msg = self.message()
 
         def torn(path):
             data, same, at = real(path)
             n.append(1)
             return (data[:10], False, at) if 2 <= len(n) <= 3 else (data, same, at)
-        with patch.object(gateway, "_read_table_bytes", torn):     # (1: the commit's own read)
+        with patch.object(gw_tools, "_read_table_bytes", torn):     # (1: the commit's own read)
             r = self.send(msg)
         self.assertEqual(r["values"], "shown")
         self.assertGreater(len(n), 3)
@@ -502,12 +503,12 @@ class TestWhatEndsTheObservation(_Load):
         def boom(_job):
             raise RuntimeError("STAT read exploded")
         self.hand_edit()
-        v0 = gateway._tool_table_version
+        v0 = gw_tools._tool_table_version
         msg = self.message()
-        with patch.object(gateway, "_tool_job_compare", boom):
+        with patch.object(gw_tools, "_tool_job_compare", boom):
             r = self.send(msg)
         self.assertEqual((r["ok"], r["load"], r["values"], r["why"]), (True, "requested", "not shown", "unknown"))
-        self.assertEqual(gateway._tool_table_version - v0, 1)
+        self.assertEqual(gw_tools._tool_table_version - v0, 1)
         self.assertIn("tools.load_observation_failed", self.event_names())
 
     def test_the_gateway_ends(self):
@@ -516,11 +517,11 @@ class TestWhatEndsTheObservation(_Load):
 
         async def run():
             gw_link._cmd_lock = None
-            with patch.object(gateway, "TOOL_RELOAD_WAIT_S", 30.0):
+            with patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 30.0):
                 task = asyncio.ensure_future(gateway.handle_command(msg, True, self.writer.conn_key))
-                while gateway._tool_write_job is None:
+                while gw_tools._tool_write_job is None:
                     await asyncio.sleep(.001)
-                job = gateway._tool_write_job
+                job = gw_tools._tool_write_job
                 await asyncio.sleep(0)      # (the observation has begun)
                 job.task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -535,7 +536,7 @@ class TestWhatEndsTheObservation(_Load):
             with self.subTest(basis):
                 self.fresh()
                 self.hand_edit(text)
-                v0, seq0 = gateway._tool_table_version, gateway._tool_write_seq
+                v0, seq0 = gw_tools._tool_table_version, gw_tools._tool_write_seq
 
                 def raises():
                     raise RuntimeError("the binding")
@@ -543,18 +544,18 @@ class TestWhatEndsTheObservation(_Load):
                 r = self.load()
                 self.assertEqual((r["ok"], r["load"], r["values"], r["why"], r["basis"]),
                                  (True, "requested", "not shown", "unknown", basis), r)
-                self.assertEqual((self.io.loads, gateway._tool_write_seq - seq0, gateway._tool_table_version - v0),
+                self.assertEqual((self.io.loads, gw_tools._tool_write_seq - seq0, gw_tools._tool_table_version - v0),
                                  (1, 1, 1), "booked, pinged, not sent again")
 
 
     def test_a_load_that_was_not_sent_is_refused(self):
         """Codex R713: the class of MT-I172 — nothing is awaited or taken over."""
         self.hand_edit()
-        v0, seq0 = gateway._tool_table_version, gateway._tool_write_seq
+        v0, seq0 = gw_tools._tool_table_version, gw_tools._tool_write_seq
         with patch.object(self.io, "serial", 40, create=True):
             r = self.load()
         self.assertEqual((r["ok"], r["error"]), (False, gw_lane.NOT_SENT))
-        self.assertEqual((gateway._tool_write_seq - seq0, gateway._tool_table_version - v0), (0, 0))
+        self.assertEqual((gw_tools._tool_write_seq - seq0, gw_tools._tool_table_version - v0), (0, 0))
         self.assertTrue(self.load()["ok"], "asked again")
 
 
@@ -567,7 +568,7 @@ class TestNothingIsSentAgain(_Load):
 
         async def run():
             gw_link._cmd_lock = None
-            watch = asyncio.ensure_future(gateway._tool_table_watch_loop())
+            watch = asyncio.ensure_future(gw_tools._tool_table_watch_loop())
             r = await gateway.handle_command(msg, True, self.writer.conn_key)
             self.another()                          # a Link of the same instance: its table not loaded
             await gateway.handle_command({"cmd": "get_tool_table"}, False)
@@ -576,7 +577,7 @@ class TestNothingIsSentAgain(_Load):
                 await asyncio.sleep(.001)
             watch.cancel()
             return r
-        with patch.object(gateway, "TOOL_TABLE_WATCH_S", .002):
+        with patch.object(gw_tools, "TOOL_TABLE_WATCH_S", .002):
             r = asyncio.run(run())
         self.assertEqual((r["values"], r["why"], self.io.loads), ("not shown", "in time", 1))
         self.assertEqual([c.loads for c in self.others], [0])
@@ -640,8 +641,8 @@ class TestTheComparison(_Load):
     def test_the_file_changes_under_the_commits_read(self):
         self.hand_edit()
         msg = self.message()
-        real = gateway._read_table_bytes
-        with patch.object(gateway, "_read_table_bytes", lambda p: (lambda d, _s, at: (d, False, at))(*real(p))):
+        real = gw_tools._read_table_bytes
+        with patch.object(gw_tools, "_read_table_bytes", lambda p: (lambda d, _s, at: (d, False, at))(*real(p))):
             self.not_requested(self.send(msg), tool_proof.LOAD_FILE_CHANGED)
 
     def test_the_file_gone(self):
@@ -661,8 +662,8 @@ class TestTheComparison(_Load):
     def test_a_job_awaited(self):
         self.hand_edit()
         msg = self.message()
-        gateway._tool_write_job = gateway._ToolWriteJob(seq=0, scan=None, owner=gateway._tool_owner())
-        self.addCleanup(setattr, gateway, "_tool_write_job", None)
+        gw_tools._tool_write_job = gw_tools._ToolWriteJob(seq=0, scan=None, owner=gw_tools._tool_owner())
+        self.addCleanup(setattr, gw_tools, "_tool_write_job", None)
         self.not_requested(self.send(msg), tool_proof.EDIT_LOADING)
 
 
@@ -747,7 +748,7 @@ class TestTheGuardsReads(_Load):
                     msg = self.message()
                     if read == "2b":
                         reached, release = threading.Event(), threading.Event()
-                        real = gateway._stat_tool_table
+                        real = gw_tools._stat_tool_table
 
                         def table(owner=None):
                             got = real(owner)
@@ -755,7 +756,7 @@ class TestTheGuardsReads(_Load):
                             if not release.wait(5):
                                 raise AssertionError("never released")
                             return got
-                        patches = (patch.object(gateway, "_stat_tool_table", table),)
+                        patches = (patch.object(gw_tools, "_stat_tool_table", table),)
                     else:
                         reached, release, _n, patches = _held_poll(self, 1 if read == "2a" else 2)
                     with contextlib.ExitStack() as st:
@@ -798,8 +799,8 @@ class TestTheGuardsReads(_Load):
         msg = self.message()
         self.writer.armed = False
         reads = []
-        real = gateway._read_table_bytes
-        with patch.object(gateway, "_read_table_bytes", lambda p: reads.append(1) or real(p)):
+        real = gw_tools._read_table_bytes
+        with patch.object(gw_tools, "_read_table_bytes", lambda p: reads.append(1) or real(p)):
             # past the dispatcher's own arm: the commit's
             async def run():
                 gw_link._cmd_lock = None
@@ -920,8 +921,8 @@ class TestTheGuardsReads(_Load):
         # that and the NML write (MT-I35; Codex R491's order)
         self.hand_edit()
         order = []
-        real_admit, real_bytes, real_stat, real_writer = (gw_sources._write_admission_refusal, gateway._read_table_bytes,
-                                                          gateway._stat_tool_table, gw_state._writer_refusal)
+        real_admit, real_bytes, real_stat, real_writer = (gw_sources._write_admission_refusal, gw_tools._read_table_bytes,
+                                                          gw_tools._stat_tool_table, gw_state._writer_refusal)
 
         def admission(*a, **kw):
             got = real_admit(*a, **kw)
@@ -930,8 +931,8 @@ class TestTheGuardsReads(_Load):
         msg = self.message()
         self.io.then = lambda: order.append("NML")
         with patch.object(gw_sources, "_write_admission_refusal", admission), \
-                patch.object(gateway, "_read_table_bytes", lambda p: order.append("bytes") or real_bytes(p)), \
-                patch.object(gateway, "_stat_tool_table", lambda o=None: order.append("table") or real_stat(o)), \
+                patch.object(gw_tools, "_read_table_bytes", lambda p: order.append("bytes") or real_bytes(p)), \
+                patch.object(gw_tools, "_stat_tool_table", lambda o=None: order.append("table") or real_stat(o)), \
                 patch.object(gw_state, "_writer_refusal", lambda k: order.append("writer") or real_writer(k)):
             self.send(msg)
         cut = order[:order.index("NML") + 1]
@@ -1012,7 +1013,7 @@ class TestTF1c(_Load):
                 r = self.edit(cmd="save_tool", tool_number=5, **over)()
                 self.assertTrue(r["ok"], r)
                 self.io.drop()
-                gateway._tool_write_job.outcome = "unconfirmed"
+                gw_tools._tool_write_job.outcome = "unconfirmed"
                 self.io.immediate = True
                 r = self.load()
                 self.assertEqual((r["ok"], r["load"], r["basis"], r["values"]), (True, "requested", basis, values), r)
@@ -1026,7 +1027,7 @@ class TestAStopFromAnotherClient(_Load):
         super().setUp()
         self.other = ClientState(ip="b", ws=None, armed=True)
         gw_state._clients[902] = self.other
-        for p in (patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gw_state, "_hal_send", lambda *_a, **_k: None),
+        for p in (patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gw_state, "_hal_send", lambda *_a, **_k: None),
                   patch.object(gateway, "_estop_hold", gateway._estop_hold)):
             p.start()
             self.addCleanup(p.stop)
@@ -1049,7 +1050,7 @@ class TestAStopFromAnotherClient(_Load):
                 self.hand_edit()
                 msg = self.message()
                 reached, release, _n, patches = _held_poll(self, 2)
-                seq0 = gateway._tool_write_seq
+                seq0 = gw_tools._tool_write_seq
 
                 async def run():
                     gw_link._cmd_lock = None
@@ -1065,7 +1066,7 @@ class TestAStopFromAnotherClient(_Load):
                 with patches[0], patches[1]:
                     victims, cancelled = asyncio.run(run())
                 self.assertEqual((victims, cancelled, self.io.loads), (1, True, 0), "its worker answers 'Preempted by …'")
-                self.assertEqual((gateway._tool_write_seq, gateway._tool_write_job), (seq0, None))
+                self.assertEqual((gw_tools._tool_write_seq, gw_tools._tool_write_job), (seq0, None))
 
     def test_waiting_for_the_lock_nothing_is_requested(self):
         self.hand_edit()
@@ -1106,7 +1107,7 @@ class TestAStopFromAnotherClient(_Load):
             await asyncio.sleep(0)
             release.set()
             await task
-            job = gateway._tool_write_job
+            job = gw_tools._tool_write_job
             running = not job.task.done()
             self.io.run()
             await job.task
@@ -1128,12 +1129,12 @@ class TestAStopFromAnotherClient(_Load):
                     gw_link._cmd_lock = None
                     self.replies.clear()
                     task = self.client_command(msg)
-                    while gateway._tool_write_job is None or gw_link._get_cmd_lock().locked():
+                    while gw_tools._tool_write_job is None or gw_link._get_cmd_lock().locked():
                         await asyncio.sleep(.001)
                     victims, stop = await self.stop(by)
                     gateway._preempt_inflight(by, 902)          # twice
                     await task
-                    job = gateway._tool_write_job
+                    job = gw_tools._tool_write_job
                     running = not job.task.done()
                     self.io.run()
                     await job.task
@@ -1170,7 +1171,7 @@ class TestTheVocabulary(unittest.TestCase):
         for w in [*names, *words]:
             with self.subTest(w):
                 # the operator's own confirmation of the tools; a scope the load is not offered for
-                if w in (gateway.TOOL_LOAD_REMOVED_CHANGED, tool_proof.LOAD_RANDOM):
+                if w in (gw_tools.TOOL_LOAD_REMOVED_CHANGED, tool_proof.LOAD_RANDOM):
                     continue
                 self.assertIsNone(self.OUTCOME.search(w))
                 if not w.startswith("tools."):
@@ -1181,7 +1182,7 @@ class TestTheVocabulary(unittest.TestCase):
                    "why": {"in time", "file changed", "controller changed", "superseded", "unknown"}}
         for values in (None, "shown", "not shown"):
             for why in (None, *allowed["why"]):
-                out = gateway._tool_load_outcome(gateway._ToolLoad("0" * 64, "partial", values, why))
+                out = gw_tools._tool_load_outcome(gw_tools._ToolLoad("0" * 64, "partial", values, why))
                 for k, v in out.items():
                     self.assertIn(v, allowed[k])
         src = gateway_source.text()
