@@ -1544,6 +1544,11 @@ const {
   cancelCompToggle,
 } = useDialogState({ markMessagesRead, fire, surfaceMap: () => surfaceMap.value, guardSettingsClose: p => guardSettingsClose(p) });
 
+// The banner's messages button: all the center holds; what is unread is said too.
+const messagesWord = computed(() => messages.value.length === 0 ? "Messages" : messages.value.length === 1 ? "message" : "messages");
+const messagesLabel = computed(() => messages.value.length === 0 ? "Messages"
+  : `${messages.value.length} ${messagesWord.value}${unreadCount.value > 0 ? `, ${unreadCount.value} unread` : ""}`);
+
 // Settings closes over a draft only after an explicit Discard (UI-K16): the
 // gamepad wizard and the G30 position are local to the panel and were lost by
 // every close path. Settings themselves save automatically — no ask. A G30
@@ -2589,7 +2594,7 @@ watch(viewerGcode, (newGcode) => {
               <dd class="mono" title="Round-trip latency">{{ connected && latency != null ? fmtMs(latency) : NO_VALUE }}</dd>
             </dl>
           </DetailsPopover>
-          <MachineBtn type="headerIcon" :warning="unreadCount > 0" :title="'Messages (' + unreadCount + ')'" @click="messagesDialogOpen ? closeMessages() : openMessages()">
+          <MachineBtn type="headerIcon" :warning="unreadCount > 0" :title="'Messages (' + messages.length + ')'" @click="messagesDialogOpen ? closeMessages() : openMessages()">
             <MessageSquare :size="22" />
           </MachineBtn>
           <MachineBtn type="headerIcon" title="G-code Reference" @click="openGcodeRef()">
@@ -2647,10 +2652,19 @@ watch(viewerGcode, (newGcode) => {
         <MachineBtn v-if="bannerLine?.key === 'preview-error' && activeFile" type="bannerReload" @click="loadFile(activeFile)">Reload program</MachineBtn>
         <MachineBtn v-if="bannerLine?.key === 'program-unconfirmed' && programUnconfirmed" type="bannerReload" @click="loadFile(programUnconfirmed)">Load program</MachineBtn>
         <MachineBtn v-if="machineState === 'unhomed'" type="bannerHome" @click="homeAll">Home All</MachineBtn>
-        <MachineBtn v-if="unreadCount > 0" type="bannerAction" @click="openMessages">
-          {{ unreadCount }} message{{ unreadCount === 1 ? '' : 's' }}
-        </MachineBtn>
         <MachineBtn v-if="needsRefresh || stoppedParts.length" type="bannerAction" @click="reloadPage">Refresh</MachineBtn>
+        <!-- Always there, at ONE place beside the Abort: how many messages
+             the center holds, until they are cleared (operator 2026-12-28 —
+             it counted the unread ones and went away once they were read).
+             Unread is said by the dot and the colour. The hidden form is the
+             widest: a message that comes moves no button. -->
+        <MachineBtn type="bannerAction" data-banner-messages :variant="unreadCount > 0 ? 'warn' : 'default'"
+                    :aria-label="messagesLabel" @click="openMessages">
+          <span class="messagesFace" aria-hidden="true">
+            <span class="messagesWidest"><span class="statusDot"></span><MessageSquare :size="16" class="messagesIcon" />888+<span class="messagesWord">messages</span></span>
+            <span><span v-if="unreadCount > 0" class="statusDot unread"></span><MessageSquare :size="16" class="messagesIcon" /><template v-if="messages.length">{{ messages.length > 999 ? "999+" : messages.length }}</template><span class="messagesWord">{{ messagesWord }}</span></span>
+          </span>
+        </MachineBtn>
       </div>
       <!-- The Abort's OWN slot (central Abort): rendered in every state, the
            banner's last child, never shrinking — the transient actions
@@ -3617,6 +3631,7 @@ watch(viewerGcode, (newGcode) => {
 }
 
 .statusBanner {
+  container: banner / inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3696,6 +3711,16 @@ watch(viewerGcode, (newGcode) => {
 .bannerActions {
   flex: 0 1 auto;
   min-width: 0;
+}
+.messagesFace { display: grid; justify-items: center; }
+.messagesFace > span { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: var(--gap-tight); white-space: pre; font-variant-numeric: tabular-nums; }
+.messagesWidest { visibility: hidden; }
+.messagesFace .unread { background: currentColor; }
+/* A banner with little room says it by the header's own symbol. */
+.messagesIcon { display: none; }
+@container banner (max-width: 700px) {
+  .messagesIcon { display: block; }
+  .messagesWord { display: none; }
 }
 .bannerAbortSlot {
   flex: 0 0 auto;

@@ -1,13 +1,17 @@
 // The scan grid as a picture (guided surface map, stage 3): work coordinates
-// on a drawing seen from above, the frame's corners to drag, and why a grid
+// on a drawing seen from above, the frame to drag, and why a grid
 // makes no scan. Pure — the picture (GridPicture.vue) only draws and listens.
 
 export interface GridRect { x0: number; x1: number; y0: number; y1: number }
 export interface GridJob extends GridRect { nx: number; ny: number }
-/** Which corner: its X and its Y side. */
-export interface GridCorner { x: "x0" | "x1"; y: "y0" | "y1" }
-export const GRID_CORNERS: readonly GridCorner[] = [
+/** What a finger takes: the sides that go with it — two at a corner, one at a
+ *  side's own handle, none inside the frame: there all four go (operator 2026-12-28). */
+export interface GridGrip { x?: "x0" | "x1"; y?: "y0" | "y1" }
+export const GRID_CORNERS: readonly Required<GridGrip>[] = [
   { x: "x0", y: "y0" }, { x: "x1", y: "y0" }, { x: "x0", y: "y1" }, { x: "x1", y: "y1" }];
+export const GRID_SIDES: readonly GridGrip[] = [{ x: "x0" }, { x: "x1" }, { y: "y0" }, { y: "y1" }];
+/** The whole frame. */
+export const GRID_BODY: GridGrip = {};
 
 /** The drawing's window: `scale` px per unit, Y up. */
 export interface GridView { scale: number; left: number; bottom: number; height: number }
@@ -57,17 +61,55 @@ export const fromPx = (v: GridView, px: number, py: number): [number, number] =>
 export const dragStep = (inch: boolean): number => (inch ? 0.05 : 1);
 const onStep = (v: number, step: number) => Number((Math.round(v / step) * step).toFixed(3));
 
-/** `rect` with one corner at (x, y): on the step, never past the opposite
- *  side — a frame is not turned inside out by a finger. */
-export function dragCorner(rect: GridRect, c: GridCorner, x: number, y: number, step: number): GridRect {
+/** `rect` as the press found it, the finger (dx, dy) further. A side lands on
+ *  the step and never passes the opposite one — a frame is not turned inside
+ *  out by a finger. The whole frame goes by whole steps: its size stays what
+ *  it was, to the last digit typed. A side the finger did not move stays. */
+export function dragGrip(rect: GridRect, g: GridGrip, dx: number, dy: number, step: number): GridRect {
+  if (!g.x && !g.y) {
+    const sx = onStep(dx, step), sy = onStep(dy, step), to = (v: number, d: number) => Number((v + d).toFixed(6));
+    return { x0: to(rect.x0, sx), x1: to(rect.x1, sx), y0: to(rect.y0, sy), y1: to(rect.y1, sy) };
+  }
   const side = (v: number, low: boolean, other: number) => {
     const s = onStep(v, step);
     if (low) return s < other ? s : onStep(Math.ceil(other / step - 1) * step, step);
     return s > other ? s : onStep(Math.floor(other / step + 1) * step, step);
   };
-  return { ...rect, [c.x]: side(x, c.x === "x0", c.x === "x0" ? rect.x1 : rect.x0),
-           [c.y]: side(y, c.y === "y0", c.y === "y0" ? rect.y1 : rect.y0) };
+  const out = { ...rect };
+  if (g.x && dx) out[g.x] = side(rect[g.x] + dx, g.x === "x0", g.x === "x0" ? rect.x1 : rect.x0);
+  if (g.y && dy) out[g.y] = side(rect[g.y] + dy, g.y === "y0", g.y === "y0" ? rect.y1 : rect.y0);
+  return out;
 }
+
+// ── The finger at the picture's edge (operator 2026-12-28: "man kann immer nur
+// bis zum rand der vorschau ziehen") ──
+/** This near to the edge the picture opens up, px. */
+export const EDGE = 18;
+/** A finger that went down near the edge has to go this much further out first, px. */
+const OUTWARD = 6;
+/** No picture shows more than this, per 1 mm of step: what a machine can have. */
+const WIDEST = 20000;
+/** How far past the edge's band the finger is: < 0 left / up, > 0 right / down, 0 inside. */
+export function pastEdge(at: number, pressed: number, size: number): number {
+  const low = Math.min(EDGE, pressed - OUTWARD), high = Math.max(size - EDGE, pressed + OUTWARD);
+  return at < low ? at - low : at > high ? at - high : 0;
+}
+/** The window after `ms` with the finger (ex, ey) past the edge: everything
+ *  smaller toward the side opposite the finger, so what was seen stays seen
+ *  and the finger reaches further. The further out, the faster. */
+export function openView(v: GridView, ex: number, ey: number, ms: number, width: number, step: number): GridView {
+  const past = Math.max(Math.abs(ex), Math.abs(ey));
+  if (!past || ms <= 0) return v;
+  const least = width / (WIDEST * step);
+  const scale = Math.max(v.scale * Math.exp(-(0.4 + 0.8 * Math.min(past / 40, 1)) * Math.min(ms, 100) / 1000), Math.min(least, v.scale));
+  const px = ex > 0 ? 0 : ex < 0 ? width : width / 2, py = ey > 0 ? 0 : ey < 0 ? v.height : v.height / 2;
+  const [x, y] = fromPx(v, px, py);
+  return { ...v, scale, left: x - px / scale, bottom: y - (v.height - py) / scale };
+}
+
+/** How far a handle reaches INTO the frame, px: at most half a finger, and
+ *  never more than a quarter of the side — the middle is the frame's own. */
+export const inward = (side: number): number => Math.min(22, Math.max(side, 0) / 4);
 
 /** The frame around the program's cuts: outward to the step, so no cut lies
  *  beside it. */

@@ -271,7 +271,7 @@ test("Grid: a dragged corner is saved once at the release; a cancelled press cha
   await open(page, { tool_number: 99 }, { scanX0: 10, scanX1: 50, scanY0: 10, scanY1: 40, scanXProbes: 5, scanYProbes: 4 });
   await step(page, "3 Grid").click();
   const field = (n: string) => side(page).getByLabel(n, { exact: true });
-  const knob = side(page).locator('[data-corner="x1y1"]');
+  const knob = side(page).locator('[data-grip="x1y1"]');
   await expect(side(page).locator(".gridPicture .point")).toHaveCount(20);
   const at = async () => { const b = (await knob.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
   const [x, y] = await at();
@@ -404,7 +404,7 @@ test("a grid of millions of points is counted, not drawn; the zero's picture has
   await open(page, { tool_number: 99 }, { scanX0: 0, scanX1: 100, scanY0: 0, scanY1: 100, scanXProbes: 5000, scanYProbes: 5000, stepOffWidth: 7, maxZDistance: 21 });
   await expect(side(page).getByRole("img", { name: "The probe above the part's front left corner: at most 7 mm from it and 21 mm above" })).toBeVisible();
   await step(page, "3 Grid").click();
-  await expect(side(page).locator('[data-corner="x1y1"]')).toBeVisible();
+  await expect(side(page).locator('[data-grip="x1y1"]')).toBeVisible();
   await expect(side(page).locator(".gridPicture .point")).toHaveCount(0);
   await step(page, "4 Scan").click();
   await expect(side(page).getByText("25000000 points", { exact: true })).toBeVisible();

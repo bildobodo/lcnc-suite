@@ -417,7 +417,7 @@ function fmtR(key: string): string {
     <div v-if="heldNote" class="statusNote warn" role="status">{{ heldNote }}</div>
     <div v-if="tableTurned && autoZero && PROBE_SWITCHES[probeView].autoZero" class="statusNote" data-note="table-turned">Zero holds for this table angle only</div>
 
-    <div class="stack-sections probePanel scroll-thin fade-scroll" role="tabpanel" :id="tabIds('probe', probeView).panel"
+    <div class="stack-sections probePanel scroll-thin fade-scroll" :class="{ guided: probeView === 'surface' && surfaceFull }" role="tabpanel" :id="tabIds('probe', probeView).panel"
          :aria-labelledby="narrow ? undefined : tabIds('probe', probeView).tab" :aria-label="narrow ? probeViewLabel : undefined">
     <!-- Control bar: a switch stands only where it acts (probeViews.ts) -->
     <div class="controlBar actionGroup">
@@ -1007,6 +1007,12 @@ function fmtR(key: string): string {
   min-height: 0;
   position: relative;
 }
+
+/* The guided surface map gives its picture what the pane has left: the pane is
+   the container it reads (its own size comes from the wrap, not from what is
+   in it). --guide-rest = everything but the picture, in the fullest step. */
+.probePanel.guided { container-type: size; --guide-rest: 252px; }
+html.touch-device .probePanel.guided { --guide-rest: 300px; }
 
 /* Control bar (horizontal, between tabs and grid) */
 .controlBar {

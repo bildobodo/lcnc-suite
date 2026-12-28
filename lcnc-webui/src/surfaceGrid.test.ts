@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRAWN, GRID_CORNERS, dragCorner, drawnPoints, dragStep, fitRect, fromPx, gridPoints, gridRefusal, gridView, toPx, type GridJob, type GridRect , missedPlaces } from "./surfaceGrid";
+import { DRAWN, EDGE, GRID_BODY, GRID_CORNERS, GRID_SIDES, dragGrip, drawnPoints, dragStep, fitRect, fromPx, gridPoints, gridRefusal, gridView, inward, missedPlaces, openView, pastEdge, toPx, type GridJob, type GridRect } from "./surfaceGrid";
 
 const G: GridJob = { x0: 13, x1: 77, y0: 8, y1: 72, nx: 5, ny: 5 };
 
@@ -35,20 +35,71 @@ describe("the window", () => {
   });
 });
 
-describe("a dragged corner", () => {
-  it("moves its two sides only, onto the step", () => {
-    expect(dragCorner(G, { x: "x0", y: "y0" }, 9.4, 11.6, 1)).toEqual({ ...G, x0: 9, y0: 12 });
-    expect(dragCorner(G, { x: "x1", y: "y1" }, 80.51, 60.49, 1)).toEqual({ ...G, x1: 81, y1: 60 });
-    expect(dragCorner({ x0: 0, x1: 2, y0: 0, y1: 2 }, { x: "x1", y: "y1" }, 1.23, 1.78, dragStep(true)))
+describe("a dragged frame", () => {
+  const corner = (x: "x0" | "x1", y: "y0" | "y1") => ({ x, y });
+  it("a corner moves its two sides only, onto the step", () => {
+    expect(dragGrip(G, corner("x0", "y0"), -3.6, 3.6, 1)).toEqual({ ...G, x0: 9, y0: 12 });
+    expect(dragGrip(G, corner("x1", "y1"), 3.51, -11.51, 1)).toEqual({ ...G, x1: 81, y1: 60 });
+    expect(dragGrip({ x0: 0, x1: 2, y0: 0, y1: 2 }, corner("x1", "y1"), -0.77, -0.22, dragStep(true)))
       .toEqual({ x0: 0, x1: 1.25, y0: 0, y1: 1.8 });
   });
-  it.each(GRID_CORNERS)("never passes the opposite side ($x $y)", c => {
-    for (const other of [G, { ...G, x0: 12.4, x1: 77.3, y0: 8.7, y1: 71.2 }]) for (const [x, y] of [[-999, -999], [999, 999], [77, 72], [13, 8]] as const) {
-      const r = dragCorner(other, c, x, y, 1);
+  it.each([["x0", { x0: 18 }], ["x1", { x1: 82 }], ["y0", { y0: 15 }], ["y1", { y1: 79 }]] as const)("a side's handle moves that side alone (%s)", (k, want) => {
+    const g = GRID_SIDES.find(s => (s.x ?? s.y) === k)!;
+    expect(dragGrip(G, g, 5, 7, 1)).toEqual({ ...G, ...want });
+  });
+  it.each([...GRID_CORNERS, ...GRID_SIDES])("never passes the opposite side ($x $y)", c => {
+    for (const other of [G, { ...G, x0: 12.4, x1: 77.3, y0: 8.7, y1: 71.2 }]) for (const [dx, dy] of [[-999, -999], [999, 999], [64, 64], [-64, -64]] as const) {
+      const r = dragGrip(other, c, dx, dy, 1);
       expect(r.x1).toBeGreaterThan(r.x0); expect(r.y1).toBeGreaterThan(r.y0);
       expect(gridRefusal({ ...G, ...r })).toBeNull();
     }
   });
+  it("the whole frame goes by whole steps, its size to the last digit", () => {
+    const odd = { x0: 12.437, x1: 77.3, y0: -8.71, y1: 71.2 }, r = dragGrip(odd, GRID_BODY, -20.4, 3.6, 1);
+    expect(r).toEqual({ x0: -7.563, x1: 57.3, y0: -4.71, y1: 75.2 });
+    expect(dragGrip(odd, GRID_BODY, 0.4, -0.4, 1)).toEqual(odd);
+    expect(dragGrip({ x0: 0.123, x1: 1.0005, y0: 0, y1: 1 }, GRID_BODY, 0.06, 0, dragStep(true))).toEqual({ x0: 0.173, x1: 1.0505, y0: 0, y1: 1 });
+  });
+  it("a side the finger did not move keeps what was typed", () => {
+    expect(dragGrip({ ...G, y1: 71.234 }, corner("x1", "y1"), 5, 0, 1)).toEqual({ ...G, x1: 82, y1: 71.234 });
+  });
+});
+
+describe("the finger at the picture's edge", () => {
+  it("opens only outside the band, and for a press near the edge only once it went out", () => {
+    expect(pastEdge(200, 250, 500)).toBe(0);
+    expect(pastEdge(490, 250, 500)).toBe(8);
+    expect(pastEdge(5, 250, 500)).toBe(5 - EDGE);
+    expect(pastEdge(495, 495, 500), "pressed there").toBe(0);
+    expect(pastEdge(502, 495, 500)).toBe(1);
+    expect(pastEdge(3, 4, 500)).toBe(0);
+  });
+  const v = gridView([G], 500, 240, { x: 44, top: 16, bottom: 34 });
+  it("what was seen stays seen, and the finger reaches further — the more, the longer", () => {
+    for (const [ex, ey] of [[9, 0], [-9, 0], [0, 9], [0, -9], [30, -30]] as const) {
+      const near = openView(v, ex, ey, 50, 500, 1), far = openView(near, ex, ey, 50, 500, 1);
+      expect(near.scale).toBeLessThan(v.scale); expect(far.scale).toBeLessThan(near.scale);
+      for (const [px, py] of [[0, 0], [500, 0], [0, 240], [500, 240]] as const) {
+        const [x, y] = toPx(far, ...fromPx(v, px, py));
+        expect(x).toBeGreaterThan(-1e-6); expect(x).toBeLessThan(500 + 1e-6);
+        expect(y).toBeGreaterThan(-1e-6); expect(y).toBeLessThan(240 + 1e-6);
+      }
+      if (ex) expect((fromPx(far, ex > 0 ? 500 : 0, 9)[0] - fromPx(v, ex > 0 ? 500 : 0, 9)[0]) * ex).toBeGreaterThan(0);
+      if (ey) expect((fromPx(far, 9, ey > 0 ? 240 : 0)[1] - fromPx(v, 9, ey > 0 ? 240 : 0)[1]) * ey).toBeLessThan(0);
+    }
+  });
+  it("stands still inside, and ends where no machine is any more", () => {
+    expect(openView(v, 0, 0, 50, 500, 1)).toBe(v);
+    let w = v;
+    for (let i = 0; i < 2000; i++) w = openView(w, 400, 0, 100, 500, 1);
+    expect(500 / w.scale).toBeCloseTo(20000, 3);
+    expect([w.left, w.bottom].every(Number.isFinite)).toBe(true);
+    expect(openView({ ...v, scale: 0.001 }, 400, 0, 100, 500, 1).scale, "never closes again").toBe(0.001);
+  });
+});
+
+it("the middle of a frame is always its own: a handle reaches in a quarter at most", () => {
+  expect([inward(400), inward(60), inward(0), inward(-5)]).toEqual([22, 15, 0, 0]);
 });
 
 it("fits outward: no cut beside the frame, a line gets a width", () => {

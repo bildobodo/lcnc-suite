@@ -1643,6 +1643,12 @@ label:has(input:disabled, select:disabled) {
   grid-template-columns: repeat(auto-fit,
     minmax(max(var(--form-col-min), calc((100% - 2 * var(--gap-controls)) / 3)), 1fr));
 }
+/* .formGrid.six: a row of six short numbers (the scan grid's limits and
+   counts) while the container holds them, else a row per axis. */
+.formGrid.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@container (max-width: 459px) {
+  .formGrid.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 /* .sectionColumns: two EQUAL columns INSIDE a section while each keeps
    --section-col-min, else one (the .formGrid rule a level up). Settings'
    3D Viewer stacks its sections and splits each one (operator 2026-10-01:

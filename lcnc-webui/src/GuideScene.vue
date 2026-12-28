@@ -3,9 +3,10 @@
 // what to do, not a text): the tool to change to, where the probe goes, the two
 // heights of a scan, and what the compensation does to the cut. The numbers
 // shown are the machine's and the fields' own.
-import { computed } from "vue";
+import { computed, onMounted, onUnmounted, ref, useTemplateRef } from "vue";
 import { NO_VALUE } from "./format";
 import ToolGlyph from "./ToolGlyph.vue";
+import { heightLabels } from "./guideHeights";
 
 const props = defineProps<{
   scene: "probe" | "zero" | "heights" | "cut";
@@ -26,6 +27,21 @@ const props = defineProps<{
   unit: string;
 }>();
 
+/** The drawing is 496 wide and as tall as its box makes it: a taller pane has
+ *  taller tools and wider-set heights, not bigger margins. */
+const box = useTemplateRef<HTMLElement>("box"), H = ref(176);
+let resize: ResizeObserver | null = null;
+onMounted(() => {
+  resize = new ResizeObserver(([e]) => {
+    const { width, height } = e!.contentRect;
+    if (width > 0 && height > 0) H.value = Math.max(176, Math.round(496 * height / width));
+  });
+  resize.observe(box.value!);
+});
+onUnmounted(() => resize?.disconnect());
+/** Taller than the smallest: by how much, and what stands in the middle. */
+const tall = computed(() => H.value / 176), lower = computed(() => (H.value - 176) / 2);
+
 /** The ONE arrow: one line width, one head. */
 function arrow(x1: number, y1: number, x2: number, y2: number): string {
   const l = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / l, uy = (y2 - y1) / l, h = 11, w = 8;
@@ -38,11 +54,12 @@ const other = computed(() => props.tool !== null && props.tool !== 0 && props.to
 
 // The heights: Safe Z and the search's end stand still, the part's zero lies
 // between them in proportion — below the search's end when it stops short of it.
-const SAFE = 58, END = 148;
+const SAFE = 58, END = computed(() => H.value - 28);
 const zeroY = computed(() => {
-  const y = SAFE + (END - SAFE) * props.safeZ / props.depth;
-  return Number.isFinite(y) ? Math.min(Math.max(y, 40), 166) : 112;
+  const y = SAFE + (END.value - SAFE) * props.safeZ / props.depth;
+  return Number.isFinite(y) ? Math.min(Math.max(y, 44), END.value + 18) : (SAFE + END.value) / 2;
 });
+const labels = computed(() => heightLabels(SAFE, END.value, zeroY.value));
 /** Where the search ends, over the part's zero. */
 const end = computed(() => {
   const z = props.safeZ - props.depth;
@@ -53,17 +70,18 @@ const TAG = computed(() => props.on === null ? { cls: "", text: NO_VALUE } : pro
 </script>
 
 <template>
-  <svg v-if="scene === 'probe'" class="guideScene" viewBox="0 0 496 176" role="img"
+  <div ref="box" class="sceneBox">
+  <svg v-if="scene === 'probe'" class="guideScene" :viewBox="`0 0 496 ${H}`" role="img"
        :aria-label="other !== null ? `Change ${named(other)} for the probe ${named(probeTool)}` : `The probe ${named(probeTool)}`">
     <template v-if="other !== null">
-      <ToolGlyph kind="mill" :x="160" :tip="163" :scale="1.3" :label="named(other)" />
-      <path class="arrow" :d="arrow(214, 72, 282, 72)" />
+      <ToolGlyph kind="mill" :x="160" :tip="H - 13" :scale="1.3 * tall" :label="named(other)" />
+      <path class="arrow" :d="arrow(214, H * 0.41, 282, H * 0.41)" />
     </template>
-    <ToolGlyph kind="probe" :x="other !== null ? 336 : 248" :tip="163" :scale="1.3" :label="named(probeTool)" lit :touched="touched" />
-    <text v-if="touched" class="touchedText" :x="other !== null ? 372 : 284" y="156">Touched</text>
+    <ToolGlyph kind="probe" :x="other !== null ? 336 : 248" :tip="H - 13" :scale="1.3 * tall" :label="named(probeTool)" lit :touched="touched" />
+    <text v-if="touched" class="touchedText" :x="other !== null ? 372 : 284" :y="H - 20">Touched</text>
   </svg>
 
-  <svg v-else-if="scene === 'zero'" class="guideScene" viewBox="0 0 496 176" role="img" :aria-label="`The probe above the part's front left corner: at most ${reach(stepOff)} from it and ${reach(maxZ)} above`">
+  <svg v-else-if="scene === 'zero'" class="guideScene" :viewBox="`0 ${-lower} 496 ${H}`" role="img" :aria-label="`The probe above the part's front left corner: at most ${reach(stepOff)} from it and ${reach(maxZ)} above`">
     <path class="stock" d="M96 90l114-46 114 46-114 52z" /><path class="solid" d="M96 90v22l114 54 114-54v-22M210 142v24" />
     <g class="axes"><path class="axisX" d="M210 142l48-22" /><path class="axisY" d="M210 142l-48-22" /><path class="axisZ" d="M210 142v-34" /></g>
     <g class="big"><text x="270" y="160">X</text><text x="136" y="160">Y</text><text x="188" y="118">Z</text></g>
@@ -74,24 +92,27 @@ const TAG = computed(() => props.on === null ? { cls: "", text: NO_VALUE } : pro
     <ToolGlyph kind="probe" :x="229" :tip="94" :scale="0.52" />
   </svg>
 
-  <svg v-else-if="scene === 'heights'" class="guideScene" viewBox="0 0 496 176" role="img"
+  <svg v-else-if="scene === 'heights'" class="guideScene" :viewBox="`0 0 496 ${H}`" role="img"
        :aria-label="`The probe crosses at Safe Z ${safeZ} and searches ${depth} down`">
     <g :transform="`translate(0 ${zeroY})`">
       <path class="clamp" d="M306 22v-44h44v44z" />
       <path class="stock" d="M40 26c60-30 110-6 160-24s110-14 180 1V400H40z" />
       <path class="zeroLine" d="M40 0H470" /><circle class="dot" cx="40" cy="0" r="6" />
-      <text x="6" y="-10">Z 0</text>
-      <text x="328" y="-27" text-anchor="middle">Your clamps?</text>
     </g>
     <g class="mark"><path :d="`M40 ${SAFE}H470`" /><path :d="`M40 ${END}H470`" stroke-dasharray="8 6" /></g>
-    <path class="arrow" :d="arrow(134, 42, 214, 42) + arrow(228, 64, 228, 102) + arrow(458, 64, 458, 144)" />
+    <path class="arrow" :d="arrow(134, 42, 214, 42) + arrow(228, 64, 228, SAFE + (END - SAFE) / 2) + arrow(458, 64, 458, END - 4)" />
     <ToolGlyph kind="probe" :x="113" :tip="57" :scale="0.45" />
-    <text x="420" y="50" text-anchor="middle">Safe Z {{ safeZ }}</text>
-    <text x="446" y="108" text-anchor="end">Depth {{ depth }}</text>
-    <text v-if="end !== null" x="420" y="167" text-anchor="middle">Z {{ end }}</text>
+    <!-- Over every line, and beside them -->
+    <g class="labels">
+      <text x="6" :y="labels.zero">Z 0</text>
+      <text x="328" :y="labels.clamps" text-anchor="middle">Clamps</text>
+      <text x="420" :y="labels.safe" text-anchor="middle">Safe Z {{ safeZ }}</text>
+      <text x="446" :y="labels.depth" text-anchor="end">Depth {{ depth }}</text>
+      <text v-if="end !== null" x="420" :y="labels.end" text-anchor="middle">Z {{ end }}</text>
+    </g>
   </svg>
 
-  <svg v-else class="guideScene" viewBox="0 0 496 176" role="img" :aria-label="`Compensation ${TAG.text}`">
+  <svg v-else class="guideScene" :viewBox="`0 ${-lower} 496 ${H}`" role="img" :aria-label="`Compensation ${TAG.text}`">
     <defs><clipPath id="guideHump"><path :d="`M20 134${WAVE}V166H20z`" /></clipPath></defs>
     <g transform="translate(18 0)">
       <path class="stock" :d="`M20 134${WAVE}V166H20z`" />
@@ -108,14 +129,17 @@ const TAG = computed(() => props.on === null ? { cls: "", text: NO_VALUE } : pro
       </g>
     </g>
   </svg>
+  </div>
 </template>
 
 <style scoped>
+.sceneBox { height: 100%; }
 .guideScene { display: block; width: 100%; height: 100%; stroke-linejoin: round; stroke-linecap: round; }
 .guideScene text { font: var(--fw-semibold) var(--fs-base) var(--font-sans); font-variant-numeric: tabular-nums; fill: var(--fg); }
 .guideScene :is(.strong, .big) { font-weight: var(--fw-bold); font-size: var(--fs-lg); }
 .guideScene :is(.big text, text.big) { font-weight: var(--fw-bold); font-size: var(--fs-2xl); }
 .guideScene text.small { font-size: var(--fs-sm); }
+.labels text { paint-order: stroke; stroke: var(--bg); stroke-width: 4; }
 .guideScene .touchedText { fill: var(--warn-text); font-weight: var(--fw-bold); }
 .stock { fill: var(--pic-stock); stroke: currentColor; stroke-width: 3; }
 .solid { fill: none; stroke: currentColor; stroke-width: 3; }

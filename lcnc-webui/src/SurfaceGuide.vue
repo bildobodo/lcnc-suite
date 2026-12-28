@@ -280,13 +280,14 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
         </div>
       </template>
 
-      <div v-if="fields.length" class="formGrid" :class="{ three: step === 'grid' }">
+      <div v-if="fields.length" class="formGrid" :class="{ six: step === 'grid' }">
         <FormField v-for="f in fields" :key="f.key" :label="f.label" :unit="unitText(f.unit, linearUnit)" :state="states[f.key]">
           <template #default="{ input }">
             <MachineInput v-bind="input" gate="scanParam" type="number" v-model.number="params[f.key]"
                           :min="f.min" :max="f.max" :integer="f.integer" @change="saveField(f.key)" />
           </template>
-          <template #help>{{ f.help }}</template>
+          <!-- the grid's six: the picture over them says what each is -->
+          <template v-if="step !== 'grid'" #help>{{ f.help }}</template>
         </FormField>
         <!-- What the job runs with stands where the job starts; a refused field, everywhere -->
         <div v-if="step === 'scan' || sectionLine.refused" class="sectionLine" :class="{ refused: sectionLine.refused }" :title="sectionLine.text" role="status"
@@ -359,8 +360,11 @@ const mapLine = computed(() => props.map ? `Map of ${timeOfDay(props.map.at * 10
 <style scoped>
 .stepFace { position: relative; display: grid; justify-items: center; }
 .stepMark { position: absolute; top: 0; right: calc(-1 * var(--gap-controls)); font-weight: var(--fw-bold); font-size: var(--fs-lg); }
-/* One height in every step: nothing below it moves when a step is opened. */
-.picture { height: 169px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); overflow: hidden; }
+/* One height in every step: nothing below it moves when a step is opened —
+   and all the pane has left beside the steps, the fields and the buttons of
+   the fullest one (operator 2026-12-28: higher), read from the pane
+   (.probePanel.guided), so a note that comes never moves a field. */
+.picture { height: clamp(169px, calc(100cqh - var(--guide-rest)), 58cqw); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); overflow: hidden; }
 /* What to do next stands at the pane's edge however low the pane is. */
 .acts { position: sticky; bottom: 0; z-index: var(--z-pane-overlay); margin-top: calc(-1 * var(--gap-tight)); padding-top: var(--gap-tight); background: var(--panel); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); gap: var(--gap-controls); }
 .between { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--gap-controls); }
