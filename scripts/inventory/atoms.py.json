@@ -1139,6 +1139,7 @@
   "conftest.py": "a test double or a test-run probe, not product code",
   "fake_hal.py": "a test double or a test-run probe, not product code",
   "fake_linuxcnc.py": "a test double or a test-run probe, not product code",
+  "gateway_source.py": "a test double or a test-run probe, not product code",
   "native_pinned_probe.py": "a test double or a test-run probe, not product code",
   "native_start_probe.py": "a test double or a test-run probe, not product code",
   "suite_py_bind_probe.py": "a test double or a test-run probe, not product code",
