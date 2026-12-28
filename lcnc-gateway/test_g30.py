@@ -23,6 +23,7 @@ import unittest.mock
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
 from gateway_util import read_var_snapshot, g30_window_refusal  # noqa: E402
 
@@ -130,8 +131,8 @@ class _G30Case(unittest.TestCase):
             for k in sorted(PARAMS):
                 f.write(f"{k}\t{PARAMS[k]:f}\n")
         self.task.save()                          # a .bak exists, like after any synch
-        self.addCleanup(lambda: (setattr(gateway, "_cmd_lock", None), setattr(gateway, "_var_file_lock", None)))
-        gateway._cmd_lock = gateway._var_file_lock = None
+        self.addCleanup(lambda: (setattr(gw_link, "_cmd_lock", None), setattr(gateway, "_var_file_lock", None)))
+        gw_link._cmd_lock = gateway._var_file_lock = None
         connect_fake(self, cmd=self.task)
         # on, homed, idle and standing on the controller's own read: set_g30
         # judges its class there at the switch and the write (3b-2 B)
@@ -608,7 +609,7 @@ class TestG30Exclusive(_G30Case):
         # R308–R309 FI308-03): the machine on, so the MDI goes first
         current().stat.enabled = True
         # what is read through this INI is not the next test's
-        self.addCleanup(gateway._link_changed)
+        self.addCleanup(gw_link._link_changed)
         current().stat.ini_filename = os.path.join(self.tmp.name, "sim.ini")
         with open(current().stat.ini_filename, "w") as f:
             f.write("[RS274NGC]\nPARAMETER_FILE = sim.var\n")

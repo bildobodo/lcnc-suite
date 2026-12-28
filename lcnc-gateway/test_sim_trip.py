@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 
 
 class Halcmd:
@@ -114,14 +115,14 @@ class TestTheHandlerOwnsItToTheEnd(unittest.TestCase):
                 await asyncio.sleep(0.05)
                 task.cancel()
                 await asyncio.sleep(0.05)
-                held = gateway._get_cmd_lock().locked() and not task.done()
+                held = gw_link._get_cmd_lock().locked() and not task.done()
                 release.set()
                 try:
                     await task
                 except asyncio.CancelledError:
                     return held, "cancelled"
                 return held, "returned"
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         return asyncio.run(scenario())
 
     def test_a_cancel_while_the_set_runs_waits_for_the_reset(self):

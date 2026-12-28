@@ -33,6 +33,7 @@ import msgspec  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -87,7 +88,7 @@ class _Lease(_Writer):
         lz = self.lease(lease_id, ck)
         self.run_out(lease_id, ck)
         self.assertIsNone(gateway._jog_leases.due(lz.key, time.monotonic()))
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         _run(gateway._expire_jog_lease(lz))
 
     # --- what was written --------------------------------------------------
@@ -118,7 +119,7 @@ class _Lease(_Writer):
 
     def send_as(self, msg, ck=None, armed=True, **over):
         gateway._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **over})
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         return _run(gateway.handle_command(msg, armed, ck or self.ck))
 
     def ends_in_the_read(self, write, name, msg):
@@ -128,7 +129,7 @@ class _Lease(_Writer):
         lived when that admission began. Returns the reply and the calls
         written when the end was decided."""
         gateway._shared_status = _payload(inpos=True, current_vel=0.0)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         real, blocking, at = getattr(gateway, name), gateway._cmd_blocking, []
         this = contextvars.ContextVar("this write", default=False)
 
@@ -275,7 +276,7 @@ class TestTheExpiry(_Lease):
 
     def test_without_a_controller_link_the_expiry_says_so(self):
         self.jog(1)
-        with mock.patch.object(gateway, "current_link", return_value=None):
+        with mock.patch.object(gw_link, "current_link", return_value=None):
             self.expire(1)
         self.assertEqual(self.stops(), [])
         self.assertEqual(self.notes[0][1]["stop_failed"], [0])
@@ -300,7 +301,7 @@ class TestTheOwedStop(_Lease):
                 mock.patch.object(gateway, "register_bg_task"), \
                 mock.patch.object(gateway, "_arm_lease_timer") as arm:
             gateway._on_lease_timer((ck or self.ck, lease_id))
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         for coro in created:
             _run(coro)
         return arm
@@ -400,8 +401,8 @@ class TestTheReportedFailure(_Lease):
         tasks = []
 
         async def scenario():
-            gateway._cmd_lock = gateway.CommandLock()
-            await gateway._cmd_lock.acquire()
+            gw_link._cmd_lock = gateway.CommandLock()
+            await gw_link._cmd_lock.acquire()
             msg = self.receive({"cmd": "jog_lease_end", "lease": 1})
             end = asyncio.create_task(gateway.handle_command(msg, True, self.ck))
             await asyncio.sleep(0)
@@ -409,7 +410,7 @@ class TestTheReportedFailure(_Lease):
             with mock.patch.object(gateway, "register_bg_task", tasks.append):
                 gateway._on_lease_timer((self.ck, 1))
             await asyncio.sleep(0)
-            gateway._cmd_lock.release()
+            gw_link._cmd_lock.release()
             reply = await end
             await asyncio.gather(*tasks)
             return reply
@@ -433,7 +434,7 @@ class TestTheReportedFailure(_Lease):
         # the lease's own expiry later: X's failure was said — not tried again
         lz = self.lease(1)
         if lz is not None:
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             _run(gateway._expire_jog_lease(lz))
         self.assertEqual(len(attempts), 1, "a reported failure is not retried by the lease")
         self.assertEqual(self.owner(0), (self.ck, 1), "the booking stays: an operator stop still reaches it")
@@ -582,7 +583,7 @@ class TestTheWriteLink(_Lease):
     and the failure said; on the same Link its own jog stops."""
 
     def new_link(self):
-        old = gateway._link
+        old = gw_link._link
         newer = _RecordingCmd()
         new = link_fixture.publish(current().stat, newer, old.err)
         self.assertIsNot(new, old)
@@ -590,7 +591,7 @@ class TestTheWriteLink(_Lease):
 
     def test_the_booking_carries_the_writes_link(self):
         self.jog(1)
-        self.assertIs(gateway._jog_row_link(gateway._jogs.rows[0]), gateway._link)
+        self.assertIs(gateway._jog_row_link(gateway._jogs.rows[0]), gw_link._link)
 
     def test_an_old_leases_expiry_never_writes_through_a_new_link(self):
         """Codex R427's probe: B must not receive the JOG_STOP of A's lease."""
@@ -619,7 +620,7 @@ class TestTheWriteLink(_Lease):
         owner = gateway._jog_row_owner(gateway._jogs.rows[0])
         row = gateway._jogs.rows[0]
         gateway._jogs.rows[0] = row[:4] + (object(),)    # booked through another Link meanwhile
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         with self.assertRaises(gateway._WriteRefused) as cm:
             _run(gateway._send_jog_stop(0, owner=owner))
         self.assertEqual(str(cm.exception), gateway.JOG_STOP_LINK_CHANGED)
@@ -645,7 +646,7 @@ class TestTheChange(_Lease):
     def test_on_an_old_status_it_only_stops(self):
         """Status truth stage 3, G3: a stop asks no status, its start does."""
         self.jog(1, vel=5.0)
-        with mock.patch.object(gateway, "_status_basis", lambda: (time.monotonic() - 3, gateway.current_link())):
+        with mock.patch.object(gateway, "_status_basis", lambda: (time.monotonic() - 3, gw_link.current_link())):
             r = self.change(1, [0], [{"axis": 0, "vel": -5.0}])
         self.assertEqual((r["ok"], r["error"]), (False, gateway.STATUS_NOT_CURRENT), r)
         self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
@@ -800,12 +801,12 @@ class _Ws(unittest.TestCase):
         # loop had to wait on is bound to that loop — the stop lane contends
         # for it beside a client's handler (central Abort), so each test
         # starts with its own
-        saved_lock = gateway._cmd_lock
-        self.addCleanup(setattr, gateway, "_cmd_lock", saved_lock)
-        gateway._cmd_lock = None
+        saved_lock = gw_link._cmd_lock
+        self.addCleanup(setattr, gw_link, "_cmd_lock", saved_lock)
+        gw_link._cmd_lock = None
         self.assertTrue(gateway.try_connect_lcnc(), "fake linuxcnc must connect")
         self.cmd = _RecordingCmd()
-        conn = link_fixture.FakeConnection(stat=gateway._link.stat, cmd=self.cmd, err=gateway._link.err)
+        conn = link_fixture.FakeConnection(stat=gw_link._link.stat, cmd=self.cmd, err=gw_link._link.err)
         link_fixture._install(conn)
         controller_reads(conn.stat)
         conn.stat.axis_mask = 0b111
@@ -834,7 +835,7 @@ class _Ws(unittest.TestCase):
 
         async def handle(msg, armed, conn_key=None):
             if msg.get("cmd") == "zz_slow":
-                async with gateway._get_cmd_lock():
+                async with gw_link._get_cmd_lock():
                     await asyncio.sleep(seconds)
                 return {"ok": True}
             return await real(msg, armed, conn_key)

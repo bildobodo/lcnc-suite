@@ -60,6 +60,7 @@ import linuxcnc
 
 import err_client
 import gateway
+import gw_link
 import gateway_source
 from jog_lease import Shown
 from lcnc_iface import OPTIONAL_STAT_FIELDS, STAT_FIELDS
@@ -126,7 +127,7 @@ _MAY_READ_SHARED = {
 
 #: a WAIT in a write's thread after its decision's image was taken (3b-2 B,
 #: Codex R749 MT-I208/209: the write went out on an image older than the
-#: wait) — the settings store (its lock), an INI (gateway._ini_file, its
+#: wait) — the settings store (its lock), an INI (gw_link._ini_file, its
 #: find/findall), a file open, the log's lock — to the CALL itself, past the
 #: window's release (R750 MT-I211: the booking's trace waited there);
 #: conftest fails the test. Not counted: the tool load's table read before
@@ -141,7 +142,7 @@ _released = threading.local()
 
 
 def _image_taken() -> bool:
-    mine = getattr(gateway._writing, "mine", None)
+    mine = getattr(gw_link._writing, "mine", None)
     return mine is not None and (mine[1].imaged or getattr(_released, "write", None) is mine[1])
 
 
@@ -205,13 +206,13 @@ def _install_wait_notes() -> None:
             _note_wait(f"store.{_name}")
             return _fn(self, *a, **k)
         setattr(settings_store.SettingsStore, name, noted)
-    opener = gateway._ini_file      # the file itself: a kept answer (_WriteIni) is memory
+    opener = gw_link._ini_file      # the file itself: a kept answer (_WriteIni) is memory
 
     def ini_file(path: str) -> Any:
         _note_wait("ini.open")
         return _IniSeen(opener(path))
-    gateway._ini_file = ini_file
-    release, note_write = gateway._WriteStatus.release, gateway._note_write
+    gw_link._ini_file = ini_file
+    release, note_write = gw_link._WriteStatus.release, gateway._note_write
 
     def released(self: Any) -> None:
         # on a refusal's way out nothing goes out: no call to be late for
@@ -223,7 +224,7 @@ def _install_wait_notes() -> None:
     def about_to_call() -> None:     # the last line before the NML call, and after it
         _released.write = None
         note_write()
-    gateway._WriteStatus.release = released   # type: ignore[method-assign]
+    gw_link._WriteStatus.release = released   # type: ignore[method-assign]
     gateway._note_write = about_to_call
     lock = lcnc_trace.CoordinatedFileHandler._lock
 
@@ -246,10 +247,10 @@ def _writes_now(status: Any) -> bool:
     """Is this the thread of a write — one that says so (_write_status), or
     a worker thread at work while a command holds `_cmd_lock`: a write that
     forgot to say it (_MAY_READ_SHARED names the others)."""
-    mine = getattr(gateway._writing, "mine", None)
+    mine = getattr(gw_link._writing, "mine", None)
     if mine is not None:
         return mine[0].status is status
-    lock = gateway._cmd_lock
+    lock = gw_link._cmd_lock
     if lock is None or not lock.locked() or threading.current_thread() is threading.main_thread():
         return False
     with contextlib.suppress(RuntimeError):
@@ -284,8 +285,11 @@ def _at_rest(raw: Any, cmd: Any, name: str) -> Any:
 
 
 def home(name: str) -> Any:
-    """What holds a fact kept of the Link: the session caches, or the gateway."""
-    return gateway._session if name in gateway._session.__slots__ else gateway
+    """What holds a fact of the Link: the session caches, the part of the
+    gateway that has the Link itself, or the gateway."""
+    if name in gateway._session.__slots__:
+        return gateway._session
+    return gateway if name in vars(gateway) else gw_link
 
 
 @contextlib.contextmanager
@@ -384,7 +388,7 @@ def stop_limits_unbounded(limits: Any) -> Any:
     """The same for a stop's limits from memory (`gateway._stop_limits`): on
     a fake that names no INI a `jog_change` starts its axes unbounded."""
     def read_or_none_named() -> Any:
-        got, owner = limits(), gateway.current_link()
+        got, owner = limits(), gw_link.current_link()
         named = owner is not None and gateway._link_const(owner, "ini_filename")
         return got if named else replace(got, unread=frozenset())
     return read_or_none_named
@@ -397,7 +401,7 @@ def basis_by_hand(basis: Any) -> Any:
     def now() -> Any:
         real = basis()
         if real is None and gateway._shared_status is not None:
-            return (time.monotonic(), gateway.current_link())
+            return (time.monotonic(), gw_link.current_link())
         return real
     return now
 
@@ -412,18 +416,18 @@ def _channels(stat: Any, cmd: Any = None) -> tuple[Any, Any, Any, Any]:
     return SharedStatus(stat, cmd), OwnChannel(stat, cmd), OwnChannel(stat, cmd), OwnChannel(stat, cmd)
 
 
-def link_over(stat: Any, cmd: Any, err: Any, seq: int) -> gateway.Link:
+def link_over(stat: Any, cmd: Any, err: Any, seq: int) -> gw_link.Link:
     """A Link over the test's fakes."""
     status, write_status, watch_status, file_status = _channels(stat, cmd)
-    return gateway.Link(status=status, write_status=write_status, watch_status=watch_status, file_status=file_status,
+    return gw_link.Link(status=status, write_status=write_status, watch_status=watch_status, file_status=file_status,
                         cmd=cmd, err=err, pid=None, seq=seq)
 
 
-def publish(stat: Any, cmd: Any = None, err: Any = None) -> Optional[gateway.Link]:
+def publish(stat: Any, cmd: Any = None, err: Any = None) -> Optional[gw_link.Link]:
     """The gateway's OWN publish (_publish_link: its traces, its cleared
     caches) of a Link over these fakes — the test restores (restore_after)."""
     cmd = cmd or linuxcnc.command()
-    return gateway._publish_link(*_channels(stat, cmd), cmd, err or linuxcnc.error_channel(), None,
+    return gw_link._publish_link(*_channels(stat, cmd), cmd, err or linuxcnc.error_channel(), None,
                                  gateway._first_facts(stat))
 
 
@@ -438,12 +442,12 @@ class FakeConnection:
 def snapshot() -> dict[str, Any]:
     """The whole connection state now (restore() puts it back): the
     published Link and the pid the gateway tracks."""
-    return {"link": gateway._link, "pid": gateway._lcnc_pid}
+    return {"link": gw_link._link, "pid": gateway._lcnc_pid}
 
 
 def restore(saved: dict[str, Any]) -> None:
-    with gateway._link_lock:
-        gateway._link = saved["link"]
+    with gw_link._link_lock:
+        gw_link._link = saved["link"]
     gateway._lcnc_pid = saved["pid"]
 
 
@@ -456,12 +460,12 @@ def _install(conn: Optional[FakeConnection]) -> None:
     prepared on the previous one is refused, as after a reconnect)."""
     global _test_seq
     if conn is None:
-        with gateway._link_lock:
-            gateway._link = None
+        with gw_link._link_lock:
+            gw_link._link = None
         return
     _test_seq += 1
-    with gateway._link_lock:
-        gateway._link = link_over(conn.stat, conn.cmd, source(conn.err), _test_seq)
+    with gw_link._link_lock:
+        gw_link._link = link_over(conn.stat, conn.cmd, source(conn.err), _test_seq)
 
 
 def connect_fake(testcase: unittest.TestCase, *, stat: Any = None, cmd: Any = None,
@@ -520,12 +524,12 @@ def shown_now() -> Shown:
 
 def is_connected() -> bool:
     """Does the gateway hold a connection now — a published Link?"""
-    return gateway._link is not None
+    return gw_link._link is not None
 
 
 def current() -> FakeConnection:
     """The connection installed now (the test's handle on its fakes)."""
-    current_link = gateway._link
+    current_link = gw_link._link
     if current_link is None:
         raise AssertionError("no connection installed — connect_fake first")
     return FakeConnection(stat=raw_status(current_link.status), cmd=current_link.cmd, err=raw_channel(current_link.err))
@@ -535,7 +539,7 @@ def _kept(stat: Any, cmd: Any, err: Any) -> FakeConnection:
     """These channels, the installed ones where not given (fresh fakes when
     nothing is installed)."""
     conn = FakeConnection()
-    installed = gateway._link
+    installed = gw_link._link
     if installed is not None:
         conn.stat, conn.cmd, conn.err = raw_status(installed.status), installed.cmd, raw_channel(installed.err)
     if stat is not None:

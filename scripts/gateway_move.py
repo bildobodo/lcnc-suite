@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import ast
 import collections
+import copy
 import difflib
 import re
 import subprocess
@@ -60,6 +61,29 @@ def _qualified(text: str, tree: ast.AST, names: Set[str], part: str) -> str:
     return "".join(lines)
 
 
+def _quoted(tree: ast.AST) -> Iterator[Tuple[ast.Constant, ast.expr]]:
+    """A type written as a string, with what it says: `x: "Optional[Link]"`."""
+    for n in ast.walk(tree):
+        for a in (getattr(n, "annotation", None), getattr(n, "returns", None)):
+            for c in ast.walk(a) if a is not None else ():
+                if isinstance(c, ast.Constant) and isinstance(c.value, str):
+                    try:
+                        yield c, ast.parse(c.value, mode="eval").body
+                    except SyntaxError:
+                        continue
+
+
+def _unquoted(text: str, names: Set[str]) -> str:
+    """Those of them that name one of `names`, as the type itself: it is
+    imported now, above whoever wrote it so because it stood further down."""
+    lines = text.splitlines(keepends=True)
+    for c, _says in sorted(_quoted(ast.parse(text)), key=lambda q: -q[0].col_offset):
+        if {n.id for n in ast.walk(_says) if isinstance(n, ast.Name)} & names and c.lineno == c.end_lineno:
+            raw = lines[c.lineno - 1].encode()
+            lines[c.lineno - 1] = (raw[:c.col_offset] + str(c.value).encode() + raw[c.end_col_offset:]).decode()
+    return "".join(lines)
+
+
 def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.py") -> Dict[str, str]:
     gs = gd._source()
     want, text = set(names), files[frm]
@@ -83,6 +107,7 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     moved = "\n\n".join("".join(lines[a:b]).rstrip("\n") + "\n" for a, b in spans)
     gone = {i for a, b in spans for i in range(a, b)}
     rest = "".join(x for i, x in enumerate(lines) if i not in gone)
+    rest = _unquoted(rest, want)
     rest = _qualified(rest, ast.parse(rest), want, part)
     # what the moved text takes from elsewhere
     used = {n.id for n in gs.of_the_module(ast.parse(moved))}
@@ -231,7 +256,21 @@ def _asks_by_name(s: ast.stmt) -> Iterator[Tuple[str, Optional[str]]]:
 
 # ---- the proof ----------------------------------------------------------
 
+class _Said(ast.NodeTransformer):
+    """Puts what a quoted type says in the string's place."""
+
+    def __init__(self, says: Dict[int, ast.expr]) -> None:
+        self.says = says
+
+    def visit_Constant(self, node: ast.Constant) -> ast.expr:
+        return self.says.get(id(node), node)
+
+
 def _plain(stmt: ast.stmt) -> str:
+    """Its tree; a type in quotes is the type it says."""
+    if any(_quoted(stmt)):
+        stmt = copy.deepcopy(stmt)
+        _Said({id(c): says for c, says in _quoted(stmt)}).visit(stmt)
     return ast.dump(stmt)
 
 

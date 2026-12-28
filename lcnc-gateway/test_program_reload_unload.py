@@ -26,6 +26,7 @@ import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 from link_fixture import current, restore_after, using  # noqa: E402
 import gateway_util  # noqa: E402
@@ -214,7 +215,7 @@ class TestAnUnloadEmptiesProgramAndPreview(_Admission):
 
             def send(msg):
                 gateway._shared_status = _payload()
-                gateway._cmd_lock = None
+                gw_link._cmd_lock = None
                 asyncio.run(gateway._execute_client_command(901, self.writer, None, dict(msg)))
                 return replies[-1]
             with patch.object(gateway, "_bulk", b), patch.object(gateway, "_client_reply", reply), \
@@ -238,7 +239,7 @@ class TestAnUnloadEmptiesProgramAndPreview(_Admission):
         current().stat.interp_state = linuxcnc.INTERP_IDLE
         replies = []
         gateway._shared_status = _payload()
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         with patch.object(gateway, "_bulk", b), patch.object(gateway, "_client_reply", lambda _c, m: replies.append(m) or True):
             asyncio.run(gateway._execute_client_command(901, self.writer, None, {"cmd": "reparse_preview"}))
         self.assertTrue(replies[-1]["ok"], replies)

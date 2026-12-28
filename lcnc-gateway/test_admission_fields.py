@@ -23,6 +23,7 @@ from unittest import mock
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_util  # noqa: E402
 import status_runtime  # noqa: E402
 import coord_fixture  # noqa: E402
@@ -723,7 +724,7 @@ class TestCompensation(_Base):
     def test_the_ini_is_read_without_another_look_at_the_status(self):
         """Off the loop: a poll there could land between two reads of
         somebody's one image. Its path is a constant of the connection."""
-        owner, polls = gateway.current_link(), []
+        owner, polls = gw_link.current_link(), []
         with mock.patch.object(gateway, "_link_const", lambda o, name: "/missing/this.ini" if o is owner and name == "ini_filename" else None), \
                 mock.patch.object(gateway, "_ini_open", side_effect=OSError("unreadable")) as opened, \
                 mock.patch.object(link_fixture.raw_status(current().stat), "poll", lambda: polls.append(1)):
@@ -840,10 +841,10 @@ class TestCompensation(_Base):
 
     def test_a_link_changed_before_the_write(self):
         calls = self._hal_calls()
-        with mock.patch.object(gateway, "_link_is_current", return_value=False):
+        with mock.patch.object(gw_link, "_link_is_current", return_value=False):
             r = self._send({"cmd": "set_compensation_method", "method": 1})
         self.assertEqual(calls, [])
-        self.assertEqual(r["error"], gateway.LINK_CHANGED)
+        self.assertEqual(r["error"], gw_link.LINK_CHANGED)
 
     def test_an_abort_asked_before_the_thread_sends_nothing(self):
         calls = self._hal_calls()
@@ -854,7 +855,7 @@ class TestCompensation(_Base):
         gateway._shared_status = _payload()
 
         async def go():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             return await asyncio.create_task(
                 gateway.handle_command({"cmd": "set_compensation_method", "method": 1}, True), context=ctx)
         r = asyncio.run(go())
@@ -880,7 +881,7 @@ class TestAdmittedHalCall(_Base):
             self.asked.append(1)
             during()
             return None
-        return gateway._admitted_hal_call(conn or gateway.link(), {"x": 1}, admit, sign)
+        return gateway._admitted_hal_call(conn or gw_link.link(), {"x": 1}, admit, sign)
 
     def _refused(self, why, **kw):
         with self.assertRaises(gateway._WriteRefused) as cm:
@@ -891,7 +892,7 @@ class TestAdmittedHalCall(_Base):
     def test_a_held_window_covers_the_admission(self):
         # Codex R748 MT-I206: the admission and the command's right judge ONE
         # image of the write's own status; the message after it reads anew
-        conn = gateway.link()
+        conn = gw_link.link()
         st = current().stat
         real, polls = st.poll, [0]
 
@@ -911,7 +912,7 @@ class TestAdmittedHalCall(_Base):
             seen.append(polls[0])
             return None
         with mock.patch.object(st, "poll", poll), mock.patch.object(gateway, "_write_refusal", right):
-            with gateway._write_status(conn):
+            with gw_link._write_status(conn):
                 self.assertTrue(gateway._admitted_hal_call(conn, {"x": 1}, admit, None))
                 conn.stat.poll()
         self.assertEqual(seen, [1, 1], "one image for the admission and the right")
@@ -929,14 +930,14 @@ class TestAdmittedHalCall(_Base):
         self.assertEqual(self.asked, [])
 
     def test_another_link_before_it_begins_asks_nothing(self):
-        old = gateway.link()
+        old = gw_link.link()
         connect_fake(self)
-        self.assertIsNot(gateway.link(), old)
-        self._refused(gateway.LINK_CHANGED, conn=old)
+        self.assertIsNot(gw_link.link(), old)
+        self._refused(gw_link.LINK_CHANGED, conn=old)
         self.assertEqual(self.asked, [], "judged on a controller the command did not start on")
 
     def test_the_link_replaced_during_the_admission(self):
-        self._refused(gateway.LINK_CHANGED, during=lambda: connect_fake(self))
+        self._refused(gw_link.LINK_CHANGED, during=lambda: connect_fake(self))
         self.assertEqual(self.asked, [1])
 
     def test_aborted_during_the_admission(self):
@@ -1380,7 +1381,7 @@ class TestConfirmToolChange(_Base):
         self.addCleanup(lambda: (gateway._clients.clear(), gateway._clients.update(clients)))
 
         async def go():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             sign = threading.Event()
             ctx = contextvars.copy_context()
             ctx.run(gateway._cmd_abort_sign.set, sign)

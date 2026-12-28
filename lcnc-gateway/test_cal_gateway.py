@@ -19,6 +19,7 @@ from pathlib import Path
 
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import side_read  # noqa: E402
@@ -102,7 +103,7 @@ class _FactsRead:
 
     @staticmethod
     def ask(_seq):
-        ini = gateway._ini_of(gateway.current_link())
+        ini = gateway._ini_of(gw_link.current_link())
         return side_read.Answer(True, gateway._LinkFacts(gateway._declared_linear_unit(ini)))
 
 
@@ -171,7 +172,7 @@ class _Base(unittest.TestCase):
         return self.wire()["probe_calibration"]["machine"]["outcome"]
 
     def booked(self, key=3032):
-        e = gateway._probe_book.entry(key, gateway.current_link().seq)
+        e = gateway._probe_book.entry(key, gw_link.current_link().seq)
         return None if e is None else (e["outcome"], e["value"])
 
     # ── the status poller's step, by its own functions ──
@@ -181,7 +182,7 @@ class _Base(unittest.TestCase):
         self.err.queue.extend(messages)
         gateway._poll_cycle += 1
         t0 = gateway.time.monotonic()
-        polled = gateway.current_link()
+        polled = gw_link.current_link()
         gateway._release_after_poll(t0, polled)
         f = gateway._cal_fields(polled)
         msgs, why = gateway._status_runtime.read_errors(polled.err if polled else None,
@@ -191,7 +192,7 @@ class _Base(unittest.TestCase):
     def run_async(self, coro):
         """`coro` beside a status poller cycling every few ms."""
         async def both():
-            gateway._cmd_lock = gateway._source_lock = gateway._var_file_lock = gateway._cal_lock = None
+            gw_link._cmd_lock = gateway._source_lock = gateway._var_file_lock = gateway._cal_lock = None
             gateway._shared_status = td._payload()
 
             async def poller():
@@ -322,7 +323,7 @@ class TestTheCall(_Base):
     def test_the_cycle_already_running_does_not_answer(self):
         async def go():
             gateway._cal_drains.clear()
-            conn = gateway.link()
+            conn = gw_link.link()
             q = asyncio.ensure_future(gateway._cal_drain_proof(conn))
             await asyncio.sleep(0)
             # the running cycle finishes: it began before the question
@@ -337,7 +338,7 @@ class TestTheCall(_Base):
 
     def test_a_link_change_during_the_question_is_no_proof(self):
         async def go():
-            q = asyncio.ensure_future(gateway._cal_drain_proof(gateway.link()))
+            q = asyncio.ensure_future(gateway._cal_drain_proof(gw_link.link()))
             await asyncio.sleep(0)
             swap_connection(FakeConnection(stat=self.stat, cmd=self.cmd, err=self.err))
             self.cycle()
@@ -476,7 +477,7 @@ class TestTheRunInTheGateway(_Base):
             self.assertEqual(gateway._cal.candidate.why, why)
 
     def test_the_old_routine_s_warning_and_the_booking(self):
-        gateway._probe_book.book({3032: 0.2}, "applied", gateway.current_link().seq, "probe")
+        gateway._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
         out = self.cycle((13, ' EVAL[vcp.getWidget{"calibration_offset_3032"}.setValue{0.0}]'))
         self.assertEqual(out, [(12, "Calibration routine is not the suite's — no result offered")])
         self.assertEqual(self.booked(), ("unknown", None))
@@ -494,7 +495,7 @@ class TestTheRunInTheGateway(_Base):
     def test_calibrate_then_abort_leaves_controller_and_record(self):
         # Codex' case: stored 0.20, controller 0.20, the local draft 0.05 —
         # the calibration sends no 3032 and changes nothing
-        gateway._probe_book.book({3032: 0.2}, "applied", gateway.current_link().seq, "probe")
+        gateway._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
         self.start()
         self.send({"cmd": "abort"})
         self.cycle()
@@ -537,7 +538,7 @@ class TestApply(_Base):
 
     def test_stored_then_not_ready_is_saved_not_written(self):
         run = self.offered()
-        gateway._probe_book.book({3032: 0.2}, "applied", gateway.current_link().seq, "probe")
+        gateway._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
         n = len(self.cmd.mdis())
         with unittest.mock.patch.object(gateway, "_controller_gate_refusal", lambda g, a: "Machine off"):
             r = self.apply(run)
@@ -626,7 +627,7 @@ class TestApply(_Base):
                 at += 1
                 run, writer, calls = self.offered(), gateway._clients[911], []
                 # what the machine holds: another value (an earlier pass took 0.0712)
-                gateway._probe_book.book({3032: 0.2}, "applied", gateway.current_link().seq, "probe")
+                gateway._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
 
                 def gate(g, a, how=how, at=at, calls=calls):
                     why = real(g, a)
@@ -717,7 +718,7 @@ class TestApply(_Base):
             seen["during"] = self.machine()
             task.cancel()
             await asyncio.sleep(0.02)
-            seen["still_locked"] = gateway._get_cmd_lock().locked()
+            seen["still_locked"] = gw_link._get_cmd_lock().locked()
             self.cmd.block.set()
             with self.assertRaises(asyncio.CancelledError):
                 await task
@@ -939,7 +940,7 @@ class TestTheHeadAtAProbe(_Base):
         poll, taken = self.stat.poll, []
 
         def sample():
-            mine = getattr(gateway._writing, "mine", None)
+            mine = getattr(gw_link._writing, "mine", None)
             if self.cmd.mdis() and mine and mine[1]._held and not taken:
                 taken.append(self.tables.take(self.model("C")))
                 self.at(a=10.0)
@@ -996,7 +997,7 @@ class TestAStoppedAngleProbe(_Base):
     def poll(self, **stat):
         for k, v in stat.items():
             setattr(self.stat, k, v)
-        conn, t = gateway.link(), gateway.time.monotonic()
+        conn, t = gw_link.link(), gateway.time.monotonic()
         gateway._release_after_poll(t, conn)
         gateway._note_poll(t, conn)
         gateway._probe_turn_tick(conn, t)
@@ -1197,9 +1198,9 @@ class TestTheChunkStates(_Base):
         out = {}
 
         async def go():
-            gateway._cmd_lock = None
-            async with gateway._get_cmd_lock():
-                with gateway._pinned_link():
+            gw_link._cmd_lock = None
+            async with gw_link._get_cmd_lock():
+                with gw_link._pinned_link():
                     out["r"] = await gateway._apply_probe_vars_detail(vars_ or {"3032": 0.2}, True, admit=admit, job="t",
                                                                       progress=progress)
         asyncio.run(go())
@@ -1214,7 +1215,7 @@ class TestTheChunkStates(_Base):
         states, r = self.apply(admit=lambda: "refused here")
         self.assertEqual((states, self.mdi_count(), r["mdi_set"], r["refused"]), (["not_written"], 0, False, None))
         self.assertIsNone(self.booked() if gateway._probe_book.entry(3032, 1) is None else None)
-        self.assertEqual(gateway._probe_book.entry(3032, gateway.current_link().seq)["refused"]["why"], "refused here")
+        self.assertEqual(gateway._probe_book.entry(3032, gw_link.current_link().seq)["refused"]["why"], "refused here")
 
     def test_refused_right_before_the_write(self):
         states, _r = self.apply(admit=lambda: "refused here")       # already in MDI: no switch
@@ -1274,7 +1275,7 @@ class TestTheChunkStates(_Base):
 
 class TestTheBookingInTheGateway(_Base):
     def book(self, *keys):
-        gateway._probe_book.book({k: 25.0 for k in keys}, "applied", gateway.current_link().seq, "probe")
+        gateway._probe_book.book({k: 25.0 for k in keys}, "applied", gw_link.current_link().seq, "probe")
 
     def test_an_mdi_line_s_direct_setting(self):
         self.book(3015, 3016)
@@ -1306,9 +1307,9 @@ class TestTheBookingInTheGateway(_Base):
         self.book(3015)
 
         async def go():
-            async with gateway._get_cmd_lock():
-                await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.reset_interpreter))
-        gateway._cmd_lock = None
+            async with gw_link._get_cmd_lock():
+                await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.reset_interpreter))
+        gw_link._cmd_lock = None
         asyncio.run(go())
         self.assertEqual(self.booked(3015), ("unknown", None))
 

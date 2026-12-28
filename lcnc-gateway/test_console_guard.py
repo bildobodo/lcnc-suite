@@ -41,8 +41,10 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 import lcnc_trace  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import connect_fake, restore_after, swap_connection  # noqa: E402
 import session_bind  # noqa: E402
 
@@ -81,9 +83,9 @@ class TheShutdownChainRunsToItsEnd(_Recording):
         super().setUp()
         restore_after(self)
         for name in ("_instance_ended", "_bound_instance", "_hal_disconnect", "_shutdown_requested"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
         connect_fake(self)
-        gateway._instance_ended = False
+        gw_link._instance_ended = False
         gateway._shutdown_requested = False
         gateway._bound_instance = (424242, 1)
         self.disconnects = []
@@ -97,8 +99,8 @@ class TheShutdownChainRunsToItsEnd(_Recording):
         # The raw stream, not the process guard: the chain holds by itself.
         stdout = _Raising()
         self._end_with_stdout(stdout)          # nothing propagates to the caller
-        self.assertTrue(gateway._instance_ended)
-        self.assertIsNone(gateway._link)
+        self.assertTrue(gw_link._instance_ended)
+        self.assertIsNone(gw_link._link)
         self.assertEqual(self.disconnects, [True])
         self.assertTrue(gateway._shutdown_requested)
         tags = self.tags()
@@ -239,13 +241,13 @@ class TheDeadlineComesBeforeAnyDiagnostic(unittest.TestCase):
     def setUp(self):
         restore_after(self)
         for name in ("_instance_ended", "_bound_instance", "_hal_disconnect", "_shutdown_requested"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
         p = mock.patch.object(gateway, "_shutdown_deadline", None, create=True)   # create: red by behaviour on an older head
         p.start()
         self.addCleanup(p.stop)
         connect_fake(self)
         _without_gc_print(self)
-        gateway._instance_ended = False
+        gw_link._instance_ended = False
         gateway._shutdown_requested = False
         gateway._bound_instance = (424242, 1)
         self.order = []
@@ -306,16 +308,16 @@ class EveryEndArmsTheDeadlineBeforeItsFirstRecord(unittest.TestCase):
 
     def setUp(self):
         restore_after(self)
-        saved = {k: getattr(gateway, k) for k in (
+        saved = {k: getattr(link_fixture.home(k), k) for k in (
             "_bound_instance", "_instance_ended", "_shutdown_requested", "_lcnc_pid", "_get_lcnc_pid",
             "_nml_connectable", "_hal_disconnect")}
-        self.addCleanup(lambda: [setattr(gateway, k, v) for k, v in saved.items()])
+        self.addCleanup(lambda: [setattr(link_fixture.home(k), k, v) for k, v in saved.items()])
         self.addCleanup(setattr, session_bind, "instance_for_pid", session_bind.instance_for_pid)
         p = mock.patch.object(gateway, "_shutdown_deadline", None, create=True)
         p.start()
         self.addCleanup(p.stop)
         gateway._bound_instance = None
-        gateway._instance_ended = False
+        gw_link._instance_ended = False
         gateway._shutdown_requested = False
         gateway._nml_connectable = lambda: True
         gateway._get_lcnc_pid = lambda: os.getpid()        # a real, live /proc entry
@@ -489,7 +491,7 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
         self.assertFalse([n for n in ast.walk(put) if isinstance(n, (ast.Call, ast.With))])
 
     def test_what_a_poll_keeps_only_assigns(self):
-        """gateway._store_polled runs it under the lock too."""
+        """gw_link._store_polled runs it under the lock too."""
         tree = ast.parse((HERE / "status_runtime.py").read_text(), "status_runtime.py")
         kept = [n.args[1] for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == "self._store_polled"]
         self.assertEqual([type(k) for k in kept], [ast.Lambda])
@@ -531,16 +533,16 @@ class ADeadlineThatCannotBeArmedEndsAtOnce(unittest.TestCase):
 
     def setUp(self):
         restore_after(self)
-        saved = {k: getattr(gateway, k) for k in (
+        saved = {k: getattr(link_fixture.home(k), k) for k in (
             "_bound_instance", "_instance_ended", "_shutdown_requested", "_lcnc_pid", "_get_lcnc_pid",
             "_nml_connectable", "_hal_disconnect")}
-        self.addCleanup(lambda: [setattr(gateway, k, v) for k, v in saved.items()])
+        self.addCleanup(lambda: [setattr(link_fixture.home(k), k, v) for k, v in saved.items()])
         self.addCleanup(setattr, session_bind, "instance_for_pid", session_bind.instance_for_pid)
         p = mock.patch.object(gateway, "_shutdown_deadline", None, create=True)
         p.start()
         self.addCleanup(p.stop)
         gateway._bound_instance = None
-        gateway._instance_ended = False
+        gw_link._instance_ended = False
         gateway._shutdown_requested = False
         gateway._nml_connectable = lambda: True
         gateway._get_lcnc_pid = lambda: os.getpid()        # a real, live /proc entry
@@ -599,7 +601,7 @@ class ADeadlineThatCannotBeArmedEndsAtOnce(unittest.TestCase):
     def test_the_instance_end(self):
         gateway._bound_instance = (424242, 1)
         self._ends_at_once(lambda: gateway._on_instance_ended("test: no thread"))
-        self.assertTrue(gateway._instance_ended)
+        self.assertTrue(gw_link._instance_ended)
 
     def test_the_helper_s_stale_rejection(self):
         self._ends_at_once(lambda: gateway._on_helper_rejected("watchdog", "stale_instance"))

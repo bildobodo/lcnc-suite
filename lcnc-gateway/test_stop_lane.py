@@ -18,6 +18,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 import jog_lease  # noqa: E402
 import lcnc_trace  # noqa: E402
@@ -71,7 +72,7 @@ class _Lane(unittest.TestCase):
         link_fixture.connect_fake(self, cmd=self.cmd)
         for name, value in (("_stop_lane", gateway._StopLaneState()), ("_cmd_lock", None),
                             ("_jog_leases", jog_lease.LeaseTable()), ("_shared_status", None)):
-            p = mock.patch.object(gateway, name, value)
+            p = mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
         p = mock.patch.dict(gateway._clients, {}, clear=True)
@@ -134,7 +135,7 @@ class _Lane(unittest.TestCase):
         held = asyncio.Event()
 
         async def owner():
-            async with gateway._get_cmd_lock():
+            async with gw_link._get_cmd_lock():
                 held.set()
                 await release.wait()
         t = asyncio.get_running_loop().create_task(owner())
@@ -425,7 +426,7 @@ class TestStopLane(_Lane):
             def abort(i, by):
                 gateway._write_right.set(gateway._receipt_right(by, "abort"))
                 gateway._stop_arrival("abort", i, by, {"cmd": "abort"})
-            lock = gateway._get_cmd_lock()
+            lock = gw_link._get_cmd_lock()
             async with lock:
                 rights = [gateway._receipt_right(c)]
                 abort(1, a)

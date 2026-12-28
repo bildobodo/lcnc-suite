@@ -14,6 +14,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import link_fixture  # noqa: E402
 from test_last_screen import _Screens  # noqa: E402
 from ws_fanout import ClientState  # noqa: E402
@@ -118,7 +119,7 @@ class TestASilentScreen(_Screens):
             began.set()
             gate.wait(10)
             return False
-        with mock.patch.object(gateway, "current_link", lambda: None), mock.patch.object(gateway, "try_connect_lcnc", slow):
+        with mock.patch.object(gw_link, "current_link", lambda: None), mock.patch.object(gateway, "try_connect_lcnc", slow):
             ws = self.screen()
             self.until(began.is_set)
             (c,) = gateway._clients.values()
@@ -202,7 +203,7 @@ class TestOneLook(unittest.TestCase):
                 with mock.patch.object(gateway, "_connection_ends", closed):
                     gateway._watch_client(1, c)
                     if by == "an arm":
-                        self.assertTrue(gateway._arm(c, gateway.link()))
+                        self.assertTrue(gateway._arm(c, gw_link.link()))
                     else:
                         gateway._book_heartbeat(c, {"cmd": "heartbeat"})
                     c.last_hb_mono -= 3.2
@@ -239,7 +240,7 @@ class TestOneLook(unittest.TestCase):
         c = self.client(1, age=5)
         c.armed = False
         gateway._watch_client(1, c)
-        self.assertTrue(gateway._arm(c, gateway.link()))
+        self.assertTrue(gateway._arm(c, gw_link.link()))
         gateway._watch_client(1, c)
         self.assertEqual(self.ended, [])
 

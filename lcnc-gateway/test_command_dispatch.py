@@ -24,6 +24,7 @@ from types import SimpleNamespace
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402  (import after the fake is installed)
+import gw_link  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_fixture  # noqa: E402
 from link_fixture import (  # noqa: E402
@@ -39,7 +40,7 @@ from tool_io_fixture import publish_reader  # noqa: E402
 def _run(coro):
     # Fresh cmd lock per call: it's a lazily-created asyncio.Lock and asyncio.run
     # spins a new loop each time, so a cached lock would bind to a stale loop.
-    gateway._cmd_lock = None
+    gw_link._cmd_lock = None
     return asyncio.run(coro)
 
 
@@ -597,7 +598,7 @@ class TestHandlerExecution(unittest.TestCase):
                 return []
         facts = {"declaration": gateway._decl_facts, "mapping": gateway._axis_joint_map,
                  "servo period": gateway._servo_period,
-                 "coordinates": lambda: gateway._coord_config(gateway.link())}
+                 "coordinates": lambda: gateway._coord_config(gw_link.link())}
         for way in ("nml", "hal"):
             for name, read in facts.items():
                 with self.subTest(way=way, fact=name):
@@ -610,19 +611,19 @@ class TestHandlerExecution(unittest.TestCase):
                         return Ini(path)
 
                     def admit(read=read, imaged=imaged):
-                        gateway.link().stat.poll()
-                        imaged.append(gateway._writing.mine[1].imaged)
+                        gw_link.link().stat.poll()
+                        imaged.append(gw_link._writing.mine[1].imaged)
                         read()
                         gateway._trace.emit("test.window", way=way)   # its log's lock: after the call (R750 MT-I211)
                         return None
 
                     async def write(way=way, admit=admit):
-                        lk = gateway.link()
+                        lk = gw_link.link()
                         if way == "nml":
                             await gateway._cmd_blocking(lk, gateway.op(linuxcnc.command.flood, linuxcnc.FLOOD_OFF),
                                                         wait=None, admit=admit)
                         else:
-                            await gateway._in_write_status(lk, gateway._admitted_hal_call, lk, {"x": 1}, admit, None)
+                            await gw_link._in_write_status(lk, gateway._admitted_hal_call, lk, {"x": 1}, admit, None)
                     with unittest.mock.patch.object(linuxcnc, "ini", ini), \
                             unittest.mock.patch.object(gateway, "_hal_write", lambda _p: True):
                         asyncio.run(write())
@@ -637,7 +638,7 @@ class TestHandlerExecution(unittest.TestCase):
         current().stat.ini_filename = "/x/machine.ini"
         facts = {"declaration": gateway._decl_facts, "mapping": gateway._axis_joint_map,
                  "servo period": gateway._servo_period,
-                 "coordinates": lambda: gateway._coord_config(gateway.link())}
+                 "coordinates": lambda: gateway._coord_config(gw_link.link())}
 
         class Ini:
             def __init__(self, _path):
@@ -657,8 +658,8 @@ class TestHandlerExecution(unittest.TestCase):
                 def ini(path, opened=opened):
                     opened.append(path)
                     return Ini(path)
-                with unittest.mock.patch.object(linuxcnc, "ini", ini), gateway._write_status(gateway.link()):
-                    mine = gateway._writing.mine[1]
+                with unittest.mock.patch.object(linuxcnc, "ini", ini), gw_link._write_status(gw_link.link()):
+                    mine = gw_link._writing.mine[1]
                     mine.hold()
                     read()
                     self.assertEqual(opened, ["/x/machine.ini"], "the case did not happen: the fact was not cold")
@@ -1117,7 +1118,7 @@ class TestHandlerExecution(unittest.TestCase):
         # (the tool load's second admission) takes a new image IN the window,
         # and outside one opens none
         import time as _time
-        conn = gateway._link
+        conn = gw_link._link
         st = current().stat
         real, polls = st.poll, [0]
         fail = [False]
@@ -1130,8 +1131,8 @@ class TestHandlerExecution(unittest.TestCase):
         snaps = iter([({"kins_type": k}, _time.monotonic()) for k in range(6)])
         with _patch.object(st, "poll", poll), \
                 _patch.object(gateway, "_reader_current_now", lambda: next(snaps)):
-            with gateway._write_status(conn):
-                held = gateway._writing.mine[1]
+            with gw_link._write_status(conn):
+                held = gw_link._writing.mine[1]
                 held.hold()
                 conn.stat.poll()
                 conn.stat.poll()
@@ -1403,7 +1404,7 @@ class TestHandlerExecution(unittest.TestCase):
                 if kind == "auto_run":
                     r = self._auto_run(line=2)[0]
                 elif kind == "rfl_write":
-                    asyncio.run(gateway._cmd_blocking(gateway.link(),
+                    asyncio.run(gateway._cmd_blocking(gw_link.link(),
                                 gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 13), wait=None))
                     r = {"ok": True}
                 else:
@@ -1423,7 +1424,7 @@ class TestHandlerExecution(unittest.TestCase):
         # its record keeps 13 — never a step's 0 (Codex R464)
         _cmd, seen = self._run_basis_setup()
         self._idle_auto()
-        asyncio.run(gateway._cmd_blocking(gateway.link(),
+        asyncio.run(gateway._cmd_blocking(gw_link.link(),
                     gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 13), wait=None))
         first = gateway._run_basis
         self.assertEqual((first["start_line"], first["state"]), (13, "sent"))
@@ -1466,7 +1467,7 @@ class TestHandlerExecution(unittest.TestCase):
                     else:
                         gateway._bulk.start_ctx = lambda f: 1 / 0
                     a = (code,) if line is None else (code, line)
-                    asyncio.run(gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.auto, *a), wait=None))
+                    asyncio.run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.auto, *a), wait=None))
                 finally:
                     current().stat.poll = poll
                     gateway._bulk.start_ctx = saved_ctx
@@ -1508,7 +1509,7 @@ class TestHandlerExecution(unittest.TestCase):
             lock = gateway._get_source_lock()
             await lock.acquire()
             try:
-                t = asyncio.ensure_future(gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 0), wait=None))
+                t = asyncio.ensure_future(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 0), wait=None))
                 for _ in range(400):
                     await asyncio.sleep(0.005)
                     if gateway._run_basis is not None and gateway._run_basis.get("state") == "sending":
@@ -1824,11 +1825,11 @@ class TestHandlerExecution(unittest.TestCase):
             release.set()
             with self.assertRaises(asyncio.CancelledError):
                 await task
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         with unittest.mock.patch.object(gateway, "_status_runtime", rt), \
                 unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=tmp):
             _run(scenario())
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         return cmd
 
     def test_a_load_cancelled_after_program_open_went_out(self):
@@ -1866,11 +1867,11 @@ class TestHandlerExecution(unittest.TestCase):
         import unittest.mock
         cmd = self._rcs()
         self._answer(cmd, "program_open", rc)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         with unittest.mock.patch.object(gateway, "_status_runtime", rt), \
                 unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=tmp):
             r = self._send({"cmd": "load_file", "path": path})
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         return r, cmd
 
     def test_a_refused_reload_of_the_same_path_proves_nothing(self):
@@ -1956,11 +1957,11 @@ class TestHandlerExecution(unittest.TestCase):
                 swapped.append(1)
                 swap_connection(FakeConnection(stat=stat))      # replaced while the open is waited for
             cmd.program_open = program_open
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             with unittest.mock.patch.object(gateway, "_status_runtime", rt), \
                     unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=tmp):
                 r = self._send({"cmd": "load_file", "path": a})
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             self.assertEqual(_load_reply(r), {"ok": True, "path": a})        # the open went out
             self.assertEqual(swapped, [1])
             rt.program_tick(a, True, time.monotonic() + 0.1)
@@ -2019,11 +2020,11 @@ class TestHandlerExecution(unittest.TestCase):
                 self.assertEqual(read_load_record(path, (10, 20)), "unsettled", "no proof yet")
                 release.set()
                 return await task
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             with unittest.mock.patch.object(gateway, "_status_runtime", rt), \
                     unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=tmp):
                 r = _run(scenario())
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             self.assertFalse(r["ok"], r)
             self.assertIsNone(rt.program_tick(a, True, time.monotonic()))
             self.assertEqual(rt.program.unconfirmed, a)
@@ -2039,10 +2040,10 @@ class TestHandlerExecution(unittest.TestCase):
             current().stat.file = a
             self._answer(self._rcs(), "reset_interpreter", 3)
             import unittest.mock
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             with unittest.mock.patch.object(gateway, "_status_runtime", rt):
                 r = self._send({"cmd": "unload_file"})
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             self.assertFalse(r["ok"], r)
             self.assertIsNone(rt.program_tick(a, True, time.monotonic()))
             self.assertEqual(rt.program.unconfirmed, a, "A may still be open: named, not loaded")
@@ -2123,7 +2124,7 @@ class TestHandlerExecution(unittest.TestCase):
         measures nothing first is not asked (its M600 asks for itself)."""
         self._with_program()
         vals = _ts_section(self)
-        st = gateway.link().stat
+        st = gw_link.link().stat
         st.axis_mask, st.actual_position = 0b101111, (0, 0, 0, 10.0, 0, 0, 0, 0, 0)
         cmd = self._rcs()
         r, spawned = self._auto_run(pre_tool=5, probe_vars=vals)
@@ -2349,8 +2350,8 @@ class TestToolPersistenceLock(unittest.TestCase):
         orig_w, orig_s = gateway.write_tool_table, gateway.save_tool_library
         # Spy: record whether _cmd_lock is held at the moment each file is written.
         # (the writer answers the bytes it wrote — the write job's input)
-        gateway.write_tool_table = lambda p, t: (seen.__setitem__("table", gateway._cmd_lock.locked()), b"")[1]
-        gateway.save_tool_library = lambda lib, **k: seen.__setitem__("lib", gateway._cmd_lock.locked())
+        gateway.write_tool_table = lambda p, t: (seen.__setitem__("table", gw_link._cmd_lock.locked()), b"")[1]
+        gateway.save_tool_library = lambda lib, **k: seen.__setitem__("lib", gw_link._cmd_lock.locked())
         connect_fake(self)
         current().stat.interp_state = linuxcnc.INTERP_IDLE
         from writer_fixture import armed_writer   # the import's writer (button gates BG-14)

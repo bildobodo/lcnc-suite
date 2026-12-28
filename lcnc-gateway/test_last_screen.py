@@ -22,6 +22,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 import ws_fanout  # noqa: E402
 from gateway_util import HeartbeatLife  # noqa: E402
@@ -372,7 +373,7 @@ class TestTheReceipt(_Screens):
         (client,) = gateway._clients.values()
         with unittest.mock.patch.object(gateway, "connection_settings_view", lambda _c: let.wait(10)), \
                 unittest.mock.patch.object(gateway.gw_halview, "_invalidate_halshow_topology", lambda: heard.append(1)):
-            client.armed, client.armed_link = True, gateway._link
+            client.armed, client.armed_link = True, gw_link._link
             ws.send_json({"cmd": "get_settings"})
             self.alive(ws, seconds=self.LIMIT * 2)
             ws.send_json({"cmd": "halshow_refresh"})
@@ -510,7 +511,7 @@ class TestTheLatchIsSecured(_Screens):
         the heartbeat ends leaves `connected` down."""
         async def run(armed):
             (c,) = gateway._clients.values()
-            c.armed, c.armed_link = True, gateway.link()
+            c.armed, c.armed_link = True, gw_link.link()
             gateway._write_right.set(gateway._receipt_right(c, "estop_reset"))
             return await gateway._cmds_machine_state("estop_reset", {"cmd": "estop_reset"}, armed, None)
 

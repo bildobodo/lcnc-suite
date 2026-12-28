@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import gateway
+import link_fixture  # noqa: E402
 import surface_map as sm
 from test_surface_map import scan
 
@@ -31,7 +32,7 @@ class ScanCycles(unittest.IsolatedAsyncioTestCase):
                             ("safe_get", lambda k, default=None: 1.0 if k == "linear_units" else default),
                             ("_surface_scan_ended", lambda: self.reloads.append(1)),
                             ("_err_notes", gateway.MessageNotes())):
-            p = patch.object(gateway, name, value)
+            p = patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
 

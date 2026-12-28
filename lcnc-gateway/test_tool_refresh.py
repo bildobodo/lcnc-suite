@@ -144,6 +144,7 @@ class TestMetadataRefreshPlan(unittest.TestCase):
 import fake_linuxcnc  # noqa: E402
 fake_linuxcnc.install()
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 
 
@@ -170,7 +171,7 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
         self.saved_under_lock = []
 
         def save(library, *, ini_key=None):
-            self.saved_under_lock.append(gateway._cmd_lock.locked())
+            self.saved_under_lock.append(gw_link._cmd_lock.locked())
             self.store.save(library, ini_key=ini_key)
 
         for p in [patch.dict(os.environ, {"LCNC_INI_FILE": self.ini}),
@@ -179,7 +180,7 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
                   patch.object(gateway, "get_ini_config", lambda: {"linear_units": "mm"}),
                   patch.object(gateway, "load_tool_library", self.store.load),
                   patch.object(gateway, "save_tool_library", save),
-                  patch.object(gateway, "_cmd_lock", gateway.CommandLock()),
+                  patch.object(gw_link, "_cmd_lock", gateway.CommandLock()),
                   patch.object(gateway, "_tool_table_version", 10),
                   patch.object(gateway, "_tool_meta_version", 3),
                   patch.object(gateway, "write_tool_table", side_effect=AssertionError("table write")),
@@ -300,12 +301,12 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(await asyncio.to_thread(started.wait, 2))
                 task.cancel()
                 await asyncio.sleep(0)
-                self.assertTrue(gateway._cmd_lock.locked())
+                self.assertTrue(gw_link._cmd_lock.locked())
             finally:
                 release.set()
             with self.assertRaises(asyncio.CancelledError):
                 await task
-        self.assertFalse(gateway._cmd_lock.locked())
+        self.assertFalse(gw_link._cmd_lock.locked())
         self.assertEqual(gateway._tool_table_version, 11)
         self.assertEqual(self.table.read_bytes(), self.table_bytes)
 

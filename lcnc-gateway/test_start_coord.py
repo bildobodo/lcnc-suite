@@ -21,6 +21,7 @@ from pathlib import Path
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import settings_store  # noqa: E402
@@ -643,7 +644,7 @@ class TestAnIniThatDoesNotOpenBeforeAStart(_StartCoord):
         st.ini_filename = "/x/machine.ini"
 
         def asked():
-            mine = getattr(gateway._writing, "mine", None)
+            mine = getattr(gw_link._writing, "mine", None)
             if mine is not None:
                 opened["after" if mine[1].imaged else "before"] += 1
                 if busy:
@@ -657,7 +658,7 @@ class TestAnIniThatDoesNotOpenBeforeAStart(_StartCoord):
 
             def find(self, *_a):
                 asked()
-                if getattr(gateway._writing, "mine", None) is not None:
+                if getattr(gw_link._writing, "mine", None) is not None:
                     raise linuxcnc.error("not readable")
 
             def findall(self, *_a):

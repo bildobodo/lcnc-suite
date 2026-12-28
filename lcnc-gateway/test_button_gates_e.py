@@ -15,6 +15,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from command_policy import evaluate_permissions, permission_reasons  # noqa: E402
@@ -45,7 +46,7 @@ class _Stops(_Writer):
         """Jogs the gateway started on the connection of now: wire axis →
         (joint_flag, CMD.jog index), without a lease."""
         gateway._jogs.rows.clear()
-        gateway._jogs.rows.update({int(k[1:]): (*v, None, next(gateway._jogs._generation), gateway.current_link())
+        gateway._jogs.rows.update({int(k[1:]): (*v, None, next(gateway._jogs._generation), gw_link.current_link())
                                      for k, v in booked.items()})
 
     def stops(self):
@@ -53,9 +54,9 @@ class _Stops(_Writer):
 
     def disarm_stop(self):
         async def go():
-            async with gateway._get_cmd_lock():
-                await gateway._jog_stop_for_client(gateway.current_link())
-        gateway._cmd_lock = None
+            async with gw_link._get_cmd_lock():
+                await gateway._jog_stop_for_client(gw_link.current_link())
+        gw_link._cmd_lock = None
         _run(go())
 
 
@@ -103,24 +104,24 @@ class TestAJogThatIsOver(_Stops):
         """Every way a booked jog is stopped, as the gateway does it."""
         def command(msg):
             def run():
-                gateway._cmd_lock = None
+                gw_link._cmd_lock = None
                 return _run(gateway.handle_command(msg, True, self.writer.conn_key))
             return run
 
         def under_the_lock(stop):
             async def go():
-                async with gateway._get_cmd_lock():
+                async with gw_link._get_cmd_lock():
                     return await stop()
 
             def run():
-                gateway._cmd_lock = None
+                gw_link._cmd_lock = None
                 return _run(go())
             return run
         key = (self.writer.conn_key, 5)
         return {
             "jog_stop": (None, command({"cmd": "jog_stop", "axis": 1})),
             "jog_stop_multi": (None, command({"cmd": "jog_stop_multi", "axes": [1]})),
-            "a disarm": (None, under_the_lock(lambda: gateway._jog_stop_for_client(gateway.current_link()))),
+            "a disarm": (None, under_the_lock(lambda: gateway._jog_stop_for_client(gw_link.current_link()))),
             "a lease's end": (key, under_the_lock(lambda: gateway._stop_owned_axes(key))),
             "a cut start": (None, under_the_lock(lambda: gateway._stop_cut_start(
                 "jog_cont_multi", dict(gateway._jogs.rows), RuntimeError("cut")))),
@@ -131,7 +132,7 @@ class TestAJogThatIsOver(_Stops):
         self.controller(**controller)
         gateway._jogs.failed.clear()
         gateway._jogs.rows.clear()
-        gateway._jogs.rows[1] = (*jog, lease, next(gateway._jogs._generation), gateway.current_link())
+        gateway._jogs.rows[1] = (*jog, lease, next(gateway._jogs._generation), gw_link.current_link())
         self.cmd.calls.clear()
         said = stop()
         self.assertIn(self.stops(), ([], [(linuxcnc.JOG_STOP, *jog)]))
@@ -221,7 +222,7 @@ class TestAJogThatIsOver(_Stops):
                 self.cmd.calls.clear()
                 for k, v in (now or {}).items():
                     setattr(current().stat, k, v)
-                gateway._cmd_lock = None
+                gw_link._cmd_lock = None
                 with mock.patch.object(current().stat, "poll", side_effect=None if now else linuxcnc.error("no status")):
                     r = _run(gateway.handle_command({"cmd": "jog_stop", "axis": axis}, True, self.writer.conn_key))
                 self.assertEqual((r["ok"], self.stops(), axis in gateway._jogs.rows),
@@ -255,7 +256,7 @@ class TestAJogThatIsOver(_Stops):
             values.clear()
             if readable:
                 values[("DISPLAY", "WEBUI_JOINT_AXES")] = "XYZ"
-            former = gateway.link()
+            former = gw_link.link()
             self.assertIsNot(link_fixture.publish(st, self.cmd, former.err), former)
             gateway._jogs.rows.clear()
             gateway._jogs.rows[1] = (1, 1, None, next(gateway._jogs._generation), former)
@@ -271,7 +272,7 @@ class TestAJogThatIsOver(_Stops):
                     first.clear()
                     before()
                 return real()
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             with mock.patch.object(st, "poll", poll):
                 r = _run(gateway.handle_command({"cmd": "jog_stop", "axis": 1}, True, self.writer.conn_key))
             return r["ok"], self.stops(), 1 in gateway._jogs.rows, opened[:]
@@ -325,7 +326,7 @@ class TestABookingEndsBeforeHoming(_Stops):
                 self.cmd.calls.clear()
                 self.controller(homed=False, homing=True)
                 with mock.patch.object(current().stat, "poll", side_effect=linuxcnc.error("no status")):
-                    gateway._cmd_lock = None
+                    gw_link._cmd_lock = None
                     self.assertEqual(_run(gateway.handle_command({"cmd": "jog_stop", "axis": 0}, True)), {"ok": True})
                 self.assertEqual(self.written(), [])
                 # … and a jog of after the homing is stopped like any other
@@ -482,7 +483,7 @@ class TestNoSwitchOntoARunningInterpreter(_Writer):
                         return fn(*a)
                     return original(executor, changed_then_run, *args)
                 with mock.patch.object(loop, "run_in_executor", enqueue):
-                    await gateway._reserved_fixture_heal(gateway.current_link())
+                    await gateway._reserved_fixture_heal(gw_link.current_link())
             _run(go())
         self.assertEqual([n for n in self.cmd.names() if n in ("mode", "mdi")], [])
         self.assertIn("twp.reserved_fixture_heal_failed", [t for t, _ in traced])
@@ -732,7 +733,7 @@ class TestJoggingBeforeHoming(_Writer):
         current().stat.homed = (1, 1, 0) + (0,) * 13
         current().stat.motion_mode = linuxcnc.TRAJ_MODE_FREE
         gateway._shared_status = _payload(homed=False, inpos=True, current_vel=0.0)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         r = _run(gateway.handle_command({"cmd": "jog_cont", "axis": 0, "vel": 9.0}, True, self.writer.conn_key))
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.jogs(), [(linuxcnc.JOG_CONTINUOUS, 1, 0, 2.0)])
@@ -863,13 +864,13 @@ class TestTheJogHoldsAtItsWrite(_Writer):
         async def go():
             loop = asyncio.get_running_loop()
             release = threading.Event()
-            blocker = loop.run_in_executor(gateway._command_pool, release.wait, 5)
+            blocker = loop.run_in_executor(gw_link._command_pool, release.wait, 5)
             submitted = asyncio.Event()
             original = loop.run_in_executor
 
             def enqueue(executor, fn, *args):
                 fut = original(executor, fn, *args)
-                if executor is gateway._command_pool:
+                if executor is gw_link._command_pool:
                     submitted.set()
                 return fut
             try:
@@ -885,12 +886,12 @@ class TestTheJogHoldsAtItsWrite(_Writer):
                     result = await asyncio.gather(task, return_exceptions=True)
                 self.assertIsInstance(result[0], asyncio.CancelledError)
                 booked = dict(gateway._jogs.rows)
-                async with gateway._get_cmd_lock():
-                    await gateway._jog_stop_for_client(gateway.current_link())
+                async with gw_link._get_cmd_lock():
+                    await gateway._jog_stop_for_client(gw_link.current_link())
                 return booked
             finally:
                 release.set()
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         booked = _run(go())
         self.assertEqual(self.jogs()[0], (linuxcnc.JOG_CONTINUOUS, 1, 0, 1.0), "the write happened")
         self.assertEqual(_targets(booked), {0: (1, 0)}, "booked as sent, through the cancel")
@@ -924,13 +925,13 @@ class TestAWriteOutlastsEveryCancel(_Writer):
         async def go():
             loop = asyncio.get_running_loop()
             release = threading.Event()
-            blocker = loop.run_in_executor(gateway._command_pool, release.wait, 5)
+            blocker = loop.run_in_executor(gw_link._command_pool, release.wait, 5)
             submitted = asyncio.Event()
             original = loop.run_in_executor
 
             def enqueue(executor, fn, *args):
                 fut = original(executor, fn, *args)
-                if executor is gateway._command_pool:
+                if executor is gw_link._command_pool:
                     submitted.set()
                 return fut
             task = None
@@ -946,20 +947,20 @@ class TestAWriteOutlastsEveryCancel(_Writer):
                     task.cancel()                                                # the disconnect's
                     for _ in range(6):
                         await asyncio.sleep(0)
-                    held = gateway._get_cmd_lock().locked()
+                    held = gw_link._get_cmd_lock().locked()
                     release.set()
                     await blocker
                     result = await asyncio.gather(task, return_exceptions=True)
                 booked = dict(gateway._jogs.rows)
-                async with gateway._get_cmd_lock():
-                    await gateway._jog_stop_for_client(gateway.current_link())
+                async with gw_link._get_cmd_lock():
+                    await gateway._jog_stop_for_client(gw_link.current_link())
                 return held, result[0], booked
             finally:
                 release.set()
                 if task and not task.done():
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         held, result, booked = _run(go())
         self.assertTrue(held, "the command lock never escapes under an unfinished write")
         self.assertIsInstance(result, asyncio.CancelledError, "the cancel still propagates, after the write")

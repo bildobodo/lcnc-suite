@@ -10,6 +10,7 @@ import fake_linuxcnc
 
 fake_linuxcnc.install()
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import tool_proof  # noqa: E402
 from link_fixture import current  # noqa: E402
 from test_tool_proof_gateway import LIBRARY, _Tools  # noqa: E402
@@ -31,7 +32,7 @@ class TestHaveLibrary(_Tools):
         self.store.save(json.loads(json.dumps(FORMS)))
 
     def get(self, **fields):
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         import asyncio
         return asyncio.run(gateway.handle_command({"cmd": "get_tool_table", **fields}, False))
 

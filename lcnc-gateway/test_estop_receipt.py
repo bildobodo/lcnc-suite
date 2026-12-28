@@ -15,6 +15,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import arming  # noqa: E402
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 from gateway_util import HeartbeatLife  # noqa: E402
 from test_button_gates import _payload  # noqa: E402
 from test_stop_lane import _Lane  # noqa: E402
@@ -59,7 +60,7 @@ class _Estop(_Lane):
 
     def page(self, cid):
         c = self.client(cid)
-        c.armed_link, c.ws = gateway.link(), None
+        c.armed_link, c.ws = gw_link.link(), None
         return c
 
     def receive(self, c, cmd):
@@ -152,9 +153,9 @@ class TestTheReset(_Estop):
             c = self.page(1)
             for cmd in stops:
                 self.receive(c, cmd)
-                await self.settle(lambda: gateway._stop_lane.taken is not None and len(gateway._cmd_lock._line) >= 1)
+                await self.settle(lambda: gateway._stop_lane.taken is not None and len(gw_link._cmd_lock._line) >= 1)
             t = self.reset(c)
-            await self.settle(lambda: len(gateway._cmd_lock._line) == 2)
+            await self.settle(lambda: len(gw_link._cmd_lock._line) == 2)
             self.seen.append("free")
             release.set()
             await t
@@ -181,7 +182,7 @@ class TestTheReset(_Estop):
             release, _t = await self.hold_lock()
             c = self.page(1)
             t = self.reset(c)
-            await self.settle(lambda: len(gateway._cmd_lock._line) == 1)
+            await self.settle(lambda: len(gw_link._cmd_lock._line) == 1)
             self.receive(self.page(2), "estop")
             release.set()
             await t

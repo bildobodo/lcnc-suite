@@ -20,6 +20,7 @@ import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 import tool_proof  # noqa: E402
 from command_policy import (COMMAND_GATES, COMMAND_SCHEMA, NOT_ARMED, READ_ONLY_COMMANDS, REASON_MAX_CHARS,  # noqa: E402
@@ -48,20 +49,20 @@ class _Load(_Guard):
         super().fresh(text)
         self.io = SplitIo(self.conn.stat, self.table, immediate=True)
         use(self, stat=self.conn.stat, cmd=self.io, err=self.conn.err)
-        self.link0 = gateway._link
+        self.link0 = gw_link._link
         self.conn.stat.tool_in_spindle = 0
         gateway._tool_write_job = None
 
     def restored(self):
         super().restored()
-        self.link0 = gateway._link
+        self.link0 = gw_link._link
 
     def hand_edit(self, text=EDITED):
         self.table.write_text(text)
 
     def preview(self):
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             return await gateway.handle_command({"cmd": "tool_table_preview"}, False)
         return asyncio.run(run())
 
@@ -106,7 +107,7 @@ class TestThePreview(_Load):
         self.assertEqual(p["saved_at"], st.st_mtime)
         self.assertEqual(p["base"], {
             "path": str(Path(self.table).resolve()), "instance": "111:111", "ini": INI,
-            "link": f"{gateway._TRIP_EPOCH}.{gateway._link.seq}",
+            "link": f"{gateway._TRIP_EPOCH}.{gw_link._link.seq}",
             "rev": tool_proof.content_rev(self.table.read_bytes()),
             "memory": tool_proof.memory_rev(self.conn.stat.tool_table, 0)})
 
@@ -157,7 +158,7 @@ class TestThePreview(_Load):
                     return got
                 with patch.object(gateway, "load_tool_library", library):
                     p = self.preview()
-                self.assertEqual((p["ok"], p.get("error")), (False, gateway.LINK_CHANGED), p)
+                self.assertEqual((p["ok"], p.get("error")), (False, gw_link.LINK_CHANGED), p)
 
     def test_the_file_then_the_owners_table_then_its_spindle(self):
         self.hand_edit()
@@ -193,7 +194,7 @@ class TestThePreview(_Load):
         self.io.immediate = False
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             await gateway.handle_command(dict(msg), True, self.writer.conn_key)
             # its job has ended by now (the reply waits for it): loadable again
             ended = await gateway.handle_command({"cmd": "tool_table_preview"}, False)
@@ -211,7 +212,7 @@ class TestTheRead(_Load):
     def test_load_refusal_and_owner(self):
         r = self.read()
         self.assertEqual((r["load_refusal"], r["edit_refusal"]), (None, None))
-        self.assertEqual(r["owner"], {"ini": INI, "link": f"{gateway._TRIP_EPOCH}.{gateway._link.seq}"})
+        self.assertEqual(r["owner"], {"ini": INI, "link": f"{gateway._TRIP_EPOCH}.{gw_link._link.seq}"})
         self.hand_edit()
         r = self.read()
         self.assertEqual((r["proof"]["state"], r["load_refusal"], r["edit_refusal"]),
@@ -335,7 +336,7 @@ class TestACompleteBasis(_Load):
         out = {}
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             release, reached = asyncio.Event(), asyncio.Event()
 
             async def sleep(s, *a):
@@ -363,7 +364,7 @@ class TestACompleteBasis(_Load):
                 r = asked.result()
                 job = gateway._tool_write_job
                 out.update(running=job.outcome is None and not job.task.done(), rounds=len(rounds),
-                           pinged=gateway._tool_table_version - v0, lock_free=not gateway._get_cmd_lock().locked())
+                           pinged=gateway._tool_table_version - v0, lock_free=not gw_link._get_cmd_lock().locked())
                 if at_bound:
                     at_bound()
                 release.set()
@@ -509,7 +510,7 @@ class TestWhatEndsTheObservation(_Load):
         self.io.immediate = False
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             with patch.object(gateway, "TOOL_RELOAD_WAIT_S", 30.0):
                 task = asyncio.ensure_future(gateway.handle_command(msg, True, self.writer.conn_key))
                 while gateway._tool_write_job is None:
@@ -560,7 +561,7 @@ class TestNothingIsSentAgain(_Load):
         msg = self.message()
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             watch = asyncio.ensure_future(gateway._tool_table_watch_loop())
             r = await gateway.handle_command(msg, True, self.writer.conn_key)
             self.another()                          # a Link of the same instance: its table not loaded
@@ -708,9 +709,9 @@ class TestTheGuardsReads(_Load):
 
     LOST = {"disarm": (lambda s: setattr(s.writer, "armed", False), NOT_ARMED),
             "unregister": (lambda s: gateway._clients.pop(901, None), gateway.CONN_UNKNOWN),
-            "Link": (lambda s: s.another(), gateway.LINK_CHANGED),
-            "INI": (lambda s: setattr(s.conn.stat, "ini_filename", "/cfg/other.ini"), gateway.LINK_CHANGED),
-            "instance": (lambda s: setattr(gateway, "_bound_instance", (222, 222)), gateway.LINK_CHANGED)}
+            "Link": (lambda s: s.another(), gw_link.LINK_CHANGED),
+            "INI": (lambda s: setattr(s.conn.stat, "ini_filename", "/cfg/other.ini"), gw_link.LINK_CHANGED),
+            "instance": (lambda s: setattr(gateway, "_bound_instance", (222, 222)), gw_link.LINK_CHANGED)}
 
     def fresh(self, text=ROWS):
         super().fresh(text)
@@ -718,7 +719,7 @@ class TestTheGuardsReads(_Load):
 
     def run_held(self, msg, reached, release, hook):
         async def run():
-            gateway._cmd_lock = gateway._source_lock = None
+            gw_link._cmd_lock = gateway._source_lock = None
             self.replies.clear()
             task = asyncio.ensure_future(gateway._execute_client_command(901, self.writer, None, dict(msg)))
             try:
@@ -796,7 +797,7 @@ class TestTheGuardsReads(_Load):
         with patch.object(gateway, "_read_table_bytes", lambda p: reads.append(1) or real(p)):
             # past the dispatcher's own arm: the commit's
             async def run():
-                gateway._cmd_lock = None
+                gw_link._cmd_lock = None
                 return await gateway.handle_command(msg, True, self.writer.conn_key)
             r = asyncio.run(run())
         self.not_requested(r, NOT_ARMED)
@@ -965,7 +966,7 @@ class TestTheOwnersLink(_Load):
                     return await real(conn, command, *a, **kw)
                 with patch.object(gateway, "_cmd_blocking", cmd):
                     r = self.send(msg)
-                self.not_requested(r, gateway.LINK_CHANGED)
+                self.not_requested(r, gw_link.LINK_CHANGED)
 
     def test_the_request_is_an_input_write(self):
         # the preview's generation moves and the parse waits: the same class as an edit's reload
@@ -1046,7 +1047,7 @@ class TestAStopFromAnotherClient(_Load):
                 seq0 = gateway._tool_write_seq
 
                 async def run():
-                    gateway._cmd_lock = None
+                    gw_link._cmd_lock = None
                     self.replies.clear()
                     task = self.client_command(msg)
                     self.assertTrue(await asyncio.to_thread(reached.wait, 5))
@@ -1066,8 +1067,8 @@ class TestAStopFromAnotherClient(_Load):
         msg = self.message()
 
         async def run():
-            gateway._cmd_lock = None
-            async with gateway._get_cmd_lock():
+            gw_link._cmd_lock = None
+            async with gw_link._get_cmd_lock():
                 task = self.client_command(msg)
                 await asyncio.sleep(.01)
                 gateway._preempt_inflight("abort", 902)
@@ -1090,7 +1091,7 @@ class TestAStopFromAnotherClient(_Load):
         self.io.then = then
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             self.replies.clear()
             task = self.client_command(msg)
             self.assertTrue(await asyncio.to_thread(reached.wait, 5))
@@ -1119,10 +1120,10 @@ class TestAStopFromAnotherClient(_Load):
                 self.io.immediate = False
 
                 async def run():
-                    gateway._cmd_lock = None
+                    gw_link._cmd_lock = None
                     self.replies.clear()
                     task = self.client_command(msg)
-                    while gateway._tool_write_job is None or gateway._get_cmd_lock().locked():
+                    while gateway._tool_write_job is None or gw_link._get_cmd_lock().locked():
                         await asyncio.sleep(.001)
                     victims, stop = await self.stop(by)
                     gateway._preempt_inflight(by, 902)          # twice

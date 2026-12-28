@@ -21,6 +21,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 from link_fixture import connect_fake, current, writes_no_toolsetter_value  # noqa: E402
 from command_policy import COMMAND_GATES  # noqa: E402
 from test_button_gates import _Handlers, _payload, _run, closing_at_thread_read, controller_reads  # noqa: E402
@@ -230,7 +231,7 @@ class _Writer(_Handlers):
             if "homing_active" in over:
                 controller["homing"] = over["homing_active"]
         self.controller(**controller)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         return _run(gateway.handle_command(msg, True, self.writer.conn_key))
 
     def takes_the_mode(self, then=None):
@@ -284,7 +285,7 @@ class _Writer(_Handlers):
             self.assertGreaterEqual(len(queued), at, "the write was queued")
             return r
         gateway._shared_status = snapshot if snapshot is not None else _payload(inpos=True, current_vel=0.0)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         return asyncio.run(go())
 
 
@@ -453,7 +454,7 @@ class TestModeOnTheCurrentRead(_Writer):
                 self.controller()
                 setattr(current().stat, attr, None)
                 gateway._shared_status = _payload(inpos=True, current_vel=0.0)   # published: all known
-                gateway._cmd_lock = None
+                gw_link._cmd_lock = None
                 r = _run(gateway.handle_command({"cmd": "set_mode", "mode": linuxcnc.MODE_MDI},
                                                 True, self.writer.conn_key))
                 self.assertEqual(r, {"ok": False, "error": why})
@@ -531,7 +532,7 @@ class TestManualSpindleOnTheCurrentRead(_Writer):
         self.controller()
         current().stat.poll = mock.Mock(side_effect=OSError("nml"))
         gateway._shared_status = _payload()
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         r = _run(gateway.handle_command(self.CMDS[0], True, self.writer.conn_key))
         self.assertEqual(r, {"ok": False, "error": "Machine status not read — try again"})
         self.assertEqual(self.sent(), [])

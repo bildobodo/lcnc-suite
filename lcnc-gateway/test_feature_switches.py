@@ -19,6 +19,7 @@ from pathlib import Path
 
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 from link_fixture import current  # noqa: E402
 import features  # noqa: E402
 from linuxcnc import INTERP_READING  # noqa: E402
@@ -146,11 +147,11 @@ class TestTheChangeIsAdmitted(_Store, unittest.TestCase):
 
     def test_a_command_in_flight_refused(self):
         async def held():
-            async with gateway._get_cmd_lock():
+            async with gw_link._get_cmd_lock():
                 await gateway._save_settings("features", off("probing"),
                                              gateway._settings_admission("features", self.key),
                                              base_rev=0, writer=self.key)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         with self.assertRaises(PermissionError) as cm:
             asyncio.run(held())
         self.assertIn("command is running", str(cm.exception))
@@ -387,7 +388,7 @@ class TestTheJobs(_Store, unittest.TestCase):
                         # the booking's facts read already, as after any write:
                         # the write's own INI (_WriteIni) has no answer yet, so
                         # a unit read after the image is a file read there
-                        gateway._coord_config(gateway.link())
+                        gateway._coord_config(gw_link.link())
                         r = self._send(msg)
                     names = [n for n, _a, _k in self.cmd.calls if n in ("mode", "mdi")]
                     if not change:   # the control: the switch, the values (and the routine)

@@ -21,10 +21,12 @@ import cycle_parts  # noqa: E402
 import side_read  # noqa: E402
 import bulk_pipeline  # noqa: E402
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 import status_runtime  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 from err_client import Batch  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import connect_fake  # noqa: E402
 
 
@@ -71,7 +73,7 @@ class TestAPartThatFails(unittest.TestCase):
         its status is the machine's, the trace names the part."""
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
             self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
-            owner = gateway.current_link()
+            owner = gw_link.current_link()
             for name, fn, broken in PARTS:
                 with self.subTest(part=name, by=fn), _traced() as said, patch.object(gateway, fn, broken), \
                         patch.object(gateway, "_ADAPTIVE_POLL_ENABLED", True):
@@ -80,7 +82,7 @@ class TestAPartThatFails(unittest.TestCase):
                     self.assertTrue(ws_worker._until(lambda at=at: gateway._published.gen >= at + 7), "no publication")
                     self.assertIn(name, [k.get("part") for tag, k in said if tag == "poller.part_failed"])
                     self.assertFalse([t for t, _k in said if t == "poller.cycle_failed"], said)
-                    self.assertIs(gateway.current_link(), owner)
+                    self.assertIs(gw_link.current_link(), owner)
                     self.assertIsNotNone(gateway._published.status)
 
     def test_every_part_in_the_source_has_its_row(self):
@@ -150,7 +152,7 @@ class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_part_that_failed_leaves_no_mark_that_reads_as_done(self):
         """What cannot be encoded (a bare object) is published by no half."""
-        with patch.object(gateway, "_stat_now", lambda: SimpleNamespace(ini_filename="/m.ini")):
+        with patch.object(gw_link, "_stat_now", lambda: SimpleNamespace(ini_filename="/m.ini")):
             with _traced() as said:
                 gateway._surface_step()
                 gateway._comp_grid_step(SimpleNamespace(comp_grid_version=2))
@@ -162,10 +164,10 @@ class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
 
     async def test_another_ini_voids_what_the_first_one_showed(self):
         self.b.read_probe_results_file = lambda _ini: []
-        with patch.object(gateway, "_stat_now", lambda: SimpleNamespace(ini_filename="/a.ini")):
+        with patch.object(gw_link, "_stat_now", lambda: SimpleNamespace(ini_filename="/a.ini")):
             gateway._surface_step()
         self.assertEqual((self.b.caches_ini, self.b.grid_bytes, self.b.grid_version), ("/a.ini", b"g", 5))
-        with patch.object(gateway, "_stat_now", lambda: SimpleNamespace(ini_filename="/b.ini")):
+        with patch.object(gw_link, "_stat_now", lambda: SimpleNamespace(ini_filename="/b.ini")):
             gateway._surface_step()
         self.assertEqual((self.b.caches_ini, self.b.grid_bytes, self.b.grid_version), ("/b.ini", None, 6))
         self.assertIsNone(self.b.grid_pending)
@@ -174,7 +176,7 @@ class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
         """First what the old one showed is void, then its file is read."""
         self.b.read_probe_results_file = lambda ini: [[1.0, 2.0, 3.0]] if ini == "/b.ini" else []
         for ini in ("/a.ini", "/b.ini"):
-            with patch.object(gateway, "_stat_now", lambda ini=ini: SimpleNamespace(ini_filename=ini)):
+            with patch.object(gw_link, "_stat_now", lambda ini=ini: SimpleNamespace(ini_filename=ini)):
                 gateway._surface_step()
         self.assertEqual((self.b.surface_pending, self.b.surface_version, self.b.surface_initialized), ([[1.0, 2.0, 3.0]], 5, True))
 
@@ -215,7 +217,7 @@ class TestThePollItself(unittest.TestCase):
         connection, and with it every stop, stays (it was revoked after five)."""
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
             self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
-            owner = gateway.current_link()
+            owner = gw_link.current_link()
             with _traced() as said, patch.object(gateway, "_sl_tick", _boom), \
                     patch.object(gateway, "_STATUS_STOPPED_S", 0.6):
                 time.sleep(0.1)
@@ -229,7 +231,7 @@ class TestThePollItself(unittest.TestCase):
                 self.assertEqual(frame, {"type": "status_stopped", "part": "poll_and_serialize",
                                          "why": "ValueError: part broken"})
                 self.assertEqual(gateway._published.gen, at)
-                self.assertIs(gateway.current_link(), owner)
+                self.assertIs(gw_link.current_link(), owner)
                 self.assertIn("poller.cycle_failed", [t for t, _k in said])
             self.assertTrue(ws_worker._until(lambda: gateway._published.gen > at), "it goes on by itself")
             self.assertIsNone(gateway._cycle_fault)
@@ -258,7 +260,7 @@ class TestThePollItself(unittest.TestCase):
         revoked = []
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
             self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
-            with patch.object(gateway, "_revoke_link", revoked.append), \
+            with patch.object(gw_link, "_revoke_link", revoked.append), \
                     patch.object(gateway, "_poll_and_serialize", unanswered):
                 self.assertTrue(ws_worker._until(lambda: revoked))
         self.assertIn("5 status polls failed", revoked[0])
@@ -277,7 +279,7 @@ class TestThePollItself(unittest.TestCase):
                     if row[(n[0] - 1) % len(row)] == "not":
                         raise status_runtime.PollFailed("no answer")
                     raise ValueError("what is read cannot be made a status")
-                with patch.object(gateway, "_revoke_link", revoked.append), \
+                with patch.object(gw_link, "_revoke_link", revoked.append), \
                         patch.object(gateway, "_poll_and_serialize", poll):
                     self.assertTrue(ws_worker._until(lambda n=n: n[0] >= 15))
                 self.assertEqual(revoked, [])
@@ -296,7 +298,7 @@ class TestThePollItself(unittest.TestCase):
             return False
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
             self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
-            with _traced() as said, patch.object(gateway, "_revoke_link", revoked.append), \
+            with _traced() as said, patch.object(gw_link, "_revoke_link", revoked.append), \
                     patch.object(gateway, "_instance_look", SimpleNamespace(
                         ask=lambda _key: side_read.Answer(True, 1))), \
                     patch.object(gateway, "check_lcnc_instance", every_other), \
@@ -331,7 +333,7 @@ class TestTheWatch(unittest.TestCase):
                           ("_status_awaited", (None, 0.0)), ("_status_stands", None), ("_cycle_fault", None),
                           ("_cycle_phase", "read_errors"), ("_published", None),
                           ("_client_reply", lambda c, f: self.sent.append((c, f)))):
-            p = patch.object(gateway, name, val)
+            p = patch.object(link_fixture.home(name), name, val)
             p.start()
             self.addCleanup(p.stop)
 

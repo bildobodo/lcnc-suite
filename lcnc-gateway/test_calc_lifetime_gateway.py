@@ -13,6 +13,7 @@ from unittest.mock import patch
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 from calc_lifetime import ActionLedger, Generation  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
@@ -25,7 +26,7 @@ EXEC_DONE = 2
 
 
 def _run(coro):
-    gateway._cmd_lock = None
+    gw_link._cmd_lock = None
     gateway._source_lock = None
     return asyncio.run(coro)
 
@@ -97,14 +98,14 @@ class _Base(unittest.TestCase):
         self.addCleanup(gateway._source_claims.clear)
 
     def mdi(self, line="G10 L2 P1 X0", **kw):
-        return gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, line), **kw)
+        return gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, line), **kw)
 
     def poll(self, dt=0.05, **values):
         """One status poll of the current Link, begun `dt` later."""
         for k, v in values.items():
             setattr(current().stat, k, v)
         self.clock.t += dt
-        gateway._observe_actions(self.clock.t, gateway.link())
+        gateway._observe_actions(self.clock.t, gw_link.link())
 
     def in_action(self, what, coro_fn):
         """Run `coro_fn()` as the handler of a held action (as the command
@@ -202,7 +203,7 @@ class TheObserverOwnsTheAction(_Base):
         a = self.in_action("probe_run", handler)
 
         async def abort():
-            self.assertFalse(gateway._get_cmd_lock().locked(), "the observer holds no lock")
+            self.assertFalse(gw_link._get_cmd_lock().locked(), "the observer holds no lock")
             return await gateway._cmds_machine_state("abort", {}, True, None)
         self.assertEqual(_run(abort()), {"ok": True})
         self.assertEqual(a.outcome, "aborted")
@@ -878,7 +879,7 @@ class AProbeThatStoppedTurned(_Base):
     def probe(self, measures=False):
         S = current().stat
         S.interp_state, S.state, S.echo_serial_number = linuxcnc.INTERP_IDLE, RCS_DONE, self.cmd.serial
-        conn = gateway.link()
+        conn = gw_link.link()
         _run(self.mdi("o<probe_top_front_edge_angle> call", wait=None,
                       began=lambda: gateway._probe_turn_begins(conn, measures),
                       written=lambda: gateway._probe_turn_written(conn)))
@@ -886,7 +887,7 @@ class AProbeThatStoppedTurned(_Base):
     def tick(self, **stat):
         for k, v in stat.items():
             setattr(current().stat, k, v)
-        gateway._probe_turn_tick(gateway.link())
+        gateway._probe_turn_tick(gw_link.link())
 
     def over(self, **stat):
         self.tick(**{"interp_state": linuxcnc.INTERP_IDLE, "state": RCS_DONE, "echo_serial_number": self.cmd.serial, **stat})
@@ -951,16 +952,16 @@ class AProbeThatStoppedTurned(_Base):
         t0 = time.monotonic()
         self.probe()
         current().stat.rotation_xy, current().stat.interp_state = 0.0, linuxcnc.INTERP_IDLE
-        gateway._probe_turn_tick(gateway.link(), t0)
+        gateway._probe_turn_tick(gw_link.link(), t0)
         self.assertEqual((self.said(), gateway._probe_turn is None), ([], False))
 
     def test_a_late_poll_of_the_link_before_leaves_the_record(self):
         # Codex R789 MT-I278: begun on the Link before, back after the CALL
         # on the new one
-        old, t0 = gateway.link(), time.monotonic()
+        old, t0 = gw_link.link(), time.monotonic()
         S = use(self, cmd=self.cmd).stat
         S.rotation_xy, S.g5x_offset, S.g5x_index = 17.0, (5.0, 6.0, 7.0), 1
-        self.assertLess(old.seq, gateway.link().seq)
+        self.assertLess(old.seq, gw_link.link().seq)
         self.probe()
         gateway._probe_turn_tick(old, t0)
         self.assertIsNotNone(gateway._probe_turn)
@@ -968,7 +969,7 @@ class AProbeThatStoppedTurned(_Base):
         self.assertEqual(self.said(), [(13, self.TEXT)])
 
     def test_a_poll_while_the_call_is_being_written_decides_nothing(self):
-        conn = gateway.link()
+        conn = gw_link.link()
         gateway._probe_turn_begins(conn, False)
         self.over(rotation_xy=0.0)
         self.assertEqual((self.said(), gateway._probe_turn is None), ([], False))
@@ -990,7 +991,7 @@ class AProbeThatStoppedTurned(_Base):
         with patch.object(gateway._trace, "emit", emit):
             S = current().stat
             S.rotation_xy, S.interp_state, S.state, S.echo_serial_number = 0.0, linuxcnc.INTERP_IDLE, RCS_DONE, self.cmd.serial
-            conn = gateway.link()
+            conn = gw_link.link()
             t = threading.Thread(target=gateway._probe_turn_tick, args=(conn,))
             t.start()
             self.assertTrue(writing.wait(5))
@@ -1025,7 +1026,7 @@ class AProbeThatStoppedTurned(_Base):
         self.assertEqual(len(self.said()), 1)
 
     def test_a_refused_call_leaves_no_record_and_a_raised_one_is_watched(self):
-        conn = gateway.link()
+        conn = gw_link.link()
         with self.assertRaises(gateway._WriteRefused):
             _run(self.mdi("o<x> call", wait=None, admit=lambda: "no", began=lambda: gateway._probe_turn_begins(conn, False)))
         self.assertIsNone(gateway._probe_turn)

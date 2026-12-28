@@ -21,6 +21,7 @@ from types import SimpleNamespace
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
 from command_policy import (  # noqa: E402
@@ -228,7 +229,7 @@ def closing_at_thread_read(n, change):
     number of decisions opened. A change at EVERY real poll is held by
     test_command_dispatch's test_a_change_any_poll_saw_stops_every_later_write."""
     from unittest import mock
-    real = gateway._WriteStatus.hold
+    real = gw_link._WriteStatus.hold
     count = [0]
 
     def hold(self):
@@ -236,7 +237,7 @@ def closing_at_thread_read(n, change):
         if count[0] == n:
             change()
         return real(self)
-    return count, mock.patch.object(gateway._WriteStatus, "hold", hold)
+    return count, mock.patch.object(gw_link._WriteStatus, "hold", hold)
 
 def joint_outside(stat, *joints, by=0.5):
     """These joints stand `by` past their own soft-limit maximum — on the
@@ -302,7 +303,7 @@ class TestPolicyInputsFromTheSnapshot(unittest.TestCase):
 
 
 def _run(coro):
-    gateway._cmd_lock = None
+    gw_link._cmd_lock = None
     return asyncio.run(coro)
 
 
@@ -616,11 +617,11 @@ class TestDisarmJogStopUnhomed(_Handlers):
         current().stat.joints = 3
         gateway._jogs.rows.clear()
         # a joint jog of joint 1, as started on this connection
-        gateway._jogs.rows[1] = (1, 1, None, next(gateway._jogs._generation), gateway.current_link())
+        gateway._jogs.rows[1] = (1, 1, None, next(gateway._jogs._generation), gw_link.current_link())
 
         async def go():
-            async with gateway._get_cmd_lock():
-                await gateway._jog_stop_for_client(gateway.current_link())
+            async with gw_link._get_cmd_lock():
+                await gateway._jog_stop_for_client(gw_link.current_link())
         _run(go())
         args = self.cmd.args_of("jog")
         self.assertIsNotNone(args, "the jog was never stopped")
@@ -857,7 +858,7 @@ class TestStartWriteQueue(_Handlers):
                         return reason
                     kwargs['admit']=observed_check
                 return await actual(fn,*args,**kwargs)
-            with patch.object(gateway,'_cmd_blocking',observe),patch.object(gateway,'_command_pool',executor):
+            with patch.object(gateway,'_cmd_blocking',observe),patch.object(gw_link, '_command_pool',executor):
                 task=asyncio.create_task(gateway.handle_command({'cmd':command},True))
                 try:
                     await asyncio.wait_for(submitted.wait(),2)

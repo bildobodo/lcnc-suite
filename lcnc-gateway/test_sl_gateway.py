@@ -17,6 +17,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import link_fixture  # noqa: E402
 import soft_limit as sl  # noqa: E402
 from link_fixture import current  # noqa: E402
@@ -552,7 +553,7 @@ class TheLiveReader(_SL):
                 r = await gateway.handle_command(msg, True, self.ck)
                 return r, len(self.incr_writes()) - before
 
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             with mock.patch("hal_bridge.asyncio.open_unix_connection",
                             mock.AsyncMock(side_effect=[(r1, w1), (r2, w2)])), \
                  mock.patch.object(bridge, "_reader_handshake", mock.AsyncMock(return_value=("admitted", []))), \

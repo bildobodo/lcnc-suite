@@ -30,6 +30,7 @@ linuxcnc = fake_linuxcnc.install()
 
 import arming  # noqa: E402
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 from comp_ask import CompAsks  # noqa: E402
@@ -45,7 +46,7 @@ from test_tool_proof_gateway import TABLE, _Tools  # noqa: E402
 
 CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
-LC = gateway.LINK_CHANGED
+LC = gw_link.LINK_CHANGED
 
 
 def _is(link):
@@ -366,7 +367,7 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
         alone = [h.lineno for h in ast.walk(tree) if isinstance(h, ast.ExceptHandler) and h.type is not None
                  and any(isinstance(n, ast.Name) and n.id == "_WriteRefused" for n in ast.walk(h.type))]
         self.assertEqual(alone, [], "catch _NOT_WRITTEN")
-        self.assertEqual(set(gateway._NOT_WRITTEN), {gateway._WriteRefused, gateway.NotConnected})
+        self.assertEqual(set(gateway._NOT_WRITTEN), {gateway._WriteRefused, gw_link.NotConnected})
 
     def test_only_the_named_places_set_a_right(self):
         self.assertEqual(sorted(w for name, attr, w in self.src.attrs if (name, attr) == ("_write_right", "set")),
@@ -389,7 +390,7 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
 
 def _replace_link():
     """Another Link over the same status: the connection changed."""
-    cmd, old = _RecordingCmd(), gateway.link()
+    cmd, old = _RecordingCmd(), gw_link.link()
     assert link_fixture.publish(current().stat, cmd, old.err) is not old
     return cmd
 
@@ -470,7 +471,7 @@ class _Right(_Lease):
 
     def setUp(self):
         super().setUp()
-        self.writer.armed_link = gateway.link()
+        self.writer.armed_link = gw_link.link()
         self.enterContext(mock.patch.object(gateway, "_shared_status", _payload(inpos=True, current_vel=0.0)))
         self.enterContext(mock.patch.object(gateway, "_resume_holds", arming.ResumeHolds()))
         self.hal = []
@@ -496,7 +497,7 @@ class _Right(_Lease):
                 reply = await gateway.handle_command(msg, self.writer.armed, self.ck)
             await _settled()
             return reply
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         return asyncio.run(go())
 
 
@@ -511,7 +512,7 @@ class TestASequenceCutShort(_Right):
         for inside in (False, True):
             with self.subTest(inside=inside):
                 self.cmd.calls.clear()
-                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                self.writer.armed, self.writer.armed_link = True, gw_link.link()
                 r = self.act(msg, at=_line("G43"), in_the_thread=inside)
                 self.assertEqual(r, {"ok": False, "error": "T5 sent, length offset not set — disarmed"})
                 self.assertEqual(self.lines(), ["T5 M6"])
@@ -550,7 +551,7 @@ class TestASequenceCutShort(_Right):
         msg = {"cmd": "touchoff", "axes": {"x": 1.0}}
         self.assertTrue(self.act(msg)["ok"])
         stamp = gateway._stamp_wcs_provenance
-        self.assertIs(stamp.await_args.kwargs["owner"], gateway.link())
+        self.assertIs(stamp.await_args.kwargs["owner"], gw_link.link())
         stamp.reset_mock()
         r = self.act(msg, after=_line("G10 L20"), change=lambda: sent.append(_replace_link()))
         self.assertEqual((r["ok"], r["error"]), (False, gateway.WCS_TXT_LINK_CHANGED))
@@ -589,14 +590,14 @@ class TestASequenceCutShort(_Right):
                 stack.enter_context(mock.patch.object(gateway._status_runtime, name, value))
             stack.callback(lambda: setattr(self, "ahead", gateway._status_runtime._var_ahead))
             self.cmd.calls.clear()
-            self.writer.armed, self.writer.armed_link = True, gateway.link()
+            self.writer.armed, self.writer.armed_link = True, gw_link.link()
             was = current().cmd
             r = self.act({"cmd": "touchoff", "axes": axes}, after=_line("G10 L20", "o<twp_touchoff>"),
                          change=lambda: after_mdi(st, pins, gone))
         self.assertEqual(len(self.lines()), 1)
         for cmd in new:
             self.assertEqual(cmd.calls, [])
-            link_fixture.publish(current().stat, was, gateway.link().err)
+            link_fixture.publish(current().stat, was, gw_link.link().err)
         return r, rows[0]["x"], prov
 
     def test_a_touch_off_read_back_on_a_changed_connection_takes_nothing_over(self):
@@ -658,7 +659,7 @@ class TestASequenceCutShort(_Right):
     def test_the_first_write_refused_names_no_step(self):
         for at in (lambda n, _a: n == "mode", _line("T5")):
             self.cmd.calls.clear()
-            self.writer.armed, self.writer.armed_link = True, gateway.link()
+            self.writer.armed, self.writer.armed_link = True, gw_link.link()
             r = self.act({"cmd": "tool_change", "tool_number": 5}, at=at, in_the_thread=True)
             self.assertEqual(r, {"ok": False, "error": NOT_ARMED})
             self.assertEqual(self.lines(), [])
@@ -682,14 +683,14 @@ class TestASequenceCutShort(_Right):
             self.assertEqual(seen, [("read", [1, 2], "FollowUp"), ("stamp", [1, 2], [1, 2])])
             # its read-back failing too hides neither
             self.cmd.calls.clear()
-            self.writer.armed, self.writer.armed_link = True, gateway.link()
+            self.writer.armed, self.writer.armed_link = True, gw_link.link()
             with mock.patch.object(gateway, "_wcs_read_back", mock.AsyncMock(return_value="not read")):
                 r = self.act({"cmd": "clear_wcs", "target": "all"}, at=_line("G10 L2 P3"), in_the_thread=True)
             self.assertEqual((r["ok"], r["error"]), (False, "Only G54, G55 cleared — disarmed; not read"))
             # nothing cleared: nothing owed
             seen.clear()
             self.cmd.calls.clear()
-            self.writer.armed, self.writer.armed_link = True, gateway.link()
+            self.writer.armed, self.writer.armed_link = True, gw_link.link()
             r = self.act({"cmd": "clear_wcs", "target": "all"}, at=_line("G10 L2 P1"))
             self.assertEqual((r, self.lines(), seen), ({"ok": False, "error": NOT_ARMED}, [], []))
 
@@ -719,7 +720,7 @@ class TestASequenceCutShort(_Right):
         for i, after in ((1, "G69"), (2, "G68.3"), (3, "the orient")):
             with self.subTest(after=after):
                 self.cmd.calls.clear()
-                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                self.writer.armed, self.writer.armed_link = True, gw_link.link()
                 r = self.act({"cmd": "twp_capture"}, at=_line(steps[i]), in_the_thread=True)
                 self.assertEqual(r, {"ok": False, "error": f"Capture stopped after {after} — disarmed"})
                 self.assertEqual([x.split()[0] for x in self.lines()], list(steps[:i]))
@@ -727,19 +728,19 @@ class TestASequenceCutShort(_Right):
                 # read after G69, at the write after the others
                 self.cmd.calls.clear()
                 was, new = current().cmd, []
-                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                self.writer.armed, self.writer.armed_link = True, gw_link.link()
                 r = self.act({"cmd": "twp_capture"}, after=_line(steps[i - 1]), change=lambda: new.append(_replace_link()))
                 self.assertEqual(r, {"ok": False, "error": f"Capture stopped after {after} — connection changed"})
                 self.assertEqual([x.split()[0] for x in self.lines()], list(steps[:i]))
                 self.assertEqual(new[0].calls, [])
-                link_fixture.publish(current().stat, was, gateway.link().err)
+                link_fixture.publish(current().stat, was, gw_link.link().err)
         # after the last one, while its datum settles: captured, not read back
         rows, prov = [dict.fromkeys("xyz", 0.0) for _ in range(9)], {}
 
         async def settles(*_a, **_k):
             _replace_link()
             return [8.0, 2.0, 3.0], True
-        self.writer.armed, self.writer.armed_link = True, gateway.link()
+        self.writer.armed, self.writer.armed_link = True, gw_link.link()
         with mock.patch.object(gateway, "_settle_datum_after_m535", settles), \
                 mock.patch.object(gateway, "_adopt_m535_datum", adopt), \
                 mock.patch.object(gateway, "_wcs_cache", rows), mock.patch.object(gateway._status_runtime, "wcs_cache", rows), mock.patch.object(gateway._session, "prov", prov):
@@ -756,7 +757,7 @@ class TestASequenceCutShort(_Right):
             r = await gateway.handle_command(self.receive(msg), True, self.ck)
             await _settled()
             return r
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         return asyncio.run(go())
 
     def test_a_cut_start_without_a_lease_stops_what_it_began_or_says_it_did_not(self):
@@ -896,7 +897,7 @@ class TestASequenceCutShort(_Right):
         step = {"cmd": "jog_incr", "axis": 1, "vel": 5.0, "distance": 1.0}
         for older in ("the joint", "another axis", "another connection"):
             with self.subTest(older=older):
-                lk = gateway.link()
+                lk = gw_link.link()
                 gateway._jogs.rows[1] = {"the joint": (1, 1, None, 1, lk), "another axis": (0, 2, None, 1, lk),
                                            "another connection": (0, 1, None, 1, object())}[older]
                 self.cmd.calls.clear()
@@ -936,7 +937,7 @@ class TestASequenceCutShort(_Right):
         self.assertEqual(self.writes()[0], (JI, 0, 0, 5.0, 1.0))
         self.assertFalse([w for w in self.writes() if w[0] == JI and w[2] == 2], "Z went out")
         self.cmd.calls.clear()
-        self.writer.armed, self.writer.armed_link = True, gateway.link()
+        self.writer.armed, self.writer.armed_link = True, gw_link.link()
         new = []
         r = self.act(msg, after=lambda n, a: n == "jog" and a[0] == JI and a[2] == 0,
                      change=lambda: new.append(_replace_link()))
@@ -976,10 +977,10 @@ class TestRunFromLine(_Right):
                     stack.enter_context(_at_a_write(at, self.revoke, True))
                 if after is not None:
                     stack.enter_context(_after_a_write(after, _replace_link))
-                with gateway._pinned_link():
+                with gw_link._pinned_link():
                     gateway._rfl_start(4, 5, True, None, 0)
                 await _settled()
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         asyncio.run(go())
         return self.lines(), [a for n, a, _k in self.cmd.calls if n == "auto"], gateway._rfl_status
 
@@ -1024,7 +1025,7 @@ class TestRunFromLine(_Right):
             for waiting in (True, False):
                 async def idle(*_a, **_k):
                     if self.lines()[-1] == step:
-                        tasks.append(asyncio.create_task(stopped(gateway._get_cmd_lock(), waiting)))
+                        tasks.append(asyncio.create_task(stopped(gw_link._get_cmd_lock(), waiting)))
                         await (asyncio.sleep(0) if waiting else tasks[-1])
                     return True, ""
                 tasks = []
@@ -1045,13 +1046,13 @@ class TestTheFollowUpsReachNothingElse(_Right):
     def write(self, line, change=None, **scope):
         async def go():
             gateway._write_right.set(gateway._receipt_right(self.writer))
-            lk = gateway.link()
+            lk = gw_link.link()
             with gateway._follow_up("wcs_stamp", lk, ("mdi", "M1"), **scope):
                 if change is not None:
                     change()
-                async with gateway._get_cmd_lock():
+                async with gw_link._get_cmd_lock():
                     return await gateway._cmd_blocking(lk, gateway.op(linuxcnc.command.mdi, line), wait=None)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         return asyncio.run(go())
 
     def test_its_line_after_the_disarm(self):
@@ -1070,9 +1071,9 @@ class TestTheFollowUpsReachNothingElse(_Right):
 
         async def go():
             gateway._write_right.set(None)
-            async with gateway._get_cmd_lock():
-                await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=None)
-        gateway._cmd_lock = None
+            async with gw_link._get_cmd_lock():
+                await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=None)
+        gw_link._cmd_lock = None
         with mock.patch.object(gateway._trace, "emit", lambda tag, **kw: traced.append((tag, kw))), \
                 self.assertRaises(gateway._WriteRefused) as e:
             asyncio.run(go())
@@ -1085,7 +1086,7 @@ class TestG30IsShownAfterTheDisarm(_G30Case):
 
     def run_it(self, at, after=None):
         c = gateway.ClientState(ip="g", ws=None, armed=True)
-        c.armed_link = gateway.link()
+        c.armed_link = gw_link.link()
         self.enterContext(mock.patch.dict(gateway._clients, {931: c}, clear=True))
         self.enterContext(mock.patch.object(gateway, "_resume_holds", arming.ResumeHolds()))
         gateway._shared_status = _payload(inpos=True, current_vel=0.0)
@@ -1331,7 +1332,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
         basis = gateway._status_basis
 
         def ages():
-            gateway._status_basis = lambda: (time.monotonic() - 3, gateway.current_link())
+            gateway._status_basis = lambda: (time.monotonic() - 3, gw_link.current_link())
 
         def comes_again():
             gateway._status_basis = basis
@@ -1343,11 +1344,11 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
                 (self.revoke, lambda: None, NOT_ARMED)):
             for msg in self.changes():
                 with self.subTest(why=why, cmd=msg["cmd"]):
-                    self.writer.armed, self.writer.armed_link = True, gateway.link()
+                    self.writer.armed, self.writer.armed_link = True, gw_link.link()
                     seen = []
 
                     async def withdrawn():
-                        seen.append((gateway._get_cmd_lock().locked(), gateway._write_admission_refusal(self.ck)))
+                        seen.append((gw_link._get_cmd_lock().locked(), gateway._write_admission_refusal(self.ck)))
                         between()
                         return True
                     with mock.patch.object(gateway, "_load_proof_withdrawn", withdrawn):
@@ -1370,7 +1371,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
                 refused = await asyncio.wait_for(unload, 1)
                 held = (load.done(), self.rt.program_changing)
             return refused, held, await load
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         refused, held, loaded = asyncio.run(go())
         self.assertEqual((refused, held), ({"ok": False, "error": "A program is loading — wait"}, (False, True)))
         self.assertTrue(loaded["ok"], loaded)
@@ -1399,7 +1400,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
                 with mock.patch.object(gateway, "_coord_completion", read):
                     await asyncio.wait({load}, timeout=5)
                 self.assertTrue(load.cancelled())
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             asyncio.run(go())
             self.assertEqual(self.cmd.names(), ["program_open"])
             self.tick(self.b, idle=False)
@@ -1424,7 +1425,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
                     self.cmd.program_open = nothing_sent
                     await asyncio.wait({load}, timeout=5)
                     return load.cancelled() or load.result()
-                gateway._cmd_lock = None
+                gw_link._cmd_lock = None
                 self.cmd.serial = 40
                 self.assertEqual(asyncio.run(go()), cut or {"ok": False, "error": gateway.NOT_SENT})
                 for raw in (self.b, self.a):
@@ -1440,7 +1441,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
         again: (entered, release, its future)."""
         self.act({"cmd": "load_file", "path": self.b}, at=lambda n, _a: n == "program_open", in_the_thread=True)
         self.assertEqual(self.recorded(), "unsettled")
-        self.writer.armed, self.writer.armed_link = True, gateway.link()
+        self.writer.armed, self.writer.armed_link = True, gw_link.link()
         entered, release = threading.Event(), threading.Event()
         real = os.replace
 
@@ -1477,7 +1478,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
             self.assertEqual((load.done(), self.cmd.names()), (False, []))
             release.set()
             return await load
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         r = asyncio.run(go())
         job.result(5)
         self.assertTrue(r["ok"], r)
@@ -1497,7 +1498,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
             load = asyncio.ensure_future(gateway.handle_command(self.changes()[0], True, self.ck))
             while gateway._record_withdrawal is None or not gateway._record_withdrawal.running():
                 await asyncio.sleep(0.005)
-            self.assertFalse(gateway._get_cmd_lock().locked())
+            self.assertFalse(gw_link._get_cmd_lock().locked())
             for stop in ("spindle_stop", "abort"):
                 r = await asyncio.wait_for(gateway.handle_command({"cmd": stop}, False, None), 1)
                 self.assertTrue(r["ok"], r)
@@ -1518,7 +1519,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
                 self.assertLess(time.monotonic() - t, gateway.LOAD_RECORD_WAIT_S / 2)
                 self.assertFalse(self.rt.program_changing)
             self.assertFalse(release.is_set() or job.done())
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         asyncio.run(go())
         release.set()
         job.result(5)
@@ -1540,7 +1541,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
         self.tick(self.a)
         self.still_a()
         # …after it: not known any more
-        self.writer.armed, self.writer.armed_link = True, gateway.link()
+        self.writer.armed, self.writer.armed_link = True, gw_link.link()
         r = self.act({"cmd": "unload_file"}, at=lambda n, _a: n == "reset_interpreter", in_the_thread=True)
         self.assertEqual((r["ok"], self.cmd.names()), (False, ["abort"]))
         self.tick(self.a)
@@ -1553,7 +1554,7 @@ class TestTheToolTablesLoad(_Tools):
 
     def run_it(self, after):
         write = gateway.write_tool_table
-        self.writer.armed_link = gateway.link()
+        self.writer.armed_link = gw_link.link()
 
         def committed(*a):
             data = write(*a)
@@ -1565,7 +1566,7 @@ class TestTheToolTablesLoad(_Tools):
             gateway._write_right.set(gateway._receipt_right(self.writer))
             await gateway._execute_client_command(901, self.writer, None, {
                 "cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)})
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         with mock.patch.object(gateway, "write_tool_table", committed), \
                 mock.patch.object(gateway, "TOOL_RELOAD_WAIT_S", .1):
             asyncio.run(go())
@@ -1592,7 +1593,7 @@ class TestATableThatHangs(_Tools):
 
     def setUp(self):
         super().setUp()
-        self.writer.armed_link = gateway.link()
+        self.writer.armed_link = gw_link.link()
         self.cmd = _RecordingCmd()
         self.io.jog, self.io.abort, self.io.mode = self.cmd.jog, self.cmd.abort, self.cmd.mode
         self.io.wait_complete = lambda *_a: linuxcnc.RCS_DONE
@@ -1626,7 +1627,7 @@ class TestATableThatHangs(_Tools):
             edit = self.command({"cmd": "add_tool", "tool_number": 8})
             try:
                 self.assertTrue(await asyncio.to_thread(reached.wait, 3), edit)
-                self.assertTrue(gateway._get_cmd_lock().locked())
+                self.assertTrue(gw_link._get_cmd_lock().locked())
                 await during(edit)
                 self.assertEqual(self.io.loads, 0)
             finally:
@@ -1634,7 +1635,7 @@ class TestATableThatHangs(_Tools):
             reply, = await asyncio.gather(edit, return_exceptions=True)
             await _settled()
             return reply
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         with mock.patch.object(gateway, "_read_table_bytes", hangs), \
                 mock.patch.object(gateway, "TOOL_RELOAD_WAIT_S", .1):
             return asyncio.run(go())
@@ -1670,7 +1671,7 @@ class TestATableThatHangs(_Tools):
             with self.subTest(how=how.__name__):
                 self.cmd.calls.clear()
                 self.io.loads, gateway._jog_leases = 0, gateway._LeaseTable()
-                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                self.writer.armed, self.writer.armed_link = True, gw_link.link()
                 self.table.write_text(TABLE)
                 self.io.show()
 
@@ -1695,7 +1696,7 @@ class TestATableThatHangs(_Tools):
         """It comes in too. Its DONE is awaited for a moment, and meanwhile no
         other write goes out: the reload says by name that it was not sent.
         What was received before it starts nothing, like at every early stop."""
-        lk = gateway.link()
+        lk = gw_link.link()
         rec = gateway._sl.MoveOff("step", None, lk, lk.seq, 0, "X", 0, 1, -1., 0., -.5, 100., 1, phase="running")
         self.enterContext(mock.patch.object(gateway, "_move_off", rec))
         self.enterContext(mock.patch.object(gateway, "_sl_latch", None))
@@ -1751,7 +1752,7 @@ class TestATableThatHangs(_Tools):
         self.assertEqual((self.hanging(nothing, during)["reload"], self.io.loads), ("reload not sent", 0))
 
         async def relinked(_edit):
-            link_fixture.publish(current().stat, _RecordingCmd(), gateway.link().err)
+            link_fixture.publish(current().stat, _RecordingCmd(), gw_link.link().err)
 
         async def another_instance(_edit):
             self.enterContext(mock.patch.object(gateway, "_bound_instance", (1, 2)))
@@ -1777,12 +1778,12 @@ class TestATableThatHangs(_Tools):
 
     def test_no_longer_the_owners_it_is_not_read_at_all(self):
         owner = gateway._tool_owner()
-        link_fixture.publish(current().stat, _RecordingCmd(), gateway.link().err)
+        link_fixture.publish(current().stat, _RecordingCmd(), gw_link.link().err)
 
         async def go():
-            async with gateway._get_cmd_lock():
+            async with gw_link._get_cmd_lock():
                 return await gateway._reload_tool_table(b"", owner)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         with mock.patch.object(gateway, "_read_table_bytes", side_effect=AssertionError("read")) as read:
             job = asyncio.run(go())
         self.assertEqual((read.call_count, job.outcome), (0, "reload not sent"))
@@ -1807,7 +1808,7 @@ class TestHalOutputs(_Right):
 
         async def go():
             gateway._write_right.set(gateway._receipt_right(self.writer))
-            async with gateway._get_cmd_lock():
+            async with gw_link._get_cmd_lock():
                 t = asyncio.create_task(gateway.handle_command(msg, True, self.ck))
                 await asyncio.sleep(0.01)
                 if revoke:
@@ -1815,7 +1816,7 @@ class TestHalOutputs(_Right):
             out.append(await t)
             await _settled()
         gateway._shared_status = _payload(inpos=True, current_vel=0.0)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         with mock.patch.object(gateway, "_estop_hold", True), \
                 mock.patch.object(gateway._hb_life, "beating", True), \
                 mock.patch.object(gateway, "_estop_reset_outcome", outcome), \
@@ -1831,7 +1832,7 @@ class TestHalOutputs(_Right):
         for msg, _sent in self.CASES:
             with self.subTest(cmd=msg["cmd"]):
                 self.hal.clear()
-                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                self.writer.armed, self.writer.armed_link = True, gw_link.link()
                 r = self.behind_the_lock(msg)
                 self.assertEqual((r, self.hal, self.cmd.calls), ({"ok": False, "error": NOT_ARMED}, [], []))
 
@@ -1850,8 +1851,8 @@ class TestHalOutputs(_Right):
                     {"cmd": "set_compensation_method", "method": 1}):
             with self.subTest(**msg):
                 self.hal.clear()
-                self.writer.armed, self.writer.armed_link = True, gateway.link()
-                real, asked = gateway._link_is_current, []
+                self.writer.armed, self.writer.armed_link = True, gw_link.link()
+                real, asked = gw_link._link_is_current, []
 
                 def current(lk, real=real, asked=asked):
                     out = real(lk)
@@ -1861,7 +1862,7 @@ class TestHalOutputs(_Right):
                         self.writer.revocation += 1
                         self.writer.armed = False
                     return out
-                with mock.patch.object(gateway, "_link_is_current", current), \
+                with mock.patch.object(gw_link, "_link_is_current", current), \
                         mock.patch.object(gateway, "_controller_read", lambda _a: gateway._ControllerRead(state(), None, None, None)), \
                         mock.patch.object(gateway, "_gate_on", lambda *_a: None), \
                         mock.patch.object(gateway, "check_command", lambda *_a, **_k: None, create=True), \
@@ -1890,7 +1891,7 @@ class TestHalOutputs(_Right):
                 pins.update(z_eoffset_enable=True, z_eoffset=-0.4)
                 self.hal.clear()
                 self.cmd.calls.clear()
-                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                self.writer.armed, self.writer.armed_link = True, gw_link.link()
                 st = current().stat
                 st.task_mode, st.interp_state, st.paused = (linuxcnc.MODE_AUTO, linuxcnc.INTERP_PAUSED if halt
                                                             else linuxcnc.INTERP_IDLE, halt)
@@ -1949,7 +1950,7 @@ class TestHalOutputs(_Right):
         """R701 MT-I148: the pulse and the shutdown leave in the handler's own
         step: no write thread asks after them. The others: the same answer
         before anything else happens."""
-        other = arming.FollowUp("g30_confirm", gateway.link(), frozenset({gateway._CALL_SYNCH}))
+        other = arming.FollowUp("g30_confirm", gw_link.link(), frozenset({gateway._CALL_SYNCH}))
         for msg in (self.CASES[0][0], self.CASES[2][0], {"cmd": "machine_on"}, {"cmd": "tool_change", "tool_number": 5}):
             for right, tag in ((None, "write.no_right"), (other, "write.outside_follow_up")):
                 with self.subTest(cmd=msg["cmd"], right=right):
@@ -2008,10 +2009,10 @@ class TestWhatEachRevocationLeaves(_Right):
             locked = gateway._resume_holds.peek(self.writer.session_id, time.monotonic(), lambda _l: True)
             await _settled()
             return locked, gateway._resume_holds.peek(self.writer.session_id, time.monotonic(), lambda _l: True)
-        gateway._cmd_lock = None
-        self.writer.armed, self.writer.armed_link = True, gateway.link()
+        gw_link._cmd_lock = None
+        self.writer.armed, self.writer.armed_link = True, gw_link.link()
         self.writer.session_id = "s"
-        gateway._resume_holds.begin("s", gateway.link())        # an older one
+        gateway._resume_holds.begin("s", gw_link.link())        # an older one
         with mock.patch.object(gateway, "_jog_stop_for_client", stop), mock.patch.object(gateway, "_shutting_down", False):
             entry = asyncio.run(go())
         return len(stops), *entry
@@ -2038,11 +2039,11 @@ class TestWhatEachRevocationLeaves(_Right):
     def test_armed_on_the_former_connection_it_arms_on_no_other(self):
         """The connection changed, its disarm has not run yet: an arm here
         would move the client over and the disarm would find nothing to do."""
-        self.writer.armed, self.writer.armed_link = True, gateway.link()
+        self.writer.armed, self.writer.armed_link = True, gw_link.link()
         self.assertIsNone(gateway._arm_refusal(self.writer, gateway._receipt_right(self.writer)), "armed already")
         _replace_link()
         right = gateway._receipt_right(self.writer)
-        self.assertIs(right.link, gateway.link())
+        self.assertIs(right.link, gw_link.link())
         self.assertEqual(gateway._arm_refusal(self.writer, right), arming.DISARMED_MEANWHILE)
 
 
@@ -2054,7 +2055,7 @@ class TestAStopGoesToItsOwnLink(_Right):
         gateway._shared_status = _payload(inpos=True, current_vel=0.0)
 
         async def go():
-            async with gateway._get_cmd_lock():
+            async with gw_link._get_cmd_lock():
                 self.revoke()
                 await asyncio.sleep(0)
                 if change is not None:
@@ -2063,13 +2064,13 @@ class TestAStopGoesToItsOwnLink(_Right):
                 if between is not None:
                     stack.enter_context(_at_a_write(lambda n, a: n == "jog" and a[2] == 1, between))
                 await _settled()
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         asyncio.run(go())
 
     def test_a_disarms_stop(self):
         for leased in (True, False):
             with self.subTest(leased=leased):
-                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                self.writer.armed, self.writer.armed_link = True, gw_link.link()
                 self.cmd.calls.clear()
                 msg = {"cmd": "jog_cont", "axis": 0, "vel": 5.0, **({"lease": 1} if leased else {})}
                 self.assertTrue(self.send_as(self.receive(msg) if leased else msg)["ok"])
@@ -2086,14 +2087,14 @@ class TestAStopGoesToItsOwnLink(_Right):
         """Another client jogs on the new Link while the old debt still waits."""
         def then():
             b = _replace_link()
-            gateway._jogs.rows[0] = (*row[:-1], gateway.link()) if row[-1] is old else None
+            gateway._jogs.rows[0] = (*row[:-1], gw_link.link()) if row[-1] is old else None
             return b
-        old = gateway.link()
+        old = gw_link.link()
         self.assertTrue(self.send_as({"cmd": "jog_cont", "axis": 0, "vel": 5.0})["ok"])
         row = gateway._jogs.rows[0]
         self.assertIs(gateway._jog_row_link(row), old)
         self.disarm_with(then)
-        self.assertIs(gateway._jog_row_link(gateway._jogs.rows[0]), gateway.link())
+        self.assertIs(gateway._jog_row_link(gateway._jogs.rows[0]), gw_link.link())
         self.assertEqual((self.stops(), self.b.calls), ([], []))
 
     def test_a_jog_of_the_former_connection_is_said_whatever_the_machine_does(self):
@@ -2103,12 +2104,12 @@ class TestAStopGoesToItsOwnLink(_Right):
         b = _replace_link()
         for enabled in (True, False):
             with self.subTest(enabled=enabled):
-                gateway.link().stat.enabled = enabled
-                gateway._cmd_lock = None
+                gw_link.link().stat.enabled = enabled
+                gw_link._cmd_lock = None
 
                 async def go():
-                    async with gateway._get_cmd_lock():
-                        return await gateway._jog_stop_for_client(gateway.link())
+                    async with gw_link._get_cmd_lock():
+                        return await gateway._jog_stop_for_client(gw_link.link())
                 self.assertEqual(asyncio.run(go()), [0])
                 self.assertEqual((self.stops(), b.calls, 0 in gateway._jogs.rows), ([], [], True))
 
@@ -2116,22 +2117,22 @@ class TestAStopGoesToItsOwnLink(_Right):
         """_send_jog_stop's own check, whoever calls it: the Link named is the
         published one AND the booking's."""
         self.assertTrue(self.send_as({"cmd": "jog_cont", "axis": 0, "vel": 5.0})["ok"])
-        old, row = gateway.link(), gateway._jogs.rows[0]
+        old, row = gw_link.link(), gateway._jogs.rows[0]
 
         def stop(conn):
             async def go():
-                async with gateway._get_cmd_lock():
+                async with gw_link._get_cmd_lock():
                     await gateway._send_jog_stop(0, conn=conn)
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             with self.assertRaises(gateway._WriteRefused) as caught:
                 asyncio.run(go())
             return str(caught.exception)
         b = _replace_link()
         # booked on the former one, the stop bound to the new one
-        self.assertEqual(stop(gateway.link()), gateway.JOG_STOP_LINK_CHANGED)
+        self.assertEqual(stop(gw_link.link()), gateway.JOG_STOP_LINK_CHANGED)
         # booked on the new one, the stop bound to the former
-        gateway._jogs.rows[0] = (*row[:-1], gateway.link())
-        self.assertIn(stop(old), (gateway.JOG_STOP_LINK_CHANGED, gateway.LINK_CHANGED))
+        gateway._jogs.rows[0] = (*row[:-1], gw_link.link())
+        self.assertIn(stop(old), (gateway.JOG_STOP_LINK_CHANGED, gw_link.LINK_CHANGED))
         self.assertEqual((self.stops(), b.calls, 0 in gateway._jogs.rows), ([], [], True))
 
     def test_changed_between_two_axes(self):
@@ -2146,11 +2147,11 @@ class TestAStopGoesToItsOwnLink(_Right):
         told = []
         with mock.patch.object(gateway, "_client_reply", lambda _c, f: (told.append(f), True)[1]):
             async def go():
-                async with gateway._get_cmd_lock():
+                async with gw_link._get_cmd_lock():
                     gateway._revoke(self.writer, "disarm", {"req_id": "d"})
                     _replace_link()
                 await _settled()
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             asyncio.run(go())
         self.assertEqual([f for f in told if f.get("cmd") == "arm"],
                          [{"type": "reply", "cmd": "arm", "ok": True, "armed": False, "stop_failed": [0], "req_id": "d"}])
@@ -2160,7 +2161,7 @@ class TestAStopGoesToItsOwnLink(_Right):
             with self.subTest(auto=auto):
                 self.notes.clear()
                 gateway._jogs.rows.clear()
-                self.writer.armed, self.writer.armed_link = True, gateway.link()
+                self.writer.armed, self.writer.armed_link = True, gw_link.link()
                 self.controller()
                 self.assertTrue(self.jog(7 + auto)["ok"])
                 self.disarm_with(_replace_link)
@@ -2186,13 +2187,13 @@ class TestTheMoveOffsStop(_SL):
         b = []
 
         async def go():
-            async with gateway._get_cmd_lock():
+            async with gw_link._get_cmd_lock():
                 job = asyncio.create_task(gateway._sl_fence_stop(rec))
                 await asyncio.sleep(0)
                 if change:
                     b.append(_replace_link())
             await job
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         asyncio.run(go())
         return b
 
@@ -2279,7 +2280,7 @@ class _Wire(_Ws):
                 return {"ok": True}
             if not msg.get("lock"):
                 return await wait()
-            async with gateway._get_cmd_lock():
+            async with gw_link._get_cmd_lock():
                 return await wait()
         gateway.handle_command = handle
 
@@ -2290,7 +2291,7 @@ class _Wire(_Ws):
     def http(self):
         """A server with its own loop — and its own write lock: one that had
         to wait in an earlier server's loop stays bound to that loop."""
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         with TestClient(gateway.app) as http:
             yield http
 
@@ -2426,7 +2427,7 @@ class TestADisarmActsAtItsReceipt(_Wire):
             self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0), (JC, 0, 0, 7.0)])
 
     async def _hold_the_lock(self):
-        lock = gateway._get_cmd_lock()
+        lock = gw_link._get_cmd_lock()
         await lock.acquire()
 
         async def release():
@@ -2661,10 +2662,10 @@ class TestAResume(_Wire):
 
     def left(self, why="stop_pending"):
         end = time.monotonic() + 3
-        while gateway._resume_holds.peek("jog-lease", time.monotonic(), gateway._link_is_current) == why \
+        while gateway._resume_holds.peek("jog-lease", time.monotonic(), gw_link._link_is_current) == why \
                 and time.monotonic() < end:
             time.sleep(0.01)
-        return gateway._resume_holds.peek("jog-lease", time.monotonic(), gateway._link_is_current)
+        return gateway._resume_holds.peek("jog-lease", time.monotonic(), gw_link._link_is_current)
 
     def test_a_reload_takes_it_up_on_the_same_connection_only(self):
         for explicit in (False, True):
@@ -2682,7 +2683,7 @@ class TestAResume(_Wire):
                         self.assertEqual(self.hello(ws)["armed"], not change)
                         if not change:
                             c = self.client()
-                            self.assertIs(c.armed_link, gateway._link)
+                            self.assertIs(c.armed_link, gw_link._link)
                             self.assertEqual(c.revocation, 1, "what came before it stays shut")
                     self.wait_gone()
                     gateway._resume_holds.drop("jog-lease")
@@ -2729,7 +2730,7 @@ class TestAResume(_Wire):
                 self.assertFalse([t for t in self.tags("safety.explicit_armed") if t.get("client_id") == gateway._client_id_of(c)])
                 ws.send_json({"cmd": "arm", "armed": True, "req_id": "again"})
                 self.assertTrue(self.answer(ws, "again")[0]["armed"])
-                self.assertIs(c.armed_link, gateway.link())
+                self.assertIs(c.armed_link, gw_link.link())
                 self.assertEqual([x.calls for x in (*new, *newer)], [[], []])
 
     def wait_gone(self):

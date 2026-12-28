@@ -20,6 +20,7 @@ import httpx
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
@@ -46,7 +47,7 @@ REFUSALS = json.loads((Path(__file__).resolve().parents[1] / "scripts" / "test_f
 
 
 def _run(coro):
-    gateway._cmd_lock = None
+    gw_link._cmd_lock = None
     gateway._source_lock = None
     return asyncio.run(coro)
 
@@ -102,7 +103,7 @@ class _Base(unittest.TestCase):
 
 class StartClaims(_Base):
     def test_a_start_is_claimed_until_the_controller_is_through(self):
-        _run(gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=None))
+        _run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=None))
         self.assertEqual([(c.what, c.state, c.serial) for c in gateway._source_claims], [("mdi", "sent", 1)])
         S = current().stat
         for echo, state, interp in [(0, 1, linuxcnc.INTERP_IDLE),          # task has not seen it
@@ -116,17 +117,17 @@ class StartClaims(_Base):
         self.assertEqual(gateway._source_claims, [])
 
     def test_only_reading_commands_are_starts(self):
-        _run(gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mode, linuxcnc.MODE_MDI), wait=None))
-        _run(gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_PAUSE), wait=None))
+        _run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mode, linuxcnc.MODE_MDI), wait=None))
+        _run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.auto, linuxcnc.AUTO_PAUSE), wait=None))
         self.assertEqual(gateway._source_claims, [])
         for code in (linuxcnc.AUTO_RUN, linuxcnc.AUTO_STEP, linuxcnc.AUTO_RESUME):
-            _run(gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.auto, code), wait=None))
+            _run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.auto, code), wait=None))
         self.assertEqual([c.what for c in gateway._source_claims], ["auto"] * 3)
 
     def test_a_command_that_never_left_drops_its_claim(self):
         self.cmd.fail_mdi = True
         with self.assertRaises(linuxcnc.error):
-            _run(gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=None))
+            _run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=None))
         self.assertEqual([c.state for c in gateway._source_claims], ["unsent"])
         gateway._release_start_claims()
         self.assertEqual(gateway._source_claims, [])
@@ -145,7 +146,7 @@ class StartClaims(_Base):
         use(self, cmd=cmd)
 
         async def go():
-            t = asyncio.ensure_future(gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=5))
+            t = asyncio.ensure_future(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=5))
             await asyncio.sleep(0.05)
             t.cancel()
             release.set()
@@ -166,7 +167,7 @@ class StartClaims(_Base):
         # in its queue. Release: RCS_DONE (task's DONE needs every queue
         # empty and the interpreter idle) at an echo >= the claim's serial;
         # every value known.
-        _run(gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, "o<park> call"), wait=None))
+        _run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "o<park> call"), wait=None))
         done = dict(echo_serial_number=1, state=RCS_DONE, interp_state=linuxcnc.INTERP_IDLE,
                     queued_mdi_commands=0, exec_state=EXEC_DONE)
         for over in [dict(state=RCS_ERROR, echo_serial_number=2, queued_mdi_commands=1),   # Codex's counterprobe
@@ -184,7 +185,7 @@ class StartClaims(_Base):
         # IS its serial — task read nothing after it), nothing queued, task's
         # execution done, the interpreter idle, over two polls >= 20 ms
         # apart (task moves a queued line on within a cycle). Unknown keeps.
-        _run(gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, "G1 X1 F"), wait=None))
+        _run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G1 X1 F"), wait=None))
         err = dict(echo_serial_number=1, state=RCS_ERROR, interp_state=linuxcnc.INTERP_IDLE,
                    queued_mdi_commands=0, exec_state=EXEC_DONE)
         t = time.monotonic() + 1
@@ -479,8 +480,8 @@ class CancelledWrites(_Folder):
         use(self, cmd=_Reading())
 
         async def start():
-            async with gateway._get_cmd_lock():
-                await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, "o<park> call"),
+            async with gw_link._get_cmd_lock():
+                await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "o<park> call"),
                                             wait=None)
         return seen, start
 
@@ -782,7 +783,7 @@ class RunMacro(_Folder):
 
     def test_no_stop_waits_for_the_writer_a_macro_waits_for(self):
         async def go():
-            source, turn = gateway._get_source_lock(), gateway._get_cmd_lock()
+            source, turn = gateway._get_source_lock(), gw_link._get_cmd_lock()
             await source.acquire()
             macro = asyncio.ensure_future(gateway.handle_command(
                 {"cmd": "run_macro", "name": "face_top", "args": [1.5, 400], "revision": rev(FACE)}, True))

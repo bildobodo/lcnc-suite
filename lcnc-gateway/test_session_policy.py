@@ -14,6 +14,8 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import is_connected, restore_after, swap_connection  # noqa: E402
 import session_bind  # noqa: E402
 
@@ -26,7 +28,7 @@ def looked():
 class _Policy(unittest.TestCase):
     def setUp(self):
         restore_after(self)   # the connection the tests make through try_connect_lcnc
-        self.saved = {k: getattr(gateway, k) for k in (
+        self.saved = {k: getattr(link_fixture.home(k), k) for k in (
             "_bound_instance", "_instance_ended", "_shutdown_requested",
             "_lcnc_pid", "_get_lcnc_pid", "_nml_connectable",
             "_bind_once_enabled", "_request_process_shutdown", "_gw_start_mono")}
@@ -39,7 +41,7 @@ class _Policy(unittest.TestCase):
         gateway._nml_connectable = lambda: True
         gateway._get_lcnc_pid = lambda: os.getpid()   # a real, live /proc entry
         gateway._bound_instance = None
-        gateway._instance_ended = False
+        gw_link._instance_ended = False
         gateway._shutdown_requested = False
         swap_connection(None)   # the tests start without a connection (restore_after puts it back)
         gateway._hal_bridge._wd_reject_reason = None
@@ -47,7 +49,7 @@ class _Policy(unittest.TestCase):
 
     def tearDown(self):
         for k, v in self.saved.items():
-            setattr(gateway, k, v)
+            setattr(link_fixture.home(k), k, v)
         session_bind.instance_for_pid = self.saved_ifp
         gateway._trace.emit = self.real_emit
         gateway._hal_bridge._wd_reject_reason = None
@@ -78,7 +80,7 @@ class TestBindOnce(_Policy):
         # The bound instance dies (simulated: /proc no longer identifies it).
         session_bind.instance_for_pid = lambda pid, proc_root="/proc": None
         self.assertFalse(looked())
-        self.assertTrue(gateway._instance_ended)
+        self.assertTrue(gw_link._instance_ended)
         self.assertFalse(is_connected())
         self.assertEqual(self.shutdowns, ["linuxcnc instance ended"])
         self.assertIn("session.instance_ended", self._tags())

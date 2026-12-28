@@ -38,13 +38,13 @@ def files(**parts):
 
 
 class _Moved(unittest.TestCase):
-    """The command lock in a part of its own."""
+    """The files' lock in a part of its own."""
 
     @classmethod
     def setUpClass(cls):
         cls.before = gs.sources()
         with mock.patch.object(gs, "LAYERS", (*gs.LAYERS, CORE)):
-            cls.after = gm.move(cls.before, ["_cmd_lock", "_get_cmd_lock"], CORE)
+            cls.after = gm.move(cls.before, ["_source_lock", "_get_source_lock"], CORE)
 
     def setUp(self):
         self.enterContext(mock.patch.object(gs, "LAYERS", (*gs.LAYERS, CORE)))
@@ -84,14 +84,14 @@ class TestTheGuardsAfterAMove(_Moved):
 
     def test_what_comes_beside_it_is_found_in_either_file(self):
         turn, thread, _coroutine, files_lock, nml, hal, *_ = self.GUARDS
-        for guard, body in ((turn, "async def extra():\n    async with {core}_get_cmd_lock():\n        pass\n"),
+        for guard, body in ((turn, "{link}async def extra():\n    async with gw_link._get_cmd_lock():\n        pass\n"),
                             (thread, "async def extra():\n    await asyncio.to_thread(print)\n"),
-                            (files_lock, "async def extra():\n    async with {edge}_get_source_lock():\n        pass\n"),
-                            (nml, "async def extra():\n    await {edge}_cmd_blocking(None, None)\n"),
-                            (hal, "def extra():\n    {edge}_hal_send({{}})\n")):
-            for part, core, edge in (("gateway.py", "gw_core.", ""), (CORE, "", "")):
+                            (files_lock, "async def extra():\n    async with {core}_get_source_lock():\n        pass\n"),
+                            (nml, "async def extra():\n    await _cmd_blocking(None, None)\n"),
+                            (hal, "def extra():\n    _hal_send({{}})\n")):
+            for part, core, link in (("gateway.py", "gw_core.", ""), (CORE, "", "import gw_link\n\n\n")):
                 with self.subTest(guard[1], part=part):
-                    self.assertTrue(self.run_guard(*guard, self.beside(body.format(core=core, edge=edge), part)))
+                    self.assertTrue(self.run_guard(*guard, self.beside(body.format(core=core, link=link), part)))
 
     def test_a_caller_swapped_for_another_is_found_though_the_number_stays(self):
         src = self.after["gateway.py"]
@@ -202,17 +202,17 @@ class TestAReplacementGoesWhereTheNameLives(unittest.TestCase):
 class TestTheMove(_Moved):
     def test_a_move_is_nothing_but_a_move(self):
         self.assertEqual(gm.proof(self.before, self.after, {}), [])
-        self.assertEqual(gs.Joined(self.after).owners()["_get_cmd_lock"], [CORE])
-        self.assertNotIn("def _get_cmd_lock", self.after["gateway.py"])
+        self.assertEqual(gs.Joined(self.after).owners()["_get_source_lock"], [CORE])
+        self.assertNotIn("def _get_source_lock", self.after["gateway.py"])
 
     def test_the_graph_is_what_it_was(self):
         self.assertEqual(gd.Deps(self.after).numbers(), gd.Deps(self.before).numbers())
 
     def test_a_test_that_replaces_it_at_the_old_place_is_named(self):
-        tests = {"t.py": "gateway._cmd_lock = None\nmock.patch.object(gateway, '_get_cmd_lock', f)\n"
-                         "gw_core._cmd_lock = None\n"}
+        tests = {"t.py": "gateway._source_lock = None\nmock.patch.object(gateway, '_get_source_lock', f)\n"
+                         "gw_core._source_lock = None\n"}
         self.assertEqual(gm.proof(self.before, self.after, tests),
-                         ["t.py: gateway._cmd_lock lives in gw_core", "t.py: gateway._get_cmd_lock lives in gw_core"])
+                         ["t.py: gateway._get_source_lock lives in gw_core", "t.py: gateway._source_lock lives in gw_core"])
 
 
     def test_the_part_is_imported_before_it_is_asked(self):
@@ -414,6 +414,19 @@ class TestASmallMove(unittest.TestCase):
             before = files(gateway=base.replace("HERE", here))
             with self.subTest(here):
                 self.assertEqual(gm.proof(before, gm.move(before, ["_x"], CORE), {}), [])
+
+    def test_a_type_in_quotes_goes_along(self):
+        """It stood in quotes because the class came further down; now the
+        part is imported above, and no part may be named in a string."""
+        before = files(gateway="from typing import Optional\nclass Box:\n    of: \"Optional[Link]\" = None\n"
+                               "def ask(x: \"Link\", y: \"another\" = 1) -> \"Link\":\n    return x\nclass Link:\n    pass\n")
+        after = gm.move(before, ["Link"], CORE)
+        self.assertIn("of: Optional[gw_core.Link] = None", after["gateway.py"])
+        self.assertIn('def ask(x: gw_core.Link, y: "another" = 1) -> gw_core.Link:', after["gateway.py"])
+        self.assertEqual([f for f in gm.proof(before, after, {}) if not f.startswith("import order")], [])
+        # … and another type than before is a change
+        other = {**after, "gateway.py": after["gateway.py"].replace("of: Optional[gw_core.Link]", "of: Optional[int]")}
+        self.assertIn("changed: Box", gm.proof(before, other, {}))
 
     def test_a_value_taken_at_the_import_is_named(self):
         before = files(gateway="now = 1\ndef tick():\n    global now\n    now = 2\ndef ask(x=now):\n    return x\n")

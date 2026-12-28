@@ -22,6 +22,7 @@ import linuxcnc
 
 import coord_fixture
 import gateway
+import gw_link
 import link_fixture
 from command_policy import WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN
 from link_fixture import current
@@ -328,10 +329,10 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
 
     def test_the_toolsetters_read_shows_the_records_too(self):
         """The page need not say "not known" until the first → Zero."""
-        _run(gateway._ts_read_back("x.ngc", None, gateway.link()))
+        _run(gateway._ts_read_back("x.ngc", None, gw_link.link()))
         self.assertEqual(self.shown(), (30.0, False))
         twp_prov["write_unknown"](self.params, 1)
-        _run(gateway._ts_read_back("x.ngc", None, gateway.link()))
+        _run(gateway._ts_read_back("x.ngc", None, gw_link.link()))
         self.assertEqual(self.shown(), (None, True))
 
     def test_a_clear_that_went_through_returns_to_the_new_angle(self):
@@ -460,8 +461,8 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
         self.assertReturnsTo(30.0)
         conn = current()
         link_fixture.publish(conn.stat, conn.cmd, link_fixture.source(conn.err))
-        with gateway._link_lock:
-            gateway._link_changed()
+        with gw_link._link_lock:
+            gw_link._link_changed()
         self.assertEqual(self.shown(), (None, True))
 
     def test_a_link_replaced_while_it_is_read_adopts_nothing(self):
@@ -860,8 +861,8 @@ class TestTheRowsInTheFile(_Machine):
         self.linuxcnc_ends_and_starts()
         conn = current()
         link_fixture.publish(conn.stat, conn.cmd, link_fixture.source(conn.err))
-        with gateway._link_lock:
-            gateway._link_changed()
+        with gw_link._link_lock:
+            gw_link._link_changed()
         self.assertNotIn(self.var, gateway._session.prov_rows_ensured)
         _run(gateway._ensure_prov_var_rows())            # the connect's own look heals nothing
         self.refused = lambda line: line.startswith(STAMP)

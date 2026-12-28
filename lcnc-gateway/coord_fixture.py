@@ -26,6 +26,7 @@ import linuxcnc
 
 import coord_basis as cb
 import gateway
+import gw_link
 
 
 def _cfg(delivery: str, conn: Any) -> Dict[str, Any]:
@@ -203,7 +204,7 @@ async def serve(ctl: FakeController, stop: asyncio.Event, period: float = 0.003)
         gateway._poll_cycle += 1
         msgs = list(ctl.errors)
         del ctl.errors[:]
-        ctl.forwarded.extend(gateway._coord_status_cycle(gateway.current_link(), msgs, None))
+        ctl.forwarded.extend(gateway._coord_status_cycle(gw_link.current_link(), msgs, None))
         await asyncio.sleep(period)
 
 

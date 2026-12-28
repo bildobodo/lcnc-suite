@@ -16,6 +16,7 @@ import fake_linuxcnc  # noqa: E402
 
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_util  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from reader_fixture import ReaderStandIn  # noqa: E402
@@ -60,7 +61,7 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
             "_declared_linear_unit": gateway._declared_linear_unit,
         }
         gateway._declared_linear_unit = lambda: "mm"
-        gateway._cmd_lock = None  # fresh lock per asyncio loop (test pattern)
+        gw_link._cmd_lock = None  # fresh lock per asyncio loop (test pattern)
         gateway._rfl_task = gateway._rfl_flag_task = None
         gateway._rfl_status = None
         gateway._skip_flag_unknown = False   # known clear unless a test says otherwise
@@ -107,7 +108,7 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         for k, v in self._orig.items():
             setattr(gateway, k, v)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
 
 
 class TestRflSequence(_SeqHarness):

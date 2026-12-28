@@ -23,6 +23,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 import settings_store  # noqa: E402
 import side_read  # noqa: E402
@@ -133,7 +134,7 @@ def a_loaded_machine():
                 f.write(text)
         with patch.dict(os.environ, {"LCNC_INI_FILE": os.path.join(d, "m.ini")}), \
                 patch.object(linuxcnc, "ini", _Ini), ws_worker._Harness():
-            stat = raw_status(gateway.current_link().status)
+            stat = raw_status(gw_link.current_link().status)
             for field, value in (("ini_filename", os.path.join(d, "m.ini")), ("file", os.path.join(d, "a.ngc")),
                                  ("joints", 3), ("kinematics_type", linuxcnc.KINEMATICS_IDENTITY),
                                  ("interp_state", linuxcnc.INTERP_IDLE)):
@@ -220,7 +221,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                                      (b, "schedule_refresh", lambda _f, why, *_a, **k: runs.append((why, k.get("run")))),
                                      (gateway, "_run_basis", run)):
                 put.enter_context(patch.object(obj, name, value))
-            stat = raw_status(gateway.current_link().status)
+            stat = raw_status(gw_link.current_link().status)
             stat.task_mode, stat.interp_state = linuxcnc.MODE_AUTO, linuxcnc.INTERP_READING
             with tripwire() as seen:
                 self.assertTrue(ws_worker._until(lambda: any(w.startswith("midrun:") for w, _r in runs), 8), runs)
@@ -288,7 +289,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                                                  and len(gateway._published.status.home_axes) == 3, 5))
                 self.assertEqual((b.surface_pending, b.grid_pending), ([[1.0, 2.0, 3.0]], {"nx": 1}))
                 self.assertEqual([r["joint"] for r in gateway._published.status.home_axes], [0, 1, 2])
-                self.assertEqual(gateway._quiet_tol, (gateway.current_link().seq, 0.0005))
+                self.assertEqual(gateway._quiet_tol, (gw_link.current_link().seq, 0.0005))
 
     def test_a_tool_file_that_does_not_answer_holds_no_page_up(self):
         """The tool data stands from before the page, then over two tool
@@ -303,7 +304,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             return {str(t): {"type": "flat_end_mill", "oal": 60 + t} for t in (1, 2, 3)}, False
         with a_loaded_machine(), patch.object(gateway, "load_tool_library_marked", stands), \
                 ws_worker.TestClient(gateway.app) as client:
-            stat = raw_status(gateway.current_link().status)
+            stat = raw_status(gw_link.current_link().status)
             stat.tool_in_spindle = 1
             with client.websocket_connect("/ws") as ws:
                 for tool in (1, 2, 3):
@@ -324,7 +325,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         with a_loaded_machine(), ws_worker.TestClient(gateway.app) as client, \
                 patch.object(gateway, "load_tool_library_marked",
                              lambda: ({str(t): {"type": "flat_end_mill", "oal": 60 + t} for t in (1, 2)}, False)):
-            stat = raw_status(gateway.current_link().status)
+            stat = raw_status(gw_link.current_link().status)
             stat.tool_in_spindle = 1
             with client.websocket_connect("/ws") as ws:
                 for tool in (1, 2):
@@ -360,7 +361,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 try:
                     self.assertTrue(await until(lambda: len(polls) > 3))
                     with patch.object(gateway, "_get_lcnc_pid", lambda: None):
-                        self.assertTrue(await until(lambda: gateway.current_link() is None))
+                        self.assertTrue(await until(lambda: gw_link.current_link() is None))
                 finally:
                     gate.set()
                     task.cancel()
@@ -485,14 +486,14 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             async def impl(msg, _armed, _key):
                 seen.append((msg["cmd"], store.switching))
                 return {"ok": True}
-            with patch.object(gateway, "_cmd_lock", None), patch.object(gateway, "_handle_command_impl", impl), \
+            with patch.object(gw_link, "_cmd_lock", None), patch.object(gateway, "_handle_command_impl", impl), \
                     patch.object(store, "switching", True):
                 stop = gateway.handle_command({"cmd": "jog_stop"}, True)
                 self.assertTrue((await asyncio.wait_for(stop, 2))["ok"], "a stop never waits")
                 command = asyncio.create_task(gateway.handle_command({"cmd": "probe_run"}, True))
                 await asyncio.sleep(0.1)
                 self.assertEqual(seen, [("jog_stop", True)])
-                self.assertTrue(gateway._get_cmd_lock().locked(), "it waits with its turn: no save of the switches begins")
+                self.assertTrue(gw_link._get_cmd_lock().locked(), "it waits with its turn: no save of the switches begins")
                 stop = gateway.handle_command({"cmd": "jog_stop"}, True)
                 self.assertTrue((await asyncio.wait_for(stop, 2))["ok"], "nor one behind the command that waits (R820)")
                 self.assertEqual(seen, [("jog_stop", True)] * 2)
@@ -571,7 +572,7 @@ class TestTheUnitTheOffsetIsJudgedBy(unittest.TestCase):
             return find(ini, section, option, *a)
         with a_loaded_machine(), patch.object(gateway, "_cal_record", return_value=rec), patch.object(
                 gateway, "_link_facts", side_read.SideRead("link facts", gateway._read_link_facts, 2.0, lambda: now[0])):
-            seq = gateway.current_link().seq
+            seq = gw_link.current_link().seq
 
             def state():
                 gateway._link_facts.ask(seq)

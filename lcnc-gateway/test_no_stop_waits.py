@@ -17,6 +17,7 @@ import fake_linuxcnc
 from link_fixture import current, publish
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 import test_cal_gateway as cal  # noqa: E402
 import test_g30  # noqa: E402
@@ -113,7 +114,7 @@ class TestAStopAtEveryDoor(unittest.TestCase):
 
         async def go():
             return await asyncio.create_task(arrive(page, msg))
-        cmd = gateway._link.cmd
+        cmd = gw_link._link.cmd
 
         def seen(name, fn):
             def call(*a):
@@ -125,11 +126,11 @@ class TestAStopAtEveryDoor(unittest.TestCase):
         def aborted():
             cmd.serial += 1
         calls = {n: seen(n, getattr(cmd, n)) for n in STARTS if hasattr(cmd, n)}
-        gateway._cmd_lock = gateway._var_file_lock = gateway._source_lock = None
+        gw_link._cmd_lock = gateway._var_file_lock = gateway._source_lock = None
         gateway._shared_status = starts._payload(**{"inpos": True, "current_vel": 0.0, **getattr(case, "status", {})})
         with mock.patch.dict(gateway._clients, {811: page, 812: other}), mock.patch.object(CommandLock, "lent", lent), \
                 mock.patch.multiple(cmd, create=True, abort=getattr(cmd, "abort", aborted), **calls):
-            page.armed_link = other.armed_link = gateway.link()
+            page.armed_link = other.armed_link = gw_link.link()
             reply = getattr(case, "drive", asyncio.run)(go())
         return reply, stopped, sent, doors[0]
 
@@ -169,7 +170,7 @@ class TestAStopAtEveryDoor(unittest.TestCase):
 
             def opened(name, *args, **kw):
                 if name == str(path):
-                    lock = gateway._get_cmd_lock()
+                    lock = gw_link._get_cmd_lock()
                     case.reads.append((threading.current_thread() is threading.main_thread(), lock.locked() and not lock._open))
                 return real(name, *args, **kw)
             case.enterContext(mock.patch.object(os, "open", opened))
@@ -313,7 +314,7 @@ class TestTheInstallationsFacts(unittest.TestCase):
         shut = []       # opened while a stop would have waited for it
 
         def __init__(self, _path):
-            lock = gateway._get_cmd_lock()
+            lock = gw_link._get_cmd_lock()
             if lock.locked() and not lock._open:
                 self.shut.append(threading.current_thread().name)
 
@@ -327,19 +328,19 @@ class TestTheInstallationsFacts(unittest.TestCase):
         case.enterContext(mock.patch.object(gateway, "_ini_open", self.Ini))
         st = current().stat
         st.ini_filename, st.kinematics_type = str(Path(case.prog).with_name("m.ini")), linuxcnc.KINEMATICS_IDENTITY
-        with gateway._link_lock:
-            gateway._link_changed()
+        with gw_link._link_lock:
+            gw_link._link_changed()
         gateway._coord_cfg = None
 
     def counted(self, case, msgs):
         reads, real = [], gateway._command_facts
 
         def facts():
-            door = gateway._get_cmd_lock()._open
+            door = gw_link._get_cmd_lock()._open
             real()
             reads.append(door and gateway._facts_in_memory())       # all of them, here
         gateway._shared_status = starts._payload(inpos=True, current_vel=0.0)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
 
         async def go():
             return [await gateway.handle_command(m, True, case.key) for m in msgs]
@@ -370,13 +371,13 @@ class TestTheInstallationsFacts(unittest.TestCase):
                 case.stat.ini_filename = case.prog
                 self.Ini.shut.clear()
                 page = gateway.ClientState(ip="a", ws=None, armed=True)
-                page.armed_link = gateway.link()
+                page.armed_link = gw_link.link()
 
                 async def go(m=msg, c=page):
                     gateway._write_right.set(gateway._receipt_right(c, m["cmd"]))
                     return await gateway.handle_command(m, True, c.conn_key)
                 gateway._shared_status = starts._payload(inpos=True, current_vel=0.0)
-                gateway._cmd_lock = None
+                gw_link._cmd_lock = None
                 with mock.patch.dict(gateway._clients, {811: page}):
                     reply = case.drive(go())
                 self.assertTrue(reply["ok"], reply)
@@ -396,10 +397,10 @@ class TestTheInstallationsFacts(unittest.TestCase):
                 case.enterContext(mock.patch.dict(os.environ, LCNC_INI_FILE=ini))
                 case.enterContext(mock.patch.multiple(gateway, _tool_tbl_path=None, _tool_scope_cache=None))
                 case.enterContext(mock.patch.object(self.Ini, "FACTS", facts))
-                case.enterContext(mock.patch.object(gateway, "_ini_file", self.Ini))
+                case.enterContext(mock.patch.object(gw_link, "_ini_file", self.Ini))
                 current().stat.ini_filename = ini
-                with gateway._link_lock:
-                    gateway._link_changed()
+                with gw_link._link_lock:
+                    gw_link._link_changed()
                 self.Ini.shut.clear()
                 reply = case.send({"cmd": cmd})
                 self.assertEqual(self.Ini.shut, [], reply)
@@ -413,7 +414,7 @@ class TestTheInstallationsFacts(unittest.TestCase):
         opened, broken = [], [True]
 
         def file(path):
-            lock = gateway._get_cmd_lock()
+            lock = gw_link._get_cmd_lock()
             opened.append(lock.locked() and not lock._open)
             if broken[0]:
                 raise OSError("Input/output error")
@@ -428,7 +429,7 @@ class TestTheInstallationsFacts(unittest.TestCase):
             real = gateway._ini_open
             self.cold(case)
             case.enterContext(mock.patch.object(gateway, "_ini_open", real))
-            case.enterContext(mock.patch.object(gateway, "_ini_file", file))
+            case.enterContext(mock.patch.object(gw_link, "_ini_file", file))
             case.enterContext(mock.patch.object(gateway, "_ts_basis", {3009: {"value": 2.0, "origin": "read"}}))
             msg = {"cmd": "mdi", "text": "G0 X1"}
             self.counted(case, [msg])
@@ -449,7 +450,7 @@ class TestTheInstallationsFacts(unittest.TestCase):
             self.cold(case)
             self.counted(case, [{"cmd": "mdi", "text": "G0 X1"}])
             self.assertTrue(gateway._facts_in_memory())
-            with mock.patch.dict(gateway._coord_cfg, seq=gateway._link.seq - 1):
+            with mock.patch.dict(gateway._coord_cfg, seq=gw_link._link.seq - 1):
                 self.assertFalse(gateway._facts_in_memory(), "the coordinate facts are the link's before")
 
     def test_a_stop_asks_for_none(self):
@@ -488,13 +489,13 @@ class TestAnErrandsTurn(unittest.TestCase):
         with made(_Ask) as case:
             self.cold(case)
             case.enterContext(mock.patch.object(gateway, "_ini_open", REAL_INI_OPEN))
-            case.enterContext(mock.patch.object(gateway, "_ini_file", Unread))
+            case.enterContext(mock.patch.object(gw_link, "_ini_file", Unread))
             case.enterContext(mock.patch.object(gateway, "_rfl_wait_interp_idle", mock.AsyncMock(return_value=(True, ""))))
             Unread.shut.clear()
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
 
             async def steps():
-                with gateway._pinned_link():
+                with gw_link._pinned_link():
                     for text in ("G53 G0 Z0", "G0 X1"):
                         n = len(asked)
                         await gateway._rfl_mdi_step(text, 1.0)
@@ -507,15 +508,15 @@ class TestAnErrandsTurn(unittest.TestCase):
         with made(_Ask) as case:
             self.cold(case)
             page, other = case.writer, gateway.ClientState(ip="b", ws=None, armed=True)
-            page.armed_link = other.armed_link = gateway.link()
+            page.armed_link = other.armed_link = gw_link.link()
             begun, go_on = threading.Event(), threading.Event()
             self.addCleanup(go_on.set)
             gateway._shared_status = starts._payload(inpos=True, current_vel=0.0)
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
 
             async def go():
                 gateway._write_right.set(gateway._receipt_right(page, "auto_run"))
-                with gateway._pinned_link():
+                with gw_link._pinned_link():
                     step = asyncio.create_task(gateway._rfl_mdi_step("G0 X1", 1.0))
                 self.assertTrue(await asyncio.to_thread(begun.wait, 5))
                 gateway._write_right.set(gateway._receipt_right(other, "abort"))
@@ -551,12 +552,12 @@ class TestAfterANewConnection(unittest.TestCase):
                 current().stat.ini_filename = os.path.join(d, "m.ini")
                 publish(current().stat, case.cmd)
                 self.assertIsNone(gateway._nc_files_dir, "the case")
-                case.writer.armed_link = gateway.link()
+                case.writer.armed_link = gw_link.link()
                 case.enterContext(mock.patch.object(gateway, "_ini_open", Ini))
                 case.enterContext(mock.patch.dict(os.environ, {"LCNC_INI_FILE": current().stat.ini_filename}))
                 case.enterContext(mock.patch.object(gateway, "_atomic_stream_upload", return_value=3))
                 case.enterContext(mock.patch.object(CommandLock, "lent", lambda lock, r=real, n=lent: (n.append(1), r(lock))[1]))
-                gateway._cmd_lock = None
+                gw_link._cmd_lock = None
                 if route == "upload":
                     self.assertTrue(asyncio.run(gateway.upload_gcode(mock.Mock(filename="new.ngc"), 0, case.writer.conn_key))["ok"])
                 else:
@@ -569,11 +570,11 @@ class TestAfterANewConnection(unittest.TestCase):
         """A coordinate read goes on for the one it began with; what it finds
         is not kept in place of the new one's either."""
         with made(_Ask) as case:
-            gone = gateway.link()
+            gone = gw_link.link()
             current().stat.ini_filename = "/m.ini"
             publish(current().stat, case.cmd)
             case.enterContext(mock.patch.object(gateway, "_ini_open", TestTheInstallationsFacts.Ini))
-            kept = gateway._coord_config(gateway.link())
+            kept = gateway._coord_config(gw_link.link())
             self.assertEqual((kept["unit_mm"], gateway._coord_cfg is kept), (1.0, True), "the case")
             with mock.patch.object(gateway, "_ini_open", side_effect=AssertionError("opened")):
                 self.assertEqual(gateway._coord_config(gone), gateway._coord_config_unread(gone.seq))
@@ -606,8 +607,8 @@ class TestAfterANewConnection(unittest.TestCase):
 class TestFileWorkEndsUnderItsLock(unittest.IsolatedAsyncioTestCase):
     async def test_a_cancel_waits_for_the_thread(self):
         """… or the next command would work on a file still being written."""
-        gateway._cmd_lock = None
-        lock, go, log = gateway._get_cmd_lock(), threading.Event(), []
+        gw_link._cmd_lock = None
+        lock, go, log = gw_link._get_cmd_lock(), threading.Event(), []
 
         def work():
             go.wait(5)
@@ -782,11 +783,11 @@ class TestTheStops(unittest.TestCase):
         command that needs the file next waits with its door open."""
         with made(_G30) as case:
             page = gateway.ClientState(ip="a", ws=None, armed=True)
-            page.armed_link = gateway.link()
+            page.armed_link = gw_link.link()
 
             async def go():
-                gateway._cmd_lock = gateway._var_file_lock = gateway._source_lock = None
-                files, lock = gateway._get_var_file_lock(), gateway._get_cmd_lock()
+                gw_link._cmd_lock = gateway._var_file_lock = gateway._source_lock = None
+                files, lock = gateway._get_var_file_lock(), gw_link._get_cmd_lock()
                 await files.acquire()
 
                 async def arrive(what):
@@ -801,7 +802,7 @@ class TestTheStops(unittest.TestCase):
                 files.release()
                 return stop, await waiting
             gateway._shared_status = starts._payload(inpos=True, current_vel=0.0)
-            cmd = gateway._link.cmd
+            cmd = gw_link._link.cmd
 
             def aborted():
                 cmd.serial += 1
@@ -815,14 +816,14 @@ class TestTheStops(unittest.TestCase):
         for stop in sorted(STOP_COMMANDS - {"jog_stop", "jog_stop_multi"}):
             with self.subTest(stop), made(_Ask) as _case:
                 client = gateway.ClientState(ip="b", ws=None, armed=True)
-                client.armed_link = gateway.link()
+                client.armed_link = gw_link.link()
 
                 async def go(cmd=stop, page=client):
-                    gateway._cmd_lock = gateway._var_file_lock = gateway._source_lock = gateway._cal_lock = None
+                    gw_link._cmd_lock = gateway._var_file_lock = gateway._source_lock = gateway._cal_lock = None
                     held = (gateway._get_var_file_lock(), gateway._get_source_lock(), gateway._get_cal_lock())
                     for one in held:
                         await one.acquire()
-                    lock = gateway._get_cmd_lock()
+                    lock = gw_link._get_cmd_lock()
 
                     async def arrive():
                         gateway._write_right.set(gateway._receipt_right(page, cmd))

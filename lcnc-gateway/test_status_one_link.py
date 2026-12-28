@@ -14,6 +14,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 from link_fixture import FakeConnection, raw_status, swap_connection  # noqa: E402
 
@@ -83,8 +84,8 @@ class TestOneLinkOnePicture(unittest.TestCase):
 
     def swap(self, which):
         swap_connection(connection(which))
-        self.over[gateway._link] = which
-        return gateway._link
+        self.over[gw_link._link] = which
+        return gw_link._link
 
     def until(self, true, seconds=4):
         """… with the page alive."""
@@ -108,7 +109,7 @@ class TestOneLinkOnePicture(unittest.TestCase):
         """The n-th read of a poll finds the connection just replaced."""
         with self.running():
             for n in itertools.count(1):
-                first, state, which = gateway._link, {}, self.over[gateway._link]
+                first, state, which = gw_link._link, {}, self.over[gw_link._link]
 
                 def on_read(name, state=state, n=n, which=which):
                     if name == "poll":
@@ -130,7 +131,7 @@ class TestOneLinkOnePicture(unittest.TestCase):
     def test_replaced_while_the_messages_are_read(self):
         """… and what they said goes out all the same, once."""
         with self.running():
-            first, real, told = gateway._link, gateway._err_read, []
+            first, real, told = gw_link._link, gateway._err_read, []
 
             async def read(src, wants):
                 batch = await real(src, wants)
@@ -185,7 +186,7 @@ class TestOneLinkOnePicture(unittest.TestCase):
 
     def test_a_cycle_dropped_at_the_poll_is_on_record(self):
         with self.running():
-            first, dropped, polls = gateway._link, [], []
+            first, dropped, polls = gw_link._link, [], []
 
             def on_read(name):
                 if name == "poll" and not polls:
@@ -205,14 +206,14 @@ class TestOneLinkOnePicture(unittest.TestCase):
         """Its picture is dropped — and the row it would leave for the next
         one with it (Codex R835 MT-I337)."""
         kept = []
-        stat = gateway._link.status if gateway._link is not None else None
-        gateway._store_polled(linuxcnc.stat(), lambda: kept.append("another's"))
+        stat = gw_link._link.status if gw_link._link is not None else None
+        gw_link._store_polled(linuxcnc.stat(), lambda: kept.append("another's"))
         self.assertEqual(kept, [])
         if stat is None:
             swap_connection(connection(0))
             self.addCleanup(swap_connection, None)
-            stat = gateway._link.status
-        gateway._store_polled(stat, lambda: kept.append("its own"))
+            stat = gw_link._link.status
+        gw_link._store_polled(stat, lambda: kept.append("its own"))
         self.assertEqual(kept, ["its own"])
 
     def test_a_poll_reads_all_of_its_own_connection(self):
@@ -229,11 +230,11 @@ class TestOneLinkOnePicture(unittest.TestCase):
             if name == "poll":
                 swap_connection(second)
                 gateway._wcs_cache[0]["x"] = -9.0
-        polled = gateway._link
+        polled = gw_link._link
         object.__setattr__(polled, "status", _Counted(raw_status(polled.status), on_read))
         with patch.object(gateway, "_in_status_cycle", lambda: True):
             status = gateway.poll_status()
-        self.assertIsNot(gateway._link, polled, "the case")
+        self.assertIsNot(gw_link._link, polled, "the case")
         self.assertEqual((status.g5x_index, status.tool_number, status.enabled, status.estop, status.joint_pos[0]),
                          (1, 4, True, False, 11.0))
         self.assertEqual((status.homed, status.spindle_override, status.spindle_override_enabled), (True, 0.5, True))
@@ -243,7 +244,7 @@ class TestOneLinkOnePicture(unittest.TestCase):
         with self.running():
             for part in ("_comp_ask_step", "_surface_step", "_preview_step", "_reserved_fixture_heal_tick", "_quiet_step"):
                 for lost in (False, True):
-                    first, real, told = gateway._link, getattr(gateway, part), []
+                    first, real, told = gw_link._link, getattr(gateway, part), []
                     which = self.over[first]
 
                     def step(*a, real=real, told=told, lost=lost, which=which, **k):

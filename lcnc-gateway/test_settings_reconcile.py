@@ -42,6 +42,7 @@ import anyio  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import ws_fanout  # noqa: E402
 from settings_reconcile import settings_reconcile  # noqa: E402
 from settings_store import SettingsStore, token_hash  # noqa: E402
@@ -406,7 +407,7 @@ class TestReconcileOnTheRoute(_RouteCase):
 
     def test_r1_no_link_still_delivers_visible_and_hidden(self):
         self._quiet_poller(event=False)
-        p = unittest.mock.patch.object(gateway, "current_link", lambda: None)
+        p = unittest.mock.patch.object(gw_link, "current_link", lambda: None)
         p.start()
         self.addCleanup(p.stop)
         for hidden in (False, True):
@@ -434,7 +435,7 @@ class TestReconcileOnTheRoute(_RouteCase):
                 _frames(a1, 2.0)
                 _frames(a2, 2.0)
                 a1.send_json({"cmd": "tab_visibility", "hidden": True})
-                with unittest.mock.patch.object(gateway, "current_link", lambda: None):
+                with unittest.mock.patch.object(gw_link, "current_link", lambda: None):
                     rev = gateway.settings_view(dev)["revs"].get("simulation", 0)
                     a2.send_json({"cmd": "save_settings", "section": "simulation", "data": {"enabled": False},
                                   "base_rev": rev, "req_id": "off"})

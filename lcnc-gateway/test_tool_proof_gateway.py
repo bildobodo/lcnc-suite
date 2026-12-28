@@ -21,6 +21,7 @@ import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -96,7 +97,7 @@ class _Tools(_Admission):
                   patch.object(gateway._trace, "emit", lambda ev, *a, **k: self.events.append((ev, k)))):
             p.start()
             self.addCleanup(p.stop)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         gateway._shared_status = _payload()
 
     def library(self):
@@ -106,12 +107,12 @@ class _Tools(_Admission):
         return row_expect(str(self.table), parse_tool_table(str(self.table)), self.library(), tool)
 
     def read(self):
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         return asyncio.run(gateway.handle_command({"cmd": "get_tool_table"}, False))
 
     def send(self, msg):
         """One WS command through the client's command path, to its reply."""
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         self.replies.clear()
         asyncio.run(gateway._execute_client_command(901, self.writer, None, dict(msg)))
         return self.replies[-1]
@@ -272,7 +273,7 @@ class TestGW1TheReadSeesAWritersAfterState(_Tools):
                 except asyncio.CancelledError:
                     pass
             return r
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         r = asyncio.run(run())
         t1 = next(t for t in r["tools"] if t["T"] == 1)
         self.assertEqual((t1["Z"], t1["flutes"]), (49.0, 3), "the new table WITH its new library")
@@ -296,7 +297,7 @@ class TestThePostWriteWait(_Tools):
 
         def stat_table(owner=None):
             if owner is not None:                  # the job's polls (the basis reads pass no owner)
-                polls.append(gateway._get_cmd_lock().locked())
+                polls.append(gw_link._get_cmd_lock().locked())
                 if polls.count(False) == 3:
                     self.io.show()                 # io took the reload: LinuxCNC shows the rows
             return real(owner)
@@ -327,7 +328,7 @@ class TestThePostWriteWait(_Tools):
         self.io.immediate = False
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             with patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gateway, "TOOL_RELOAD_POLL_S", 0.002):
                 first = asyncio.ensure_future(gateway.handle_command(
                     {"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)},
@@ -368,7 +369,7 @@ class TestThePostWriteWait(_Tools):
         self.io.immediate = False
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             with patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gateway, "TOOL_RELOAD_POLL_S", 0.002):
                 t = asyncio.ensure_future(gateway.handle_command(
                     {"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)},
@@ -416,7 +417,7 @@ class TestThePostWriteWait(_Tools):
         with patch.object(gateway, "_tool_job_compare", boom), \
                 patch.object(gateway._trace, "emit_exc", lambda ev, *a, **k: self.events.append((ev, k))):
             r = self.send({"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "flutes": 5, "expected": self.expect(1)})
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             asyncio.run(gateway._persist_imported_tools(str(self.table), [{"T": 4, "P": 4, "Z": 1.0, "D": 2.0}], {},
                                                         self.writer.conn_key, owner=gateway._tool_owner()))   # the REST import's wait: no 500 either
         self.assertEqual((r["ok"], r["reload"]), (True, "failed"), r)
@@ -469,7 +470,7 @@ class TestTheWaitIsNotInAStopsWay(_Tools):
                 raise AssertionError("the write never booked its job")
             await asyncio.sleep(0.001)
         t0 = time.monotonic()
-        while gateway._get_cmd_lock().locked() and time.monotonic() - t0 < 4.0:
+        while gw_link._get_cmd_lock().locked() and time.monotonic() - t0 < 4.0:
             await asyncio.sleep(0.001)
 
     async def stop_from_the_other_client(self, by):
@@ -487,7 +488,7 @@ class TestTheWaitIsNotInAStopsWay(_Tools):
 
     def ws_case(self, by):
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             seq0 = gateway._tool_write_seq
             msg = {"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "flutes": 4, "expected": self.expect(1)}
             task = asyncio.ensure_future(gateway._execute_client_command(901, self.writer, None, msg))
@@ -496,7 +497,7 @@ class TestTheWaitIsNotInAStopsWay(_Tools):
             await self.until_waiting(seq0)
             job = next(iter(t for t in gateway._bg_tasks if not t.done() and
                             getattr(t.get_coro(), "__name__", "") == "_confirm_tool_write"))
-            lock_free = not gateway._get_cmd_lock().locked()
+            lock_free = not gw_link._get_cmd_lock().locked()
             self.assertTrue(lock_free, "the wait holds no _cmd_lock")
             victims, stop_reply, stop_s = await self.stop_from_the_other_client(by)
             try:
@@ -532,12 +533,12 @@ class TestTheWaitIsNotInAStopsWay(_Tools):
                                     "geometry": {"DC": 6, "OAL": 60, "LB": 45}, "description": "imported"}]}).encode()
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             seq0 = gateway._tool_write_seq
             req = asyncio.ensure_future(gateway.apply_tool_library_import(
                 UploadFile(file=io.BytesIO(raw), filename="tools.json"), x_conn_key=self.writer.conn_key))
             await self.until_waiting(seq0)
-            lock_free = not gateway._get_cmd_lock().locked()
+            lock_free = not gw_link._get_cmd_lock().locked()
             self.assertTrue(lock_free, "the import's wait holds no _cmd_lock")
             victims, stop_reply, stop_s = await self.stop_from_the_other_client(by)
             waiting = not req.done()
@@ -724,7 +725,7 @@ class TestMTTF1TheBasisMustBeComplete(_Tools):
         self.io.immediate = False
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             with patch.object(gateway, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gateway, "TOOL_RELOAD_POLL_S", 0.002):
                 first = asyncio.ensure_future(gateway.handle_command(
                     {"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0, "expected": self.expect(1)},
@@ -780,7 +781,7 @@ class TestMTI35TheAdmissionAfterTheCheck(_Tools):
             return got
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             self.replies.clear()
             task = asyncio.ensure_future(gateway._execute_client_command(901, self.writer, None, dict(msg)))
             if held:
@@ -920,7 +921,7 @@ class TestMTI37TheReadIsOneOwners(_Owner):
                 self.restored()
                 with patch_at(do):
                     r = self.read()
-                self.assertEqual(r, {"ok": False, "error": gateway.LINK_CHANGED}, "discarded, named")
+                self.assertEqual(r, {"ok": False, "error": gw_link.LINK_CHANGED}, "discarded, named")
                 self.assertIn("tools.read_owner_changed", self.event_names())
 
     def test_before_the_stat_read(self):
@@ -977,7 +978,7 @@ class TestMTI37TheReadIsOneOwners(_Owner):
             return got
         with patch.object(self.store, "load", load):
             r = self.read()
-        self.assertEqual(r, {"ok": False, "error": gateway.LINK_CHANGED})
+        self.assertEqual(r, {"ok": False, "error": gw_link.LINK_CHANGED})
 
     def test_outside_a_command_too(self):
         # not only the command's pin: the job judges its own owner
@@ -989,7 +990,7 @@ class TestMTI37TheReadIsOneOwners(_Owner):
             return got
         with patch.object(self.store, "load", load):
             r = asyncio.run(gateway._read_tool_files(str(self.table)))
-        self.assertEqual(r, {"ok": False, "error": gateway.LINK_CHANGED})
+        self.assertEqual(r, {"ok": False, "error": gw_link.LINK_CHANGED})
 
     def test_another_configurations_library_is_none_of_this_read(self):
         # the library's section is the configuration's (STAT.ini_filename):
@@ -1003,7 +1004,7 @@ class TestMTI37TheReadIsOneOwners(_Owner):
             return got
         with patch.object(self.store, "load", load):
             r = self.read()
-        self.assertEqual(r, {"ok": False, "error": gateway.LINK_CHANGED})
+        self.assertEqual(r, {"ok": False, "error": gw_link.LINK_CHANGED})
 
     def test_an_unchanged_owner_publishes_under_its_name(self):
         r = self.read()
@@ -1041,7 +1042,7 @@ class TestMTI37TheEditIsOneOwners(_Owner):
                     before = (self.table.read_bytes(), self.library())
                     with patch.object(gateway, "_stat_tool_table", table):
                         r = self.send(msg)
-                    self.assertEqual((r["ok"], r.get("error")), (False, gateway.LINK_CHANGED), r)
+                    self.assertEqual((r["ok"], r.get("error")), (False, gw_link.LINK_CHANGED), r)
                     self.assertEqual((self.table.read_bytes(), self.library()), before, "nothing written")
                     self.assertEqual(self.io.loads, 0)
 
@@ -1067,7 +1068,7 @@ class TestMTI37TheEditIsOneOwners(_Owner):
                     return real()
                 with patch.object(gateway, "_reader_fresh_snapshot", fresh):
                     r = self.send(msg)
-                self.assertEqual((r["ok"], r.get("error")), (False, gateway.LINK_CHANGED), r)
+                self.assertEqual((r["ok"], r.get("error")), (False, gw_link.LINK_CHANGED), r)
                 self.assertEqual(self.table.read_bytes(), before)
 
     def at_the_table_write(self, do):
@@ -1105,7 +1106,7 @@ class TestMTI37TheEditIsOneOwners(_Owner):
             with self.subTest(what):
                 self.restored()
                 self.store.save(json.loads(json.dumps(LIBRARY)), ini_key=INI)
-                gateway._cmd_lock = None
+                gw_link._cmd_lock = None
                 with self.at_the_table_write(do):
                     asyncio.run(gateway._persist_imported_tools(
                         str(self.table), [{"T": 4, "P": 4, "Z": 1.0, "D": 2.0}], {"4": {"flutes": 3}},
@@ -1116,14 +1117,14 @@ class TestMTI37TheEditIsOneOwners(_Owner):
         for what, do in self.changes().items():
             with self.subTest(what):
                 self.restored()
-                gateway._cmd_lock = None
+                gw_link._cmd_lock = None
                 owner, before = gateway._tool_owner(), (self.table.read_bytes(), self.all_libraries())
                 do()
                 with self.assertRaises(HTTPException) as e:
                     asyncio.run(gateway._persist_imported_tools(
                         str(self.table), [{"T": 4, "P": 4, "Z": 1.0, "D": 2.0}], {},
                         self.writer.conn_key, owner=owner))
-                self.assertEqual((e.exception.status_code, e.exception.detail), (409, gateway.LINK_CHANGED))
+                self.assertEqual((e.exception.status_code, e.exception.detail), (409, gw_link.LINK_CHANGED))
                 self.assertEqual((self.table.read_bytes(), self.all_libraries()), before)
 
     def test_an_unreadable_library_refuses_before_the_table_is_replaced(self):

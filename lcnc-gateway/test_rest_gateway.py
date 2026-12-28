@@ -22,6 +22,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import arming  # noqa: E402
 import command_policy  # noqa: E402
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_util  # noqa: E402
 from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, MACHINE_BUSY  # noqa: E402
@@ -214,7 +215,7 @@ class TestAGesture(fields._Base):
                 self.at({"state": ERROR, "queued_mdi_commands": 1}, MANUAL)
                 token = gateway._stop_write.set(stop)
                 self.addCleanup(gateway._stop_write.reset, token)
-                write = gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mode, MANUAL), wait=None)
+                write = gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mode, MANUAL), wait=None)
                 if stop:
                     fields._run(write)
                 else:
@@ -272,7 +273,7 @@ class TestRightBehindAnother(order._Wire):
             ws.send_json(self.MDI)
             self.until(ws, lambda: c.cmd_inflight == "mdi")
             time.sleep(0.1)
-            self.assertEqual((self.went(), gateway._get_cmd_lock().locked()), ([], False), "no lock is held")
+            self.assertEqual((self.went(), gw_link._get_cmd_lock().locked()), ([], False), "no lock is held")
             st.state = DONE
             self.assertTrue(self.answer(ws, "m")[0]["ok"])
             self.assertEqual([a[0] for n, a, _kw in self.cmd.calls if n == "mdi"][-1], "G0 X1")
@@ -396,7 +397,7 @@ class TestRightBehindAnother(order._Wire):
         for behind in ("its worker free", "its worker busy"):
             with self.subTest(behind), mock.patch.object(gateway, "REST_SETTLE_S", 30.0), \
                     self.one(state=EXEC) as (ws, _c, st), self.ws_http.websocket_connect("/ws") as other:
-                portal, lock = self.ws_http.portal, gateway._get_cmd_lock()
+                portal, lock = self.ws_http.portal, gw_link._get_cmd_lock()
                 portal.call(lock.acquire)
                 try:
                     ws.send_json({**self.MDI, "text": "M3 S100"})
@@ -430,7 +431,7 @@ class TestRightBehindAnother(order._Wire):
 
     def test_a_turn_takes_out_what_began_to_wait_while_it_stood_in_line(self):
         async def turn():
-            lock = gateway._get_cmd_lock()
+            lock = gw_link._get_cmd_lock()
             await lock.acquire()
 
             async def stop():
@@ -442,7 +443,7 @@ class TestRightBehindAnother(order._Wire):
             gateway._settling.update(self.line(6))
             lock.release()
             return await job
-        with mock.patch.object(gateway, "_settling", self.line(5, 7, 9)), mock.patch.object(gateway, "_cmd_lock", None):
+        with mock.patch.object(gateway, "_settling", self.line(5, 7, 9)), mock.patch.object(gw_link, "_cmd_lock", None):
             self.assertEqual(asyncio.run(turn()), {7, 9})
 
     def test_a_stops_turn_takes_out_only_what_came_before_it(self):
@@ -862,8 +863,8 @@ class TestTheSkipFlagsClear(unittest.TestCase):
 
     def setUp(self):
         for name in ("_skip_flag_unknown", "_rfl_flag_task", "_cmd_lock"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
-        gateway._cmd_lock = None
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
+        gw_link._cmd_lock = None
         gateway._skip_flag_unknown = True
         self.cmd = fields._RecordingCmd()
         connect_fake(self, cmd=self.cmd)
@@ -884,8 +885,8 @@ class TestTheSkipFlagsClear(unittest.TestCase):
             await real(0)
 
         async def go():
-            gateway._cmd_lock = None
-            with gateway._pinned_link():
+            gw_link._cmd_lock = None
+            with gw_link._pinned_link():
                 gateway._rfl_clear_flag()
                 await gateway._rfl_flag_task
             while clock[0] < then:

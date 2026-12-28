@@ -21,6 +21,7 @@ import unittest
 
 from test_g30 import _G30Case, _run
 import gateway  # noqa: E402  (test_g30 installed the fake binding first)
+import gw_link  # noqa: E402
 from link_fixture import FakeConnection, current, load_program, swap_connection  # noqa: E402
 from gateway_util import (TOOLSETTER_BASIS_KEYS, RemapEnv, toolsetter_basis_view,  # noqa: E402
                           toolsetter_ctx, toolsetter_inputs_equal)
@@ -90,7 +91,7 @@ class TestBooking(_BasisCase):
         self.task.mdi = replaced_after_the_write
 
         async def pinned():
-            with gateway._pinned_link():
+            with gw_link._pinned_link():
                 return await gateway._apply_probe_vars_detail({"3009": 7.0, "3116": 0}, True)
         r = _run(pinned())
         self.assertFalse(r["mdi_set"])
@@ -103,7 +104,7 @@ class TestBooking(_BasisCase):
         gateway._skip_flag_unknown = True
 
         async def pinned():
-            with gateway._pinned_link():
+            with gw_link._pinned_link():
                 return await gateway._apply_probe_vars_detail({"3009": 7.0, "3116": 0}, True)
         r = _run(pinned())
         self.assertTrue(r["mdi_set"], r)
@@ -220,7 +221,7 @@ class TestReadBack(_BasisCase):
         # the interpreter holds 9 — the synch publishes ITS values
         _run(gateway._ts_ensure())
         self.task.params[3009] = 9.0
-        _run(gateway._ts_read_back("/p.ngc", None, gateway.current_link()))
+        _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.assertEqual((self.origin(3009), self.value(3009)), ("read", 9.0))
         self.assertEqual(toolsetter_basis_view(gateway._ts_basis)["state"], "confirmed")
         self.assertEqual(self.task.names(), ["synch"], "nothing written to the machine")
@@ -233,7 +234,7 @@ class TestReadBack(_BasisCase):
         _run(gateway._ts_ensure())
         self.task.params[3009] = 9.0
         current().stat.task_state, current().stat.task_mode = linuxcnc.STATE_ON, linuxcnc.MODE_AUTO
-        _run(gateway._ts_read_back("/p.ngc", None, gateway.current_link()))
+        _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.assertEqual(self.origin(3009), "assumed")
         self.assertEqual(self.task.calls, [], "nothing sent")
 
@@ -241,14 +242,14 @@ class TestReadBack(_BasisCase):
         _run(gateway._ts_ensure())
         v = gateway._ts_basis_version
         self.task.synch_saves = False
-        _run(gateway._ts_read_back("/p.ngc", None, gateway.current_link()))
+        _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.assertEqual(gateway._ts_basis_version, v)
         self.assertEqual(self.origin(3009), "assumed")
 
     def test_a_refused_synch_proves_nothing(self):
         _run(gateway._ts_ensure())
         self.task.synch_rc = 3
-        _run(gateway._ts_read_back("/p.ngc", None, gateway.current_link()))
+        _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.assertEqual(self.origin(3009), "assumed")
 
     def test_an_abort_cancels_the_read_back(self):
@@ -257,7 +258,7 @@ class TestReadBack(_BasisCase):
         self.task.block = ("synch", entered, release)
 
         async def go():
-            gateway._ts_readback_task = asyncio.create_task(gateway._ts_read_back("/p.ngc", None, gateway.current_link()))
+            gateway._ts_readback_task = asyncio.create_task(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
             while not entered.is_set():
                 await asyncio.sleep(0.01)
             gateway._preempt_inflight("abort", 0)
@@ -324,7 +325,7 @@ class TestEdges(_BasisCase):
         gateway._bulk.published_toolsetter = {"routine": False, "writes": []}
         self.assertFalse(gateway._ts_read_back_due(_St), "a program without the routine")
         gateway._bulk.published_toolsetter = {"routine": True, "writes": []}
-        _run(gateway._ts_read_back("/p.ngc", None, gateway.current_link()))
+        _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.assertFalse(gateway._ts_read_back_due(_St), "confirmed")
 
     def test_a_program_start_makes_the_keys_its_text_writes_assumed(self):
@@ -453,7 +454,7 @@ class _HoldBase(_BasisCase):
         self.addCleanup(p.stop)
         # a confirmed basis, published
         _run(gateway._ts_ensure())
-        _run(gateway._ts_read_back("/p.ngc", None, gateway.current_link()))
+        _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.publish()
 
     def publish(self):
@@ -535,7 +536,7 @@ class TestHoldAndAttempt(_HoldBase):
         self.task.block = ("synch", entered, release)
 
         async def go():
-            gateway._ts_readback_task = asyncio.create_task(gateway._ts_read_back("/p.ngc", None, gateway.current_link()))
+            gateway._ts_readback_task = asyncio.create_task(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
             while not entered.is_set():
                 await asyncio.sleep(0.01)
             gateway._preempt_inflight("abort", 0)

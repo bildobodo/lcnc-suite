@@ -24,6 +24,7 @@ linuxcnc = fake_linuxcnc.install()
 from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import jog_lease  # noqa: E402
 import soft_limit as sl  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -104,7 +105,7 @@ class TestARefusedStartEndsItsGesture(_Lease):
         second = self.receive({"cmd": "jog_change", "lease": 1, "stop": [0], "axes": [{"axis": 0, "vel": -5.0}],
                                "via": "gamepad"})
         gateway._shared_status = _payload(inpos=True, current_vel=0.0)
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         replies = []
 
         async def run():
@@ -789,7 +790,7 @@ class TestAnIniThatDoesNotOpen(_SL):
         self.addCleanup(setattr, st, "interp_state", st.interp_state)
 
         def ini(_path):
-            mine = getattr(gateway._writing, "mine", None)
+            mine = getattr(gw_link._writing, "mine", None)
             if mine is not None:
                 when = "after" if mine[1].imaged else "before"
                 opened[when] += 1

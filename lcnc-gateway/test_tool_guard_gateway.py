@@ -21,6 +21,7 @@ import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from unittest.mock import patch  # noqa: E402
@@ -86,7 +87,7 @@ class _Guard(_Commit):
         blob = library_of(*numbers, text=text)
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             try:
                 return await gateway.apply_tool_library_import(
                     UploadFile(file=io.BytesIO(blob), filename="tools.json"), x_conn_key=self.writer.conn_key)
@@ -499,7 +500,7 @@ class TestTheWriterAfterTheNewReads(_Guard):
                   "A program or macro is starting or running — wait")
 
     def test_another_link(self):
-        self.lost(lambda: setattr(gateway, "_bound_instance", (9, 9)), gateway.LINK_CHANGED)
+        self.lost(lambda: setattr(gateway, "_bound_instance", (9, 9)), gw_link.LINK_CHANGED)
 
     def test_unchanged_it_commits(self):
         for what, make in self.WRITES.items():

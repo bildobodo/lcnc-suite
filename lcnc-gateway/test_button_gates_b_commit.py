@@ -27,6 +27,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 from link_fixture import current, without_connection  # noqa: E402
 from command_policy import NOT_ARMED, STATE_UNKNOWN  # noqa: E402
 from settings_store import SettingsStore, token_hash  # noqa: E402
@@ -150,7 +151,7 @@ class TestWsToolEditsReadTheCurrentWriter(_Admission):
 
     def run_edit(self, msg, during_read):
         gateway._shared_status = _payload()
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         replies, writes = [], []
 
         def read(_path):
@@ -217,7 +218,7 @@ class TestAnAdmittedPersistEndsUnderItsLock(_Admission):
     def _cancel_case(self, ws_first=False, cancels=1):
         entered, release, finished = threading.Event(), threading.Event(), threading.Event()
         second_entered = threading.Event()
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         order, replies = [], []
         real_write = gateway.write_tool_table
         with tempfile.TemporaryDirectory() as d:
@@ -267,7 +268,7 @@ class TestAnAdmittedPersistEndsUnderItsLock(_Admission):
                     for _ in range(cancels):
                         a.cancel()
                         await asyncio.sleep(.01)
-                    locked = gateway._get_cmd_lock().locked()
+                    locked = gw_link._get_cmd_lock().locked()
                     b = asyncio.create_task(gateway._persist_imported_tools(
                         str(table), _row(99.), {"writer": "B"}, self.writer.conn_key, owner=gateway._tool_owner()))
                     await asyncio.sleep(.04)

@@ -12,6 +12,7 @@ from starlette.types import Message
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 import gateway
+import gw_link
 from tool_io_fixture import READER_AT_REST, publish_reader
 from ws_fanout import ClientState
 
@@ -51,7 +52,7 @@ def armed_writer(testcase, *, tool_change=False) -> str:
     # stat): on the TEST's connection — without one the admission answers
     # "Machine state unknown", which no writer test means (package 2b: this
     # used to skip silently and rest on a connection left behind)
-    stat = gateway._stat_now()
+    stat = gw_link._stat_now()
     if stat is None:
         raise AssertionError("armed_writer: no connection installed — connect_fake first")
     now = dict(interp_state=gateway.linuxcnc.INTERP_IDLE, inpos=True, current_vel=0.0, pocket_prepped=-1)

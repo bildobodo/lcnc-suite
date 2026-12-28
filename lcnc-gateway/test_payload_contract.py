@@ -19,6 +19,7 @@ import unittest.mock
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import command_policy as cp  # noqa: E402
 from gateway_util import step_span_refusal, STEP_TRAVEL_UNKNOWN, axis_joint_rows, limit_span  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
@@ -685,7 +686,7 @@ class TestTheMdiLine(_Dispatch):
             with self.subTest(n=len(p.encode())):
                 self.cmd.calls.clear()
                 with self.assertRaises(gateway._WriteRefused):
-                    _run(gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.program_open, p), wait=None))
+                    _run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.program_open, p), wait=None))
                 self.assertEqual(self.cmd.calls, [])
 
     def _with_reader(self, msg, z_eoffset=0):
@@ -808,5 +809,5 @@ class TestTheMdiLine(_Dispatch):
             with self.subTest(line=line[:12]):
                 self.cmd.calls.clear()
                 with self.assertRaises(gateway._WriteRefused):
-                    _run(gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, line), wait=None))
+                    _run(gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, line), wait=None))
                 self.assertEqual(self.cmd.calls, [])

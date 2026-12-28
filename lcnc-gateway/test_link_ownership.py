@@ -26,6 +26,7 @@ import fake_linuxcnc
 fake_linuxcnc.install()
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 import linuxcnc  # noqa: E402
 import link_fixture  # noqa: E402
@@ -80,25 +81,25 @@ class LinkOwnership(unittest.TestCase):
         connect_fake(self, stat=self.old.stat, cmd=self.old.cmd)
 
     def _admit(self):
-        gateway.link().stat.poll()   # the admission reads the controller in the write's thread
+        gw_link.link().stat.poll()   # the admission reads the controller in the write's thread
         return None
 
     def _write(self, claim, wait=1.0):
         async def go():
-            async with gateway._get_cmd_lock():
-                return await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, "G4 P0"), wait=wait,
+            async with gw_link._get_cmd_lock():
+                return await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G4 P0"), wait=wait,
                                                    claim=claim, admit=self._admit)
         return asyncio.run(go())
 
     def test_a_connection_replaced_before_the_thread_refuses_the_write(self):
-        real = gateway._in_command_thread
+        real = gw_link._in_command_thread
 
         async def replaced_at_dispatch(fn):
             swap_connection(self.new)
             return await real(fn)
 
         claim = _claim()
-        with mock.patch.object(gateway, "_in_command_thread", replaced_at_dispatch):
+        with mock.patch.object(gw_link, "_in_command_thread", replaced_at_dispatch):
             with self.assertRaises(PermissionError):
                 self._write(claim)
         self.assertEqual([e for e in self.events if e[0] in ("write", "wait")], [],
@@ -140,23 +141,23 @@ class EntryPathsWithoutConnection(unittest.TestCase):
         saved = dict(gateway._jogs.rows)
         gateway._jogs.rows[0] = (0, 0)
         self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(saved)))
-        asyncio.run(gateway._jog_stop_for_client(gateway.current_link()))   # no exception, nothing sent
+        asyncio.run(gateway._jog_stop_for_client(gw_link.current_link()))   # no exception, nothing sent
         self.assertEqual(gateway._jogs.rows, {0: (0, 0)})
 
     def test_a_write_whose_connection_is_gone_before_the_thread_is_refused(self):
         events: list = []
         old = FakeConnection(stat=_Stat("old", events), cmd=_Chan("old", 40, events))
         connect_fake(self, stat=old.stat, cmd=old.cmd)
-        real = gateway._in_command_thread
+        real = gw_link._in_command_thread
 
         async def gone_at_dispatch(fn):
             swap_connection(None)
             return await real(fn)
 
         async def go():
-            async with gateway._get_cmd_lock():
-                return await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, "G4 P0"), wait=1.0, claim=_claim())
-        with mock.patch.object(gateway, "_in_command_thread", gone_at_dispatch):
+            async with gw_link._get_cmd_lock():
+                return await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G4 P0"), wait=1.0, claim=_claim())
+        with mock.patch.object(gw_link, "_in_command_thread", gone_at_dispatch):
             with self.assertRaises(PermissionError):
                 asyncio.run(go())
         self.assertEqual([e for e in events if e[0] == "write"], [], "the stale channel took the write")
@@ -188,18 +189,18 @@ class TheLinkContracts(unittest.TestCase):
 
         class _Watching(_Chan):
             def mdi(self, text, /):
-                held.append(("write", gateway._link_lock.locked()))
+                held.append(("write", gw_link._link_lock.locked()))
                 super().mdi(text)
 
             def wait_complete(self, timeout=5.0, /):
-                held.append(("wait", gateway._link_lock.locked()))
+                held.append(("wait", gw_link._link_lock.locked()))
                 return super().wait_complete(timeout)
         conn = FakeConnection(stat=_Stat("one", events), cmd=_Watching("one", 1, events))
         connect_fake(self, stat=conn.stat, cmd=conn.cmd)
 
         async def go():
-            async with gateway._get_cmd_lock():
-                return await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, "G4 P0"),
+            async with gw_link._get_cmd_lock():
+                return await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G4 P0"),
                                                    wait=1.0, claim=_claim())
         self.assertEqual(asyncio.run(go()), linuxcnc.RCS_DONE)
         self.assertEqual(held, [("write", False), ("wait", False)])
@@ -227,8 +228,8 @@ class TheLinkContracts(unittest.TestCase):
             return True
 
         async def revoked_during(msg, armed, conn_key=None):
-            gateway._revoke_link("test: the connection went away")
-            gateway.link()   # the handler needs it now
+            gw_link._revoke_link("test: the connection went away")
+            gw_link.link()   # the handler needs it now
 
         client = types.SimpleNamespace(armed=True, conn_key="k", cmd_preempted_by=None, stop_came=0, passed_by=0)
         with mock.patch.object(gateway, "handle_command", revoked_during), \
@@ -241,7 +242,7 @@ class TheLinkContracts(unittest.TestCase):
         from fastapi.testclient import TestClient
 
         def needs_it():
-            raise gateway.NotConnected()
+            raise gw_link.NotConnected()
         with mock.patch.object(gateway, "get_nc_files_dir", needs_it):
             r = TestClient(gateway.app).get("/files")
         self.assertEqual((r.status_code, r.json()), (503, {"ok": False, "error": "LinuxCNC not connected"}))
@@ -270,7 +271,7 @@ class TheWritersOwnStatus(unittest.TestCase):
 
     def write(self, fn):
         """`fn(stat)` as a write's thread runs it."""
-        return asyncio.run(gateway._in_write_status(gateway.link(), lambda: fn(gateway.link().stat)))
+        return asyncio.run(gw_link._in_write_status(gw_link.link(), lambda: fn(gw_link.link().stat)))
 
     def test_a_connect_publishes_four_proven_channels(self):
         restore_after(self)
@@ -289,9 +290,9 @@ class TheWritersOwnStatus(unittest.TestCase):
                 self.assertEqual([s.polls for s in made], [1] * (refusing[0] + 1 if refusing else 4)
                                  + [0] * (3 - refusing[0] if refusing else 0))
                 if refusing:
-                    self.assertIsNone(gateway._link, "half a connection is none")
+                    self.assertIsNone(gw_link._link, "half a connection is none")
                 else:
-                    lk = gateway._link
+                    lk = gw_link._link
                     self.assertEqual([lk.status, lk.write_status, lk.watch_status, lk.file_status], made)
 
     def test_the_first_read_polls_once_and_what_changes_later_waits_for_a_poll(self):
@@ -391,7 +392,7 @@ class TheWritersOwnStatus(unittest.TestCase):
             if self.stat.fails:
                 with self.assertRaises(linuxcnc.error):
                     st.poll()
-            cfg = gateway._coord_config(gateway.link())
+            cfg = gateway._coord_config(gw_link.link())
             return cfg["hook"], cfg["remapped"], cfg["unit_mm"]
         with mock.patch.object(gateway, "_coord_cfg", None), mock.patch.object(linuxcnc, "ini", Ini):
             self.stat.fails = True
@@ -411,7 +412,7 @@ class TheWritersOwnStatus(unittest.TestCase):
             raise OSError("not readable")
 
         def facts(_st):
-            cfg = gateway._coord_config(gateway.link())
+            cfg = gateway._coord_config(gw_link.link())
             return cfg["hook"], cfg["remapped"], cfg["unit_mm"]
         with mock.patch.object(gateway, "_coord_cfg", None), mock.patch.object(linuxcnc, "ini", unreadable):
             self.assertEqual([self.write(facts) for _ in range(2)], [(True, None, None)] * 2)
@@ -420,7 +421,7 @@ class TheWritersOwnStatus(unittest.TestCase):
     def test_the_thread_is_everyones_again_after_every_end(self):
         """The next one in the thread — the next write, the poller in the
         common ones: a mark left behind would give it this writer's status."""
-        conn = gateway.link()
+        conn = gw_link.link()
 
         def seen():
             return conn.stat is conn.status, conn.write_status_lock.locked() or conn.file_status_lock.locked()
@@ -434,13 +435,13 @@ class TheWritersOwnStatus(unittest.TestCase):
                 loop.set_default_executor(one)
 
                 def after():
-                    return loop.run_in_executor(one if files else gateway._command_pool, seen)
+                    return loop.run_in_executor(one if files else gw_link._command_pool, seen)
                 for end in (lambda: conn.stat.interp_state, refused, lambda: 1 / 0):
                     with contextlib.suppress(gateway._WriteRefused, ZeroDivisionError):
-                        await gateway._in_write_status(conn, end, files=files)
+                        await gw_link._in_write_status(conn, end, files=files)
                     self.assertEqual(await after(), (True, False))
                 held = threading.Event()
-                job = asyncio.ensure_future(gateway._in_write_status(conn, held.wait, 5.0, on_cancel=held.set, files=files))
+                job = asyncio.ensure_future(gw_link._in_write_status(conn, held.wait, 5.0, on_cancel=held.set, files=files))
                 while not (conn.file_status_lock if files else conn.write_status_lock).locked():
                     await asyncio.sleep(0.001)
                 job.cancel()
@@ -453,7 +454,7 @@ class TheWritersOwnStatus(unittest.TestCase):
                 asyncio.run(go(files))
 
     def test_the_loop_reads_the_shared_one_also_in_a_callback_the_writer_sends(self):
-        conn, seen = gateway.link(), []
+        conn, seen = gw_link.link(), []
 
         async def go():
             loop = asyncio.get_running_loop()
@@ -461,13 +462,13 @@ class TheWritersOwnStatus(unittest.TestCase):
             def fn():
                 seen.append(conn.stat is conn.status)
                 loop.call_soon_threadsafe(lambda: seen.append(conn.stat is conn.status))
-            await gateway._in_write_status(conn, fn)
+            await gw_link._in_write_status(conn, fn)
             await asyncio.sleep(0)
         asyncio.run(go())
         self.assertEqual(seen, [False, True])
 
     def test_a_stop_beside_a_file_write_reads_a_channel_of_its_own(self):
-        conn, seen = gateway.link(), {}
+        conn, seen = gw_link.link(), {}
         there, on = threading.Event(), threading.Event()
 
         def files():
@@ -477,17 +478,17 @@ class TheWritersOwnStatus(unittest.TestCase):
             seen["still"] = conn.stat
 
         async def go():
-            async with gateway._get_cmd_lock():
-                job = asyncio.ensure_future(gateway._in_write_status(conn, files, files=True))
-                with gateway._get_cmd_lock().by(job):
+            async with gw_link._get_cmd_lock():
+                job = asyncio.ensure_future(gw_link._in_write_status(conn, files, files=True))
+                with gw_link._get_cmd_lock().by(job):
                     while not there.is_set():
                         await asyncio.sleep(0.001)
-                    async with gateway._get_cmd_lock().stop() as guest:
+                    async with gw_link._get_cmd_lock().stop() as guest:
                         seen["guest"] = guest
-                        await gateway._in_write_status(conn, lambda: seen.update(stop=conn.stat))
+                        await gw_link._in_write_status(conn, lambda: seen.update(stop=conn.stat))
                     on.set()
                     await job
-        with mock.patch.object(gateway._trace, "emit") as said, mock.patch.object(gateway, "_cmd_lock", None):
+        with mock.patch.object(gateway._trace, "emit") as said, mock.patch.object(gw_link, "_cmd_lock", None):
             asyncio.run(go())
         self.assertTrue(seen["guest"])
         self.assertIs(seen["still"], seen["file"])
@@ -501,7 +502,7 @@ class TheWritersOwnStatus(unittest.TestCase):
     def test_a_second_writer_reads_nothing_and_a_stop_still_goes_out(self):
         """A defect by itself (one `_cmd_lock`): said, never shared, never
         waited for."""
-        conn = gateway.link()
+        conn = gw_link.link()
 
         async def both():
             stop = gateway._stop_write.set(True)
@@ -522,30 +523,30 @@ class TheWritersOwnStatus(unittest.TestCase):
                          ["error", "error"])
 
     def test_without_a_connection_the_work_runs_and_reads_none(self):
-        self.assertIs(asyncio.run(gateway._in_write_status(None, lambda: gateway._writing.__dict__.get("mine"))), None)
+        self.assertIs(asyncio.run(gw_link._in_write_status(None, lambda: gw_link._writing.__dict__.get("mine"))), None)
 
     def test_the_fixture_notes_a_shared_read_in_a_write(self):
-        self.write(lambda _st: gateway.link().status.interp_state)
+        self.write(lambda _st: gw_link.link().status.interp_state)
         self.assertEqual(link_fixture.SHARED_READS, ["interp_state"])
         link_fixture.SHARED_READS.clear()
-        self.assertEqual(gateway.link().stat.interp_state, linuxcnc.INTERP_IDLE)
+        self.assertEqual(gw_link.link().stat.interp_state, linuxcnc.INTERP_IDLE)
         self.assertEqual(link_fixture.SHARED_READS, [])
 
     def test_the_fixture_notes_a_write_that_never_asked_for_its_own_channel(self):
         def read():
-            return gateway.link().stat.interp_state
+            return gw_link.link().stat.interp_state
 
         def poll_status():
             return read()
 
         async def run(fn, held):
-            async with (gateway._get_cmd_lock() if held else contextlib.nullcontext()):
+            async with (gw_link._get_cmd_lock() if held else contextlib.nullcontext()):
                 await asyncio.to_thread(fn)
             return link_fixture.SHARED_READS[:]
         for name, fn, held, noted in (("a worker under the command lock", read, True, ["interp_state"]),
                                       ("the poller", poll_status, True, []),
                                       ("no command runs", read, False, [])):
-            with self.subTest(name), mock.patch.object(gateway, "_cmd_lock", None):
+            with self.subTest(name), mock.patch.object(gw_link, "_cmd_lock", None):
                 got = asyncio.run(run(fn, held))
                 link_fixture.SHARED_READS.clear()
                 self.assertEqual(got, noted)
@@ -563,14 +564,14 @@ class OneLinkPerCommand(unittest.TestCase):
         seen = {}
 
         async def impl(msg, armed, conn_key=None):
-            seen["first"] = gateway.link()
+            seen["first"] = gw_link.link()
             swap_connection(new)                   # a reconnect while the command runs
-            seen["stat"] = gateway._stat_now()     # a tolerant read: no connection for this command
-            gateway.link()                         # needs it now
+            seen["stat"] = gw_link._stat_now()     # a tolerant read: no connection for this command
+            gw_link.link()                         # needs it now
         with mock.patch.object(gateway, "_handle_command_impl", impl):
-            with self.assertRaises(gateway.NotConnected) as cm:
+            with self.assertRaises(gw_link.NotConnected) as cm:
                 asyncio.run(gateway.handle_command({"cmd": "x"}, True))
-        self.assertEqual(str(cm.exception), gateway.LINK_CHANGED)
+        self.assertEqual(str(cm.exception), gw_link.LINK_CHANGED)
         self.assertIsNone(seen["stat"])
         self.assertIs(current().stat, new.stat)   # outside the command: the new Link
 
@@ -578,7 +579,7 @@ class OneLinkPerCommand(unittest.TestCase):
         conn = connect_fake(self)
 
         async def impl(msg, armed, conn_key=None):
-            return {"ok": raw_status(gateway.link().stat) is conn.stat and raw_status(gateway._stat_now()) is conn.stat}
+            return {"ok": raw_status(gw_link.link().stat) is conn.stat and raw_status(gw_link._stat_now()) is conn.stat}
         with mock.patch.object(gateway, "_handle_command_impl", impl):
             self.assertEqual(asyncio.run(gateway.handle_command({"cmd": "x"}, True)), {"ok": True})
 
@@ -589,12 +590,12 @@ class OneLinkPerCommand(unittest.TestCase):
 
         async def impl(msg, armed, conn_key=None):
             swap_connection(new)                   # the poller connects while the command runs
-            seen["stat"] = gateway._stat_now()     # not this command's connection
-            gateway.link()
+            seen["stat"] = gw_link._stat_now()     # not this command's connection
+            gw_link.link()
         with mock.patch.object(gateway, "_handle_command_impl", impl):
-            with self.assertRaises(gateway.NotConnected) as cm:
+            with self.assertRaises(gw_link.NotConnected) as cm:
                 asyncio.run(gateway.handle_command({"cmd": "x"}, True))
-        self.assertEqual(str(cm.exception), gateway.LINK_CHANGED)
+        self.assertEqual(str(cm.exception), gw_link.LINK_CHANGED)
         self.assertIsNone(seen["stat"])
         self.assertIs(current().stat, new.stat)   # outside the command: the new Link
 
@@ -602,9 +603,9 @@ class OneLinkPerCommand(unittest.TestCase):
         disconnect(self)
 
         async def impl(msg, armed, conn_key=None):
-            gateway.link()
+            gw_link.link()
         with mock.patch.object(gateway, "_handle_command_impl", impl):
-            with self.assertRaises(gateway.NotConnected) as cm:
+            with self.assertRaises(gw_link.NotConnected) as cm:
                 asyncio.run(gateway.handle_command({"cmd": "x"}, True))
         self.assertEqual(str(cm.exception), "LinuxCNC not connected")
 
@@ -630,14 +631,14 @@ class AStopOnAChangedLink(unittest.TestCase):
         old_cmd, new_cmd = _Aborts(), _Aborts()
         connect_fake(self, cmd=old_cmd)
         new = FakeConnection(cmd=new_cmd)
-        real = gateway._in_command_thread
+        real = gw_link._in_command_thread
 
         async def replaced_at_dispatch(fn):
             swap_connection(new)
             return await real(fn)
-        with mock.patch.object(gateway, "_in_command_thread", replaced_at_dispatch):
+        with mock.patch.object(gw_link, "_in_command_thread", replaced_at_dispatch):
             r = asyncio.run(gateway.handle_command({"cmd": "abort"}, True))
-        self.assertEqual((r["ok"], r.get("error")), (False, gateway.LINK_CHANGED))
+        self.assertEqual((r["ok"], r.get("error")), (False, gw_link.LINK_CHANGED))
         self.assertEqual((old_cmd.aborts, new_cmd.aborts), (0, 0))
         r = asyncio.run(gateway.handle_command({"cmd": "abort"}, True))
         self.assertTrue(r["ok"], r)
@@ -748,7 +749,7 @@ class ClaimsOfAnEarlierLink(unittest.TestCase):
 
     def test_a_link_revoked_after_its_last_field_releases_nothing(self):
         self.claim.sent_t, self.claim.serial = 99.0, 5
-        a = link_fixture.publish(self._HookStat("exec_state", lambda: gateway._revoke_link("test"),
+        a = link_fixture.publish(self._HookStat("exec_state", lambda: gw_link._revoke_link("test"),
                                                  **dict(self.QUIET, echo_serial_number=5)))
         gateway._release_start_claims(100.000, a)
         self.assertEqual(gateway._source_claims, [self.claim], "a revoked Link's echo released an earlier claim")
@@ -763,7 +764,7 @@ class ClaimsOfAnEarlierLink(unittest.TestCase):
         self.assertIsNone(self.claim.err_since)
 
     def test_a_poll_of_a_replaced_link_proves_nothing(self):
-        polled = gateway._link
+        polled = gw_link._link
         swap_connection(FakeConnection(stat=self.conn.stat))   # replaced while that poll ran
         self.status(echo=0, state=linuxcnc.RCS_DONE, interp=linuxcnc.INTERP_IDLE)
         gateway._release_start_claims(1.0, polled)
@@ -791,7 +792,7 @@ class OneConnectAtATime(unittest.TestCase):
         with mock.patch.object(gateway, "_nml_connectable", lambda: True), \
                 mock.patch.object(gateway.linuxcnc, "stat", _Dead):
             self.assertFalse(gateway.try_connect_lcnc())
-        self.assertIs(gateway._link, published["link"])
+        self.assertIs(gw_link._link, published["link"])
 
 
 def _heal_read(case):
@@ -800,7 +801,7 @@ def _heal_read(case):
     plane from the test's reader (`case.plane`, the live connection's fresh
     snapshot); its gate is `case.not_ready` (_gate_on patched beside it)."""
     def read(armed):
-        st = gateway.link().stat
+        st = gw_link.link().stat
         st.poll()
         return gateway._ControllerRead(types.SimpleNamespace(g5x_index=getattr(st, "g5x_index", None)),
                                        case.plane, None)
@@ -864,7 +865,7 @@ class SetModeReadsItsOwnLink(unittest.TestCase):
 
     def run_set_mode(self, mode=linuxcnc.MODE_MDI):
         async def go():
-            async with gateway._get_cmd_lock():
+            async with gw_link._get_cmd_lock():
                 await gateway.set_mode(mode)
         asyncio.run(go())
 
@@ -876,7 +877,7 @@ class SetModeReadsItsOwnLink(unittest.TestCase):
         old.after_write = lambda: swap_connection(FakeConnection(stat=new_stat, cmd=_ModeCmd(new_stat, "new", self.events)))
         with self.assertRaises(PermissionError) as cm:
             self.run_set_mode()
-        self.assertEqual(str(cm.exception), gateway.LINK_CHANGED)
+        self.assertEqual(str(cm.exception), gw_link.LINK_CHANGED)
 
     def test_the_ignored_switch_without_a_replacement_is_still_refused(self):
         old_stat = _ModeStat(linuxcnc.MODE_MANUAL)
@@ -943,11 +944,11 @@ class MultiStepCommandsKeepTheirLink(unittest.TestCase):
         old.after_write = lambda: swap_connection(FakeConnection(stat=new_stat, cmd=_ModeCmd(new_stat, "new", self.events)))
 
         async def go():
-            async with gateway._get_cmd_lock():
-                with gateway._pinned_link():
+            async with gw_link._get_cmd_lock():
+                with gw_link._pinned_link():
                     await gateway.set_mode(linuxcnc.MODE_MDI)
-                    await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=None)
-        with self.assertRaises((PermissionError, gateway.NotConnected)):
+                    await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.mdi, "G0 X1"), wait=None)
+        with self.assertRaises((PermissionError, gw_link.NotConnected)):
             asyncio.run(go())
         self.assertEqual([e[1] for e in self.events], [("mode", linuxcnc.MODE_MDI)], "the MDI text went to the new Link")
 
@@ -959,8 +960,8 @@ class MultiStepCommandsKeepTheirLink(unittest.TestCase):
         old.after_write = lambda: swap_connection(FakeConnection(stat=new_stat, cmd=_ModeCmd(new_stat, "new", self.events, serial=80)))
 
         async def go():
-            async with gateway._get_cmd_lock():
-                with gateway._pinned_link():
+            async with gw_link._get_cmd_lock():
+                with gw_link._pinned_link():
                     return await gateway._cmds_tool_table("tool_change", {"cmd": "tool_change", "tool_number": 7}, True, None)
         # the change is LinuxCNC's: the reply says what is missing (R701 MT-I149)
         self.assertEqual(asyncio.run(go()),
@@ -972,8 +973,8 @@ class MultiStepCommandsKeepTheirLink(unittest.TestCase):
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
 
         async def go():
-            async with gateway._get_cmd_lock():
-                with gateway._pinned_link():
+            async with gw_link._get_cmd_lock():
+                with gw_link._pinned_link():
                     return await gateway._cmds_tool_table("tool_change", {"cmd": "tool_change", "tool_number": 7}, True, None)
         self.assertEqual(asyncio.run(go()), {"ok": True})
         self.assertEqual(self.events, [("old", ("mdi", "T7 M6"), 41), ("old", ("mdi", "G43 H7"), 42)])
@@ -995,8 +996,8 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         gateway._reserved_heal_inflight = False
         # a fresh _cmd_lock for this test's loop (a Lock binds to the loop of
         # its first contention — an earlier test's)
-        self.addCleanup(setattr, gateway, "_cmd_lock", gateway._cmd_lock)
-        gateway._cmd_lock = None
+        self.addCleanup(setattr, gw_link, "_cmd_lock", gw_link._cmd_lock)
+        gw_link._cmd_lock = None
         # the heal's current read: a TWP machine, no plane active (fresh
         # reader), ready
         self.plane = {"twp_active": 0}
@@ -1020,7 +1021,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
             await real_set_mode(*a, **k)
             swap_connection(FakeConnection(stat=new_stat, cmd=_ModeCmd(new_stat, "new", self.events)))
         with mock.patch.object(gateway, "set_mode", then_reconnect):
-            asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
+            asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [("old", ("mode", linuxcnc.MODE_MDI), 41)], "G54 went to the new Link")
         self.assertEqual(gateway._reserved_heal_pending, 7, "a refused heal is not healed")
 
@@ -1030,7 +1031,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         connect_fake(self, stat=stat, cmd=cmd)
         gateway._reserved_fixture_warning = "G59.1 active at the last shutdown"
         cmd.after_write = lambda: swap_connection(FakeConnection(stat=_ModeStat(linuxcnc.MODE_MDI)))
-        asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
+        asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [("old", ("mdi", "G54"), 41)])
         self.assertEqual(gateway._reserved_heal_pending, 7, "the replaced Link's G54 declared the row healed")
         self.assertEqual(gateway._reserved_fixture_warning, "G59.1 active at the last shutdown")
@@ -1038,7 +1039,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
     def test_the_heal_on_one_link_writes_both(self):
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
-        asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
+        asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [("old", ("mode", linuxcnc.MODE_MDI), 41), ("old", ("mdi", "G54"), 42)])
         self.assertIsNone(gateway._reserved_heal_pending)
 
@@ -1046,9 +1047,9 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         """The heal queued behind a command holding _cmd_lock; `during` is
         what that command does to the machine before it releases."""
         async def go():
-            lock = gateway._get_cmd_lock()
+            lock = gw_link._get_cmd_lock()
             await lock.acquire()
-            heal = asyncio.ensure_future(gateway._reserved_fixture_heal(gateway.current_link()))
+            heal = asyncio.ensure_future(gateway._reserved_fixture_heal(gw_link.current_link()))
             for _ in range(20):
                 await asyncio.sleep(0)
             during()
@@ -1082,7 +1083,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         cmd = _ModeCmd(stat, "old", self.events)
         connect_fake(self, stat=stat, cmd=cmd)
         cmd.after_write = lambda: setattr(stat, "g5x_index", 1)   # another GUI, after the switch
-        asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
+        asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [("old", ("mode", linuxcnc.MODE_MDI), 41)], "G54 written over G54's selection")
         self.assertEqual(gateway._reserved_heal_pending, 7, "refused at the write: tried again, then superseded")
 
@@ -1091,9 +1092,9 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
 
         async def go():
-            lock = gateway._get_cmd_lock()
+            lock = gw_link._get_cmd_lock()
             await lock.acquire()                   # a client's command holds it
-            heal = asyncio.ensure_future(gateway._reserved_fixture_heal(gateway.current_link()))
+            heal = asyncio.ensure_future(gateway._reserved_fixture_heal(gw_link.current_link()))
             for _ in range(20):
                 await asyncio.sleep(0)
             during = list(self.events)
@@ -1126,7 +1127,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         with mock.patch.object(gateway, "_resolve_var_file_path", lambda: var), \
                 mock.patch.object(gateway, "read_var_snapshot", first_read_then_reconnect), \
                 mock.patch.object(gateway, "_ts_book", lambda *a, **k: booked.append(a)):
-            asyncio.run(gateway._ts_read_back("prog.ngc", None, gateway.current_link()))
+            asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
         self.assertEqual(self.events, [], "the synch went to the new Link")
         self.assertEqual(booked, [])
 
@@ -1169,8 +1170,8 @@ class CompletionsKeepTheirLink(unittest.TestCase):
         with open(self.var, "w") as f:
             f.write("".join(f"{k}\t1.000000\n" for k in gateway.TOOLSETTER_BASIS_KEYS))
         self.events, self.booked = [], []
-        self.addCleanup(setattr, gateway, "_cmd_lock", gateway._cmd_lock)
-        gateway._cmd_lock = None
+        self.addCleanup(setattr, gw_link, "_cmd_lock", gw_link._cmd_lock)
+        gw_link._cmd_lock = None
         for name, value in (("_resolve_var_file_path", lambda: self.var),
                             ("_ts_book", lambda values, origin: self.booked.append((origin, values)))):
             p = mock.patch.object(gateway, name, value)
@@ -1183,14 +1184,14 @@ class CompletionsKeepTheirLink(unittest.TestCase):
         swap_connection(FakeConnection(stat=_ModeStat(linuxcnc.MODE_MDI)))
 
     def test_unchanged_the_read_back_books_the_synched_values(self):
-        asyncio.run(gateway._ts_read_back("prog.ngc", None, gateway.current_link()))
+        asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
         self.assertEqual([(o, set(v.values())) for o, v in self.booked], [("read", {2.0})])
 
     def test_a_link_replaced_in_the_synchs_wait_books_nothing(self):
         self.addCleanup(setattr, gateway, "_ts_readback_tried", gateway._ts_readback_tried)
         gateway._ts_readback_tried = (1, "prog.ngc")     # the once-per-version-and-program latch
         self.cmd.on_wait = self.replaced
-        asyncio.run(gateway._ts_read_back("prog.ngc", None, gateway.current_link()))
+        asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
         self.assertEqual(len(self.events), 1)            # the synch went out, on its Link
         self.assertEqual(self.booked, [], "a completion of a replaced Link was booked")
         self.assertIsNone(gateway._ts_readback_tried, "not tried again on the new Link")
@@ -1206,7 +1207,7 @@ class CompletionsKeepTheirLink(unittest.TestCase):
             raise PermissionError(13, "Permission denied", self.var)
         with mock.patch.object(gateway, "read_var_snapshot", denied), \
                 mock.patch.object(gateway._trace, "emit", lambda name, **kw: traced.append((name, kw))):
-            asyncio.run(gateway._ts_read_back("prog.ngc", None, gateway.current_link()))
+            asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
         whys = [kw.get("why") for n, kw in traced if n == "toolsetter.read_back_failed"]
         self.assertEqual(whys, ["file"])
         self.assertEqual(gateway._ts_readback_tried, (1, "prog.ngc"), "a file refusal released the latch")
@@ -1222,7 +1223,7 @@ class CompletionsKeepTheirLink(unittest.TestCase):
                 self.replaced()
             return out
         with mock.patch.object(gateway, "read_var_snapshot", second_read_replaces):
-            asyncio.run(gateway._ts_read_back("prog.ngc", None, gateway.current_link()))
+            asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
         self.assertEqual(self.booked, [], "a completion of a replaced Link was booked")
 
 
@@ -1248,7 +1249,7 @@ class TheSkipFlagClearOnAReplacedLink(unittest.TestCase):
             return True, ""
 
         async def go():
-            with gateway._pinned_link(), mock.patch.object(gateway, "_rfl_mdi_step", step), \
+            with gw_link._pinned_link(), mock.patch.object(gateway, "_rfl_mdi_step", step), \
                     mock.patch.object(gateway, "_rfl_phase", lambda *a, **k: None):
                 gateway._rfl_clear_flag()
                 await gateway._rfl_flag_task
@@ -1279,14 +1280,14 @@ class TheG30ConfirmedReadKeepsItsLink(unittest.TestCase):
             f.write("".join(f"{k}\t1.000000\n" for k in self.KEYS))
         self.events = []
         for name in ("_cmd_lock", "_var_file_lock"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
-        gateway._cmd_lock = gateway._var_file_lock = None
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
+        gw_link._cmd_lock = gateway._var_file_lock = None
         self.cmd = _Synch(self.var, 2.0, self.events, keys=self.KEYS)
         connect_fake(self, stat=_ModeStat(linuxcnc.MODE_MDI), cmd=self.cmd)
 
     def read(self):
         async def go():
-            with gateway._pinned_link():
+            with gw_link._pinned_link():
                 return await gateway._g30_synch_read(self.var, self.KEYS)
         return asyncio.run(go())
 
@@ -1357,7 +1358,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         for name in ("_reserved_heal_checked", "_reserved_heal_pending", "_reserved_fixture_warning",
                      "_reserved_heal_inflight", "_reserved_heal_last_try", "reject_if_auto_running",
                      "_cmd_lock"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
         # (getattr with a default: the red check runs these tests against
         # the product before the retry cadence existed)
         self.addCleanup(setattr, gateway, "_reserved_heal_decl_tried",
@@ -1367,7 +1368,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         gateway._reserved_heal_pending = None
         gateway._reserved_fixture_warning = ""
         gateway._reserved_heal_inflight = False
-        gateway._cmd_lock = None
+        gw_link._cmd_lock = None
         gateway.reject_if_auto_running = lambda: None
         self.events = []
 
@@ -1376,7 +1377,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
     def boot_tick(self, capable, decl=True, parse=None):
         """The first tick with G59.1 active, read through the test's Link;
         `decl`: the kins declaration read (TWP or a TCP trunnion)."""
-        if gateway._link is None:
+        if gw_link._link is None:
             connect_fake(self)
         st = types.SimpleNamespace(g5x_index=7, twp_active=False, permissions={})
         if parse is None:
@@ -1398,7 +1399,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
             if len(calls) == 1:
                 swap_connection(None)          # revoked while the INI was read
                 return self.TWP                # its own, local result
-            return self.TWP if gateway._link is not None else None
+            return self.TWP if gw_link._link is not None else None
         self.boot_tick(capable=True, parse=read_then_revoked)
         self.assertFalse(gateway._reserved_heal_checked, "the one-shot spent on a read whose Link was lost")
         self.assertIsNone(gateway._reserved_heal_pending)
@@ -1421,14 +1422,14 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
             swap_connection(FakeConnection(stat=stat))
             return False                       # the new Link's declaration: a TCP trunnion
         with mock.patch.object(gateway, "_twp_capability", replaced_then_read_tcp, create=True):
-            asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
+            asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [])
         self.assertEqual(gateway._reserved_heal_pending, 7, "a pinned-out heal dropped its job")
         self.assertEqual(gateway._reserved_fixture_warning, "G59.1 active at the last shutdown")
 
     def test_a_replaced_links_snapshot_spends_no_boot_check(self):
         connect_fake(self)
-        polled = gateway._link
+        polled = gw_link._link
         swap_connection(FakeConnection())      # replaced after the poll that made `st`
         st = types.SimpleNamespace(g5x_index=7, twp_active=False, permissions={})
         with mock.patch.object(gateway, "_parse_kins_decl", lambda: self.TWP):
@@ -1438,7 +1439,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
 
     def test_a_replaced_links_snapshot_clears_no_job(self):
         connect_fake(self)
-        polled = gateway._link
+        polled = gw_link._link
         gateway._reserved_heal_checked = True
         gateway._reserved_heal_pending = 7
         gateway._reserved_fixture_warning = "G59.1 active at the last shutdown"
@@ -1456,7 +1457,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
         with mock.patch.object(gateway, "_parse_kins_decl", lambda: None):
-            asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
+            asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [])
         self.assertEqual(gateway._reserved_heal_pending, 7, "an unknown declaration dropped the heal")
         self.assertEqual(gateway._reserved_fixture_warning, "G59.1 active at the last shutdown")
@@ -1485,7 +1486,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
         with mock.patch.object(gateway, "_twp_capability", lambda: False, create=True):
-            asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
+            asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [])
         self.assertIsNone(gateway._reserved_heal_pending)
 
@@ -1495,7 +1496,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
         with mock.patch.object(gateway, "_twp_capability", lambda: True, create=True), \
                 mock.patch.object(gateway, "_reader_fresh_get", lambda f: None):
-            asyncio.run(gateway._reserved_fixture_heal(gateway.current_link()))
+            asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [])
         self.assertEqual(gateway._reserved_heal_pending, 7, "unknown defers, never heals or drops")
 
@@ -1541,8 +1542,8 @@ class AnAbortDuringTheHeal(unittest.TestCase):
         gateway._reserved_heal_inflight = False
         # a fresh _cmd_lock for this test's loop (a Lock binds to the loop of
         # its first contention — an earlier test's)
-        self.addCleanup(setattr, gateway, "_cmd_lock", gateway._cmd_lock)
-        gateway._cmd_lock = None
+        self.addCleanup(setattr, gw_link, "_cmd_lock", gw_link._cmd_lock)
+        gw_link._cmd_lock = None
         # the heal's current read: a TWP machine, no plane active (fresh
         # reader), ready
         self.plane = {"twp_active": 0}
@@ -1563,7 +1564,7 @@ class AnAbortDuringTheHeal(unittest.TestCase):
         connect_fake(self, stat=stat, cmd=cmd)
 
         async def go():
-            gateway._reserved_heal_task = asyncio.ensure_future(gateway._reserved_fixture_heal(gateway.current_link()))
+            gateway._reserved_heal_task = asyncio.ensure_future(gateway._reserved_fixture_heal(gw_link.current_link()))
             deadline = time.monotonic() + 10.0
             while not cmd.g54_written.is_set():
                 self.assertLess(time.monotonic(), deadline, "the heal never wrote its G54")
@@ -1599,19 +1600,19 @@ class TheReadBackOnAChangedLinkAtItsWrite(unittest.TestCase):
         stat = _ModeStat(linuxcnc.MODE_MDI)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", events))
         new_stat = _ModeStat(linuxcnc.MODE_MDI)
-        real = gateway._in_command_thread
+        real = gw_link._in_command_thread
 
         async def replaced_at_the_write(fn):
             swap_connection(FakeConnection(stat=new_stat, cmd=_ModeCmd(new_stat, "new", events)))
             return await real(fn)
         traced = []
         with mock.patch.object(gateway, "_resolve_var_file_path", lambda: var), \
-                mock.patch.object(gateway, "_in_command_thread", replaced_at_the_write), \
+                mock.patch.object(gw_link, "_in_command_thread", replaced_at_the_write), \
                 mock.patch.object(gateway._trace, "emit", lambda name, **kw: traced.append((name, kw))):
-            asyncio.run(gateway._ts_read_back("prog.ngc", None, gateway.current_link()))
+            asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
         self.assertEqual(events, [])
         failed = [kw for name, kw in traced if name == "toolsetter.read_back_failed"]
-        self.assertEqual([(kw["why"], kw["msg"]) for kw in failed], [("link", gateway.LINK_CHANGED)])
+        self.assertEqual([(kw["why"], kw["msg"]) for kw in failed], [("link", gw_link.LINK_CHANGED)])
 
 
 class CachesFilledOnTheirOwnLink(unittest.TestCase):
@@ -1661,7 +1662,7 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
 
         class _Ini:
             def __init__(self, path):
-                if path == "/old.ini" and gateway._link is not None and current().stat is conn.stat:
+                if path == "/old.ini" and gw_link._link is not None and current().stat is conn.stat:
                     test.reconnect(new_stat)               # replaced while the old INI is read
 
             def find(self, section, key):
@@ -1691,7 +1692,7 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
         class _Ini:
             def __init__(self, path):
                 self.values = on if path == "/old.ini" else {}
-                if path == "/old.ini" and gateway._link is not None and current().stat is conn.stat:
+                if path == "/old.ini" and gw_link._link is not None and current().stat is conn.stat:
                     test.reconnect(new_stat)               # replaced while the old INI is read
 
             def find(self, section, key):
@@ -1707,7 +1708,7 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
     def test_the_payload_bounds_are_not_cached_by_a_pinned_out_caller(self):
         conn = connect_fake(self)
         conn.stat.axis_mask, conn.stat.joints = 7, 3
-        with gateway._pinned_link():
+        with gw_link._pinned_link():
             swap_connection(FakeConnection(stat=conn.stat))   # the reconnect ...
             gateway._session.machine_limits = None                    # ... cleared the cache
             mine = gateway.get_machine_limits()
@@ -1729,7 +1730,7 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
 
             def find(self, section, key):
                 return values.get((section, key))
-        with gateway._pinned_link(), mock.patch.object(gateway.linuxcnc, "ini", _Ini, create=True):
+        with gw_link._pinned_link(), mock.patch.object(gateway.linuxcnc, "ini", _Ini, create=True):
             facts = gateway._joint_jog_facts()
         self.assertTrue(facts["enabled"], facts)
         self.assertEqual([(r["letter"], r["joint"]) for r in facts["axes"]], [("X", 0), ("Y", 1), ("Z", 2)])
@@ -1770,9 +1771,9 @@ class TheBootConnectAtImport(unittest.TestCase):
                 "    def findall(self, *a): return []\n"
                 "linuxcnc.ini = Ini\n"
                 "linuxcnc.stat.ini_filename, linuxcnc.stat.axis_mask, linuxcnc.stat.joints = '/x/m.ini', 7, 3\n"
-                "import gateway\n"
+                "import gateway\nimport gw_link\n"
                 "print('MAP', [r['joint'] for r in (gateway._session.axis_joint_map or {'axes': []})['axes']])\n"
-                "print('BOOT', gateway._link is not None, gateway._lcnc_pid == os.getpid(), gateway._ever_connected)\n")
+                "print('BOOT', gw_link._link is not None, gateway._lcnc_pid == os.getpid(), gateway._ever_connected)\n")
             env = dict(os.environ, PYTHONPATH=os.pathsep.join([stub, here]),
                        LCNC_LOG_DIR=os.path.join(tmp, "logs"), LCNC_NO_BINDING="1")
             r = subprocess.run([sys.executable, "-c", code], cwd=here, env=env,
@@ -1793,7 +1794,7 @@ class ConnectLifecycle(unittest.TestCase):
         restore_after(self)
         for name in ("_instance_ended", "_bound_instance", "_hal_disconnect", "_request_process_shutdown",
                      "_nml_connectable"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
         gateway._hal_disconnect = lambda: None
         gateway._request_process_shutdown = lambda reason: None
 
@@ -1801,11 +1802,11 @@ class ConnectLifecycle(unittest.TestCase):
         connect_fake(self)
         gateway._nml_connectable = lambda: False
         self.assertFalse(gateway.try_connect_lcnc())
-        self.assertIsNone(gateway._link)
+        self.assertIsNone(gw_link._link)
 
     def test_an_instance_end_during_the_connect_publishes_nothing(self):
         connect_fake(self)
-        gateway._instance_ended = False
+        gw_link._instance_ended = False
         gateway._bound_instance = (424242, 1)
         gateway._nml_connectable = lambda: True
         real_stat = gateway.linuxcnc.stat
@@ -1817,8 +1818,8 @@ class ConnectLifecycle(unittest.TestCase):
                 mock.patch.object(gateway._session_bind, "instance_for_pid", lambda pid: (424242, 1)), \
                 mock.patch.object(gateway, "_get_lcnc_pid", lambda: 424242):
             self.assertFalse(gateway.try_connect_lcnc())
-        self.assertTrue(gateway._instance_ended)
-        self.assertIsNone(gateway._link)
+        self.assertTrue(gw_link._instance_ended)
+        self.assertIsNone(gw_link._link)
 
 
 class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
@@ -1829,8 +1830,8 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
         restore_after(self)
         for name in ("_instance_ended", "_shutdown_deadline", "_nc_files_dir", "_nc_files_ini", "_request_process_shutdown",
                      "_hal_disconnect", "_arm_shutdown_deadline"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
-        gateway._instance_ended = False
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
+        gw_link._instance_ended = False
         gateway._hal_disconnect = lambda: None
         gateway._request_process_shutdown = lambda reason: None
         gateway._arm_shutdown_deadline = lambda: True
@@ -1841,7 +1842,7 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
         self.fill()
 
     def fill(self):
-        owner = gateway.current_link()
+        owner = gw_link.current_link()
         for name in gateway._session.ONE:
             self.assertTrue(gateway._keep(name, owner, {"read through": "the old one"}), name)
         gateway._session.keep_viewer_init("ini", {"x": 1})
@@ -1856,8 +1857,8 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
 
     def test_revoked_without_a_successor(self):
         self.assertGreater(len(self.kept()), 5)
-        gateway._revoke_link("test")
-        self.assertIsNone(gateway._link)
+        gw_link._revoke_link("test")
+        self.assertIsNone(gw_link._link)
         self.assertEqual(self.kept(), {})
         # … and what the old Link's reader still brings is nobody's
         self.assertFalse(gateway._keep("ini_config", self.old, {"late": 1}))
@@ -1866,34 +1867,34 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
     def test_another_link_of_the_same_ini_starts_with_its_own_joints_only(self):
         with mock.patch.object(gateway, "_read_joint_map", lambda *_a: {"axes": "the new one's"}):
             new = link_fixture.publish(self.old.status)
-        self.assertIs(gateway._link, new)
+        self.assertIs(gw_link._link, new)
         self.assertEqual(self.kept(), {"axis_joint_map": {"axes": "the new one's"}})
         self.assertFalse(gateway._keep("ini_config", self.old, {"late": 1}))
 
     def test_the_instance_ended(self):
         order = []
-        gateway._arm_shutdown_deadline = lambda: order.append((gateway._link is self.old, bool(self.kept())))
+        gateway._arm_shutdown_deadline = lambda: order.append((gw_link._link is self.old, bool(self.kept())))
         gateway._on_instance_ended("test")
         self.assertEqual(order, [(True, True)], "the deadline before anything else")
-        self.assertEqual((gateway._link, self.kept()), (None, {}))
+        self.assertEqual((gw_link._link, self.kept()), (None, {}))
         self.assertIsNone(link_fixture.publish(self.old.status), "for good")
-        self.assertEqual((gateway._link, self.kept()), (None, {}), "a refused publish leaves nothing of its own")
+        self.assertEqual((gw_link._link, self.kept()), (None, {}), "a refused publish leaves nothing of its own")
         gateway._on_instance_ended("again")
         self.assertEqual(len(order), 1)
 
     def test_told_in_one_step_with_the_change(self):
         seen = []
-        with mock.patch.object(gateway, "_on_link_change", (lambda: seen.append((gateway._link_lock.locked(), gateway._link)),)):
+        with mock.patch.object(gw_link, "_on_link_change", (lambda: seen.append((gw_link._link_lock.locked(), gw_link._link)),)):
             new = link_fixture.publish(self.old.status)
-            gateway._revoke_link("test")
+            gw_link._revoke_link("test")
             gateway._on_instance_ended("test")
         self.assertEqual(seen, [(True, new), (True, None), (True, None)])
 
     def test_who_is_told_is_fixed_before_the_first_connect(self):
         with self.assertRaises(RuntimeError):
-            gateway._link_tells(lambda: None)
-        with mock.patch.object(gateway, "_on_link_change", ()), self.assertRaises(RuntimeError):
-            gateway._link_tells(lambda: None)       # a Link was published already
+            gw_link._link_tells(lambda: None)
+        with mock.patch.object(gw_link, "_on_link_change", ()), self.assertRaises(RuntimeError):
+            gw_link._link_tells(lambda: None)       # a Link was published already
 
 
 class TheTestSessionHasNoHostConnection(unittest.TestCase):
@@ -1910,7 +1911,7 @@ class TheTestSessionHasNoHostConnection(unittest.TestCase):
             self.skipTest("needs the fake binding (run under pytest)")
 
     def test_no_connection_without_the_tests_own(self):
-        self.assertIsNone(gateway._link, "a Link no test installed — the gateway connected to the host?")
+        self.assertIsNone(gw_link._link, "a Link no test installed — the gateway connected to the host?")
 
     def test_the_hosts_proc_yields_no_instance(self):
         import session_bind
@@ -1932,7 +1933,7 @@ class TheTestSessionHasNoHostConnection(unittest.TestCase):
     def test_the_hosts_nml_never_answers(self):
         self.assertFalse(gateway._nml_connectable(), "the host's NML answered — a WS connect in a test would connect")
         self.assertFalse(gateway.try_connect_lcnc())
-        self.assertIsNone(gateway._link)
+        self.assertIsNone(gw_link._link)
 
 
 if __name__ == "__main__":
@@ -1947,7 +1948,7 @@ def test_what_the_gateway_keeps_of_a_connection_is_put_back_after_each_test():
 
     import conftest
     import session_caches
-    assert gateway._on_link_change == (gateway._session.clear, gateway._forget_the_program_folder,
+    assert gw_link._on_link_change == (gateway._session.clear, gateway._forget_the_program_folder,
                                        gateway._status_runtime.invalidate_var_file_path)
     body = ast.parse(gateway_source.source_of("_forget_the_program_folder")).body[0]
     named = {name for node in ast.walk(body) if isinstance(node, ast.Global) for name in node.names}

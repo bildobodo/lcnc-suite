@@ -27,6 +27,7 @@ import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -62,7 +63,7 @@ class _Commit(_Owner):
     def setUp(self):
         super().setUp()
         self.others = []            # the command channels of every connection published meanwhile
-        self.link0 = gateway._link
+        self.link0 = gw_link._link
         for p in (patch.object(gateway, "get_ini_config", lambda: {"linear_units": "mm"}),
                   patch.object(gateway._trace, "emit_exc", lambda ev, *a, **k: self.events.append((ev, k)))):
             p.start()
@@ -71,7 +72,7 @@ class _Commit(_Owner):
 
     def fresh(self):
         self.restored()
-        self.link0 = gateway._link
+        self.link0 = gw_link._link
         self.table.write_text(TABLE)
         load_into(self.conn.stat, self.table)
         self.store.save(json.loads(json.dumps(LIBRARY)), ini_key=INI)
@@ -124,7 +125,7 @@ class _Commit(_Owner):
 
     def run_import(self):
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             try:
                 return await self.imported()
             except HTTPException as e:
@@ -170,7 +171,7 @@ class TestMTI35TheWriterAfterTheAdmissionsReads(_Commit):
         reached, release, admissions, patches = _held_poll(self, nth)
 
         async def run():
-            gateway._cmd_lock = gateway._source_lock = None
+            gw_link._cmd_lock = gateway._source_lock = None
             task = asyncio.ensure_future(job())
             try:
                 self.assertTrue(await asyncio.to_thread(reached.wait, 5), "the final admission's poll")
@@ -233,7 +234,7 @@ class TestMTI35TheWriterAfterTheAdmissionsReads(_Commit):
             gateway._status_runtime._changing = True
         for what, do, why in (("a start", claim, "A program or macro is starting or running — wait"),
                               ("a load", loading, "A program is loading — wait"),
-                              ("the owner", lambda: setattr(gateway, "_bound_instance", (5, 5)), gateway.LINK_CHANGED)):
+                              ("the owner", lambda: setattr(gateway, "_bound_instance", (5, 5)), gw_link.LINK_CHANGED)):
             with self.subTest(what):
                 self.fresh()
                 gateway._source_claims.clear()
@@ -508,13 +509,13 @@ class TestMTI41TheReloadIsTheOwners(_Commit):
         # back on a Link: the reload that was not sent stays unsent; one that
         # was sent is not sent again
         async def run(job, sent):
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             self.io.immediate = not sent
             seq0 = gateway._tool_write_seq
             watch = asyncio.ensure_future(gateway._tool_table_watch_loop())
             task = asyncio.ensure_future(job())
             if sent:                       # the job waits for LinuxCNC: the Link goes now
-                while gateway._tool_write_seq == seq0 or gateway._get_cmd_lock().locked():
+                while gateway._tool_write_seq == seq0 or gw_link._get_cmd_lock().locked():
                     await asyncio.sleep(.001)
                 swap_connection(None)
             await task
@@ -819,7 +820,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             raise linuxcnc.error("reload write failed")
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             task = asyncio.ensure_future(job())
             self.writer.cmd_inflight, self.writer.cmd_inflight_task = "save_tool", task
             self.writer.cmd_inflight_since_mono = time.monotonic()
@@ -834,7 +835,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
                     else:
                         task.cancel()
                     await asyncio.sleep(0.02)
-                    locked.append(gateway._get_cmd_lock().locked())
+                    locked.append(gw_link._get_cmd_lock().locked())
                 self.assertTrue(stop is None or not stop.done(), "behind the section, not inside it")
             finally:
                 release.set()
@@ -896,7 +897,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             return real(*a, **k)
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             task = asyncio.ensure_future(gateway._execute_client_command(
                 901, self.writer, None, WITH_METADATA["save_tool"][0](self)))
             self.assertTrue(await asyncio.to_thread(reached.wait, 5))
@@ -928,7 +929,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             return False
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             asyncio.get_running_loop().set_exception_handler(lambda _l, ctx: lost.append(ctx))
             task = asyncio.ensure_future(gateway._execute_client_command(
                 901, self.writer, None, WITH_METADATA["save_tool"][0](self)))
@@ -937,7 +938,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             gateway._clients.pop(901)              # the cleanup's first step, then the worker's cancel
             task.cancel()
             await asyncio.sleep(0.02)
-            self.assertTrue(gateway._get_cmd_lock().locked())
+            self.assertTrue(gw_link._get_cmd_lock().locked())
             release.set()
             await asyncio.wait({task})
             job = gateway._tool_write_job
@@ -945,7 +946,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             del task
             gc.collect()
             await asyncio.sleep(0)
-            return job, gateway._get_cmd_lock().locked()
+            return job, gw_link._get_cmd_lock().locked()
         with patch.object(gateway, "write_tool_table", write), patch.object(gateway, "_client_reply", gone):
             job, locked = asyncio.run(run())
         self.assertEqual((locked, job.outcome, lost), (False, "confirmed", []))
@@ -965,7 +966,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             return real(*a)
 
         async def run():
-            gateway._cmd_lock = None
+            gw_link._cmd_lock = None
             task = asyncio.ensure_future(gateway._execute_client_command(
                 901, self.writer, None, WITH_METADATA["save_tool"][0](self)))
             self.assertTrue(await asyncio.to_thread(reached.wait, 5))

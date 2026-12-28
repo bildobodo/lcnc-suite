@@ -128,7 +128,8 @@ def _no_host_nml_and_the_connection_as_found(request):
     if gw is not None:
         saved_probe = gw._nml_connectable
         gw._nml_connectable = _host_nml_unreachable
-        before = gw._link
+        core = sys.modules["gw_link"]
+        before = core._link
         claims_before = list(gw._source_claims)
         trip_before = gw._unacked_trip
         # the gateway's own message source (F-FLOOD) is the reader's stream —
@@ -185,10 +186,10 @@ def _no_host_nml_and_the_connection_as_found(request):
         shared = aged = None
     if gw is not None:
         gw._source_claims[:] = claims_before
-    if gw is not None and gw._link is not before:
-        leaked = gw._link
-        with gw._link_lock:
-            gw._link = before
+    if gw is not None and core._link is not before:
+        leaked = core._link
+        with core._link_lock:
+            core._link = before
         raise AssertionError(f"the test left the gateway's connection changed: {before!r} -> {leaked!r}")
     if gw is not None and source_before is not None:
         gw._message_source = source_before

@@ -6,6 +6,7 @@ import fake_linuxcnc
 fake_linuxcnc.install()
 
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 import linuxcnc  # noqa: E402
@@ -61,14 +62,14 @@ class TestTheyAreTheLinks(unittest.TestCase):
     def test_what_an_old_link_read_is_kept_by_nobody(self):
         """A → B with the same INI: the late reader of A stores nothing."""
         link_fixture.connect_fake(self)
-        old = gateway.current_link()
+        old = gw_link.current_link()
         link_fixture.publish(linuxcnc.stat())
-        self.assertIsNot(gateway.current_link(), old)
+        self.assertIsNot(gw_link.current_link(), old)
         for name in gateway._session.ONE:
             was = getattr(gateway._session, name)
             self.assertFalse(gateway._keep(name, old, {"old": name}))
             self.assertIs(getattr(gateway._session, name), was)
-            self.assertTrue(gateway._keep(name, gateway.current_link(), {"new": name}))
+            self.assertTrue(gateway._keep(name, gw_link.current_link(), {"new": name}))
             self.assertEqual(getattr(gateway._session, name), {"new": name})
         self.assertFalse(gateway._keep("ini_config", None, {}))
 
@@ -81,7 +82,7 @@ class TestTheyAreTheLinks(unittest.TestCase):
     def test_each_end_of_a_link_empties_them(self):
         link_fixture.connect_fake(self)
         self.full()
-        gateway._revoke_link("test")
+        gw_link._revoke_link("test")
         self.assertEqual({getattr(gateway._session, name) for name in gateway._session.ONE}, {None})
         self.assertEqual((gateway._session.viewer_init, gateway._session.prov, gateway._session.prov_rows_ensured), ({}, {}, set()))
         self.full()

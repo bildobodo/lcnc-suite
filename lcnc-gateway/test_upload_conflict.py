@@ -21,12 +21,13 @@ from unittest import mock
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
 
 
 def _run(coro):
-    gateway._cmd_lock = None
+    gw_link._cmd_lock = None
     return asyncio.run(coro)
 
 

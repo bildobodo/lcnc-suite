@@ -12,6 +12,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import command_policy  # noqa: E402
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 import ws_fanout  # noqa: E402
 from link_fixture import connect_fake, current, publish, raw_status  # noqa: E402
@@ -42,7 +43,7 @@ class _Aged(unittest.TestCase):
         gateway._shared_status = st
         gateway._published = ws_fanout.StatusPublication(
             gen=1, status=st, status_dict={}, data_msgpack=None, errors=[], clients_list=[], probe_updates={},
-            trip_basis={}, t_poll=None if age is None else time.monotonic() - age, link=link or gateway.current_link())
+            trip_basis={}, t_poll=None if age is None else time.monotonic() - age, link=link or gw_link.current_link())
 
     def denied(self):
         return [f for t, f in self.said if t == "ws.command_denied"]
@@ -59,9 +60,9 @@ class TestWhichCommandsAsk(_Aged):
 
     def test_another_connections_status_is_none_of_this_one(self):
         self.published()
-        old = gateway.current_link()
+        old = gw_link.current_link()
         publish(current().stat, self.cmd)
-        self.assertIsNot(gateway.current_link(), old)
+        self.assertIsNot(gw_link.current_link(), old)
         self.assertEqual(gateway._age_refusal("mdi"), gateway.STATUS_NOT_CURRENT)
         self.assertIsNone(gateway._age_refusal("estop"))
         self.assertEqual(self.denied(), [{"level": "warn", "cmd": "mdi", "reason": gateway.STATUS_NOT_CURRENT,
@@ -223,7 +224,7 @@ class TestThePollersOwn(unittest.TestCase):
                 self.assertTrue(ws_worker._until(lambda: gateway._published is not None
                                                  and (gateway._published.t_poll or 0.0) > begun))
                 t0, pub = time.monotonic(), gateway._published
-                self.assertIs(pub.link, gateway.current_link())
+                self.assertIs(pub.link, gw_link.current_link())
                 self.assertLess(t0 - pub.t_poll, 1.0)
                 self.assertLessEqual(pub.t_poll, pub.trip_basis["t_pub"])
                 self.assertTrue(ws_worker._until(lambda: gateway._status_basis() is not None

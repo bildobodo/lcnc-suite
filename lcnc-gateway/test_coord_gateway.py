@@ -11,6 +11,7 @@ import unittest
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import coord_fixture  # noqa: E402
 from coord_fixture import FakeController, with_poller  # noqa: E402
@@ -20,7 +21,7 @@ from tool_io_fixture import publish_reader  # noqa: E402
 
 
 def _run(coro):
-    gateway._cmd_lock = None
+    gw_link._cmd_lock = None
     return asyncio.run(coro)
 
 
@@ -33,7 +34,7 @@ class _Base(unittest.TestCase):
         coord_fixture.delivery(self, cb.DELIVERY_ACTIVE)
         self.ctl = FakeController(self, current())
         publish_reader(self, gateway, {"z_eoffset": 0.0, "z_eoffset_enable": False, "eoffset_applied": False})
-        self.link = gateway.link()
+        self.link = gw_link.link()
 
     def read(self, rows=(1,), deliberate=False):
         async def go():
@@ -1037,7 +1038,7 @@ class TestR518NamedRows(_Base):
     def _send_any(self, msg):
         try:
             return self._send(msg)
-        except gateway.NotConnected as exc:
+        except gw_link.NotConnected as exc:
             return {"ok": False, "error": str(exc)}
 
     def _file_case(self, cmd, change):
@@ -1093,12 +1094,12 @@ class TestR518NamedRows(_Base):
                 self.stamps.clear()
                 reads.clear()
                 self._applies_g10(x)
-                saved = gateway._link
+                saved = gw_link._link
                 try:
                     r = self._send_any({"cmd": cmd, "target": "G54", **({"x": 7} if cmd == "set_wcs" else {})})
                 finally:
-                    with gateway._link_lock:
-                        gateway._link = saved
+                    with gw_link._link_lock:
+                        gw_link._link = saved
                 self.assertEqual(len(reads), 1)
                 self.assertTrue(reads[0][0], "the read itself adopted")
                 self.assertFalse(r["ok"], r)
@@ -1138,12 +1139,12 @@ class TestR518NamedRows(_Base):
         gateway._stamp_wcs_provenance = stamp
         for msg in ({"cmd": "set_wcs", "target": "G54", "x": 7}, {"cmd": "clear_wcs", "target": "G54"}):
             with self.subTest(cmd=msg["cmd"]):
-                saved = gateway._link
+                saved = gw_link._link
                 try:
                     r = self._send_any(msg)
                 finally:
-                    with gateway._link_lock:
-                        gateway._link = saved
+                    with gw_link._link_lock:
+                        gw_link._link = saved
                 self.assertFalse(r["ok"], r)
                 self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
 
@@ -1221,7 +1222,7 @@ class TestR521RealStamp(_Base):
         with um.patch.object(gateway._trace, "emit", wraps=gateway._trace.emit) as emit:
             try:
                 r = TestR518NamedRows._send(self, msg)
-            except gateway.NotConnected as exc:
+            except gw_link.NotConnected as exc:
                 r = {"ok": False, "error": str(exc)}
         self.assertEqual(len(waits), 1, "the real stamp wrote and waited")
         return r, [c.args[0] for c in emit.call_args_list]

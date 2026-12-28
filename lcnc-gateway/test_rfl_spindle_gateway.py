@@ -18,6 +18,7 @@ from unittest import mock
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 import rfl_spindle  # noqa: E402
 import test_start_coord as start  # noqa: E402
@@ -95,7 +96,7 @@ class _Spin(start._StartCoord):
 
     def poll(self):
         """One cycle of the status poller, as far as it concerns the spindle."""
-        gateway._status_runtime.on_poll(gateway.link().status)
+        gateway._status_runtime.on_poll(gw_link.link().status)
         gateway._rfl_spindle_tick()
 
     async def polls(self, seconds):
@@ -229,7 +230,7 @@ class TestEndedBetween(_Spin):
                     return "closed" if len([x for x in self.sent if x != OFF]) >= n else None
 
                 async def body():
-                    async with gateway._get_cmd_lock():
+                    async with gw_link._get_cmd_lock():
                         with self.assertRaises(gateway._WriteRefused):
                             await gateway._rfl_start_run(2, "forward", 1000, admit, None)
                     await self.polls(0.1)
@@ -315,7 +316,7 @@ class TestNotProvablyOurs(_Spin):
             self.assertIsNone(self.book.shown())
 
     def poll_alone(self):
-        gateway._status_runtime.on_poll(gateway.link().status)
+        gateway._status_runtime.on_poll(gw_link.link().status)
 
     def test_the_power_and_the_spindle_of_two_polls_end_nothing(self):
         """Codex R760 MT-I230: the event loop polls the shared status between
@@ -346,7 +347,7 @@ class TestNotProvablyOurs(_Spin):
                             if name == at and not polled:
                                 polled.append(at)
                                 frame(power, OFF)
-                                gateway.link().status.poll()
+                                gw_link.link().status.poll()
                             return before if name == "enabled" else getattr(self.channel, name)
                     with mock.patch.object(gateway, "_spindle_image", lambda st, *a: look(Read(st), *a)):
                         self.poll_alone()
@@ -365,8 +366,8 @@ class TestNotProvablyOurs(_Spin):
             real = gateway._rfl_spindle_off
 
             async def later(rec):
-                async with gateway._get_cmd_lock():
-                    await gateway._cmd_blocking(gateway.link(), command(), wait=None)
+                async with gw_link._get_cmd_lock():
+                    await gateway._cmd_blocking(gw_link.link(), command(), wait=None)
                 return await real(rec)
             with mock.patch.object(gateway, "_rfl_spindle_off", later), \
                     mock.patch.object(gateway, "_rest_refusal", lambda *a, **k: None):
@@ -537,7 +538,7 @@ class TestTheStartsOwnAnswer(_Spin):
                 self.doCleanups()
                 self.setUp()
                 page = ws_fanout.ClientState(ip="", ws=mock.Mock())
-                page.armed, page.armed_link = True, gateway.link()
+                page.armed, page.armed_link = True, gw_link.link()
 
                 def stop():
                     page.stop_came = gateway._arrivals.next()
@@ -786,7 +787,7 @@ class TestTheLastPagesSocket(wire._Wire):
         self.cmd.wait_complete = wait
 
         async def begin(_msg, _armed, _key=None):
-            async with gateway._get_cmd_lock():
+            async with gw_link._get_cmd_lock():
                 await gateway._rfl_start_run(2, "forward", 1000, lambda: None, None, in_its_worker=True)
             return {"ok": True}
 
@@ -885,7 +886,7 @@ class TestAStopBetweenItsWrites(_Spin):
             while not reached.is_set():
                 await asyncio.sleep(0.001)
             job = asyncio.ensure_future(self.stop(box))
-            while not gateway._get_cmd_lock().stop_waits():
+            while not gw_link._get_cmd_lock().stop_waits():
                 await asyncio.sleep(0.001)
             on.set()
             await job
@@ -928,7 +929,7 @@ class TestAStopBetweenItsWrites(_Spin):
                                        (linuxcnc.MODE_MANUAL, [FWD], [FWD, OFF]),
                                        (linuxcnc.MODE_AUTO, [FWD], [FWD, OFF])):
             def at(halt, before=before, sent=sent):
-                real, once = gateway._WriteStatus.poll, []
+                real, once = gw_link._WriteStatus.poll, []
 
                 def poll(window):
                     if (window._held and window._seen is None and not once
@@ -936,7 +937,7 @@ class TestAStopBetweenItsWrites(_Spin):
                         once.append(1)
                         halt()
                     return real(window)
-                return mock.patch.object(gateway._WriteStatus, "poll", poll)
+                return mock.patch.object(gw_link._WriteStatus, "poll", poll)
             for way in self.each():
                 with self.subTest(before=before, sent=sent), mock.patch.multiple(gateway, **START_ADMISSION):
                     if not sent:
@@ -1021,7 +1022,7 @@ class TestAStopBetweenItsWrites(_Spin):
         rec = self.book.begin(self.link.seq, 1, 1000, True)
 
         async def line():
-            lock = gateway._get_cmd_lock()
+            lock = gw_link._get_cmd_lock()
             async with lock:
                 off = asyncio.ensure_future(gateway._rfl_spindle_off(rec))
                 await asyncio.sleep(0.01)
@@ -1076,7 +1077,7 @@ class TestAStopReceivedAfterTheStart(_Spin):
 
     def other_page(self):
         page = ws_fanout.ClientState(ip="", ws=mock.Mock())
-        page.armed, page.armed_link = True, gateway.link()
+        page.armed, page.armed_link = True, gw_link.link()
         return page
 
     async def stopping(self, page, stop):

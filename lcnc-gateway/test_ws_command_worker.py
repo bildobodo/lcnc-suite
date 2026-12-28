@@ -32,6 +32,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import lcnc_trace  # noqa: E402
 import gateway  # noqa: E402
+import gw_link  # noqa: E402
 import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import using  # noqa: E402
@@ -56,8 +57,8 @@ class _Harness:
         gateway._hb_life = gateway.HeartbeatLife(gateway._LAST_SIGN_SEC)   # (a page that left ends this one)
         # each TestClient runs its own loop; the stop lane contends for the
         # write lock beside a handler (central Abort) — a fresh lock per test
-        self._lock = gateway._cmd_lock
-        gateway._cmd_lock = None
+        self._lock = gw_link._cmd_lock
+        gw_link._cmd_lock = None
         self._conn = link_fixture.snapshot()   # the connection try_connect_lcnc makes below
         if getattr(gateway.linuxcnc, "__lcnc_fake__", False):
             gateway._get_lcnc_pid = lambda: 424242
@@ -75,7 +76,7 @@ class _Harness:
         link_fixture.restore(self._conn)
         (gateway._get_lcnc_pid, gateway._nml_connectable,
          gateway.handle_command, lcnc_trace.emit, gateway._HB_STALL_SEC, gateway._hb_life) = self._orig
-        gateway._cmd_lock = self._lock
+        gw_link._cmd_lock = self._lock
         return False
 
     def tags(self, tag):
@@ -362,8 +363,8 @@ class TestCmdBlockingHoldsLockThroughCancel(unittest.TestCase):
     def test_cmd_blocking_holds_lock_until_thread_returns(self):
         """A cancel must not free _cmd_lock while the NML call is still
         running on its thread (the next holder would call NML concurrently)."""
-        orig_lock = gateway._cmd_lock
-        gateway._cmd_lock = None
+        orig_lock = gw_link._cmd_lock
+        gw_link._cmd_lock = None
         try:
             async def main():
                 started, release = threading.Event(), threading.Event()
@@ -371,13 +372,13 @@ class TestCmdBlockingHoldsLockThroughCancel(unittest.TestCase):
                 def cmd_fn():
                     started.set()
                     release.wait(5.0)
-                lock = gateway._get_cmd_lock()
+                lock = gw_link._get_cmd_lock()
                 channel = type("C", (), {"abort": staticmethod(cmd_fn), "serial": 0})()
 
                 async def holder():
                     async with lock:
                         with using(cmd=channel):
-                            await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.abort),
+                            await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.abort),
                                                         wait=None)
                 t = asyncio.create_task(holder())
                 await asyncio.to_thread(started.wait, 2.0)
@@ -392,7 +393,7 @@ class TestCmdBlockingHoldsLockThroughCancel(unittest.TestCase):
                 self.assertFalse(lock.locked())
             asyncio.run(main())
         finally:
-            gateway._cmd_lock = orig_lock
+            gw_link._cmd_lock = orig_lock
 
 
 class TestPreemption(unittest.TestCase):
@@ -493,7 +494,7 @@ class TestPreemption(unittest.TestCase):
                 ev = client.portal.call(asyncio.Event)
 
                 async def ok(msg, armed, conn_key=None):
-                    async with gateway._get_cmd_lock():
+                    async with gw_link._get_cmd_lock():
                         return {"ok": True}
                 gateway.handle_command = ok
 
@@ -543,18 +544,18 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
             return -1
 
     def _run(self, body):
-        orig_lock = gateway._cmd_lock
-        gateway._cmd_lock = None
+        orig_lock = gw_link._cmd_lock
+        gw_link._cmd_lock = None
         cmd = self._Cmd()
         try:
             with using(cmd=cmd):
                 asyncio.run(body(cmd))
         finally:
-            gateway._cmd_lock = orig_lock
+            gw_link._cmd_lock = orig_lock
 
     def test_wait_is_sliced_and_cancel_returns_within_a_slice(self):
         async def body(cmd):
-            lock = gateway._get_cmd_lock()
+            lock = gw_link._get_cmd_lock()
             wrote, started = [], threading.Event()
 
             def cmd_fn():
@@ -565,7 +566,7 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
 
             async def holder():
                 async with lock:
-                    return await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.abort),
+                    return await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.abort),
                                                        wait=30.0)
             t = asyncio.create_task(holder())
             await asyncio.to_thread(started.wait, 2.0)
@@ -607,8 +608,8 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
                     steps[0] += 1
                     await asyncio.sleep(0)
             spinner = asyncio.create_task(spin())
-            async with gateway._get_cmd_lock():
-                rc = await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.abort), wait=5.0)
+            async with gw_link._get_cmd_lock():
+                rc = await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.abort), wait=5.0)
             spinner.cancel()
             self.assertEqual(rc, 1)
             between = sorted(b - a for a, b in zip(seen, seen[1:]))
@@ -626,7 +627,7 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
 
                 async def body(cmd):
                     loop = asyncio.get_running_loop()
-                    in_write = gateway._in_write_status
+                    in_write = gw_link._in_write_status
 
                     async def observed(*args, on_cancel=None, **kw):
                         def seen():
@@ -654,14 +655,14 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
                     cmd.wait_complete = wait_complete
 
                     async def holder():
-                        async with gateway._get_cmd_lock():
+                        async with gw_link._get_cmd_lock():
                             return await gateway._cmd_blocking(
-                                gateway.link(), gateway.op(linuxcnc.command.abort),
+                                gw_link.link(), gateway.op(linuxcnc.command.abort),
                                 wait=0.02 if kind == "deadline" else 30.0,
                                 written=lambda: writes.append(1),
                                 until=stop.is_set if kind == "until" else None)
                     with unittest.mock.patch.object(gateway, "time", Clock()), \
-                            unittest.mock.patch.object(gateway, "_in_write_status", observed):
+                            unittest.mock.patch.object(gw_link, "_in_write_status", observed):
                         task = asyncio.create_task(holder())
                         if kind == "cancel":
                             with self.assertRaises(asyncio.CancelledError):
@@ -669,7 +670,7 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
                         else:
                             rc = await task
                             self.assertEqual(rc, gateway._RC_WAIT_CANCELLED if kind == "until" else -1)
-                    self.assertFalse(gateway._get_cmd_lock().locked())
+                    self.assertFalse(gw_link._get_cmd_lock().locked())
                 self._run(body)
                 self.assertEqual(len(waits), 1, "one more slice was waited after the stop")
                 self.assertEqual(len(sleeps), 0 if kind == "deadline" else 1, sleeps)
@@ -678,15 +679,15 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
 
     def test_wait_returns_rc_when_done_and_minus_one_past_deadline(self):
         async def body(cmd):
-            lock = gateway._get_cmd_lock()
+            lock = gw_link._get_cmd_lock()
             cmd.release.set()
             async with lock:
-                self.assertEqual(await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.abort),
+                self.assertEqual(await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.abort),
                                                              wait=5.0), 1)
             cmd.release.clear()
             t0 = time.monotonic()
             async with lock:
-                self.assertEqual(await gateway._cmd_blocking(gateway.link(), gateway.op(linuxcnc.command.abort),
+                self.assertEqual(await gateway._cmd_blocking(gw_link.link(), gateway.op(linuxcnc.command.abort),
                                                              wait=0.12), -1)
             self.assertLess(time.monotonic() - t0, 0.5)
             self.assertTrue(gateway._cmd_rc_failed(gateway._RC_WAIT_CANCELLED))
@@ -804,7 +805,7 @@ def _spy_link():
     """The controller's command channel as a spy (writes recorded, holdable)
     on the connection the harness made."""
     spy = _SpyCmd()
-    conn = link_fixture.FakeConnection(stat=gateway._link.stat, cmd=spy, err=gateway._link.err)
+    conn = link_fixture.FakeConnection(stat=gw_link._link.stat, cmd=spy, err=gw_link._link.err)
     link_fixture._install(conn)
     return spy
 
@@ -829,7 +830,7 @@ def _stand_in(real, blocked, ev, log):
             return await real(msg, armed, conn_key)
         log.append((cmd, msg.get("req_id"), "start"))
         if cmd in blocked:
-            async with gateway._get_cmd_lock():
+            async with gw_link._get_cmd_lock():
                 await ev.wait()
         log.append((cmd, msg.get("req_id"), "end"))
         return {"ok": True}
@@ -912,7 +913,7 @@ class TestStopOwnedThroughDisconnect(unittest.TestCase):
                 held = threading.Event()
 
                 async def owner():
-                    async with gateway._get_cmd_lock():
+                    async with gw_link._get_cmd_lock():
                         held.set()
                         await release.wait()
                 gate = client.portal.call(asyncio.Event)
