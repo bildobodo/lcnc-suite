@@ -13726,4 +13726,6 @@ The operator, after the acceptance on the mill.
 
 **The scan grid.** One side alone, the whole grid, and no end at the picture's edge. The picture opens up (everything smaller) instead of moving along: the zero and the program stay in sight, which is what the frame is laid by. The grid's six fields lost their "?" to stand in one row; the picture above says what they are.
 
-**Tests.** `surfaceGrid.test.ts`, `guideHeights.test.ts`, `fileRows.test.ts`, `test_program_files.py`, `test_tool_files.py`, `surface-guide.spec.ts`, `file-browser.spec.ts`, `feedback-channels.spec.ts`.
+**Jog speed, jog step, spindle speed.** They lived in the page alone: a reload set the jog speed from 300 back to 3000 mm/min. Now they follow the overrides' rule — kept over a reload, start values after a restart of LinuxCNC. Rejected: keeping them for good (the day would begin with yesterday's forgotten value). The page needs to tell the two cases apart, so `viewer_init` names the LinuxCNC run.
+
+**Tests.** `preselections.test.ts`, `disarmed.spec.ts`, `surfaceGrid.test.ts`, `guideHeights.test.ts`, `fileRows.test.ts`, `test_program_files.py`, `test_tool_files.py`, `surface-guide.spec.ts`, `file-browser.spec.ts`, `feedback-channels.spec.ts`.

@@ -361,7 +361,7 @@ RULES: tuple[Rule, ...] = (
          browser=SETUP + VIEWER + PROBING, live=("twp-buttons",)),
     Rule(src("JogStrip.vue", "jointJog.ts", "jogGesture.ts", "useJogPointers.ts",
              "SafetyStrip.vue", "SafetyInfo.vue", "safetyFold.ts", "SpeedsStrip.vue", "RateRow.vue", "pendingRate.ts", "overrideRate.ts",
-             "SpindleStrip.vue", "rpmPreselect.ts"),
+             "SpindleStrip.vue", "rpmPreselect.ts", "preselections.ts"),
          "the strip's machine controls", browser=STRIP, live=("twp-buttons",)),
     # the gamepad's jog gestures: its leases, its stops and the one jog
     # admission it asks (P1b, SL — Codex R542 (c))

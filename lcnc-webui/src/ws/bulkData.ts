@@ -87,6 +87,9 @@ export interface ViewerInit {
   joint_linear?: boolean[] | null;
   /** [TRAJ] LINEAR_UNITS as declared, null when unread or unknown. */
   linear_unit?: "mm" | "in" | null;
+  /** Names the LinuxCNC run the gateway is bound to (another one after every
+   *  restart); null when it cannot. The preselections belong to it. */
+  lcnc_run?: string | null;
   [key: string]: any;  // gateway adds occasional extras (e.g. timestamp, git_sha)
 }
 // Execution-ordered feed+rapid merge for the program scrub (stage 2), built

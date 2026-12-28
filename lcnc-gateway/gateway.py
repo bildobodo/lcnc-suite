@@ -18285,7 +18285,8 @@ async def ws_endpoint(ws: WebSocket):
                             # run-playhead B rule 2) — per poll, outside the cached build
                             await _send_or_end({"type": "viewer_init", "data": {
                                 **_vinit,
-                                **_ws_fanout_mod.viewer_init_joints(pub.joint_linear, pub.joint_count)}})
+                                **_ws_fanout_mod.viewer_init_joints(pub.joint_linear, pub.joint_count),
+                                "lcnc_run": gw_instance._lcnc_run()}})
                             client.viewer_init_sent, client.viewer_init_read = True, None
                             _trace.emit(
                                 "ws.conn.viewer_init",

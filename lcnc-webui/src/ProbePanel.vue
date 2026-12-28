@@ -1012,8 +1012,8 @@ function fmtR(key: string): string {
    the container it reads (its own size comes from the wrap, not from what is
    in it). --guide-rest = everything but the picture, in the fullest step;
    --guide-line = the line of words the grid step does not have. */
-.probePanel.guided { container-type: size; --guide-rest: 244px; --guide-line: 24px; }
-html.touch-device .probePanel.guided { --guide-rest: 292px; }
+.probePanel.guided { container-type: size; --guide-rest: 244px; --guide-line: 14px; }
+html.touch-device .probePanel.guided { --guide-rest: 292px; --guide-line: 24px; }
 
 /* Control bar (horizontal, between tabs and grid) */
 .controlBar {

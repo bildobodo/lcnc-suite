@@ -106,7 +106,7 @@ Horizontally scrollable strip with five components (no outer Gate — each contr
 1. **SafetyStrip** — Arm/Disarm, E-Stop, Machine On/Off, status display (the strip's first child, sticky)
 2. **JogStrip** — Jog buttons, step increments, mode and frame (the jog speeds are in Speeds)
 3. **SetupStrip** — DRO display, axis touchoff, homing grid, WCS selector
-4. **SpeedsStrip** — the rate rows: jog speed(s) (a free preselection) and the Feed/Spindle/Rapid overrides (gated `override`)
+4. **SpeedsStrip** — the rate rows: jog speed(s) (a free preselection; it, the jog step and the RPM outlive a page reload and start anew with LinuxCNC — `preselections.ts`) and the Feed/Spindle/Rapid overrides (gated `override`)
 5. **SpindleStrip** — FWD/REV/STOP, the RPM preselection (free; a value the controller has not taken survives the status), the commanded speed's magnitude in the head while turning, coolant toggles
 
 ## Safety System — Three Layers

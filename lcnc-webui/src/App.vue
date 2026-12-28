@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch, type ComputedRef, type Ref } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from "vue";
 import type { CollisionLineQuery } from "./viewer/collisionMarks";
 import { applyClientOverlay, applyClientOverlayReasons, PERMISSIONS_KEY, OWNER_PERMISSIONS_KEY, PERMISSION_REASONS_KEY, FIRE_KEY, type Permissions, type PermissionReasons } from "./permissions";
 import { simMode } from "./simMode";
@@ -65,6 +65,7 @@ import MachineInput from "./MachineInput.vue";
 import { highlightGcode } from "./gcodeHighlight";
 import { fmtElapsedAs, fmtDuration, fmtDist, fmtSize, fmtProgressTimes, fmtNum, fmtQty, fmtMs, NO_VALUE } from "./format";
 import { useRpmPreselect } from "./rpmPreselect";
+import { usePreselections } from "./preselections";
 import { simView } from "./simPanelStore";
 import type { GcodeStats } from "./GcodePanel.vue";
 import type { LimitViolation } from "./ws/bulkData";
@@ -1457,6 +1458,15 @@ const defaultSpindleSpeed = computed(() => {
   const v = ini.value.default_spindle_speed;
   return (v != null && Number.isFinite(v) && v > 0) ? v : 1000;
 });
+// The jog speeds, the jog step and the RPM: a reload of the page keeps them, a
+// restart of LinuxCNC brings back these start values (preselections.ts).
+const preselect = usePreselections({
+  before: { jogVel: 10, angularJogVel: 10, jogIncrement: 0, rpm: 1000 },
+  starts: computed(() => viewerInit.value && {
+    jogVel: defaultJogVel.value, angularJogVel: defaultAngularJogVel.value, jogIncrement: 0, rpm: defaultSpindleSpeed.value,
+  }),
+  run: computed(() => viewerInit.value?.lcnc_run ?? null),
+});
 const minSpindleSpeed = computed(() => {
   const v = ini.value.min_spindle_speed;
   return (v != null && Number.isFinite(v) && v >= 0) ? v : 0;
@@ -1492,7 +1502,7 @@ const spindleActual = computed(() => st.value.spindle_speed_actual ?? null);
 const spindleDirection = computed(() => st.value.spindle_direction ?? null);
 
 // Spindle popover state
-const rpmInput = ref(1000);
+const rpmInput = preselect.values.rpm;
 const isForward = computed(() => spindleDirection.value === SPINDLE_FORWARD);
 const isReverse = computed(() => spindleDirection.value === SPINDLE_REVERSE);
 const isSpinning = computed(() => isForward.value || isReverse.value);
@@ -1840,9 +1850,9 @@ onUnmounted(() => {
 });
 
 /** ---------- local UI jog ---------- */
-const jogVel = ref(10);
-const angularJogVel = ref(10); // deg/s for rotary axes
-const jogIncrement = ref(0); // 0 = continuous, >0 = increment distance in machine units
+// jogVel in machine units/s, angularJogVel in deg/s for the rotary axes;
+// jogIncrement: 0 = continuous, > 0 = distance in machine units
+const { jogVel, angularJogVel, jogIncrement } = preselect.values;
 
 // Axis list from viewer_init (gateway derives from axis_mask). Empty until
 // viewer_init arrives — axis-dependent UI is gated behind `armed` anyway.
@@ -1912,25 +1922,8 @@ watch(axes, (a) => {
   }
 });
 
-// A preselection takes its INI default ONCE, when the first non-fallback
-// value arrives — and only while nobody has written it (Codex R214, BG-27
-// rest): a viewer_init that arrives after the operator moved the jog speed,
-// prepared an RPM, or after the field took the machine's commanded speed
-// must not replace that value. `written` is each field's own record.
-const preselectWritten = { jogVel: false, angularJogVel: false, rpm: false };
-function iniDefaultOnce(def: ComputedRef<number>, fallback: number, target: Ref<number>, field: keyof typeof preselectWritten) {
-  let done = false;
-  watch(def, (v) => {
-    if (done || v === fallback) return;
-    done = true;
-    if (!preselectWritten[field]) target.value = v;
-  });
-}
-iniDefaultOnce(defaultJogVel, 10, jogVel, "jogVel");
-iniDefaultOnce(defaultAngularJogVel, 10, angularJogVel, "angularJogVel");
-iniDefaultOnce(defaultSpindleSpeed, 1000, rpmInput, "rpm");
-function setJogVel(v: number) { jogVel.value = v; preselectWritten.jogVel = true; }
-function setAngularJogVel(v: number) { angularJogVel.value = v; preselectWritten.angularJogVel = true; }
+function setJogVel(v: number) { preselect.choose("jogVel", v); }
+function setAngularJogVel(v: number) { preselect.choose("angularJogVel", v); }
 
 // rpmInput is the PRESELECTION for the next Fwd / Rev (button gates BG-05),
 // free in every state; while the spindle turns it follows the commanded speed
@@ -1938,7 +1931,7 @@ function setAngularJogVel(v: number) { angularJogVel.value = v; preselectWritten
 // holds a value the controller has not taken (BG-27). rpmPreselect.ts.
 const { commandedRpm, set: setRpmPreselect } = useRpmPreselect({
   speed: spindleSpeed, spinning: isSpinning, field: rpmInput,
-  written: () => { preselectWritten.rpm = true; },
+  written: () => preselect.chosen("rpm"),
 });
 
 /**
@@ -3295,7 +3288,7 @@ watch(viewerGcode, (newGcode) => {
         :limitState="limitState"
         :moveOff="moveOff"
         :tiltRefusal="st.tilt_refusal"
-        @update:jogIncrement="jogIncrement = $event"
+        @update:jogIncrement="preselect.choose('jogIncrement', $event)"
         @navigate="stopJogOnNavigation"
         :controllerError="controllerError"
         :modeAct="setTaskMode"

@@ -179,7 +179,9 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 client.websocket_connect("/ws") as ws:
             self.assertTrue(ws_worker._until(lambda: gw_state._published is not None))
             frames = [f for _t, f in ws_worker._drain(ws, 2.0)]
-            self.assertIn("viewer_init", [f.get("type") for f in frames])
+            init = next((f for f in frames if f.get("type") == "viewer_init"), None)
+            self.assertIsNotNone(init)
+            self.assertEqual(init["data"]["lcnc_run"], "424242:7", "names the LinuxCNC run (the page's preselections)")
         found = {_of_the_product(k) for k in seen}
         self.assertEqual(found, set(), "\n" + "\n".join(f"{n} {k}" for k, n in seen.items()))
 

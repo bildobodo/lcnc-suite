@@ -436,8 +436,8 @@ test("the jog pad's centre Stop answers Enter and Space like the pointer — one
 
 /** A viewer_init with INI defaults arriving AFTER the status and a free
  *  input (a slow configuration); waits until this very INI applied. */
-async function lateIni(page: Page) {
-  await ctl({ op: "setViewerInit", data: { units: "mm", axes: ["X", "Y", "Z"], parts: [], kinematics: [], stl_base_url: "/machine/",
+async function lateIni(page: Page, more: Record<string, unknown> = {}) {
+  await ctl({ op: "setViewerInit", data: { ...more, units: "mm", axes: ["X", "Y", "Z"], parts: [], kinematics: [], stl_base_url: "/machine/",
     ini_config: { default_spindle_speed: 2400, max_spindle_speed: 4800, default_jog_velocity: 20, max_jog_velocity: 40 } } });
   await expect(page.locator(".spRpmInput")).toHaveAttribute("max", "4800");
 }
@@ -474,6 +474,46 @@ test("a late INI default never replaces a moved jog speed (the same writer, R214
   await expect(speed).toHaveAttribute("aria-valuetext", "606 mm/min");
   await lateIni(page);
   await expect(speed, "the operator's jog speed stays").toHaveAttribute("aria-valuetext", "606 mm/min");
+});
+
+test("jog speed, jog step and RPM behave like the overrides: kept over a reload, start values after a restart of LinuxCNC (operator 2026-12-28)", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await open(page);
+  await disarmedIn(page, "idle");
+  await lateIni(page, { lcnc_run: "4242:100" });
+  const speed = jogSpeed(page), rpm = page.locator(".spRpmInput");
+  const step = page.getByRole("radiogroup", { name: "Jog step" }).getByRole("radio", { name: ".1", exact: true });
+  await expect(speed).toHaveAttribute("aria-valuetext", "1200 mm/min");
+  await expect(step).toHaveAttribute("aria-checked", "false");
+  await speed.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(speed).not.toHaveAttribute("aria-valuetext", "1200 mm/min");
+  const chosen = (await speed.getAttribute("aria-valuetext"))!;
+  await step.click();
+  await rpm.click();
+  await keyIn(page, "800");
+  await page.locator(".nkStrip").getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(rpm).toHaveValue("800");
+
+  const reload = async () => {
+    await page.reload();
+    await expect(page.locator("input.setupInput").first()).toBeVisible();
+    await expect(rpm).toHaveAttribute("max", "4800");
+  };
+  await reload();
+  await expect(speed, "kept").toHaveAttribute("aria-valuetext", chosen);
+  await expect(step, "kept").toHaveAttribute("aria-checked", "true");
+  await expect(rpm, "kept").toHaveValue("800");
+
+  // LinuxCNC was restarted: the page that stayed open, and one loaded anew
+  await lateIni(page, { lcnc_run: "5151:900" });
+  for (const how of ["the open page", "a new load"]) {
+    await expect(speed, how).toHaveAttribute("aria-valuetext", "1200 mm/min");
+    await expect(step, how).toHaveAttribute("aria-checked", "false");
+    await expect(rpm, how).toHaveValue("2400");
+    await reload();
+  }
+  expect(await forbidden()).toEqual([]);
 });
 
 test("a late INI default fills an untouched RPM and jog speed (positive control, R214)", async ({ page }) => {

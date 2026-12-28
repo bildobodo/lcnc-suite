@@ -14,9 +14,20 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gw_facts  # noqa: E402
+import gw_instance  # noqa: E402
 import gw_machine  # noqa: E402
 import link_fixture  # noqa: E402
 import ws_fanout  # noqa: E402
+
+
+class TheRunsName(unittest.TestCase):
+    """`viewer_init.lcnc_run`: a page keeps its preselections with it
+    (operator 2026-12-28) — another run, another name; unbound, none."""
+
+    def test_the_name(self):
+        for bound, name in ((None, None), ((7, 100), "7:100"), ((7, 101), "7:101")):
+            with mock.patch.object(gw_instance, "_bound_instance", bound):
+                self.assertEqual(gw_instance._lcnc_run(), name)
 
 
 class TheJointsOfTheTick(unittest.TestCase):

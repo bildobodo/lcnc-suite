@@ -437,6 +437,8 @@ const VIEWER_INIT = {
     // the configured joints and the declared unit (the run start guard,
     // plan run-playhead B rule 2); `setAxes` re-derives them
     joints: 3, joint_linear: [true, true, true], linear_unit: "mm",
+    // the LinuxCNC run: a page keeps its preselections as long as it stays
+    lcnc_run: "4242:100",
   },
 };
 

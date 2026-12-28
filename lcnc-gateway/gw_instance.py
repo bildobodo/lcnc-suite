@@ -236,6 +236,13 @@ def _request_process_shutdown(reason: str) -> None:
         signal.raise_signal(signal.SIGTERM)
 
 
+def _lcnc_run() -> Optional[str]:
+    """Names the LinuxCNC run this gateway is bound to — process id and start
+    ticks, another name after every restart; None while unbound. A page keeps
+    its preselections with it (operator 2026-12-28)."""
+    return None if _bound_instance is None else "%d:%d" % _bound_instance
+
+
 def _bound_instance_alive() -> bool:
     return _bound_instance is not None and \
         _session_bind.instance_for_pid(_bound_instance[0]) == _bound_instance

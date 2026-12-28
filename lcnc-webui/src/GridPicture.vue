@@ -132,6 +132,9 @@ const grips = computed(() => {
   ];
 });
 const label = (v: number) => fmtNum(v, props.inch ? 2 : 0);
+/** Room for the longest of the frame's four numbers ("X −1234"). */
+const END_W = 60;
+const within = (x: number) => Math.min(Math.max(x, END_W / 2), W.value - END_W / 2);
 
 function at(e: PointerEvent): [number, number] {
   const r = svg.value!.getBoundingClientRect();
@@ -210,10 +213,13 @@ onUnmounted(() => { letGo(); resize?.disconnect(); });
         </g>
         <circle v-if="next" class="nextPoint" :cx="next[0]" :cy="next[1]" r="11" />
       </template>
-      <text v-if="!(scan && roomy)" :x="box.l" :y="box.b + 28" text-anchor="middle">X {{ label(shown.x0) }}</text>
-      <text v-if="!(scan && roomy)" :x="box.r" :y="box.b + 28" text-anchor="middle">X {{ label(shown.x1) }}</text>
-      <text :x="box.r + 17" :y="box.b + 4">Y {{ label(shown.y0) }}</text>
-      <text :x="box.r + 17" :y="box.t + 4">Y {{ label(shown.y1) }}</text>
+      <!-- the four numbers stay whole while the frame is dragged to the edge -->
+      <g class="ends">
+        <text v-if="!(scan && roomy)" :x="within(box.l)" :y="box.b + 28" text-anchor="middle">X {{ label(shown.x0) }}</text>
+        <text v-if="!(scan && roomy)" :x="within(box.r)" :y="box.b + 28" text-anchor="middle">X {{ label(shown.x1) }}</text>
+        <text :x="Math.min(box.r + 17, W - END_W)" :y="box.b + 4">Y {{ label(shown.y0) }}</text>
+        <text :x="Math.min(box.r + 17, W - END_W)" :y="box.t + 4">Y {{ label(shown.y1) }}</text>
+      </g>
       <!-- What is seen of a handle, and what the finger can take around it -->
       <g v-for="k in grips" v-show="editable" :key="k.key" class="gridGrip" :data-grip="k.key"
          @pointerdown="down($event, k.g)" @pointermove="move" @pointerup="end($event, true)" @pointercancel="end($event, false)" @lostpointercapture="end($event, false)">
@@ -232,6 +238,7 @@ onUnmounted(() => { letGo(); resize?.disconnect(); });
 /* Only the frame and its handles take a press: a point lies on the frame. */
 .gridPicture :is(text, circle, path) { pointer-events: none; }
 .gridPicture text { font-family: var(--font-sans); font-size: var(--fs-base); font-variant-numeric: tabular-nums; fill: var(--fg); }
+.gridPicture .ends text { paint-order: stroke; stroke: var(--bg); stroke-width: 4; }
 .program { fill: none; stroke: var(--pic-program); stroke-width: 1.5; }
 .program.beside { stroke: var(--warn-text); }
 .gridPicture .programName { fill: var(--pic-program); font-weight: var(--fw-semibold); }

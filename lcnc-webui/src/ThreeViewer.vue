@@ -6378,7 +6378,7 @@ watch(
   () => viewerInit.value,
   (init) => {
     if (!init) return;
-    const json = JSON.stringify(init);
+    const json = JSON.stringify({ ...init, lcnc_run: null });   // another run, the same machine
     if (json === _lastInitJson) return;
     _lastInitJson = json;
     buildFromInit(init);
