@@ -17,7 +17,7 @@ describe("a grid the routine would refuse", () => {
 
 describe("the window", () => {
   it("holds everything inside the padding, one scale, Y up", () => {
-    const zero = { x0: 0, x1: 0, y0: 0, y1: 0 }, v = gridView([G, zero], 496, 328, { x: 30, top: 30, bottom: 30 });
+    const zero = { x0: 0, x1: 0, y0: 0, y1: 0 }, v = gridView([G, zero], 496, 328, { left: 30, right: 30, top: 30, bottom: 30 });
     for (const [x, y] of [[13, 8], [77, 72], [0, 0]] as const) {
       const [px, py] = toPx(v, x, y);
       expect(px).toBeGreaterThanOrEqual(30 - 1e-9); expect(px).toBeLessThanOrEqual(466 + 1e-9);
@@ -30,7 +30,7 @@ describe("the window", () => {
   });
   const ODD: GridRect[][] = [[], [{ x0: 5, x1: 5, y0: 5, y1: 5 }], [{ x0: NaN, x1: 1, y0: 0, y1: 1 }], [{ x0: 0, x1: 9, y0: 4, y1: 4 }]];
   it.each(ODD.map(r => [r] as const))("is finite for %j", rects => {
-    const v = gridView(rects, 496, 328, { x: 30, top: 30, bottom: 30 });
+    const v = gridView(rects, 496, 328, { left: 30, right: 30, top: 30, bottom: 30 });
     expect([v.scale, v.left, v.bottom].every(Number.isFinite)).toBe(true); expect(v.scale).toBeGreaterThan(0);
   });
 });
@@ -74,7 +74,7 @@ describe("the finger at the picture's edge", () => {
     expect(pastEdge(502, 495, 500)).toBe(1);
     expect(pastEdge(3, 4, 500)).toBe(0);
   });
-  const v = gridView([G], 500, 240, { x: 44, top: 16, bottom: 34 });
+  const v = gridView([G], 500, 240, { left: 44, right: 44, top: 16, bottom: 34 });
   it("what was seen stays seen, and the finger reaches further — the more, the longer", () => {
     for (const [ex, ey] of [[9, 0], [-9, 0], [0, 9], [0, -9], [30, -30]] as const) {
       const near = openView(v, ex, ey, 50, 500, 1), far = openView(near, ex, ey, 50, 500, 1);

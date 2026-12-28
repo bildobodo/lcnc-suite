@@ -608,6 +608,16 @@ for (const vp of VIEWPORTS) {
       heights.push(await side(page).locator(".picture").evaluate(e => Math.round(e.getBoundingClientRect().height)));
       // a picture higher than the least takes what is left, never more
       if (vp.name === "touch-fullhd") expect(heights.at(-1), "higher than it was (operator 2026-12-28)").toBeGreaterThan(name === "3 Grid" ? 230 : 205);
+      // the frame's four numbers: whole in the picture and on no handle
+      if (name === "3 Grid") expect(await side(page).locator(".gridPicture").evaluate(e => {
+        const o = e.getBoundingClientRect(), box = (q: string) => [...e.querySelectorAll(q)].map(x => x.getBoundingClientRect());
+        return [...e.querySelectorAll(".ends text")].map(t => {
+          const r = t.getBoundingClientRect();
+          const cut = r.left < o.left || r.right > o.right || r.top < o.top || r.bottom > o.bottom;
+          const on = box(".knob").some(k => r.left < k.right && r.right > k.left && r.top < k.bottom && r.bottom > k.top);
+          return `${t.textContent}${cut ? " cut" : ""}${on ? " on a handle" : ""}`;
+        });
+      }), "the grid's numbers").toEqual(["X 13", "X 77", "Y 8", "Y 72"]);
       if (vp.name === "touch-fullhd" || heights.at(-1)! > 175) expect(acts.over, `${name}: all of it without scrolling, picture ${heights.at(-1)}`).toBe(0);
       await info.attach(`${vp.name}-${name}.png`, { body: await side(page).screenshot(), contentType: "image/png" });
     }

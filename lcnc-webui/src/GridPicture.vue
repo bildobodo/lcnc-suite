@@ -29,7 +29,8 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ (e: "change", rect: GridRect): void }>();
 
-const PAD = { x: 44, top: 16, bottom: 34 };
+/** On the right the two Y numbers stand beside the frame. */
+const PAD = { left: 44, right: 66, top: 16, bottom: 34 };
 /** One unit of the drawing is one CSS px of the box it was given: a taller
  *  pane shows more of it, not a bigger margin. Before the first layout, the
  *  smallest box. */
@@ -143,11 +144,10 @@ const ends = computed(() => {
     const onStub = !props.scan && Math.abs(oy - (y - 4)) < 12 && at - 24 < ox + 32 && at + 24 > ox;
     return { x: at, y: Math.min(onStub ? oy + 18 : y, H.value - 5) };
   };
-  // beside the frame's corners; dragged to the picture's edge: over the lines
-  const far = b.r + 17 > W.value - END_W;
-  const x = far ? W.value - END_W : b.r + 17;
-  const yAt = (y: number) => ({ x, y: Math.min(Math.max(y + (far ? -14 : 4), 16), H.value - 5) });
-  return { x0: xAt(b.l), x1: xAt(b.r), y0: yAt(b.b), y1: yAt(b.t) };
+  // beside the frame's corners; dragged to the picture's edge: inside them
+  const far = b.r + PAD.right > W.value + 1;
+  const x = far ? Math.min(b.r - 18, W.value - 6) : b.r + 17;
+  return { x0: xAt(b.l), x1: xAt(b.r), y0: { x, y: b.b + (far ? -14 : 4) }, y1: { x, y: b.t + (far ? 22 : 4) }, side: far ? "end" as const : "start" as const };
 });
 
 function at(e: PointerEvent): [number, number] {
@@ -230,8 +230,8 @@ onUnmounted(() => { letGo(); resize?.disconnect(); });
       <g class="ends">
         <text v-if="!(scan && roomy)" :x="ends.x0.x" :y="ends.x0.y" text-anchor="middle">X {{ label(shown.x0) }}</text>
         <text v-if="!(scan && roomy)" :x="ends.x1.x" :y="ends.x1.y" text-anchor="middle">X {{ label(shown.x1) }}</text>
-        <text :x="ends.y0.x" :y="ends.y0.y">Y {{ label(shown.y0) }}</text>
-        <text :x="ends.y1.x" :y="ends.y1.y">Y {{ label(shown.y1) }}</text>
+        <text :x="ends.y0.x" :y="ends.y0.y" :text-anchor="ends.side">Y {{ label(shown.y0) }}</text>
+        <text :x="ends.y1.x" :y="ends.y1.y" :text-anchor="ends.side">Y {{ label(shown.y1) }}</text>
       </g>
       <!-- What is seen of a handle, and what the finger can take around it -->
       <g v-for="k in grips" v-show="editable" :key="k.key" class="gridGrip" :data-grip="k.key"
