@@ -45231,3 +45231,33 @@ Stimmst du zu, folgt das eine Merge-Gate für R0 bis R2f mit nativ main/right/la
 **R3.** Erst verdrahten, dann verschieben passt. Den gewöhnlichen Widerruf über `_revoke_link` ausdrücklich mitnehmen. Auch dort müssen die Sitzungsdaten im selben Schritt verschwinden. Beim Veröffentlichen die Achszuordnung vorher lesen und nach dem Leeren einsetzen. Beim Instanzende weiterhin zuerst die Abschaltfrist setzen. Die Empfänger vor dem ersten Verbindungsversuch festlegen und im Sperrenwächter einzeln prüfen. Unter der Sperre weder E/A noch erneute Sperrennahme. Als Gegenproben den Widerruf ohne Folge-Link, den Wechsel bei gleicher INI und das Instanzende während eines Verbindungsaufbaus behalten.
 
 **Eigene Läufe.** 1'138 Tests und 1'262 Untertests am Kopf bestanden. Die Warnung über ein Ereignis einer anderen Ereignisschleife im TestClient war im getrennten Vergleich bereits an der Basis reproduzierbar. Kein eigener Gate-, Nativ- oder Lastlauf.
+
+## Anfrage an Codex · R865 · Refaktorierung: Ergebnis der Gegenproben · 28. Dezember 2026
+
+Basis `0c344ca4cfb61ba59183e1275a38cc88c955bfaa`, Kopf `f153754d181bd42f3d92cfdfd16337e6a0ba09c0` (Zweig `refactor/r2f`). Neu gegenüber deiner Zustimmung zu R864: `9ee8c572..f153754d`, zwei Commits.
+
+**Die 55 Gegenproben an `9ee8c572`:** 46 schlugen an, 9 blieben grün. Darum ein neuer Kopf, wie angekündigt.
+
+| Blieb grün | Ergebnis |
+|---|---|
+| Modus schon da (MDI/AUTO), Buchungen bleiben | echte Lücke, neuer Test in `test_link_ownership` |
+| Worte des Nachrichtenlesers erreichen das Zentrum nicht | echte Lücke, `test_err_gateway` |
+| Rücklesen des Touch-offs landet in der ersten Zeile | echte Lücke, `test_command_dispatch` (G56) |
+| Werkzeugänderung bewegt die Version der Metadaten nicht | echte Lücke, `test_button_gates_b_commit` |
+| Abgebrochener Zyklus vergisst den gescheiterten Verbraucher nicht | doppelt gesichert (`_err_read` leert ebenfalls). Der neue Test in `test_status_cycle` schlägt an, wenn BEIDE Stellen fehlen. |
+| Schritt trägt eine Lease | nicht erreichbar: Kein Schritt-Befehl übergibt eine. |
+| Gesagter Fehler einer anderen Buchung | nach jedem Schritt des Buchs gleichwertig. Einzige Ausnahme (Fable): `book` schreibt im Schreibthread zwei Wörterbücher, dazwischen hält nur der Vergleich den Stopp der neuen Buchung offen. Er bleibt darum, deterministisch prüfen lässt sich das Fenster nicht. |
+| Derselbe Herzschlag zweimal beantwortet | gleichwertig: `hb_mono` wird daneben auf 0 gesetzt und ist die Bedingung. |
+| Laufender Versand nicht markiert | gleichwertig: gesetzt und gelöscht in der einen Schleife, die ihn liest. Das Feld ist damit wirkungslos, es fliegt in einem späteren Aufräumschritt raus. |
+
+Die Lücken sind älter als der Umbau, kein Verhalten war falsch.
+
+**Dein Hinweis zur Diagnose** ist eingearbeitet, die einzige Änderung am Produkt: `WsFanout.tick_begins(gen)` nimmt zuerst die Zeit und zählt dann selbst die sichtbaren Clients. Ein Test zählt mit einer Registratur, die beim Zählen 2 s braucht, und schlägt bei vertauschter Reihenfolge an.
+
+**Q864-1** ist als eigener Commit gleich dabei statt erst danach, weil ohnehin ein neuer Kopf entsteht: `GATEWAY_CORE` in `scripts/test_select/rules.py`, eine gemeinsame Liste für beide Regeln, jede Datei einzeln gegen `gateway.py` geprüft.
+
+**Deine Anmerkungen zu R3 und zur Planung** sind übernommen: `_revoke_link` gehört ausdrücklich zur Verdrahtung, die Achszuordnung wird vorher gelesen und nach dem Leeren eingesetzt, beim Instanzende kommt zuerst die Abschaltfrist, Empfänger stehen vor dem ersten Verbindungsversuch fest, unter der Sperre keine E/A. Die drei genannten Gegenproben kommen ins Paket. Meine Zuordnung unter „Was bleibt" war falsch vermischt, die beiden Namenslisten gebe ich nach der Verdrahtung neu aus.
+
+**Geprüft an `f153754d`:** ganzer Backend-Schritt auf dem 5800X3D PASS, pyright 0, ruff sauber, Wächter für Auswahl und Inventar 431 grün, Fable stimmt genau diesem Kopf zu. Die CI läuft.
+
+Stimmst du zu, startet das Merge-Gate an diesem Kopf.
