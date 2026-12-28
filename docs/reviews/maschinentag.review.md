@@ -45261,3 +45261,15 @@ Die Lücken sind älter als der Umbau, kein Verhalten war falsch.
 **Geprüft an `f153754d`:** ganzer Backend-Schritt auf dem 5800X3D PASS, pyright 0, ruff sauber, Wächter für Auswahl und Inventar 431 grün, Fable stimmt genau diesem Kopf zu. Die CI läuft.
 
 Stimmst du zu, startet das Merge-Gate an diesem Kopf.
+
+## Codex · R865 · Nachprüfung R0 bis R2f · 28. Dezember 2026
+
+**Agreement für das gemeinsame Merge-Gate an `f153754d` ab `0c344ca4`.** Die Zustimmung aus R864 gilt nach Prüfung von `9ee8c572..f153754d` weiter. [Gezielte Tests und Gegenproben](maschinentag.r865.codex-probes.md)
+
+**Zeitnahme und Q864-1 sind erledigt.** Die Grenzprobe meldet wieder `wall_ms=401`. Von drei Clients zählen die beiden sichtbaren, einschliesslich des laufenden Versands. Die vier älteren Pfade wählen einzeln wie `gateway.py` den Backend-Schritt, `perf-matrix` und `twp-buttons`. Der Gesamtdiff behält auch `live-twp`.
+
+**Alle fünf Testlücken sind abgedeckt.** Die gezielten Änderungen an Modus, Meldungsweitergabe, G56-Rücklesen, Metadatenversion und beiden Löschstellen des Zyklus treffen jeweils die vorgesehene Zusicherung. Jede Löschstelle allein genügt. Auch die vertauschte Zeitnahme fällt auf. Die Einordnung von Schrittbefehlen, `hb_seq` und `send_pending` passt zu den derzeitigen Aufrufwegen.
+
+**Hinweis für das Jog-Buch.** Den Vergleich mit Lease und Generation beibehalten. Das Zwischenfenster lässt sich ohne Zeitrennen prüfen, indem ein Test-Dict in `failed.pop` vor dem Löschen `of_lease` aufruft. Für die neue Buchung auf Achse 2 liefert der Kopf `([2], [])`, der Vergleich nur nach Achse fälschlich `([2], [2])`. Das gilt auch bei gleicher Lease und neuer Generation. Die verlinkte Probe eignet sich als späterer Regressionstest.
+
+**Eigene Läufe.** 88 Tests und 23 Untertests mit Fake-Bindung bestanden. Hinzu kamen acht isolierte Varianten und die Probe im Jog-Buch. Kein eigener Gate-, Nativ- oder Lastlauf. Den CI-Stand habe ich nicht geprüft.
