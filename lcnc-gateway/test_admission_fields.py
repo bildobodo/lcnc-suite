@@ -294,6 +294,13 @@ class TestControllerRead(_Base):
         r = gw_state._controller_read(True)
         self.assertTrue(r.state.is_estop)
 
+    def test_the_stricter_of_the_two_says_whether_the_machine_is_on(self):
+        for published, polled in ((False, True), (True, False), (True, True)):
+            with self.subTest(published=published, polled=polled):
+                gw_state._shared_status = _payload(enabled=published)
+                current().stat.enabled = polled
+                self.assertIs(gw_state._controller_read(True).state.is_enabled, published and polled)
+
     def test_the_declaration_is_read_once_and_above_the_poll(self):
         # 3b-2 B, Codex R749 MT-I209: the declaration facts are INI reads (an
         # INI that cannot be read: at every decision); since admission
