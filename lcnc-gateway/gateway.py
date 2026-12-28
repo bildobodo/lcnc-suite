@@ -23566,7 +23566,12 @@ async def ws_endpoint(ws: WebSocket):
                     # selected NOW; it becomes the mark only once this frame is out
                     _tm_sel = (st.tool_number, _tool_meta_version, _tool_table_version)
                     _tool_meta_tick = _tm_read.due(_tm_sel, client.tool_meta_sent)
-                    _tm_ok, _tm_book = True, _tool_meta_tick   # book the mark / force the frame
+                    _tm_meta, _tm_ok, _tm_book = None, True, _tool_meta_tick   # book the mark / force the frame
+                    if _tool_meta_tick:
+                        # the frame's last wait before its send: what is read below
+                        # goes out as it is now — an arm or a trip that comes during
+                        # this read is in the frame, never contradicted by it
+                        _tm_meta, _tm_ok, _tm_book = await _tm_read.read(st.tool_number, _tm_sel)
                     _use_shared = (
                         _WIRE_FORMAT == "msgpack"
                         and not _STATUS_DELTA_ENABLED
@@ -23641,10 +23646,8 @@ async def ws_endpoint(ws: WebSocket):
                     # Inject tool_meta on tool_number change or library edit (for
                     # 3D rendering). Lives at top level — sibling of `data` — so
                     # the shared-encode of `data` stays valid every tick.
-                    if _tool_meta_tick:
-                        _tm_meta, _tm_ok, _tm_book = await _tm_read.read(st.tool_number, _tm_sel)
-                        if _tm_meta is not None:
-                            status_msg["tool_meta"] = _tm_meta
+                    if _tm_meta is not None:
+                        status_msg["tool_meta"] = _tm_meta
 
                     # The quiet send (Q-F16-1 plan v3.1 B, v3.2): send this frame
                     # or skip ONLY its send — every other step of this pass runs

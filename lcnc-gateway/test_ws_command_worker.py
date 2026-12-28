@@ -139,6 +139,61 @@ def _arm(ws, session="cmdworker"):
     assert frames and frames[-1][1].get("armed") is True, "arm reply never arrived"
 
 
+class TestAFrameSaysTheArmAsItIs(unittest.TestCase):
+    """A status frame waits for the tool data once per selection; an arm or a
+    disarm answered meanwhile was contradicted by the frame that followed."""
+
+    def _during_the_read(self, first, then):
+        """The connection is put to `first`, and to `then` while the next
+        frame waits for its tool data: (that answer, the frames after it)."""
+        entered, go_on = threading.Event(), threading.Event()
+        real, wanted = gateway._ToolMetaRead.read, threading.Event()
+
+        async def read(this, *a, **k):
+            if wanted.is_set() and not entered.is_set():
+                entered.set()
+                while not go_on.is_set():
+                    await asyncio.sleep(0.002)
+            return await real(this, *a, **k)
+
+        def say(ws, armed):
+            ws.send_json({"cmd": "arm", "armed": armed})
+            return _drain(ws, 8.0, 0.5, stop=lambda f: _is_reply(f) and f.get("armed") is armed)
+
+        with _Harness(), unittest.mock.patch.object(gateway._ToolMetaRead, "read", read):
+            with TestClient(gateway.app) as client, client.websocket_connect("/ws") as ws:
+                ws.send_json({"cmd": "hello", "session": "armframe", "resume_armed": False})
+                say(ws, first)
+                wanted.set()
+                gateway._tool_meta_version += 1      # an edit of the library: read anew
+                self.assertTrue(entered.wait(5.0), "no frame waited for the tool data")
+                said = say(ws, then)[-1][1]
+                go_on.set()
+                seen = []
+                _drain(ws, 5.0, 0.5, stop=lambda f: f.get("type") in STATUS_FAMILY
+                       and (seen.append(f) or len(seen) == 3))
+        return said, seen
+
+    def test_an_arm_during_the_frames_read_is_in_the_frame(self):
+        said, seen = self._during_the_read(False, True)
+        self.assertIs(said["armed"], True)
+        self.assertEqual([f["armed"] for f in seen], [True] * 3)
+
+    def test_a_disarm_during_the_frames_read_is_in_the_frame(self):
+        said, seen = self._during_the_read(True, False)
+        self.assertIs(said["armed"], False)
+        self.assertEqual([f["armed"] for f in seen], [False] * 3)
+
+    def test_nothing_is_waited_for_between_the_frame_and_its_send(self):
+        with open(gateway.__file__, encoding="utf-8") as f:
+            text = f.read()
+        begin, end = "_ws_fanout_mod.build_status_envelope(", "await ws_send_measured(ws, status_msg)"
+        self.assertEqual((text.count(begin), text.count(end)), (1, 1))
+        between = text[text.index(begin):text.index(end)]
+        self.assertEqual([line.strip() for line in between.splitlines()
+                          if "await " in line.split("#")[0]], [])
+
+
 class TestSlowHandlerKeepsHeartbeats(unittest.TestCase):
     def test_slow_handler_does_not_starve_heartbeats(self):
         """The live failure, reproduced: a 4 s handler (> the 3 s budget)
