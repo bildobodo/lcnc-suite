@@ -7,6 +7,7 @@ import asyncio
 import os
 import sys
 import unittest
+from unittest import mock
 
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
@@ -14,6 +15,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 import gw_coords  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
@@ -146,6 +148,27 @@ class TestBooking(_Base):
         _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.load_tool_table), wait=1))
         self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
         self.assertEqual(self.cls({cb.TOOLTABLE}), cb.UNCONFIRMED)
+
+
+    def test_only_a_registered_jobs_own_text_books_nothing(self):
+        """v3 §3.1: a read's own line is known by its object, registered while
+        it runs, and by its text — each alone is another write."""
+        job = cb.python_read_job([0, 1, 2], [1], "0" * 16)
+        own = gw_link.op(linuxcnc.command.mdi, next(iter(job.lines)))
+        other = gw_link.op(linuxcnc.command.mdi, "G10 L2 P3 X5")
+        for name, registered, command, books in (("its own line", True, own, False), ("ended", False, own, True),
+                                                 ("another text", True, other, True)):
+            with self.subTest(name):
+                self.read()
+                rev = self.snap().rev
+                if registered:
+                    gw_coords._coord_jobs.append(job)
+                try:
+                    gw_coords._coord_book_begin(self.link, command, job)
+                finally:
+                    if registered:
+                        gw_coords._coord_jobs.remove(job)
+                self.assertEqual(self.snap().rev != rev, books)
 
 
 class TestPollerObservations(_Base):
@@ -313,6 +336,22 @@ class TestRead(_Base):
             f.write(b"[PYTHON]\nTOPLEVEL = t.py\n")        # the same bytes again: still UNKNOWN (R513)
         ok, why = self.read()
         self.assertEqual(why, gateway.COORD_TXT_UNKNOWN)
+
+    def test_the_latch_ends_the_confirmation_of_before(self):
+        """R518 MT-I60: read on a PATH that is no longer known, it confirms nothing."""
+        self.read()
+        self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
+        with open(self.inst["record"]["ini"], "ab") as f:
+            f.write(b"# edited\n")
+        self.assertEqual(_run(gw_coords._coord_path_now()), cb.PATH_UNKNOWN)
+        self.assertEqual(self.cls(cb.need_start([1])), cb.UNCONFIRMED)
+
+    def test_another_instance_has_its_own_path(self):
+        """v6 §2.2: one record per instance — the kept one is not the next one's."""
+        self.assertEqual(gw_coords._coord_path(), self.PATH)
+        with mock.patch.object(gw_instance, "_bound_instance", (4242, 77)):
+            self.assertEqual(gw_coords._coord_path(), cb.PATH_UNKNOWN)      # no record of it
+            self.assertEqual(gw_coords._coord_instance()["instance"], (4242, 77))
 
 
 class TestDetectorPath(_Base):

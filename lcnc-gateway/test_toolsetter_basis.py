@@ -211,6 +211,16 @@ class TestBooking(_BasisCase):
         self.send({"cmd": "mdi", "text": "G0 X1"})
         self.assertEqual(gw_toolsetter._ts_basis_version, v)
 
+    def test_the_same_values_booked_again_are_no_change(self):
+        """A new version re-parses the preview: only a value or where it came from makes one."""
+        gw_toolsetter._ts_book({3009: 7.0}, "applied")
+        v = gw_toolsetter._ts_basis_version
+        for values, origin, changed in (({3009: 7.0}, "applied", False), ({3009: 8.0}, "applied", True), ({3009: 8.0}, "assumed", True)):
+            with self.subTest(values=values, origin=origin):
+                gw_toolsetter._ts_book(values, origin)
+                self.assertEqual(gw_toolsetter._ts_basis_version, v + 1 if changed else v)
+                v = gw_toolsetter._ts_basis_version
+
     def test_an_mdi_call_into_another_file_makes_every_key_assumed(self):
         _run(gateway._apply_probe_vars({str(k): 5.0 for k in TOOLSETTER_BASIS_KEYS}, True))
         self.assertEqual(toolsetter_basis_view(gw_toolsetter._ts_basis)["state"], "confirmed")
