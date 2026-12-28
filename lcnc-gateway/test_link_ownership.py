@@ -33,6 +33,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_machine  # noqa: E402
 import gw_instance  # noqa: E402
+import gw_toolsetter  # noqa: E402
 import gateway_source  # noqa: E402
 import linuxcnc  # noqa: E402
 import link_fixture  # noqa: E402
@@ -1130,7 +1131,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         booked = []
         with mock.patch.object(gw_state, "_resolve_var_file_path", lambda: var), \
                 mock.patch.object(gateway, "read_var_snapshot", first_read_then_reconnect), \
-                mock.patch.object(gateway, "_ts_book", lambda *a, **k: booked.append(a)):
+                mock.patch.object(gw_toolsetter, "_ts_book", lambda *a, **k: booked.append(a)):
             asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
         self.assertEqual(self.events, [], "the synch went to the new Link")
         self.assertEqual(booked, [])
@@ -1192,19 +1193,19 @@ class CompletionsKeepTheirLink(unittest.TestCase):
         self.assertEqual([(o, set(v.values())) for o, v in self.booked], [("read", {2.0})])
 
     def test_a_link_replaced_in_the_synchs_wait_books_nothing(self):
-        self.addCleanup(setattr, gateway, "_ts_readback_tried", gateway._ts_readback_tried)
-        gateway._ts_readback_tried = (1, "prog.ngc")     # the once-per-version-and-program latch
+        self.addCleanup(setattr, gw_toolsetter, "_ts_readback_tried", gw_toolsetter._ts_readback_tried)
+        gw_toolsetter._ts_readback_tried = (1, "prog.ngc")     # the once-per-version-and-program latch
         self.cmd.on_wait = self.replaced
         asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
         self.assertEqual(len(self.events), 1)            # the synch went out, on its Link
         self.assertEqual(self.booked, [], "a completion of a replaced Link was booked")
-        self.assertIsNone(gateway._ts_readback_tried, "not tried again on the new Link")
+        self.assertIsNone(gw_toolsetter._ts_readback_tried, "not tried again on the new Link")
 
     def test_a_file_permission_error_is_the_files_and_keeps_the_latch(self):
         # Fable's check of f4ba0f31: `except PermissionError` took a real file
         # refusal for a Link refusal and released the latch (due on every poll)
-        self.addCleanup(setattr, gateway, "_ts_readback_tried", gateway._ts_readback_tried)
-        gateway._ts_readback_tried = (1, "prog.ngc")
+        self.addCleanup(setattr, gw_toolsetter, "_ts_readback_tried", gw_toolsetter._ts_readback_tried)
+        gw_toolsetter._ts_readback_tried = (1, "prog.ngc")
         traced = []
 
         def denied(*a, **k):
@@ -1214,7 +1215,7 @@ class CompletionsKeepTheirLink(unittest.TestCase):
             asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
         whys = [kw.get("why") for n, kw in traced if n == "toolsetter.read_back_failed"]
         self.assertEqual(whys, ["file"])
-        self.assertEqual(gateway._ts_readback_tried, (1, "prog.ngc"), "a file refusal released the latch")
+        self.assertEqual(gw_toolsetter._ts_readback_tried, (1, "prog.ngc"), "a file refusal released the latch")
 
     def test_a_link_replaced_at_the_last_file_read_books_nothing(self):
         real = gateway.read_var_snapshot

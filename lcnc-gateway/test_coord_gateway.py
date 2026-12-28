@@ -15,6 +15,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_coords  # noqa: E402
+import gw_toolsetter  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import coord_fixture  # noqa: E402
@@ -432,7 +433,7 @@ class TestStart(_Base):
                 um.patch.object(gateway, "_toolsetter_basis", lambda: None), \
                 um.patch.object(gateway, "_basis_admit", lambda basis, admit: admit), \
                 um.patch.object(gateway, "_start_admit", lambda kind, armed, **_kw: (lambda: None)), \
-                um.patch.object(gateway, "_ts_open_drift", lambda: None), \
+                um.patch.object(gw_toolsetter, "_ts_open_drift", lambda: None), \
                 um.patch.object(gateway, "program_source", lambda f: "G0 X10 Y10\nM2\n"), \
                 um.patch.object(gw_state._bulk, "start_ctx", lambda f: {"file": f, "g5x_index": 1}), \
                 um.patch.object(gw_state._bulk, "preview_available", lambda: True), \

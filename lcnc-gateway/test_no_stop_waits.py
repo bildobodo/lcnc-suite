@@ -20,6 +20,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_toolsetter  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import test_cal_gateway as cal  # noqa: E402
@@ -80,7 +81,7 @@ class _Cal(cal._Base):
 def made(cls, name="runTest"):
     case = cls(name)
     case.setUp()
-    case.enterContext(mock.patch.object(gateway, "_ts_basis", {}))     # read anew: its door is there every time
+    case.enterContext(mock.patch.object(gw_toolsetter, "_ts_basis", {}))     # read anew: its door is there every time
     try:
         yield case
     finally:
@@ -178,7 +179,7 @@ class TestAStopAtEveryDoor(unittest.TestCase):
                 return real(name, *args, **kw)
             case.enterContext(mock.patch.object(os, "open", opened))
             case.enterContext(mock.patch.object(gw_state, "_resolve_var_file_path", lambda: str(path)))
-            case.enterContext(mock.patch.object(gateway, "_ts_basis", {3009: {"value": 2.0, "origin": "read"}}))
+            case.enterContext(mock.patch.object(gw_toolsetter, "_ts_basis", {3009: {"value": 2.0, "origin": "read"}}))
             now[:] = [case]
 
         def held(reply, _before):
@@ -433,7 +434,7 @@ class TestTheInstallationsFacts(unittest.TestCase):
             self.cold(case)
             case.enterContext(mock.patch.object(gw_facts, "_ini_open", real))
             case.enterContext(mock.patch.object(gw_link, "_ini_file", file))
-            case.enterContext(mock.patch.object(gateway, "_ts_basis", {3009: {"value": 2.0, "origin": "read"}}))
+            case.enterContext(mock.patch.object(gw_toolsetter, "_ts_basis", {3009: {"value": 2.0, "origin": "read"}}))
             msg = {"cmd": "mdi", "text": "G0 X1"}
             self.counted(case, [msg])
             first = asked()

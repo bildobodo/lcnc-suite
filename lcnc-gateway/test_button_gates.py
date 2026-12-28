@@ -24,6 +24,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_toolsetter  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
 from command_policy import (  # noqa: E402
@@ -715,8 +716,8 @@ class TestStartAfterPreparation(_Handlers):
             self.now.update(kins_type=2.0,twp_active=False)
             return None
         with patch.object(gateway,'_begin_run_basis',capture), \
-             patch.object(gateway,'_ts_program_writes',lambda:set()), \
-             patch.object(gateway,'_ts_mark_assumed',AsyncMock()):
+             patch.object(gw_toolsetter,'_ts_program_writes',lambda:set()), \
+             patch.object(gw_toolsetter,'_ts_mark_assumed',AsyncMock()):
             r=self._send({'cmd':'cycle_start'},kins_type=0.0,twp_active=False,g5x_index=1,reader_fresh=True)
         _trace_probe({'case':self.id().split('.')[-1],'reply':r,'commands':self.cmd.names(),'now':self.now})
         self.assertFalse(r['ok'],'The final write must follow all awaited preparation')

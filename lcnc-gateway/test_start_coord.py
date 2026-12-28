@@ -103,16 +103,15 @@ class _StartCoord(_Base):
             # slot (`coord_pending`, as run_start_check does)
             why = None if coord_pending else gw_state._bulk._get_coord_basis_unconfirmed()
             return why is None, why
-        p = um.patch.multiple(
-            gateway, _start_guard=no_guard, _toolsetter_sync=no_sync, _toolsetter_basis=lambda: None,
+        self.enterContext(link_fixture.replaced(
+            _start_guard=no_guard, _toolsetter_sync=no_sync, _toolsetter_basis=lambda: None,
             _basis_admit=lambda basis, admit: admit, _start_admit=lambda kind, armed, **_kw: (lambda: None),
             _program_start_refusal=lambda *a, **k: None, _ts_open_drift=lambda: None,
-            program_source=lambda f: SRC)
+            program_source=lambda f: SRC))
         q = um.patch.multiple(gw_state._bulk, run_start_check=check, preview_available=lambda: True,
                               published_is_active=lambda: True, start_ctx=lambda f: {"file": f, "g5x_index": 1})
-        for x in (p, q):
-            x.start()
-            self.addCleanup(x.stop)
+        q.start()
+        self.addCleanup(q.stop)
 
     # ---- the basis ----
     def confirm(self):

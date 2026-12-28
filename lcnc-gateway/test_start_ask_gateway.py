@@ -15,8 +15,10 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import link_fixture  # noqa: E402
 import gw_state  # noqa: E402
 import gw_coords  # noqa: E402
+import gw_toolsetter  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from test_button_gates import controller_reads  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
@@ -595,11 +597,9 @@ class TestTheToolsetterPrediction(StartAskBase):
         super().setUp()
         gw_state._bulk.published_toolsetter = {"routine": True, "writes": []}
         reads = []
-        p = unittest.mock.patch.multiple(
-            gateway, _ts_file_values=lambda keys: reads.append(list(keys)) or {k: None for k in keys},
-            _ts_published_input=lambda: (gateway._ts_basis_version, None))
-        p.start()
-        self.addCleanup(p.stop)
+        self.enterContext(link_fixture.replaced(
+            _ts_file_values=lambda keys: reads.append(list(keys)) or {k: None for k in keys},
+            _ts_published_input=lambda: (gw_toolsetter._ts_basis_version, None)))
         self.reads = reads
         self.lock_states = []
         entry = gateway._start_entry

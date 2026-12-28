@@ -723,6 +723,7 @@ import sys
 import gw_halview
 import gw_phase
 import gw_coords
+import gw_toolsetter
 
 _hal_last_hb = False
 # How long the HAL heartbeat outlives the last sign of life of any screen
@@ -1134,8 +1135,8 @@ gw_state._the_bulk_is(_bulk_mod.BulkPipeline(
     get_wcs_off_flat=lambda: wcs_offset_flat_from_table(
         _wcs_cache, getattr(gw_link._stat_now(), "g92_offset", None)),
     # the toolsetter values the routine reads (M600 plan, section 2)
-    get_toolsetter_ctx=lambda: _toolsetter_parse_ctx(),
-    before_ctx=lambda: _ts_ensure(),
+    get_toolsetter_ctx=lambda: gw_toolsetter._toolsetter_parse_ctx(),
+    before_ctx=lambda: gw_toolsetter._ts_ensure(),
     get_connection=lambda: gw_link.current_link(),
     # the run in progress (plan „Prüfung im Lauf“ 1a)
     get_run_basis=lambda: _run_basis,
@@ -2519,7 +2520,7 @@ def _preview_step(st: Any) -> Tuple[bool, float]:
         _ts_reason = _ts_poll(st)
         if not _drift and _ts_reason:
             _drift = _ts_reason
-            _trace.emit("gcode.reparse_toolsetter", version=_ts_basis_version)
+            _trace.emit("gcode.reparse_toolsetter", version=gw_toolsetter._ts_basis_version)
         if _drift:
             _de = _drift_edge(st, st.active_file, _drift, _ts_reason)
             if _de == "scheduled":
@@ -5547,7 +5548,7 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
         file = prog.loaded
         source, table = await gw_state._beside(_start_files, file)
         ctx = gw_state._bulk.start_ctx(file) if file else None
-        ok, why = gw_state._bulk.run_start_check(file, gw_link._stat_now(), source, table_now=table, open_drift=_ts_open_drift())
+        ok, why = gw_state._bulk.run_start_check(file, gw_link._stat_now(), source, table_now=table, open_drift=gw_toolsetter._ts_open_drift())
         start = _start_snapshot(gw_link._stat_now())
         if start_joints is not None:
             start["joints"] = start_joints
@@ -5592,19 +5593,6 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
     return rb
 
 
-def _ts_open_drift() -> Optional[str]:
-    """The toolsetter edge for a run's start (plan 1a): the published parse
-    read other toolsetter values than the book holds now, and the program
-    runs the routine — whether or not a re-parse was asked for already
-    (_ts_drift_reason asks once per version; a start is verified only on the
-    values it will run with)."""
-    pts = gw_state._bulk.published_toolsetter
-    if not pts or not pts.get("routine"):
-        return None
-    pv, pub = _ts_published_input()
-    if pv == _ts_basis_version or toolsetter_inputs_equal(pub, _toolsetter_parse_ctx()):
-        return None
-    return "toolsetter"
 
 
 def _run_basis_status() -> Optional[Dict[str, Any]]:
@@ -5748,7 +5736,7 @@ def _start_verdict(file: Optional[str], files: _StartFiles, coord_pending: bool 
     — (verified, why, against). `against` = (published program, version,
     source), None without an active publication. `coord_pending`: the
     entry's prediction of the start's own read slot (_coord_start_pending)."""
-    ok, why = gw_state._bulk.run_start_check(file, gw_link._stat_now(), files[0], table_now=files[1], open_drift=_ts_open_drift(),
+    ok, why = gw_state._bulk.run_start_check(file, gw_link._stat_now(), files[0], table_now=files[1], open_drift=gw_toolsetter._ts_open_drift(),
                                     coord_pending=coord_pending)
     return bool(ok), why, _start_against()
 
@@ -5820,13 +5808,13 @@ def _ts_predicted_open_drift(basis: Dict[str, Any], may_write) -> Optional[str]:
         return "toolsetter inputs cannot be confirmed before start"
     if may_write:
         return "toolsetter values the program writes"
-    sim = {k: dict(v) for k, v in _ts_basis.items()}
-    ver = _ts_basis_version
+    sim = {k: dict(v) for k, v in gw_toolsetter._ts_basis.items()}
+    ver = gw_toolsetter._ts_basis_version
     changed = False
     if not _feature_refusal("toolsetter") and basis.get("ok"):
         vals = basis["values"]
-        if not all((_ts_basis.get(k) or {}).get("origin") in ("applied", "read")
-                   and (_ts_basis.get(k) or {}).get("value") == v for k, v in vals.items()):
+        if not all((gw_toolsetter._ts_basis.get(k) or {}).get("origin") in ("applied", "read")
+                   and (gw_toolsetter._ts_basis.get(k) or {}).get("value") == v for k, v in vals.items()):
             for k, v in vals.items():
                 k = int(k)
                 if k not in TOOLSETTER_BASIS_KEYS:
@@ -5837,21 +5825,12 @@ def _ts_predicted_open_drift(basis: Dict[str, Any], may_write) -> Optional[str]:
                 sim[k] = {"value": v, "origin": "applied", "t": 0.0}
     if changed:
         ver += 1
-    pv, pub = _ts_published_input()
+    pv, pub = gw_toolsetter._ts_published_input()
     if pv == ver or toolsetter_inputs_equal(pub, toolsetter_ctx(sim, ver)):
         return None
     return "toolsetter values to be written"
 
 
-def _ts_program_may_write():
-    """May the loaded program's text write a toolsetter key (the worker's
-    scan, `_ts_program_writes`)? True: a write site is proven; "unknown":
-    the scan's write set is unknown (None: any); False: none. No file is
-    read."""
-    keys = _ts_program_writes()
-    if keys is None:
-        return "unknown"
-    return any(k in TOOLSETTER_BASIS_KEYS for k in keys)
 
 
 def _start_situation(sctx: _StartCtx, verified: bool, why: Optional[str],
@@ -5946,7 +5925,7 @@ async def _start_entry(sctx: _StartCtx, basis: Dict[str, Any]) -> Optional[Dict[
         verified, why, against = False, START_ENTRY_UNREAD, _start_against()
         _trace.emit("start.entry_unread", tries=_START_ENTRY_POLL_TRIES)
     if verified:
-        predicted = _ts_predicted_open_drift(basis, _ts_program_may_write())
+        predicted = _ts_predicted_open_drift(basis, gw_toolsetter._ts_program_may_write())
         if predicted:
             verified, why = False, predicted
     sit = _start_situation(sctx, verified, why, against)
@@ -6324,14 +6303,14 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
             if not isinstance(probe_effect, _ByText):
                 probe_keys = probe_effect
         else:
-            ts_keys = _ts_program_writes()
+            ts_keys = gw_toolsetter._ts_program_writes()
         # A start may write the toolsetter's values (M600 plan section 2,
         # Codex R105 VP-I60): booked here — every MDI line and every AUTO
         # run / step / resume passes this one place — and BEFORE the command
         # can reach the interpreter, so neither a cancel nor a timeout after
         # the write skips it (it was booked after the await, on four of five
         # paths). A command that never went out costs only a confirmation.
-        await _ts_mark_assumed(ts_keys)
+        await gw_toolsetter._ts_mark_assumed(ts_keys)
     run_basis = None
     if kind == "auto" and args and args[0] in (getattr(linuxcnc, "AUTO_RUN", None),
                                                getattr(linuxcnc, "AUTO_STEP", None)):
@@ -11352,81 +11331,15 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             _rfl_clear_flag()
 
 
-# ---- The toolsetter basis (M600 in the preview, plan section 2, Codex R102–R104) ----
-# What the bundled tool_touch_off.ngc would read are the INTERPRETER's values,
-# booked here per key (gateway_util.TOOLSETTER_BASIS_KEYS) with where they are
-# known from: applied (a chunk of _apply_probe_vars ended RCS_DONE), read (a
-# confirmed read, _ts_read_back), assumed (the parameter file, unconfirmed),
-# unknown (a chunk failed, was cut short or timed out). One LinuxCNC instance
-# per gateway process (session binding), so the book lives with the process:
-# at its start every key is `assumed` from the file. The parse ctx carries it
-# (toolsetter_ctx); a change re-parses a program that runs the routine.
-_ts_basis: Dict[int, Dict[str, Any]] = {}
-_ts_basis_version = 0
-_ts_readback_task: Optional[asyncio.Task] = None
-_ts_readback_tried: Optional[tuple] = None     # (version, file) the last read-back ran for
-# P2a (Codex R427/R428): the attempt a toolsetter re-parse was asked for —
-# (booking version, program identity), never the content (it can recur)
-_ts_reparse_for: Optional[Tuple[int, Tuple[Optional[str], Optional[str]]]] = None
-# the read-back's booked outcome per attempt — (version, program identity),
-# the SAME identity as the parse attempt (Codex R430 MT-I16) — confirmed /
-# failed / aborted / not_admitted; the first terminal outcome of an attempt
-# stands (a not_admitted one may be followed by its retry's), and no
-# completion ever writes another attempt's (MT-I15). Bounded: the last few.
-_ts_readback_outcomes: "collections.OrderedDict[tuple, str]" = collections.OrderedDict()
-# the latest attempt a read-back task was created for, and its outcome (the
-# tests' and the trace's view of "the current read-back")
-_ts_readback_current: Optional[tuple] = None
-_ts_readback_outcome: Optional[Tuple[tuple, str]] = None
-# (version, monotonic) of the booking that left the basis assumed at that
-# version — the hold's anchor (P2a-2); polls and retries never move it
-_ts_hold_anchor: Optional[Tuple[int, float]] = None
-# what the hold already said for which attempt (traced once per kind)
-_ts_hold_said: Tuple[Optional[tuple], frozenset] = (None, frozenset())
 #: the longest the toolsetter edge waits for its read-back (P2a-2): a read-back
 #: that is not admitted may retry, the hold ends this long after the booking
 TS_HOLD_MAX_S = 30.0
 
 
-def _ts_book(values: Dict[int, Optional[float]], origin: str) -> None:
-    global _ts_basis_version, _ts_hold_anchor
-    now = time.time()
-    changed = []
-    for k, v in values.items():
-        if k not in TOOLSETTER_BASIS_KEYS:
-            continue
-        old = _ts_basis.get(k)
-        if old is None or old["value"] != v or old["origin"] != origin:
-            changed.append(k)
-        _ts_basis[k] = {"value": v, "origin": origin, "t": now}
-    if changed:
-        _ts_basis_version += 1
-        _trace.emit("toolsetter.basis", origin=origin, keys=changed, version=_ts_basis_version)
-        if toolsetter_basis_view(_ts_basis)["state"] == "assumed":
-            _ts_hold_anchor = (_ts_basis_version, time.monotonic())
 
 
-def _ts_file_values(keys) -> Dict[int, Optional[float]]:
-    """The parameter file's values (None: no line — or no file, said). A few
-    KB, written atomically (write_var_file_updates, save_parameters)."""
-    path = gw_state._resolve_var_file_path()
-    if not path:
-        return {k: None for k in keys}
-    try:
-        _ino, vals = read_var_snapshot(path, [str(k) for k in keys])
-    except OSError as e:
-        _trace.emit("toolsetter.file_unread", level="warn", exc=type(e).__name__, msg=str(e))
-        return {k: None for k in keys}
-    return {k: vals[str(k)] for k in keys}
 
 
-async def _ts_ensure() -> None:
-    """At the process's start: every key `assumed` from the file — read
-    beside the event loop, booked on it (Codex R835 MT-I335)."""
-    if not _ts_basis:
-        values = await gw_state._beside(_ts_file_values, TOOLSETTER_BASIS_KEYS)
-        if not _ts_basis:       # (nobody booked meanwhile)
-            _ts_book(values, "assumed")
 
 
 _ts_fill: Optional[asyncio.Task] = None
@@ -11437,21 +11350,10 @@ def _ts_fill_soon() -> None:
     loop): under way once, there when it is there."""
     global _ts_fill
     if _ts_fill is None or _ts_fill.done():
-        _ts_fill = asyncio.create_task(_ts_ensure())
+        _ts_fill = asyncio.create_task(gw_toolsetter._ts_ensure())
         register_bg_task(_ts_fill)
 
 
-async def _ts_mark_assumed(keys) -> None:
-    """An MDI line, a macro or a program that may write `keys` (None: any)
-    is about to start (_cmd_blocking, before the send): the file's value is
-    all that is known — until a confirmed read (the interpreter writes the
-    file only at its next synch). A stop that comes in while the file is
-    read holds the command's write back (_write_refusal); the booking stays —
-    it costs a confirmation."""
-    await _ts_ensure()
-    ks = list(TOOLSETTER_BASIS_KEYS) if keys is None else [k for k in keys if k in TOOLSETTER_BASIS_KEYS]
-    if ks:
-        _ts_book(await gw_state._beside(_ts_file_values, ks), "assumed")
 
 
 #: the parameters a remapped body is read for: both bookings' keys
@@ -11485,80 +11387,18 @@ def _mdi_writes(text: str, probing: bool) -> Tuple[Optional[FrozenSet[int]], Any
     return param_assigned_keys(text, env, PROBE_KEYS) if probing else None, toolsetter_assigned_keys(text, env)
 
 
-def _ts_program_writes():
-    """The keys the LOADED program may write (the worker's text scan), None:
-    any, or no scan of exactly that program."""
-    pts = gw_state._bulk.published_toolsetter
-    loaded = gw_state._status_runtime.program.view.loaded
-    if (not pts or not loaded or gw_state._bulk.last_file != loaded      # by its name: no disk is asked here
-            or not gw_state._bulk.published_is_active()):
-        return None
-    return pts.get("writes")
 
 
-def _toolsetter_parse_ctx() -> dict:
-    """The booking as a parse gets it — from memory: the job that parses made
-    sure of the first one (BulkPipeline's `before_ctx`)."""
-    return toolsetter_ctx(_ts_basis, _ts_basis_version)
 
 
-def _ts_attempt_key() -> tuple:
-    """The attempt the toolsetter edge and its read-back belong to: (booking
-    version, program identity) — ONE identity for the parse attempt, the
-    read-back, its outcome and the hold (Codex R430 MT-I16)."""
-    return (_ts_basis_version, _ts_program_identity())
 
 
-def _ts_readback_begins(attempt: tuple, read: "Coroutine[Any, Any, None]") -> None:
-    """THE read-back from here on: the attempt, that it was tried, its task."""
-    global _ts_readback_task, _ts_readback_tried, _ts_readback_current
-    _ts_readback_tried = _ts_readback_current = attempt
-    task = asyncio.create_task(read)
-    task.add_done_callback(lambda t: _ts_readback_task_done(t, attempt))
-    _ts_readback_task = task
 
 
-def _ts_readback_due_again() -> None:
-    """The attempt reached nobody: the next idle poll may begin it again."""
-    global _ts_readback_tried
-    _ts_readback_tried = None
 
 
-def _ts_readback_ended(attempt: tuple, outcome: str, why: Optional[str] = None) -> None:
-    """Book the read-back's outcome for exactly its attempt (P2a-2, Codex
-    R428/R430): confirmed, failed, aborted or not_admitted — the hold reads
-    it. The first terminal outcome stands (a not_admitted one gives way to
-    its retry's); a late completion books only its own attempt."""
-    global _ts_readback_outcome
-    had = _ts_readback_outcomes.get(attempt)
-    if had is not None and had != "not_admitted":
-        return
-    _ts_readback_outcomes[attempt] = outcome
-    _ts_readback_outcomes.move_to_end(attempt)
-    while len(_ts_readback_outcomes) > 8:
-        _ts_readback_outcomes.popitem(last=False)
-    if _ts_readback_current is None or attempt == _ts_readback_current:
-        _ts_readback_outcome = (attempt, outcome)
-    _trace.emit("toolsetter.read_back_outcome", attempt_version=attempt[0], outcome=outcome,
-                **({"why": why} if why else {}))
 
 
-def _ts_readback_task_done(task: "asyncio.Task[None]", attempt: tuple) -> None:
-    """The read-back task's every end gives its attempt a terminal outcome
-    (Codex R430 MT-I15): cancelled — even before its first step, where the
-    body's own handler never runs — is `aborted`; an exception the body did
-    not book (a binding error from the synch, anything unexpected) is
-    `failed`, said; a body that ended without booking is `failed` too."""
-    if task.cancelled():
-        _ts_readback_ended(attempt, "aborted")
-        return
-    exc = task.exception()
-    if exc is not None:
-        _trace.emit("toolsetter.read_back_failed", level="warn", why="error", exc=type(exc).__name__, msg=str(exc))
-        _ts_readback_ended(attempt, "failed", why="error")
-        return
-    if attempt not in _ts_readback_outcomes:
-        _ts_readback_ended(attempt, "failed", why="no outcome")
 
 
 async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[gw_link.Link]) -> None:
@@ -11574,7 +11414,7 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[gw_lin
     records = range(1, 10) if _records_an_angle() else range(0)
     keys = [str(k) for k in (*sorted(_REMAP_KEYS), *_wcs_record_keys(records))]
     if attempt is None:
-        attempt = _ts_attempt_key()   # a direct call; the poll passes the one it created
+        attempt = gw_toolsetter._ts_attempt_key()   # a direct call; the poll passes the one it created
     try:
         async with _errand_turn():
             async with _file_turn(_get_var_file_lock()):
@@ -11588,44 +11428,44 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[gw_lin
                     path = await gw_state._beside(gw_state._resolve_var_file_path)
                     if not path:
                         _trace.emit("toolsetter.read_back_failed", level="warn", why="no parameter file")
-                        _ts_readback_ended(attempt, "failed")
+                        gw_toolsetter._ts_readback_ended(attempt, "failed")
                         return
                     ino0, _ = await _var_file_thread(read_var_snapshot, path, keys)
                     rc, how = await _synch_interp_params()
                     if rc != getattr(linuxcnc, "RCS_DONE", 1):
                         _trace.emit("toolsetter.read_back_failed", level="warn", why="not synched", rc=rc, how=how)
-                        _ts_readback_ended(attempt, "failed")
+                        gw_toolsetter._ts_readback_ended(attempt, "failed")
                         return
                     ino1, vals = await _var_file_thread(read_var_snapshot, path, keys)
                     if ino1 == ino0:
                         _trace.emit("toolsetter.read_back_failed", level="warn", why="not saved")
-                        _ts_readback_ended(attempt, "failed")
+                        gw_toolsetter._ts_readback_ended(attempt, "failed")
                         return
                     owner = gw_link.link()     # the owner, admitted again for the booking (no await between)
-                    _ts_book({k: vals.get(str(k)) for k in TOOLSETTER_BASIS_KEYS}, "read")
+                    gw_toolsetter._ts_book({k: vals.get(str(k)) for k in TOOLSETTER_BASIS_KEYS}, "read")
                     _probe_book.book({k: vals.get(str(k)) for k in PROBE_KEYS}, "read", owner.seq, "read")
                     _wcs_records_adopt(owner, records, vals)
-                    _ts_readback_ended(attempt, "confirmed")
+                    gw_toolsetter._ts_readback_ended(attempt, "confirmed")
     except _NOT_WRITTEN as e:
         # no connection, or its Link changed: the synch's own write refused
         # (_WriteRefused) — nothing synched and nothing booked; due again on
         # the next idle poll (the latch that keeps it to once per version and
         # program is released). Only for THESE: a file PermissionError is the
         # file's (below) and keeps the latch (Fable's check of f4ba0f31).
-        _ts_readback_due_again()
-        _ts_readback_ended(attempt, "not_admitted")
+        gw_toolsetter._ts_readback_due_again()
+        gw_toolsetter._ts_readback_ended(attempt, "not_admitted")
         _trace.emit("toolsetter.read_back_failed", level="warn", why="link", exc=type(e).__name__, msg=str(e))
         return
     except OSError as e:
-        _ts_readback_ended(attempt, "failed")
+        gw_toolsetter._ts_readback_ended(attempt, "failed")
         _trace.emit("toolsetter.read_back_failed", level="warn", why="file", exc=type(e).__name__, msg=str(e))
         return
     except asyncio.CancelledError:
         # an abort ended it (_preempt_inflight): this attempt confirmed nothing
-        _ts_readback_ended(attempt, "aborted")
+        gw_toolsetter._ts_readback_ended(attempt, "aborted")
         raise
-    _trace.emit("toolsetter.read_back", file=os.path.basename(file), version=_ts_basis_version,
-                state=toolsetter_basis_view(_ts_basis)["state"])
+    _trace.emit("toolsetter.read_back", file=os.path.basename(file), version=gw_toolsetter._ts_basis_version,
+                state=toolsetter_basis_view(gw_toolsetter._ts_basis)["state"])
 
 
 def _machine_on_in_auto(st) -> bool:
@@ -11645,11 +11485,11 @@ def _ts_read_back_due(st) -> bool:
     pts = gw_state._bulk.published_toolsetter
     if not pts or not pts.get("routine") or gw_state._bulk.last_file != st.active_file or not gw_state._bulk.published_is_active():
         return False
-    if toolsetter_basis_view(_ts_basis)["state"] == "confirmed":
+    if toolsetter_basis_view(gw_toolsetter._ts_basis)["state"] == "confirmed":
         return False
-    if _ts_readback_tried == _ts_attempt_key():
+    if gw_toolsetter._ts_readback_tried == gw_toolsetter._ts_attempt_key():
         return False
-    if _ts_readback_task is not None and not _ts_readback_task.done():
+    if gw_toolsetter._ts_readback_task is not None and not gw_toolsetter._ts_readback_task.done():
         return False
     # Machine ON in AUTO, LinuxCNC takes no synch (Codex R118 VP-I71): not due
     # there — it becomes due once the task leaves AUTO, not tried in vain
@@ -11668,9 +11508,9 @@ def _ts_poll(st) -> Optional[str]:
     if _ts_read_back_due(st):
         # the attempt and its identity taken HERE, at the task's creation
         # (Codex R430 MT-I15): a cancel before its first step still ends it
-        attempt = _ts_attempt_key()
-        _ts_readback_begins(attempt, _ts_read_back(st.active_file, attempt, gw_link.current_link()))
-    reason = _ts_drift_reason()
+        attempt = gw_toolsetter._ts_attempt_key()
+        gw_toolsetter._ts_readback_begins(attempt, _ts_read_back(st.active_file, attempt, gw_link.current_link()))
+    reason = gw_toolsetter._ts_drift_reason()
     if reason is None or _ts_hold_reason(st) is not None:
         return None
     return reason
@@ -11684,7 +11524,7 @@ def _drift_edge(st, active_file: str, drift: str, ts_reason: Optional[str]) -> s
     and again never moves it; past it the edge parses, the basis named
     assumed. The toolsetter's own reason is held in _ts_poll already."""
     if drift != "toolsetter" and _ts_hold_reason(st) is not None:
-        _ts_hold_note(_ts_attempt_key(), "edge_held", drift)
+        gw_toolsetter._ts_hold_note(gw_toolsetter._ts_attempt_key(), "edge_held", drift)
         return "held"
     # M1 (Fable on R590): a failed attempt of this program on the same live
     # inputs still stands — the drift against the publication is that
@@ -11713,67 +11553,21 @@ def _schedule_drift_refresh(active_file: str, drift: str, ts_reason: Optional[st
     if not gw_state._bulk.schedule_refresh(active_file, drift, _spawn_preview_task, program_id=program_id):
         return False
     if drift == "toolsetter":
-        _ts_reparse_asked()
+        gw_toolsetter._ts_reparse_asked()
     elif ts_reason:
-        _trace.emit("gcode.reparse_toolsetter_masked", by=drift, version=_ts_basis_version)
-        _ts_reparse_asked()
+        _trace.emit("gcode.reparse_toolsetter_masked", by=drift, version=gw_toolsetter._ts_basis_version)
+        gw_toolsetter._ts_reparse_asked()
     return True
 
 
-def _ts_program_identity() -> Tuple[Optional[str], Optional[str]]:
-    """The published program: its path and the source fingerprint it was
-    parsed from (a new version of the file is another program). Compared with
-    itself alone: the path as LinuxCNC names it, no file asked."""
-    return (gw_state._bulk.last_file or None, gw_state._bulk.published_source)
 
 
-def _ts_reparse_asked() -> None:
-    """A re-parse that reads the current toolsetter input was scheduled: the
-    attempt is booked for (this revision, this program) — once (P2a-1)."""
-    global _ts_reparse_for
-    _ts_reparse_for = (_ts_basis_version, _ts_program_identity())
 
 
-def _ts_published_input() -> Tuple[Optional[int], Optional[Dict[str, Any]]]:
-    """(version, ctx entry) of the toolsetter input the published parse read."""
-    ts = (gw_state._bulk.published_ctx or {}).get("toolsetter") or {}
-    return ts.get("version"), (ts if ts else None)
 
 
-def _ts_drift_reason() -> Optional[str]:
-    """The published parse read another toolsetter input than the book holds
-    now — and the program runs the routine: re-parse, once per (revision,
-    program) attempt (P2a-1, Codex R427 MT427-01/02). A preview parsed from
-    the CURRENT revision needs nothing (an assumed basis stays named as such
-    in its view — never relabelled confirmed); across revisions the CONTENT
-    decides, and only two fully confirmed inputs are equal
-    (toolsetter_inputs_equal)."""
-    pts = gw_state._bulk.published_toolsetter
-    if not pts or not pts.get("routine"):
-        return None
-    pv, pub = _ts_published_input()
-    if pv == _ts_basis_version:
-        return None
-    if toolsetter_inputs_equal(pub, _toolsetter_parse_ctx()):
-        return None
-    if _ts_reparse_for == (_ts_basis_version, _ts_program_identity()):
-        return None
-    return "toolsetter"
 
 
-def _ts_hold_note(key: tuple, kind: str, why: str) -> None:
-    """Trace the hold's `held` / `ended` — and another edge it holds
-    (`edge_held`, P2b-2) — once per attempt and kind."""
-    global _ts_hold_said
-    said_key, kinds = _ts_hold_said
-    if said_key != key:
-        kinds = frozenset()
-    if kind in kinds:
-        return
-    _ts_hold_said = (key, kinds | {kind})
-    tag = {"held": "gcode.reparse_toolsetter_held", "edge_held": "gcode.reparse_edge_held"}.get(
-        kind, "gcode.reparse_toolsetter_hold_ended")
-    _trace.emit(tag, why=why, version=key[0])
 
 
 def _ts_hold_reason(st) -> Optional[str]:
@@ -11786,24 +11580,24 @@ def _ts_hold_reason(st) -> Optional[str]:
     never moves with polls or retries). Not held: a confirmed basis, an
     unknown or unset one (nothing a read-back confirms), the machine ON in
     AUTO (no synch there, Codex R118)."""
-    if toolsetter_basis_view(_ts_basis)["state"] != "assumed":
+    if toolsetter_basis_view(gw_toolsetter._ts_basis)["state"] != "assumed":
         return None
     if _machine_on_in_auto(st):
         return None
-    key = _ts_attempt_key()
-    outcome = _ts_readback_outcomes.get(key)
+    key = gw_toolsetter._ts_attempt_key()
+    outcome = gw_toolsetter._ts_readback_outcomes.get(key)
     if outcome in ("failed", "aborted", "confirmed"):
-        _ts_hold_note(key, "ended", outcome)
+        gw_toolsetter._ts_hold_note(key, "ended", outcome)
         return None
-    anchor = _ts_hold_anchor
-    if anchor is None or anchor[0] != _ts_basis_version:
-        _ts_hold_note(key, "ended", "no_anchor")
+    anchor = gw_toolsetter._ts_hold_anchor
+    if anchor is None or anchor[0] != gw_toolsetter._ts_basis_version:
+        gw_toolsetter._ts_hold_note(key, "ended", "no_anchor")
         return None
     if time.monotonic() - anchor[1] >= TS_HOLD_MAX_S:
-        _ts_hold_note(key, "ended", "cap")
+        gw_toolsetter._ts_hold_note(key, "ended", "cap")
         return None
     why = "not_admitted" if outcome == "not_admitted" else "read_back"
-    _ts_hold_note(key, "held", why)
+    gw_toolsetter._ts_hold_note(key, "held", why)
     return why
 
 
@@ -11893,7 +11687,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
                 _probe_book.refused(b, refused)
             return {"mdi_set": False, "applied_keys": [], "persisted": False, "file_error": None,
                     "refused": refused, "not_written": refused, "chunks": states}
-        await _ts_ensure()
+        await gw_toolsetter._ts_ensure()
         inflight: Optional[Dict[int, Optional[float]]] = None
         try:
             # Not running by a current read at each write, as by the poll
@@ -11911,21 +11705,21 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
                 inflight = None
                 if _cmd_rc_failed(ret):   # success is RCS_DONE (1), not 0
                     mdi_ok = False
-                    _ts_book({k: None for k in booked}, "unknown")
+                    gw_toolsetter._ts_book({k: None for k in booked}, "unknown")
                 elif not gw_link._own_link_current():
                     # done on a Link replaced meanwhile: the values went out,
                     # their effect is not confirmed on this one (VM-I06 class)
                     mdi_ok = False
-                    _ts_book({k: None for k in booked}, "unknown")
+                    gw_toolsetter._ts_book({k: None for k in booked}, "unknown")
                 else:
                     state["state"] = "taken"
-                    _ts_book(booked, "applied")
+                    gw_toolsetter._ts_book(booked, "applied")
                     _probe_book.book(booked, "applied", conn.seq, job)
                     applied.update({str(k): v for k, v in booked.items()})
         except asyncio.CancelledError:
             why_not = "cancelled"
             if inflight is not None:
-                _ts_book({k: None for k in inflight}, "unknown")
+                gw_toolsetter._ts_book({k: None for k in inflight}, "unknown")
             raise
         except Exception as e:
             mdi_ok = False
@@ -11933,7 +11727,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
             if isinstance(e, _NOT_WRITTEN):
                 not_written = why_not
             if inflight is not None:
-                _ts_book({k: None for k in inflight}, "unknown")
+                gw_toolsetter._ts_book({k: None for k in inflight}, "unknown")
             _trace.emit("probe.mdi_set_failed", level="warn",
                         exc=type(e).__name__, msg=str(e))
         finally:
@@ -11970,15 +11764,15 @@ def _ts_booking_for(client) -> Optional[Dict[str, Any]]:
     booking change — else None (never on every frame). The form projects its
     state from it; the client drops it with the connection. None too while
     the first one is still being read: no picture waits for that file."""
-    if not _ts_basis:
+    if not gw_toolsetter._ts_basis:
         _ts_fill_soon()
         return None
-    if client.ts_booking_sent == _ts_basis_version:
+    if client.ts_booking_sent == gw_toolsetter._ts_basis_version:
         return None
-    client.ts_booking_sent = _ts_basis_version
-    return {"version": _ts_basis_version,
+    client.ts_booking_sent = gw_toolsetter._ts_basis_version
+    return {"version": gw_toolsetter._ts_basis_version,
             "keys": {str(k): {"value": e.get("value"), "origin": e.get("origin")}
-                     for k, e in sorted(_ts_basis.items()) if k in TOOLSETTER_BASIS_KEYS}}
+                     for k, e in sorted(gw_toolsetter._ts_basis.items()) if k in TOOLSETTER_BASIS_KEYS}}
 
 
 def _toolsetter_basis() -> Dict[str, Any]:
@@ -12034,10 +11828,10 @@ async def _toolsetter_sync(armed: bool, basis: Dict[str, Any],
     if not basis.get("ok"):
         _trace.emit("toolsetter.sync", set_up=False, why=basis.get("reason"), digest=basis["digest"])
         return None, note
-    await _ts_ensure()
+    await gw_toolsetter._ts_ensure()
     vals = basis["values"]
-    if all((_ts_basis.get(k) or {}).get("origin") in ("applied", "read")
-           and (_ts_basis.get(k) or {}).get("value") == v for k, v in vals.items()):
+    if all((gw_toolsetter._ts_basis.get(k) or {}).get("origin") in ("applied", "read")
+           and (gw_toolsetter._ts_basis.get(k) or {}).get("value") == v for k, v in vals.items()):
         _trace.emit("toolsetter.sync", set_up=True, wrote=False, digest=basis["digest"])
         return None, note
     # the start's class first (3b-2 B: this may be the start's first write)
@@ -19228,7 +19022,7 @@ def _preempt_inflight(by: str, from_client: int) -> int:
         rfl.cancel()
         _trace.emit("rfl.cancelled", level="warn", by=by, from_client=from_client)
     # ...and the toolsetter read-back (a synch under _cmd_lock)
-    ts = _ts_readback_task
+    ts = gw_toolsetter._ts_readback_task
     if ts is not None and not ts.done():
         ts.cancel()
         _trace.emit("toolsetter.read_back_cancelled", level="warn", by=by)

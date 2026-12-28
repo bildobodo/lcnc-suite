@@ -15,6 +15,7 @@ import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_toolsetter  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from linuxcnc import AUTO_RUN, AUTO_STEP, INTERP_IDLE, INTERP_PAUSED, INTERP_READING, MODE_AUTO  # noqa: E402
 from linuxcnc import MODE_MANUAL, MODE_MDI  # noqa: E402
@@ -60,9 +61,9 @@ class TestProgramStartSync(unittest.TestCase):
         self.cmd = _Cmd()
         use(self, cmd=self.cmd)
         current().stat.enabled = True
-        saved = (dict(gateway._ts_basis), gateway._ts_basis_version)
-        self.addCleanup(lambda: (setattr(gateway, "_ts_basis", saved[0]), setattr(gateway, "_ts_basis_version", saved[1])))
-        gateway._ts_basis, gateway._ts_basis_version = {}, 0
+        saved = (dict(gw_toolsetter._ts_basis), gw_toolsetter._ts_basis_version)
+        self.addCleanup(lambda: (setattr(gw_toolsetter, "_ts_basis", saved[0]), setattr(gw_toolsetter, "_ts_basis_version", saved[1])))
+        gw_toolsetter._ts_basis, gw_toolsetter._ts_basis_version = {}, 0
         self.section = {"toolsetter": dict(SECTION)}
         self.reads = 0
 
@@ -137,7 +138,7 @@ class TestProgramStartSync(unittest.TestCase):
             for change in (False, True):
                 with self.subTest(mode=mode, change=change):
                     self.cmd.calls.clear()
-                    gateway._ts_basis, gateway._ts_basis_version = {}, 0
+                    gw_toolsetter._ts_basis, gw_toolsetter._ts_basis_version = {}, 0
                     st.task_mode, st.interp_state = mode, INTERP_IDLE
                     r = self.change_at_the_read(lambda: self._send({"cmd": "cycle_start"}),
                                         (lambda s: setattr(s, "interp_state", INTERP_READING)) if change else None)
@@ -165,7 +166,7 @@ class TestProgramStartSync(unittest.TestCase):
             for change in (False, True):
                 with self.subTest(mode=mode, change=change):
                     self.cmd.calls.clear()
-                    gateway._ts_basis, gateway._ts_basis_version = {}, 0
+                    gw_toolsetter._ts_basis, gw_toolsetter._ts_basis_version = {}, 0
                     st.task_mode, st.interp_state = mode, INTERP_IDLE
                     r, spawned = self.change_at_the_read(
                         lambda: self._auto_run(pre_tool=5, probe_vars=client),
@@ -259,7 +260,7 @@ class TestProgramStartSync(unittest.TestCase):
         # Codex R309 FI308-04: a read-back that confirmed the section's numbers
         # (origin read, never applied by this gateway) needs no write either
         import toolsetter_rules as tr
-        gateway._ts_book(tr.setup(SECTION)["values"], "read")
+        gw_toolsetter._ts_book(tr.setup(SECTION)["values"], "read")
         r = self._send({"cmd": "cycle_start"})
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.toolsetter_mdis(), [], "read back equal: nothing written")

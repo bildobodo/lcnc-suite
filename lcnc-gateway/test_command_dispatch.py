@@ -27,6 +27,7 @@ import gateway  # noqa: E402  (import after the fake is installed)
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_toolsetter  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_fixture  # noqa: E402
 from link_fixture import (  # noqa: E402
@@ -964,7 +965,7 @@ class TestHandlerExecution(unittest.TestCase):
                            ("auto_run with safe Z (the sequence)", lambda: self._auto_run(safe_z=True))):
             with self.subTest(start=name):
                 cmd = self._rcs()
-                gateway._ts_basis.clear()
+                gw_toolsetter._ts_basis.clear()
                 count, patch_ = self._unhomed_at_the_first_thread_read()
                 with patch_:
                     r, spawned = send()
@@ -1278,10 +1279,10 @@ class TestHandlerExecution(unittest.TestCase):
         # pre-measurement) left a program that writes #3009 under a `read`
         # basis; MDI, cycle start and step booked only after their await.
         from gateway_util import TOOLSETTER_BASIS_KEYS
-        saved = (dict(gateway._ts_basis), gateway._ts_basis_version, gw_state._bulk.last_file,
+        saved = (dict(gw_toolsetter._ts_basis), gw_toolsetter._ts_basis_version, gw_state._bulk.last_file,
                  gw_state._bulk.published_toolsetter)
-        self.addCleanup(lambda: [setattr(gateway, "_ts_basis", saved[0]),
-                                 setattr(gateway, "_ts_basis_version", saved[1]),
+        self.addCleanup(lambda: [setattr(gw_toolsetter, "_ts_basis", saved[0]),
+                                 setattr(gw_toolsetter, "_ts_basis_version", saved[1]),
                                  setattr(gw_state._bulk, "last_file", saved[2]),
                                  setattr(gw_state._bulk, "published_toolsetter", saved[3])])
         self._with_program()
@@ -1303,13 +1304,13 @@ class TestHandlerExecution(unittest.TestCase):
             # named like the binding's methods: _start_kind reads the name
             # (this double's generic recorder is called `record`)
             def spy(*a, _orig=getattr(cmd, name), **k):
-                at_send.append(gateway._ts_basis[3009]["origin"])
+                at_send.append(gw_toolsetter._ts_basis[3009]["origin"])
                 return _orig(*a, **k)
             spy.__name__ = name
             setattr(cmd, name, spy)
         for kind in ("auto_run", "cycle_start", "auto_step", "mdi"):
             with self.subTest(kind=kind):
-                gateway._ts_book({k: 3.0 for k in TOOLSETTER_BASIS_KEYS}, "read")
+                gw_toolsetter._ts_book({k: 3.0 for k in TOOLSETTER_BASIS_KEYS}, "read")
                 at_send.clear()
                 if kind == "auto_run":
                     r = self._auto_run(line=2)[0]
@@ -1321,7 +1322,7 @@ class TestHandlerExecution(unittest.TestCase):
                     r = self._send({"cmd": kind})
                 self.assertTrue(r["ok"], r)
                 self.assertEqual(at_send, ["assumed"], "booked before the send")
-                self.assertEqual(gateway._ts_basis[3010]["origin"], "read", "a key it does not write keeps its basis")
+                self.assertEqual(gw_toolsetter._ts_basis[3010]["origin"], "read", "a key it does not write keeps its basis")
 
     # ---- plan „Prüfung im Lauf“ 1a: the run basis, taken before the start ----
     def _run_basis_setup(self):
@@ -1705,18 +1706,18 @@ class TestHandlerExecution(unittest.TestCase):
 
     def test_the_toolsetter_book_is_an_open_edge_at_the_start(self):
         saved = (gw_state._bulk.published_toolsetter, gw_state._bulk.published_ctx,
-                 gateway._ts_basis_version)
+                 gw_toolsetter._ts_basis_version)
         self.addCleanup(lambda: [setattr(gw_state._bulk, "published_toolsetter", saved[0]),
                                  setattr(gw_state._bulk, "published_ctx", saved[1]),
-                                 setattr(gateway, "_ts_basis_version", saved[2])])
+                                 setattr(gw_toolsetter, "_ts_basis_version", saved[2])])
         gw_state._bulk.published_toolsetter = {"routine": True}
         gw_state._bulk.published_ctx = {"toolsetter": {"version": 3}}
-        gateway._ts_basis_version = 3
-        self.assertIsNone(gateway._ts_open_drift())
-        gateway._ts_basis_version = 4
-        self.assertEqual(gateway._ts_open_drift(), "toolsetter")
+        gw_toolsetter._ts_basis_version = 3
+        self.assertIsNone(gw_toolsetter._ts_open_drift())
+        gw_toolsetter._ts_basis_version = 4
+        self.assertEqual(gw_toolsetter._ts_open_drift(), "toolsetter")
         gw_state._bulk.published_toolsetter = {"routine": False}
-        self.assertIsNone(gateway._ts_open_drift(), "a program without the routine")
+        self.assertIsNone(gw_toolsetter._ts_open_drift(), "a program without the routine")
         # the start's check hears it
         import unittest.mock
         self._run_basis_setup()

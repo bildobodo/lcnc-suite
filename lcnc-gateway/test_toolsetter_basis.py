@@ -23,6 +23,7 @@ from test_g30 import _G30Case, _run
 import gateway  # noqa: E402  (test_g30 installed the fake binding first)
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_toolsetter  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import FakeConnection, current, load_program, swap_connection  # noqa: E402
 from gateway_util import (TOOLSETTER_BASIS_KEYS, RemapEnv, toolsetter_basis_view,  # noqa: E402
@@ -40,13 +41,13 @@ class _BasisCase(_G30Case):
         # every toolsetter key in the interpreter and in the file
         self.task.params.update(FILE)
         self.task.save()
-        saved = (dict(gateway._ts_basis), gateway._ts_basis_version, gateway._ts_readback_task,
-                 gateway._ts_readback_tried, gateway._ts_reparse_for)
+        saved = (dict(gw_toolsetter._ts_basis), gw_toolsetter._ts_basis_version, gw_toolsetter._ts_readback_task,
+                 gw_toolsetter._ts_readback_tried, gw_toolsetter._ts_reparse_for)
         self.addCleanup(lambda: [setattr(link_fixture.home(n), n, v) for n, v in zip(
             ("_ts_basis", "_ts_basis_version", "_ts_readback_task", "_ts_readback_tried", "_ts_reparse_for"), saved)])
-        gateway._ts_basis = {}
-        gateway._ts_basis_version = 0
-        gateway._ts_readback_task = gateway._ts_readback_tried = gateway._ts_reparse_for = None
+        gw_toolsetter._ts_basis = {}
+        gw_toolsetter._ts_basis_version = 0
+        gw_toolsetter._ts_readback_task = gw_toolsetter._ts_readback_tried = gw_toolsetter._ts_reparse_for = None
         current().stat.enabled = True
         # a configuration without remaps (the double has no INI: unknown —
         # every line may write anything; TestRemapBodies covers both)
@@ -68,10 +69,10 @@ class _BasisCase(_G30Case):
         task.mdi = mdi
 
     def origin(self, k):
-        return gateway._ts_basis[k]["origin"]
+        return gw_toolsetter._ts_basis[k]["origin"]
 
     def value(self, k):
-        return gateway._ts_basis[k]["value"]
+        return gw_toolsetter._ts_basis[k]["value"]
 
 
 class TestBooking(_BasisCase):
@@ -114,8 +115,8 @@ class TestBooking(_BasisCase):
         self.assertFalse(gateway._skip_flag_unknown)
 
     def test_at_start_every_key_is_assumed_from_the_file(self):
-        _run(gateway._ts_ensure())
-        ctx = gateway._toolsetter_parse_ctx()
+        _run(gw_toolsetter._ts_ensure())
+        ctx = gw_toolsetter._toolsetter_parse_ctx()
         self.assertEqual(ctx["view"]["state"], "assumed")
         self.assertEqual({self.origin(k) for k in TOOLSETTER_BASIS_KEYS}, {"assumed"})
         self.assertEqual(self.value(3009), FILE[3009])
@@ -126,7 +127,7 @@ class TestBooking(_BasisCase):
         for k in TOOLSETTER_BASIS_KEYS:
             del self.task.params[k]
         self.task.save()
-        self.assertEqual(gateway._toolsetter_parse_ctx()["unpredictable"], "toolsetter_not_set_up")
+        self.assertEqual(gw_toolsetter._toolsetter_parse_ctx()["unpredictable"], "toolsetter_not_set_up")
 
     def test_each_chunk_that_ended_rcs_done_is_applied_one_that_failed_unknown(self):
         # 24 keys do not fit one 250-character MDI line: two chunks — the
@@ -151,7 +152,7 @@ class TestBooking(_BasisCase):
             self.assertEqual((self.origin(k), self.value(k)), ("applied", 1000.0 + k), k)
         for k in second:
             self.assertEqual(self.origin(k), "unknown", k)
-        ctx = gateway._toolsetter_parse_ctx()
+        ctx = gw_toolsetter._toolsetter_parse_ctx()
         self.assertEqual(ctx["unpredictable"], "toolsetter_unknown")
         self.assertEqual(ctx["view"]["unknown"], sorted(second))
 
@@ -160,7 +161,7 @@ class TestBooking(_BasisCase):
         # first is applied, the second unknown, the third as it was
         vals = {str(k): 2000.0 for k in range(3000, 3004)}      # more words first: three chunks
         vals.update({str(k): 2000.0 + k for k in TOOLSETTER_BASIS_KEYS})
-        _run(gateway._ts_ensure())
+        _run(gw_toolsetter._ts_ensure())
         entered, release = threading.Event(), threading.Event()
         calls = []
         mdi = self.task.mdi
@@ -205,15 +206,15 @@ class TestBooking(_BasisCase):
         self.assertEqual(self.origin(3009), "assumed")
         self.assertEqual(self.origin(3010), "assumed")   # never confirmed in this process
         # a line that writes none of them changes nothing
-        v = gateway._ts_basis_version
+        v = gw_toolsetter._ts_basis_version
         self.send({"cmd": "mdi", "text": "G0 X1"})
-        self.assertEqual(gateway._ts_basis_version, v)
+        self.assertEqual(gw_toolsetter._ts_basis_version, v)
 
     def test_an_mdi_call_into_another_file_makes_every_key_assumed(self):
         _run(gateway._apply_probe_vars({str(k): 5.0 for k in TOOLSETTER_BASIS_KEYS}, True))
-        self.assertEqual(toolsetter_basis_view(gateway._ts_basis)["state"], "confirmed")
+        self.assertEqual(toolsetter_basis_view(gw_toolsetter._ts_basis)["state"], "confirmed")
         self.send({"cmd": "mdi", "text": "o<probe_x> call"})
-        self.assertEqual(toolsetter_basis_view(gateway._ts_basis)["state"], "assumed")
+        self.assertEqual(toolsetter_basis_view(gw_toolsetter._ts_basis)["state"], "assumed")
 
 
 class TestReadBack(_BasisCase):
@@ -221,11 +222,11 @@ class TestReadBack(_BasisCase):
     def test_a_confirmed_read_books_the_interpreters_values(self):
         # the file holds 3009 = 3 (a gateway write the interpreter never took);
         # the interpreter holds 9 — the synch publishes ITS values
-        _run(gateway._ts_ensure())
+        _run(gw_toolsetter._ts_ensure())
         self.task.params[3009] = 9.0
         _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.assertEqual((self.origin(3009), self.value(3009)), ("read", 9.0))
-        self.assertEqual(toolsetter_basis_view(gateway._ts_basis)["state"], "confirmed")
+        self.assertEqual(toolsetter_basis_view(gw_toolsetter._ts_basis)["state"], "confirmed")
         self.assertEqual(self.task.names(), ["synch"], "nothing written to the machine")
 
     def test_a_read_back_in_auto_sends_nothing_and_confirms_nothing(self):
@@ -233,7 +234,7 @@ class TestReadBack(_BasisCase):
         # task_plan_synch and the switch to AUTO could abort a start that
         # lands meanwhile (Codex R118 VP-I71): the basis stays assumed
         from test_g30 import linuxcnc
-        _run(gateway._ts_ensure())
+        _run(gw_toolsetter._ts_ensure())
         self.task.params[3009] = 9.0
         current().stat.task_state, current().stat.task_mode = linuxcnc.STATE_ON, linuxcnc.MODE_AUTO
         _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
@@ -241,32 +242,32 @@ class TestReadBack(_BasisCase):
         self.assertEqual(self.task.calls, [], "nothing sent")
 
     def test_a_synch_that_publishes_no_new_file_proves_nothing(self):
-        _run(gateway._ts_ensure())
-        v = gateway._ts_basis_version
+        _run(gw_toolsetter._ts_ensure())
+        v = gw_toolsetter._ts_basis_version
         self.task.synch_saves = False
         _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
-        self.assertEqual(gateway._ts_basis_version, v)
+        self.assertEqual(gw_toolsetter._ts_basis_version, v)
         self.assertEqual(self.origin(3009), "assumed")
 
     def test_a_refused_synch_proves_nothing(self):
-        _run(gateway._ts_ensure())
+        _run(gw_toolsetter._ts_ensure())
         self.task.synch_rc = 3
         _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.assertEqual(self.origin(3009), "assumed")
 
     def test_an_abort_cancels_the_read_back(self):
-        _run(gateway._ts_ensure())
+        _run(gw_toolsetter._ts_ensure())
         entered, release = threading.Event(), threading.Event()
         self.task.block = ("synch", entered, release)
 
         async def go():
-            gateway._ts_readback_task = asyncio.create_task(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
+            gw_toolsetter._ts_readback_task = asyncio.create_task(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
             while not entered.is_set():
                 await asyncio.sleep(0.01)
             gateway._preempt_inflight("abort", 0)
             release.set()
             with self.assertRaises(asyncio.CancelledError):
-                await gateway._ts_readback_task
+                await gw_toolsetter._ts_readback_task
         _run(go())
         self.assertEqual(self.origin(3009), "assumed")
 
@@ -289,9 +290,9 @@ class TestEdges(_BasisCase):
         saved = (gw_state._bulk.published_toolsetter, gw_state._bulk.published_ctx, gw_state._bulk.last_file)
         self.addCleanup(lambda: [setattr(gw_state._bulk, n, v) for n, v in zip(
             ("published_toolsetter", "published_ctx", "last_file"), saved)])
-        _run(gateway._ts_ensure())
+        _run(gw_toolsetter._ts_ensure())
         gw_state._bulk.published_toolsetter = {"routine": True, "writes": []}
-        gw_state._bulk.published_ctx = {"toolsetter": {"version": gateway._ts_basis_version}}
+        gw_state._bulk.published_ctx = {"toolsetter": {"version": gw_toolsetter._ts_basis_version}}
         gw_state._bulk.last_file = "/p.ngc"
         # the published payload is the loaded program's own (P2b-F1-1: by identity)
         _own = mock.patch.object(gw_state._bulk, "published_is_active", return_value=True)
@@ -299,14 +300,14 @@ class TestEdges(_BasisCase):
         self.addCleanup(_own.stop)
 
     def test_a_changed_basis_re_parses_a_program_that_runs_the_routine_once(self):
-        self.assertIsNone(gateway._ts_drift_reason())
+        self.assertIsNone(gw_toolsetter._ts_drift_reason())
         _run(gateway._apply_probe_vars({"3009": 8.0}, True))
-        self.assertEqual(gateway._ts_drift_reason(), "toolsetter")
-        gateway._ts_reparse_asked()
-        self.assertIsNone(gateway._ts_drift_reason(), "once per version")
+        self.assertEqual(gw_toolsetter._ts_drift_reason(), "toolsetter")
+        gw_toolsetter._ts_reparse_asked()
+        self.assertIsNone(gw_toolsetter._ts_drift_reason(), "once per version")
         gw_state._bulk.published_toolsetter = {"routine": False, "writes": []}
         _run(gateway._apply_probe_vars({"3009": 9.0}, True))
-        self.assertIsNone(gateway._ts_drift_reason(), "a program without the routine")
+        self.assertIsNone(gw_toolsetter._ts_drift_reason(), "a program without the routine")
 
     def test_an_unconfirmed_basis_is_read_back_once_while_the_program_is_loaded(self):
         # machine on in AUTO (where a load leaves the task): not due, not
@@ -319,9 +320,9 @@ class TestEdges(_BasisCase):
         in_mdi = type("InMdi", (_St,), {"enabled": True, "task_mode": linuxcnc.MODE_MDI, "state": linuxcnc.RCS_DONE})
         self.assertTrue(gateway._ts_read_back_due(in_mdi))
         self.assertTrue(gateway._ts_read_back_due(_St))
-        gateway._ts_readback_tried = gateway._ts_attempt_key()
+        gw_toolsetter._ts_readback_tried = gw_toolsetter._ts_attempt_key()
         self.assertFalse(gateway._ts_read_back_due(_St), "once per version and program")
-        gateway._ts_readback_tried = None
+        gw_toolsetter._ts_readback_tried = None
         moving = type("M", (_St,), {"current_vel": 3.0})
         self.assertFalse(gateway._ts_read_back_due(moving))
         gw_state._bulk.published_toolsetter = {"routine": False, "writes": []}
@@ -337,12 +338,12 @@ class TestEdges(_BasisCase):
         rt.program = gateway._status_runtime_mod.LoadedProgram()
         load_program(rt.program, "/p.ngc")
         gw_state._bulk.published_toolsetter = {"routine": True, "writes": [3009]}
-        _run(gateway._ts_mark_assumed(gateway._ts_program_writes()))
+        _run(gw_toolsetter._ts_mark_assumed(gw_toolsetter._ts_program_writes()))
         self.assertEqual(self.origin(3009), "assumed")
         self.assertEqual(self.origin(3010), "applied")
         # a program the scan does not vouch for (another file, no scan): any
         gw_state._bulk.last_file = "/other.ngc"
-        self.assertIsNone(gateway._ts_program_writes())
+        self.assertIsNone(gw_toolsetter._ts_program_writes())
 
 
 def _basis(origin="read", **over):
@@ -432,9 +433,9 @@ class _HoldBase(_BasisCase):
                  "_ts_readback_current")
         saved = [getattr(link_fixture.home(n), n) for n in names]
         self.addCleanup(lambda: [setattr(link_fixture.home(n), n, v) for n, v in zip(names, saved)])
-        gateway._ts_readback_outcome = gateway._ts_hold_anchor = gateway._ts_readback_current = None
-        gateway._ts_readback_outcomes = __import__("collections").OrderedDict()
-        gateway._ts_hold_said = (None, frozenset())
+        gw_toolsetter._ts_readback_outcome = gw_toolsetter._ts_hold_anchor = gw_toolsetter._ts_readback_current = None
+        gw_toolsetter._ts_readback_outcomes = __import__("collections").OrderedDict()
+        gw_toolsetter._ts_hold_said = (None, frozenset())
         bulk = ("published_toolsetter", "published_ctx", "last_file", "published_source")
         saved_b = [getattr(gw_state._bulk, n) for n in bulk]
         self.addCleanup(lambda: [setattr(gw_state._bulk, n, v) for n, v in zip(bulk, saved_b)])
@@ -455,13 +456,13 @@ class _HoldBase(_BasisCase):
         p.start()
         self.addCleanup(p.stop)
         # a confirmed basis, published
-        _run(gateway._ts_ensure())
+        _run(gw_toolsetter._ts_ensure())
         _run(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
         self.publish()
 
     def publish(self):
         """The current input became the published parse's."""
-        gw_state._bulk.published_ctx = {"toolsetter": gateway._toolsetter_parse_ctx()}
+        gw_state._bulk.published_ctx = {"toolsetter": gw_toolsetter._toolsetter_parse_ctx()}
 
     def tags(self, tag):
         return [f for t, f in self.events if t == tag]
@@ -471,7 +472,7 @@ class _HoldBase(_BasisCase):
         is awaited to its end."""
         async def go():
             r = gateway._ts_poll(st)
-            task = gateway._ts_readback_task
+            task = gw_toolsetter._ts_readback_task
             if task is not None and not task.done():
                 await task
             return r
@@ -483,7 +484,7 @@ class _HoldBase(_BasisCase):
         assumed)."""
         v = FILE[3014] if value is None else value
         _run(gateway._apply_probe_vars({"3014": v}, True))
-        _run(gateway._ts_mark_assumed(None))
+        _run(gw_toolsetter._ts_mark_assumed(None))
 
 
 
@@ -494,41 +495,41 @@ class TestHoldAndAttempt(_HoldBase):
 
     def test_the_measured_probe_sequence_parses_nothing(self):
         self.probe_op()
-        self.assertEqual(toolsetter_basis_view(gateway._ts_basis)["state"], "assumed")
+        self.assertEqual(toolsetter_basis_view(gw_toolsetter._ts_basis)["state"], "assumed")
         self.assertIsNone(self.poll(), "the tick that starts the read-back reports no drift")
-        self.assertEqual(toolsetter_basis_view(gateway._ts_basis)["state"], "confirmed")
-        self.assertIsNone(gateway._ts_drift_reason(), "read back the same: equal, no parse")
-        self.assertIsNone(gateway._ts_open_drift(), "a start is verified on the toolsetter side")
+        self.assertEqual(toolsetter_basis_view(gw_toolsetter._ts_basis)["state"], "confirmed")
+        self.assertIsNone(gw_toolsetter._ts_drift_reason(), "read back the same: equal, no parse")
+        self.assertIsNone(gw_toolsetter._ts_open_drift(), "a start is verified on the toolsetter side")
         self.assertEqual([f["why"] for f in self.tags("gcode.reparse_toolsetter_held")], ["read_back"])
 
     def test_a_changed_value_parses_once(self):
         self.probe_op(value=FILE[3014] + 1)
         self.assertIsNone(self.poll(), "held for the read-back")
         self.assertEqual(self.poll(), "toolsetter", "confirmed and different: one parse")
-        gateway._ts_reparse_asked()
+        gw_toolsetter._ts_reparse_asked()
         self.assertIsNone(self.poll(), "once")
 
     def test_a_tick_the_read_back_is_not_due_in_is_held(self):
         self.probe_op()
         moving = type("Moving", (_St,), {"current_vel": 3.0})
         self.assertIsNone(self.poll(moving))
-        self.assertIsNone(gateway._ts_readback_tried, "nothing started while it moves")
+        self.assertIsNone(gw_toolsetter._ts_readback_tried, "nothing started while it moves")
         self.assertEqual(self.tags("gcode.reparse_toolsetter_held")[-1]["why"], "read_back")
 
     def test_a_failed_read_back_ends_the_hold_with_one_parse(self):
         self.probe_op()
         self.task.synch_rc = 3
         self.assertIsNone(self.poll(), "held while it runs")
-        self.assertEqual(gateway._ts_readback_outcome[1], "failed")
+        self.assertEqual(gw_toolsetter._ts_readback_outcome[1], "failed")
         self.assertEqual(self.poll(), "toolsetter")
-        gateway._ts_reparse_asked()
+        gw_toolsetter._ts_reparse_asked()
         self.assertIsNone(self.poll(), "no repeat of the same attempt")
         self.assertEqual([f["why"] for f in self.tags("gcode.reparse_toolsetter_hold_ended")], ["failed"])
 
     def test_an_aborted_read_back_ends_the_hold(self):
         self.probe_op()
-        gateway._ts_readback_ended(gateway._ts_attempt_key(), "aborted")
-        gateway._ts_readback_tried = gateway._ts_attempt_key()
+        gw_toolsetter._ts_readback_ended(gw_toolsetter._ts_attempt_key(), "aborted")
+        gw_toolsetter._ts_readback_tried = gw_toolsetter._ts_attempt_key()
         self.assertEqual(self.poll(), "toolsetter")
         self.assertEqual(self.tags("gcode.reparse_toolsetter_hold_ended")[-1]["why"], "aborted")
 
@@ -538,24 +539,24 @@ class TestHoldAndAttempt(_HoldBase):
         self.task.block = ("synch", entered, release)
 
         async def go():
-            gateway._ts_readback_task = asyncio.create_task(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
+            gw_toolsetter._ts_readback_task = asyncio.create_task(gateway._ts_read_back("/p.ngc", None, gw_link.current_link()))
             while not entered.is_set():
                 await asyncio.sleep(0.01)
             gateway._preempt_inflight("abort", 0)
             release.set()
             with self.assertRaises(asyncio.CancelledError):
-                await gateway._ts_readback_task
+                await gw_toolsetter._ts_readback_task
         _run(go())
-        self.assertEqual(gateway._ts_readback_outcome, (gateway._ts_attempt_key(), "aborted"))
+        self.assertEqual(gw_toolsetter._ts_readback_outcome, (gw_toolsetter._ts_attempt_key(), "aborted"))
 
     def test_a_read_back_not_admitted_retries_until_the_bound(self):
         self.probe_op()
-        gateway._ts_readback_ended(gateway._ts_attempt_key(), "not_admitted")
-        gateway._ts_readback_tried = gateway._ts_attempt_key()
+        gw_toolsetter._ts_readback_ended(gw_toolsetter._ts_attempt_key(), "not_admitted")
+        gw_toolsetter._ts_readback_tried = gw_toolsetter._ts_attempt_key()
         self.assertEqual(gateway._ts_hold_reason(_St), "not_admitted")
-        v, t0 = gateway._ts_hold_anchor
-        self.assertEqual(v, gateway._ts_basis_version)
-        gateway._ts_hold_anchor = (v, t0 - gateway.TS_HOLD_MAX_S)     # 30 s since the booking
+        v, t0 = gw_toolsetter._ts_hold_anchor
+        self.assertEqual(v, gw_toolsetter._ts_basis_version)
+        gw_toolsetter._ts_hold_anchor = (v, t0 - gateway.TS_HOLD_MAX_S)     # 30 s since the booking
         self.assertIsNone(gateway._ts_hold_reason(_St))
         self.assertEqual(self.tags("gcode.reparse_toolsetter_hold_ended")[-1]["why"], "cap")
 
@@ -564,24 +565,24 @@ class TestHoldAndAttempt(_HoldBase):
         and again while the read-back is open — held, the anchor never moves,
         nothing scheduled; past the bound it parses."""
         self.probe_op()
-        anchor = gateway._ts_hold_anchor
+        anchor = gw_toolsetter._ts_hold_anchor
         with mock.patch.object(gateway, "_schedule_drift_refresh", return_value=True) as sched:
             for _ in range(3):
                 self.assertEqual(gateway._drift_edge(_St, "/p.ngc", "wcsoff:G54:x", None), "held")
-            self.assertEqual(gateway._ts_hold_anchor, anchor, "another edge never moves the anchor")
+            self.assertEqual(gw_toolsetter._ts_hold_anchor, anchor, "another edge never moves the anchor")
             sched.assert_not_called()
             v, t0 = anchor
-            gateway._ts_hold_anchor = (v, t0 - gateway.TS_HOLD_MAX_S)     # 30 s since the booking
+            gw_toolsetter._ts_hold_anchor = (v, t0 - gateway.TS_HOLD_MAX_S)     # 30 s since the booking
             self.assertEqual(gateway._drift_edge(_St, "/p.ngc", "wcsoff:G54:x", None), "scheduled")
         self.assertEqual([f["why"] for f in self.tags("gcode.reparse_edge_held")], ["wcsoff:G54:x"])
 
     def test_polls_never_move_the_anchor(self):
         self.probe_op()
-        anchor = gateway._ts_hold_anchor
+        anchor = gw_toolsetter._ts_hold_anchor
         moving = type("Moving", (_St,), {"current_vel": 3.0})
         for _ in range(3):
             self.poll(moving)
-        self.assertEqual(gateway._ts_hold_anchor, anchor)
+        self.assertEqual(gw_toolsetter._ts_hold_anchor, anchor)
 
     def test_in_auto_on_and_when_unknown_nothing_is_held(self):
         from test_g30 import linuxcnc
@@ -590,43 +591,43 @@ class TestHoldAndAttempt(_HoldBase):
                                           "state": linuxcnc.RCS_DONE})
         self.assertIsNone(gateway._ts_hold_reason(in_auto))
         self.assertEqual(self.poll(in_auto), "toolsetter", "no synch in AUTO: one parse, not held")
-        gateway._ts_book({3009: None}, "unknown")
+        gw_toolsetter._ts_book({3009: None}, "unknown")
         self.assertIsNone(gateway._ts_hold_reason(_St), "unknown: nothing a read-back confirms")
 
     def test_a_preview_of_the_current_revision_needs_nothing_and_stays_assumed(self):
         """Codex R428: the same-revision exception avoids a repeat — it never
         relabels an assumed basis as confirmed."""
-        _run(gateway._ts_mark_assumed(None))
+        _run(gw_toolsetter._ts_mark_assumed(None))
         self.publish()                       # a load with the basis assumed
-        self.assertIsNone(gateway._ts_drift_reason())
-        self.assertIsNone(gateway._ts_open_drift())
+        self.assertIsNone(gw_toolsetter._ts_drift_reason())
+        self.assertIsNone(gw_toolsetter._ts_open_drift())
         self.assertEqual(gw_state._bulk.published_ctx["toolsetter"]["view"]["state"], "assumed")
 
     def test_a_recurring_input_after_a_failed_attempt_is_a_new_attempt(self):
         """MT427-01: A → B (its parse failed) → A → B: the second B is a new
         revision, a new attempt."""
         _run(gateway._apply_probe_vars({"3009": 50.0}, True))      # B
-        self.assertEqual(gateway._ts_drift_reason(), "toolsetter")
-        gateway._ts_reparse_asked()                                 # its parse fails: nothing published
-        self.assertIsNone(gateway._ts_drift_reason(), "the same attempt never repeats")
+        self.assertEqual(gw_toolsetter._ts_drift_reason(), "toolsetter")
+        gw_toolsetter._ts_reparse_asked()                                 # its parse fails: nothing published
+        self.assertIsNone(gw_toolsetter._ts_drift_reason(), "the same attempt never repeats")
         _run(gateway._apply_probe_vars({"3009": FILE[3009]}, True))  # A again
-        self.assertIsNone(gateway._ts_drift_reason(), "equal to the published A")
+        self.assertIsNone(gw_toolsetter._ts_drift_reason(), "equal to the published A")
         _run(gateway._apply_probe_vars({"3009": 50.0}, True))      # B again
-        self.assertEqual(gateway._ts_drift_reason(), "toolsetter", "a new attempt")
+        self.assertEqual(gw_toolsetter._ts_drift_reason(), "toolsetter", "a new attempt")
 
     def test_another_program_is_another_attempt(self):
         _run(gateway._apply_probe_vars({"3009": 50.0}, True))
-        gateway._ts_reparse_asked()
-        self.assertIsNone(gateway._ts_drift_reason())
+        gw_toolsetter._ts_reparse_asked()
+        self.assertIsNone(gw_toolsetter._ts_drift_reason())
         gw_state._bulk.published_source = "src-2"                   # a new version of the file
-        self.assertEqual(gateway._ts_drift_reason(), "toolsetter")
+        self.assertEqual(gw_toolsetter._ts_drift_reason(), "toolsetter")
 
     def test_a_masked_toolsetter_reason_is_said_and_booked(self):
         _run(gateway._apply_probe_vars({"3009": 50.0}, True))
         with mock.patch.object(gw_state._bulk, "schedule_refresh", return_value=True):
             self.assertTrue(gateway._schedule_drift_refresh("/p.ngc", "wcsoff:G54:z", "toolsetter"))
         self.assertEqual([f["by"] for f in self.tags("gcode.reparse_toolsetter_masked")], ["wcsoff:G54:z"])
-        self.assertIsNone(gateway._ts_drift_reason(), "the other edge's parse reads it: booked")
+        self.assertIsNone(gw_toolsetter._ts_drift_reason(), "the other edge's parse reads it: booked")
         with mock.patch.object(gw_state._bulk, "schedule_refresh", return_value=False):
             self.assertFalse(gateway._schedule_drift_refresh("/p.ngc", "rotary:A", "toolsetter"))
         self.assertEqual(len(self.tags("gcode.reparse_toolsetter_masked")), 1, "nothing scheduled: nothing said")
@@ -640,22 +641,22 @@ class TestReadbackEnds(_HoldBase):
 
     def test_r430_a_cancel_before_the_tasks_first_step_ends_the_hold(self):
         self.probe_op()
-        key = gateway._ts_attempt_key()
+        key = gw_toolsetter._ts_attempt_key()
 
         async def go():
             # a stop already ready in the loop, before the task this tick creates
             asyncio.get_running_loop().call_soon(gateway._preempt_inflight, "abort", 0)
             self.assertIsNone(gateway._ts_poll(_St))
             with self.assertRaises(asyncio.CancelledError):
-                await gateway._ts_readback_task
+                await gw_toolsetter._ts_readback_task
         _run(go())
-        self.assertEqual((gateway._ts_readback_outcome, gateway._ts_hold_reason(_St), self.poll()),
+        self.assertEqual((gw_toolsetter._ts_readback_outcome, gateway._ts_hold_reason(_St), self.poll()),
                          ((key, "aborted"), None, "toolsetter"))
 
     def test_r430_a_binding_error_ends_the_hold_as_failed(self):
         from test_g30 import linuxcnc
         self.probe_op()
-        key = gateway._ts_attempt_key()
+        key = gw_toolsetter._ts_attempt_key()
 
         def broken():
             raise linuxcnc.error("synch send failed")
@@ -665,11 +666,11 @@ class TestReadbackEnds(_HoldBase):
         async def go():
             self.assertIsNone(gateway._ts_poll(_St))
             try:
-                await gateway._ts_readback_task
+                await gw_toolsetter._ts_readback_task
             except linuxcnc.error:
                 pass
         _run(go())
-        self.assertEqual((gateway._ts_readback_outcome, gateway._ts_hold_reason(_St), self.poll()),
+        self.assertEqual((gw_toolsetter._ts_readback_outcome, gateway._ts_hold_reason(_St), self.poll()),
                          ((key, "failed"), None, "toolsetter"))
         self.assertEqual(self.tags("toolsetter.read_back_failed")[-1]["why"], "error", "said")
 
@@ -677,37 +678,37 @@ class TestReadbackEnds(_HoldBase):
         self.probe_op()
         self.task.synch_rc = 3
         self.assertIsNone(self.poll())
-        self.assertEqual(gateway._ts_readback_outcome[1], "failed")
-        old_version, anchor = gateway._ts_basis_version, gateway._ts_hold_anchor
+        self.assertEqual(gw_toolsetter._ts_readback_outcome[1], "failed")
+        old_version, anchor = gw_toolsetter._ts_basis_version, gw_toolsetter._ts_hold_anchor
         gw_state._bulk.published_source = "src-2"      # a new version of the file, the book still assumed
         self.publish()
         self.task.synch_rc = 1
-        self.assertEqual(gateway._ts_basis_version, old_version)
+        self.assertEqual(gw_toolsetter._ts_basis_version, old_version)
         self.assertTrue(gateway._ts_read_back_due(_St), "the old source's failed attempt is not the new one's")
-        self.assertEqual(gateway._ts_hold_anchor, anchor, "a program change never restarts the 30 s")
+        self.assertEqual(gw_toolsetter._ts_hold_anchor, anchor, "a program change never restarts the 30 s")
 
     def test_a_late_completion_never_books_a_newer_attempt(self):
         self.probe_op()
-        old = gateway._ts_attempt_key()
-        gateway._ts_readback_current = old
-        gateway._ts_book({3009: 77.0}, "assumed")              # a newer revision, a newer attempt
-        new = gateway._ts_attempt_key()
+        old = gw_toolsetter._ts_attempt_key()
+        gw_toolsetter._ts_readback_current = old
+        gw_toolsetter._ts_book({3009: 77.0}, "assumed")              # a newer revision, a newer attempt
+        new = gw_toolsetter._ts_attempt_key()
         self.assertNotEqual(old, new)
-        gateway._ts_readback_current = new
-        gateway._ts_readback_ended(new, "not_admitted")
-        gateway._ts_readback_ended(old, "failed")              # the old task ends late
-        self.assertEqual(gateway._ts_readback_outcomes[new], "not_admitted")
-        self.assertEqual(gateway._ts_readback_outcome, (new, "not_admitted"))
-        gateway._ts_readback_ended(new, "confirmed")           # its retry ends: not_admitted gives way
-        gateway._ts_readback_ended(new, "failed")              # nothing overwrites a terminal outcome
-        self.assertEqual(gateway._ts_readback_outcomes[new], "confirmed")
+        gw_toolsetter._ts_readback_current = new
+        gw_toolsetter._ts_readback_ended(new, "not_admitted")
+        gw_toolsetter._ts_readback_ended(old, "failed")              # the old task ends late
+        self.assertEqual(gw_toolsetter._ts_readback_outcomes[new], "not_admitted")
+        self.assertEqual(gw_toolsetter._ts_readback_outcome, (new, "not_admitted"))
+        gw_toolsetter._ts_readback_ended(new, "confirmed")           # its retry ends: not_admitted gives way
+        gw_toolsetter._ts_readback_ended(new, "failed")              # nothing overwrites a terminal outcome
+        self.assertEqual(gw_toolsetter._ts_readback_outcomes[new], "confirmed")
 
     def test_every_terminal_outcome_is_traced_with_its_attempt(self):
         self.probe_op()
         self.task.synch_rc = 3
         self.poll()
         out = self.tags("toolsetter.read_back_outcome")[-1]
-        self.assertEqual((out["attempt_version"], out["outcome"]), (gateway._ts_basis_version, "failed"))
+        self.assertEqual((out["attempt_version"], out["outcome"]), (gw_toolsetter._ts_basis_version, "failed"))
 
 
 class TestAutoOnFromTheRealPayload(_HoldBase):
@@ -747,7 +748,7 @@ class TestAutoOnFromTheRealPayload(_HoldBase):
         self.assertTrue(gateway._machine_on_in_auto(in_auto))
         self.assertFalse(gateway._ts_read_back_due(in_auto), "no synch in AUTO-ON: not tried")
         self.assertIsNone(gateway._ts_hold_reason(in_auto), "not held there")
-        self.assertIsNone(gateway._ts_readback_tried, "nothing latched")
+        self.assertIsNone(gw_toolsetter._ts_readback_tried, "nothing latched")
         in_mdi = self.payload(linuxcnc.MODE_MDI)
         self.assertFalse(gateway._machine_on_in_auto(in_mdi))
         self.assertTrue(gateway._ts_read_back_due(in_mdi), "the same attempt is due once out of AUTO")
@@ -766,7 +767,7 @@ class TestStartWrites(_BasisCase):
         # the await was skipped and #3009 stayed `read` 3 over an interpreter
         # holding 4. Booked before the send, it is `assumed`.
         from test_command_dispatch import _payload
-        gateway._ts_book({**FILE, 3009: 3.0}, "read")
+        gw_toolsetter._ts_book({**FILE, 3009: 3.0}, "read")
         self.task.params[3009] = 3.0
         gateway._skip_flag_unknown = False
         gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
@@ -816,15 +817,15 @@ class TestRemapBodies(_BasisCase):
 
     def test_a_remapped_code_books_what_its_body_writes(self):
         gateway._remap_env = lambda: self._env("o<setter_write> sub\n#3009=4\no<setter_write> endsub\n")
-        gateway._ts_book({**FILE}, "read")
+        gw_toolsetter._ts_book({**FILE}, "read")
         self.assertTrue(self._mdi("M200")["ok"])
         self.assertEqual(self.origin(3009), "assumed")
         self.assertEqual(self.origin(3010), "read", "a key the body does not write keeps its basis")
-        self.assertEqual(toolsetter_basis_view(gateway._ts_basis)["state"], "assumed")
+        self.assertEqual(toolsetter_basis_view(gw_toolsetter._ts_basis)["state"], "assumed")
 
     def test_a_body_that_writes_nothing_keeps_the_basis(self):
         gateway._remap_env = lambda: self._env("o<setter_write> sub\n#<_x>=4\nG0 X1\no<setter_write> endsub\n")
-        gateway._ts_book({**FILE}, "read")
+        gw_toolsetter._ts_book({**FILE}, "read")
         self.assertTrue(self._mdi("M200")["ok"])
         self.assertEqual({self.origin(k) for k in TOOLSETTER_BASIS_KEYS}, {"read"})
 
@@ -864,7 +865,7 @@ class TestRemapBodies(_BasisCase):
     def test_remaps_not_read_make_every_line_a_writer(self):
         # the gateway could not read the INI: any word may be a remapped code
         gateway._remap_env = RemapEnv.unknown
-        gateway._ts_book({**FILE}, "read")
+        gw_toolsetter._ts_book({**FILE}, "read")
         self.assertTrue(self._mdi("G0 X1")["ok"])
         self.assertEqual({self.origin(k) for k in TOOLSETTER_BASIS_KEYS}, {"assumed"})
 
@@ -954,7 +955,7 @@ class TestBookingOnTheWire(_BasisCase):
     def test_the_first_booking_is_read_once(self):
         """However many pages ask meanwhile — and a value booked while the
         file is read stands: it is the newer one."""
-        reads, real, go = [], gateway._ts_file_values, threading.Event()
+        reads, real, go = [], gw_toolsetter._ts_file_values, threading.Event()
 
         def slow(keys):
             reads.append(1)
@@ -968,10 +969,10 @@ class TestBookingOnTheWire(_BasisCase):
             await asyncio.sleep(0.02)
             gateway._ts_booking_for(gateway.ClientState(ip="u", ws=None, armed=True))
             self.assertIs(gateway._ts_fill, first)
-            gateway._ts_book({3102: -170.0}, "applied")
+            gw_toolsetter._ts_book({3102: -170.0}, "applied")
             go.set()
             await first
-        with mock.patch.object(gateway, "_ts_file_values", slow), mock.patch.object(gateway, "_ts_fill", None):
+        with mock.patch.object(gw_toolsetter, "_ts_file_values", slow), mock.patch.object(gateway, "_ts_fill", None):
             _run(begin())
         self.assertEqual((len(reads), self.origin(3102), self.value(3102)), (1, "applied", -170.0))
 

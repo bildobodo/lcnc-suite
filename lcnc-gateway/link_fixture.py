@@ -64,6 +64,7 @@ import gw_link
 import gw_facts
 import gw_state
 import gw_instance
+import gw_toolsetter
 import gateway_source
 from jog_lease import Shown
 from lcnc_iface import OPTIONAL_STAT_FIELDS, STAT_FIELDS
@@ -527,8 +528,8 @@ def swap_connection(conn: Optional[FakeConnection]) -> None:
 def writes_no_toolsetter_value(test) -> None:
     """The loaded program is scanned and names none, and the booking is there:
     a start, a step and a resume read no file before they go out."""
-    test.enterContext(mock.patch.object(gateway, "_ts_program_writes", frozenset))
-    test.enterContext(mock.patch.object(gateway, "_ts_basis", {3009: {"value": 2.0, "origin": "read"}}))
+    test.enterContext(mock.patch.object(gw_toolsetter, "_ts_program_writes", frozenset))
+    test.enterContext(mock.patch.object(gw_toolsetter, "_ts_basis", {3009: {"value": 2.0, "origin": "read"}}))
 
 
 _shown_numbers = itertools.count(1)

@@ -22,6 +22,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_toolsetter  # noqa: E402
 import command_policy as cp  # noqa: E402
 from gateway_util import step_span_refusal, STEP_TRAVEL_UNKNOWN, axis_joint_rows, limit_span  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
@@ -701,7 +702,7 @@ class TestTheMdiLine(_Dispatch):
                 unittest.mock.patch.object(gw_state, "_reader_is_stale", lambda: False), \
                 unittest.mock.patch.object(gw_state, "_reader_get", lambda key: pins.get(key)), \
                 unittest.mock.patch.object(gw_state, "_reader_fresh_snapshot", lambda: dict(pins)), \
-                unittest.mock.patch.object(gateway, "_ts_book", lambda *a, **k: books.append((a, k))), \
+                unittest.mock.patch.object(gw_toolsetter, "_ts_book", lambda *a, **k: books.append((a, k))), \
                 unittest.mock.patch.object(gw_state, "_resolve_var_file_path", lambda: None):
             return self.send(msg), books
 
@@ -726,7 +727,7 @@ class TestTheMdiLine(_Dispatch):
         would refuse — the writer itself (behind the schema) writes neither
         the mode nor the first chunk, and books nothing."""
         books = []
-        with unittest.mock.patch.object(gateway, "_ts_book", lambda *a, **k: books.append((a, k))):
+        with unittest.mock.patch.object(gw_toolsetter, "_ts_book", lambda *a, **k: books.append((a, k))):
             r = _run(gateway._apply_probe_vars_detail({"3014": 1.0, "3054": 1e300}, True))
         self.assertEqual((r["mdi_set"], r["applied_keys"]), (False, []))
         self.assertIn("bytes", r["refused"])
