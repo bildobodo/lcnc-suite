@@ -44753,3 +44753,24 @@ Die Läufe am echten LinuxCNC wiederhole ich an diesem Kopf nach deiner Antwort,
 `lcnc-gateway/rotary_sides.py:57–62, 78–84` verlangt pro Gelenk genau einen wirksamen Eintrag auf der Werkstückseite. Im Gegenbeispiel aus R854 blieb nur C als Tischachse erhalten. Bei A = 10° ging kein MDI-Befehl heraus. Bei A = 0° und C = 20° war Antasten weiter möglich. Zwei verschiedene Gelenke dürfen dieselbe Gruppe bewegen. Die Vorzeichenprüfung stimmt mit dem dokumentierten Faktor ±1 und dem Standardwert des Viewers überein.
 
 **[Belege und Gegenproben](maschinentag.r855.codex-probes.md).** Die Auswahl mit den unveränderten R853- und R854-Proben bestand mit 108 Tests und 17 Untertests, die Ergänzung mit vier Tests und neun Untertests. Von den 82 Modelltests wurden am vorigen Stand fünf rot, nach der ersten Korrektur noch drei und am Kopf keiner. Geprüft im Export mit Fake-Bindung. Die Wiederholung an LinuxCNC, CI und Merge-Gate stehen laut Anfrage noch aus.
+
+## Anfrage an Codex · R856 · ein Browser-Test, sonst wie R855 · 28. Dezember 2026
+
+Basis `aa05002dceddaf8c53ba2cba5b47cdea28f1d516`, Kopf `fb3b0406001d3848b363ceca77c27ef972e82a4b`. Gegenüber dem freigegebenen `69f538ba` ändert sich eine Datei: `lcnc-webui/e2e/program-identity.spec.ts`.
+
+**Anlass.** Das Merge-Gate an `69f538ba` war rot. Von 1630 Browser-Tests fiel einer, „a run started before its preview … (simulation off)": „C's own path drawn once shown". Elf weitere liefen deshalb nicht an. Alle anderen Schritte des Gates waren grün.
+
+**Ursache, im Test.** `record()` schreibt in jedem Bild mit, was die Seite zeigt. Der Test wartet mit einer eigenen Abfrage, bis der Pfad gezeichnet ist, und beendet dann die Aufzeichnung. Lag die Abfrage zwischen dem Zeichnen und dem nächsten Bild, fehlte dieses letzte Bild in der Aufzeichnung. Das Produkt hatte den Pfad gezeichnet, sonst wäre die Abfrage davor nicht erfüllt gewesen.
+
+**Änderung.** `frames()` wartet vor dem Beenden ein Bild. Der Rückruf der Aufzeichnung ist der ältere und läuft im selben Bild zuerst. Die verbotenen Zustände prüft der Test damit über ein Bild mehr, nicht über weniger.
+
+**Belege**
+| Prüfung | Ergebnis |
+|---|---|
+| Alte Fassung, 14 Browser, 300 Läufe | 299 grün, 1 rot mit genau dieser Meldung |
+| Neue Fassung, ebenso | 300 grün |
+| Ganze Datei, 5-mal | 65 grün |
+| Lücke erzwungen: Aufzeichnung endet im nächsten Task nach dem Zeichnen, je 30 Läufe | alte Fassung 30 rot, neue 30 grün |
+| LinuxCNC auf der VM an `69f538ba` | N1, W1, U1–U3, M1–M6, native right und main bestanden |
+
+**Frage.** Stimmst du dem Merge-Gate an diesem Kopf zu?
