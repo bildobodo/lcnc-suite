@@ -134,7 +134,20 @@ const grips = computed(() => {
 const label = (v: number) => fmtNum(v, props.inch ? 2 : 0);
 /** Room for the longest of the frame's four numbers ("X −1234"). */
 const END_W = 60;
-const within = (x: number) => Math.min(Math.max(x, END_W / 2), W.value - END_W / 2);
+/** Where the four numbers stand: whole in the picture, and on no line. */
+const ends = computed(() => {
+  const b = box.value, [ox, oy] = origin.value;
+  const xAt = (x: number) => {
+    const at = Math.min(Math.max(x, END_W / 2), W.value - END_W / 2), y = b.b + 28;
+    // under the zero's own X stub (30 long) when it would lie on it
+    const onStub = !props.scan && Math.abs(oy - (y - 4)) < 12 && at - 24 < ox + 32 && at + 24 > ox;
+    return { x: at, y: Math.min(onStub ? oy + 18 : y, H.value - 5) };
+  };
+  // beside the frame's corners; dragged to the picture's edge: over the lines
+  const far = b.r + 17 > W.value - END_W;
+  const x = far ? W.value - END_W : b.r + 17;
+  return { x0: xAt(b.l), x1: xAt(b.r), y0: { x, y: b.b + (far ? -14 : 4) }, y1: { x, y: b.t + (far ? -14 : 4) } };
+});
 
 function at(e: PointerEvent): [number, number] {
   const r = svg.value!.getBoundingClientRect();
@@ -213,12 +226,11 @@ onUnmounted(() => { letGo(); resize?.disconnect(); });
         </g>
         <circle v-if="next" class="nextPoint" :cx="next[0]" :cy="next[1]" r="11" />
       </template>
-      <!-- the four numbers stay whole while the frame is dragged to the edge -->
       <g class="ends">
-        <text v-if="!(scan && roomy)" :x="within(box.l)" :y="box.b + 28" text-anchor="middle">X {{ label(shown.x0) }}</text>
-        <text v-if="!(scan && roomy)" :x="within(box.r)" :y="box.b + 28" text-anchor="middle">X {{ label(shown.x1) }}</text>
-        <text :x="Math.min(box.r + 17, W - END_W)" :y="box.b + 4">Y {{ label(shown.y0) }}</text>
-        <text :x="Math.min(box.r + 17, W - END_W)" :y="box.t + 4">Y {{ label(shown.y1) }}</text>
+        <text v-if="!(scan && roomy)" :x="ends.x0.x" :y="ends.x0.y" text-anchor="middle">X {{ label(shown.x0) }}</text>
+        <text v-if="!(scan && roomy)" :x="ends.x1.x" :y="ends.x1.y" text-anchor="middle">X {{ label(shown.x1) }}</text>
+        <text :x="ends.y0.x" :y="ends.y0.y">Y {{ label(shown.y0) }}</text>
+        <text :x="ends.y1.x" :y="ends.y1.y">Y {{ label(shown.y1) }}</text>
       </g>
       <!-- What is seen of a handle, and what the finger can take around it -->
       <g v-for="k in grips" v-show="editable" :key="k.key" class="gridGrip" :data-grip="k.key"
