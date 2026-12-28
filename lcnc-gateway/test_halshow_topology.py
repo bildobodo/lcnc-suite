@@ -93,6 +93,17 @@ class TestASubscriptionOverTheSocket(unittest.TestCase):
                 return f
         self.fail(f"no {kind} {want}")
 
+    def goes_on(self, until, what):
+        """The status keeps coming until then; the view gets five seconds."""
+        end = time.monotonic() + 5
+        while not until():
+            self.assertLess(time.monotonic(), end, what)
+            self.next("status")
+
+    def asks_again(self):
+        n = self.asked
+        self.goes_on(lambda: self.asked >= n + 2, "the view stopped asking")
+
     def live(self, on):
         self.ws.send_json({"cmd": "halshow_live", "on": on})
 
@@ -100,18 +111,13 @@ class TestASubscriptionOverTheSocket(unittest.TestCase):
         self.dump = None
         self.live(True)
         self.assertEqual(self.next("halshow_snapshot")["pins"], [{"name": "x"}])
-        n = self.asked
-        while self.asked < n + 2:           # it goes on asking …
-            self.next("status")             # … and the status goes on coming
+        self.asks_again()
         self.dump = {"pins": {"x": "1"}, "signals": {}, "params": {}}
-        n = self.asked
-        while self.asked < n + 2:
-            self.next("status")
+        self.asks_again()
         self.dump = {"pins": {"x": "2"}, "signals": {}, "params": {}}
         self.assertEqual(self.next("halshow_update")["pins"], {"x": "2"})
         self.live(False)
-        while not gateway._halshow_loop_task.done():
-            self.next("status")
+        self.goes_on(gateway._halshow_loop_task.done, "the loop did not end")
         self.live(True)                     # a new subscription starts anew
         self.next("halshow_snapshot")
 

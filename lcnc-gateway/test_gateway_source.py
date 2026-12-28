@@ -87,6 +87,7 @@ class TestAPartMoved(unittest.TestCase):
                            ("import gw_core\ndel gw_core.LIMIT", "`gw_core.LIMIT` set from outside"),
                            ("import gw_core\ndef lock(): pass", "defined by gateway.py and gw_core.py"),
                            ("import gw_core\nq = gw_core.nothing", "defines no `nothing`"),
+                           ("from __future__ import annotations\nimport gw_core", "its `from __future__` lines are not"),
                            ("import os", "no part imports it")):
             with self.subTest(line), layers("gw_core.py"):
                 faults = joined(gateway=line + "\n", gw_core=self.CORE).faults()

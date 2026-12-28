@@ -315,6 +315,8 @@ class Joined:
                     if k in owners and owners[k] != [name]]
         out += [f"{k}: one name for {' and '.join(sorted(m))}" for k, m in sorted(means.items()) if len(m) > 1]
         out += [f"{name}: no part imports it" for name in self.never_imported]
+        future = {name: sorted(k for k, v in p.outside.items() if v.startswith("__future__:")) for name, p in self.parts.items()}
+        out += [f"{name}: its `from __future__` lines are not gateway.py's" for name in self.parts if future[name] != future[ROOT_PART]]
         order = [*LAYERS, ROOT_PART]
         out += [f"{name}: not in LAYERS" for name in sorted(self.parts) if name not in order]
         out += [f"{name}: in LAYERS, but no such file" for name in LAYERS if name not in self.parts]
