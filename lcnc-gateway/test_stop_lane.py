@@ -122,6 +122,12 @@ class _Lane(unittest.TestCase):
                 self.fail("condition not reached")
             await asyncio.sleep(0.01)
 
+    async def answered(self, *who):
+        """Every (client, req_id) of `who` has its reply: it goes out after
+        the write, in a step of its own."""
+        await self.settle(lambda: all(any(f.get("type") == "reply" and f.get("req_id") == r for f in list(c.outbox._queue))
+                                      for c, r in who))
+
     async def hold_lock(self):
         """A write lock owner (a handler inside its write): the lane waits."""
         release = asyncio.Event()
@@ -300,6 +306,7 @@ class TestArrivalTransaction(_Lane):
             release.set()
             await owner
             await self.settle(lambda: len(self.cmd.stops()) == 2)
+            await self.answered((a, "x1"), (b, "x2"), (a, "x3"))
             replies = {f.get("req_id"): f for c in (a, b) for f in self.outbox(c) if f.get("cmd") == "abort"}
             self.assertEqual(sorted(replies), ["x1", "x2", "x3"])
             self.assertTrue(all(f["ok"] is True for f in replies.values()), replies)
@@ -350,7 +357,7 @@ class TestStopLane(_Lane):
             self.cmd.gate.set()
             await owner
             await self.settle(lambda: len(self.cmd.stops()) == 2)
-            await asyncio.sleep(0.05)
+            await self.answered(*((a, f"r{i}") for i in range(64)))
             self.assertEqual(self.cmd.stops(), [("state", linuxcnc.STATE_ESTOP), ("abort",)])
             out = [f for f in self.outbox(a) if f.get("cmd") == "abort"]
             self.assertEqual(sorted(f["req_id"] for f in out), sorted(f"r{i}" for i in range(64)))
@@ -446,6 +453,7 @@ class TestStopLane(_Lane):
                 gateway._stop_arrival("abort", 1, a, {"cmd": "abort", "req_id": "f"})
                 gateway._stop_arrival("estop", 1, a, {"cmd": "estop", "req_id": "g"})
                 await self.settle(lambda: self.cmd.stops() == [("state", linuxcnc.STATE_ESTOP)])
+                await self.answered((a, "f"), (a, "g"))
             replies = {f["req_id"]: f for f in self.outbox(a)}
             self.assertEqual(replies["f"]["ok"], False)
             self.assertEqual(replies["g"]["ok"], True)
