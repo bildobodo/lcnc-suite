@@ -429,7 +429,7 @@ class TestTheJobs(_Store, unittest.TestCase):
                     self.cmd.calls.clear()
                     st.task_mode = mode
                     st.homed = (1,) * len(homed)
-                    gateway._skip_flag_unknown = True
+                    gw_start._skip_flag_unknown = True
                     count, patch_ = closing_at_thread_read(1, lambda: setattr(st, "homed", (0,) * len(homed)))
                     with patch_:
                         r = self._send(msg)
@@ -438,16 +438,16 @@ class TestTheJobs(_Store, unittest.TestCase):
                     self.assertIn("homed", r["error"].lower(), r)
                     self.assertEqual([n for n, _a, _k in self.cmd.calls if n in ("mode", "mdi")], [],
                                      "neither the switch nor the clear")
-                    self.assertTrue(gateway._skip_flag_unknown, "the flag stays unknown")
+                    self.assertTrue(gw_start._skip_flag_unknown, "the flag stays unknown")
         # control: unchanged, the guard clears and the job runs
         st.homed = (1,) * len(homed)
         st.task_mode = gateway.linuxcnc.MODE_MDI
-        gateway._skip_flag_unknown = True
+        gw_start._skip_flag_unknown = True
         self.cmd.calls.clear()
         r = self._send({"cmd": "probe_run", "routine": "probe_z_minus_wco", "vars": self.PROBE})
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.mdis()[-1], "O<probe_z_minus_wco> CALL")
-        self.assertFalse(gateway._skip_flag_unknown)
+        self.assertFalse(gw_start._skip_flag_unknown)
 
     def test_a_set_outside_its_purpose_is_refused_whole(self):
         for msg in ({"cmd": "probe_run", "routine": "probe_z_minus_wco", "vars": {**self.PROBE, "3050": 1}},
@@ -495,7 +495,7 @@ class TestTheJobs(_Store, unittest.TestCase):
         line = f"O<{long_}> CALL"
         self.assertGreater(len(line.encode()), 254)
         with unittest.mock.patch.object(gateway, "get_probe_macros", lambda: [long_]):
-            gateway._skip_flag_unknown = True
+            gw_start._skip_flag_unknown = True
             r = self._send({"cmd": "probe_run", "routine": long_, "vars": self.PROBE})
         self.assertFalse(r["ok"], r)
         self.assertIn("bytes", r["error"])

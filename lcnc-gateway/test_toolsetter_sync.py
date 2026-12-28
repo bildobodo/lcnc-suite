@@ -222,7 +222,7 @@ class TestProgramStartSync(unittest.TestCase):
 
     # ── the booking and the change between starts ──
     def test_a_booked_basis_writes_nothing_and_a_change_between_starts_writes_again(self):
-        gateway._skip_flag_unknown = False                    # the flag known clear: no clear to ride on
+        gw_start._skip_flag_unknown = False                    # the flag known clear: no clear to ride on
         # a program known to write no toolsetter key (Codex R105: a start
         # books what the program may write as assumed — unknown, every key,
         # and the next start would sync again, rightly)
@@ -320,13 +320,13 @@ class TestProgramStartSync(unittest.TestCase):
             return None
         gw_start._program_start_refusal = early_check_then_saved_elsewhere
         self.addCleanup(setattr, gw_start, "_program_start_refusal", saved)
-        saved_status = gateway._rfl_status
-        self.addCleanup(setattr, gateway, "_rfl_status", saved_status)
+        saved_status = gw_start._rfl_status
+        self.addCleanup(setattr, gw_start, "_rfl_status", saved_status)
         td._run(gateway._rfl_sequence(7, pre_tool=0, safe_z=False, spindle_dir=None, spindle_speed=0, basis=basis))
         self.assertNotIn((MODE_AUTO,), [a for n, a, _k in self.cmd.calls if n == "mode"], self.cmd.calls)
         self.assertIsNone(self.cmd.args_of("auto"))
         self.assertEqual(current().stat.task_mode, linuxcnc_mode_mdi)
-        self.assertIn("changed meanwhile", gateway._rfl_status.get("error") or str(gateway._rfl_status))
+        self.assertIn("changed meanwhile", gw_start._rfl_status.get("error") or str(gw_start._rfl_status))
 
     def test_run_from_line_measures_with_the_chosen_basis_and_binds_it(self):
         self._with_program()

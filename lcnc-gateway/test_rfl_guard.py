@@ -57,18 +57,18 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
             "_rfl_mdi_step": gateway._rfl_mdi_step,
             "set_mode": gw_lane.set_mode,
             "_cmd_blocking": gw_lane._cmd_blocking,
-            "_rfl_task": gateway._rfl_task,
-            "_rfl_flag_task": gateway._rfl_flag_task,
-            "_rfl_status": gateway._rfl_status,
-            "_skip_flag_unknown": getattr(gateway, "_skip_flag_unknown", None),
+            "_rfl_task": gw_start._rfl_task,
+            "_rfl_flag_task": gw_start._rfl_flag_task,
+            "_rfl_status": gw_start._rfl_status,
+            "_skip_flag_unknown": getattr(gw_start, "_skip_flag_unknown", None),
             "_start_admit": gw_start._start_admit,
             "_declared_linear_unit": gw_facts._declared_linear_unit,
         }
         gw_facts._declared_linear_unit = lambda: "mm"
         gw_link._cmd_lock = None  # fresh lock per asyncio loop (test pattern)
-        gateway._rfl_task = gateway._rfl_flag_task = None
-        gateway._rfl_status = None
-        gateway._skip_flag_unknown = False   # known clear unless a test says otherwise
+        gw_start._rfl_task = gw_start._rfl_flag_task = None
+        gw_start._rfl_status = None
+        gw_start._skip_flag_unknown = False   # known clear unless a test says otherwise
         connect_fake(self, stat=_Stat(), cmd=type("C", (), {"auto": lambda *a: None,
                                                             "spindle": lambda *a: None,
                                                             "mode": lambda *a: None, "serial": 0})())
@@ -124,8 +124,8 @@ class TestRflSequence(_SeqHarness):
         self.assertEqual(self.mdi_calls, ["T5 M600", "#3116=5"])
         self.assertEqual(len(self.auto_run_calls), 1)
         self.assertEqual(self.auto_run_calls[0][1], 120)  # start line
-        self.assertEqual(gateway._rfl_status["phase"], "running")
-        self.assertFalse(gateway._rfl_busy())
+        self.assertEqual(gw_start._rfl_status["phase"], "running")
+        self.assertFalse(gw_start._rfl_busy())
 
     async def test_tool_verification_failure_blocks_start(self):
         current().stat.tool_in_spindle = 3      # wrong tool stayed in spindle
@@ -134,8 +134,8 @@ class TestRflSequence(_SeqHarness):
                                     spindle_dir=None, spindle_speed=0)
         self.assertEqual(self.mdi_calls, ["T5 M600"])   # no flag armed
         self.assertEqual(self.auto_run_calls, [])        # no program start
-        self.assertEqual(gateway._rfl_status["phase"], "measure_failed")
-        self.assertFalse(gateway._rfl_busy())
+        self.assertEqual(gw_start._rfl_status["phase"], "measure_failed")
+        self.assertFalse(gw_start._rfl_busy())
 
     async def test_zero_applied_offset_blocks_start(self):
         current().stat.tool_in_spindle = 5
@@ -143,7 +143,7 @@ class TestRflSequence(_SeqHarness):
         await gateway._rfl_sequence(120, pre_tool=5, safe_z=False,
                                     spindle_dir=None, spindle_speed=0)
         self.assertEqual(self.auto_run_calls, [])
-        self.assertEqual(gateway._rfl_status["phase"], "measure_failed")
+        self.assertEqual(gw_start._rfl_status["phase"], "measure_failed")
 
     async def test_errors_during_measurement_block_start(self):
         current().stat.tool_in_spindle = 5
@@ -163,7 +163,7 @@ class TestRflSequence(_SeqHarness):
                                     spindle_dir=None, spindle_speed=0)
         self.assertEqual(self.mdi_calls, ["T5 M600"])   # refused before flag
         self.assertEqual(self.auto_run_calls, [])
-        self.assertEqual(gateway._rfl_status["phase"], "measure_failed")
+        self.assertEqual(gw_start._rfl_status["phase"], "measure_failed")
 
     async def test_failure_after_flag_clears_it(self):
         current().stat.tool_in_spindle = 5
@@ -179,10 +179,10 @@ class TestRflSequence(_SeqHarness):
                                     spindle_dir=None, spindle_speed=0)
         # Flag was armed, AUTO_RUN failed → finally MUST clear the flag (its
         # own task since R17 XZ-10).
-        await asyncio.wait_for(gateway._rfl_flag_task, 2)
+        await asyncio.wait_for(gw_start._rfl_flag_task, 2)
         self.assertEqual(self.mdi_calls, ["T5 M600", "#3116=5", "#3116=0"])
-        self.assertEqual(gateway._rfl_status["phase"], "failed")
-        self.assertFalse(gateway._rfl_busy())
+        self.assertEqual(gw_start._rfl_status["phase"], "failed")
+        self.assertFalse(gw_start._rfl_busy())
 
     async def test_safe_z_position_verified(self):
         current().stat.position = (0.0, 0.0, -42.0)   # abort left Z down
@@ -190,7 +190,7 @@ class TestRflSequence(_SeqHarness):
                                     spindle_dir=None, spindle_speed=0)
         self.assertEqual(self.mdi_calls, ["G53 G0 Z0"])
         self.assertEqual(self.auto_run_calls, [])    # refused: still below safe height
-        self.assertEqual(gateway._rfl_status["phase"], "safe_z_failed")
+        self.assertEqual(gw_start._rfl_status["phase"], "safe_z_failed")
 
     async def test_safe_z_reached_from_below_starts(self):
         current().stat.position = (0.0, 0.0, -42.0)
@@ -201,7 +201,7 @@ class TestRflSequence(_SeqHarness):
                                     spindle_dir=None, spindle_speed=0)
         self.assertEqual(self.mdi_calls, ["G53 G0 Z0"])
         self.assertEqual(len(self.auto_run_calls), 1)
-        self.assertEqual(gateway._rfl_status["phase"], "running")
+        self.assertEqual(gw_start._rfl_status["phase"], "running")
 
     async def test_safe_z_at_zero_skips_mdi_and_starts(self):
         current().stat.position = (0.0, 0.0, 0.0)
@@ -209,7 +209,7 @@ class TestRflSequence(_SeqHarness):
                                     spindle_dir=None, spindle_speed=0)
         self.assertEqual(self.mdi_calls, [])          # already at safe height
         self.assertEqual(len(self.auto_run_calls), 1)
-        self.assertEqual(gateway._rfl_status["phase"], "running")
+        self.assertEqual(gw_start._rfl_status["phase"], "running")
 
     async def test_safe_z_above_zero_skips_mdi(self):
         # A config whose Z window extends above machine zero: "retract" must
@@ -219,7 +219,7 @@ class TestRflSequence(_SeqHarness):
                                     spindle_dir=None, spindle_speed=0)
         self.assertEqual(self.mdi_calls, [])
         self.assertEqual(len(self.auto_run_calls), 1)
-        self.assertEqual(gateway._rfl_status["phase"], "running")
+        self.assertEqual(gw_start._rfl_status["phase"], "running")
 
     def z(self, position, eoffset=0.0):
         """The machine Z as LinuxCNC's status has it, and the offset in it."""
@@ -229,7 +229,7 @@ class TestRflSequence(_SeqHarness):
     async def retract(self):
         with unittest.mock.patch.object(gateway, "_RFL_Z_READ_S", 0.2):
             await gateway._rfl_sequence(7, pre_tool=0, safe_z=True, spindle_dir=None, spindle_speed=0)
-        return self.mdi_calls, len(self.auto_run_calls), gateway._rfl_status["phase"]
+        return self.mdi_calls, len(self.auto_run_calls), gw_start._rfl_status["phase"]
 
     async def test_a_compensation_is_no_missing_height(self):
         # On the VM (2026-12-27): the map on at -7.5, the retract ended at the
@@ -252,7 +252,7 @@ class TestRflSequence(_SeqHarness):
         self.z(-42.0, -7.5)
         current().stat._script = [{}, {}, {"position": (0.0, 0.0, -20.0)}]
         self.assertEqual(await self.retract(), (["G53 G0 Z0"], 0, "safe_z_failed"))
-        self.assertIn("(at -12.50, needs >= 0)", gateway._rfl_status["error"])
+        self.assertIn("(at -12.50, needs >= 0)", gw_start._rfl_status["error"])
 
     UNREAD = "Z position not read — start again"
 
@@ -273,14 +273,14 @@ class TestRflSequence(_SeqHarness):
         self.arrives(0.12, 0.5, age=0.05)       # …and an old one behind the retract
         self.arrives(0.16, -1.0, age=0.0)       # it was cut short
         self.assertEqual(await self.retract(), (["G53 G0 Z0"], 0, "safe_z_failed"))
-        self.assertIn("(at -1.00, needs >= 0)", gateway._rfl_status["error"])
+        self.assertIn("(at -1.00, needs >= 0)", gw_start._rfl_status["error"])
 
     async def test_a_reader_with_nothing_read_since_moves_nothing(self):
         self.reader.ticks = False
         self.z(0.0)
         self.arrives(0.02, 0.0, age=0.05)
         self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
-        self.assertEqual(gateway._rfl_status["error"], self.UNREAD)
+        self.assertEqual(gw_start._rfl_status["error"], self.UNREAD)
 
     async def test_a_reading_behind_its_time_is_no_height(self):
         # Codex R846 MT-I361: read only behind the two seconds, or read in time
@@ -302,7 +302,7 @@ class TestRflSequence(_SeqHarness):
                     return real()
                 with unittest.mock.patch.object(gateway, "_rfl_z_commanded", asked):
                     self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
-                self.assertEqual(gateway._rfl_status["error"], self.UNREAD)
+                self.assertEqual(gw_start._rfl_status["error"], self.UNREAD)
 
     async def test_a_height_not_read_moves_nothing(self):
         now = time.monotonic() + 60
@@ -316,7 +316,7 @@ class TestRflSequence(_SeqHarness):
                 else:
                     self.reader.snapshot(**pins)
                 self.assertEqual(await self.retract(), ([], 0, "safe_z_failed"))
-                self.assertEqual(gateway._rfl_status["error"], self.UNREAD)
+                self.assertEqual(gw_start._rfl_status["error"], self.UNREAD)
 
     async def test_a_height_not_read_behind_the_retract_starts_nothing(self):
         # Codex R845 MT-I359: `nan < -0.5` is no answer
@@ -326,7 +326,7 @@ class TestRflSequence(_SeqHarness):
                 self.z(-42.0)
                 current().stat._script = [{}, {}, {"position": (0.0, 0.0, z)}]
                 self.assertEqual(await self.retract(), (["G53 G0 Z0"], 0, "safe_z_failed"))
-                self.assertEqual(gateway._rfl_status["error"], self.UNREAD)
+                self.assertEqual(gw_start._rfl_status["error"], self.UNREAD)
 
     async def test_a_machine_without_a_z_has_nothing_to_lift(self):
         current().stat.axis_mask = 0b11
@@ -515,7 +515,7 @@ class TestRflSequenceEntry(_SeqHarness):
                                     entry={"x": 12.5, "y": -3.0, "wcs": None, "units": None})
         self.assertEqual(self.mdi_calls, ["G53 G0 Z0", "G90 G0 X12.5000 Y-3.0000"])
         self.assertEqual(len(self.auto_run_calls), 1)
-        self.assertEqual(gateway._rfl_status["phase"], "running")
+        self.assertEqual(gw_start._rfl_status["phase"], "running")
 
     async def test_no_known_unit_no_move(self):
         """Whether the machine got there is judged in its unit (Codex R837
@@ -526,7 +526,7 @@ class TestRflSequenceEntry(_SeqHarness):
         await gateway._rfl_sequence(50, pre_tool=5, safe_z=True, spindle_dir=None, spindle_speed=0,
                                     entry={"x": 12.5, "y": -3.0, "wcs": None, "units": None})
         self.assertEqual((self.mdi_calls, self.auto_run_calls), ([], []))
-        self.assertEqual((gateway._rfl_status["phase"], gateway._rfl_status["error"]),
+        self.assertEqual((gw_start._rfl_status["phase"], gw_start._rfl_status["error"]),
                          ("positioning_failed", "Machine unit not read — set [TRAJ] LINEAR_UNITS"))
 
     async def test_a_start_with_no_entry_move_needs_no_unit(self):
@@ -536,7 +536,7 @@ class TestRflSequenceEntry(_SeqHarness):
                 self.auto_run_calls.clear()
                 await gateway._rfl_sequence(50, pre_tool=0, safe_z=False, spindle_dir=None, spindle_speed=0,
                                             entry=entry)
-                self.assertEqual(len(self.auto_run_calls), 1, gateway._rfl_status)
+                self.assertEqual(len(self.auto_run_calls), 1, gw_start._rfl_status)
 
     async def test_an_entry_position_that_is_no_number_blocks_the_start(self):
         for x in (math.nan, math.inf):
@@ -545,7 +545,7 @@ class TestRflSequenceEntry(_SeqHarness):
                 current().stat.g5x_offset = current().stat.g92_offset = (0.0,) * 9
                 await gateway._rfl_sequence(50, pre_tool=0, safe_z=True, spindle_dir=None, spindle_speed=0,
                                             entry={"x": 12.5, "y": -3.0, "wcs": None, "units": None})
-                self.assertEqual((self.auto_run_calls, gateway._rfl_status["phase"]), ([], "positioning_failed"))
+                self.assertEqual((self.auto_run_calls, gw_start._rfl_status["phase"]), ([], "positioning_failed"))
 
     async def test_entry_position_mismatch_blocks_start(self):
         current().stat.position = (99.0, -3.0, 0.0)   # abort left X short
@@ -555,8 +555,8 @@ class TestRflSequenceEntry(_SeqHarness):
                                     spindle_dir=None, spindle_speed=0,
                                     entry={"x": 12.5, "y": -3.0, "wcs": None, "units": None})
         self.assertEqual(self.auto_run_calls, [])
-        self.assertEqual(gateway._rfl_status["phase"], "positioning_failed")
-        self.assertIn("expected 12.500", gateway._rfl_status["error"])
+        self.assertEqual(gw_start._rfl_status["phase"], "positioning_failed")
+        self.assertIn("expected 12.500", gw_start._rfl_status["error"])
 
 
 class TestRflSequenceBinding(_SeqHarness):
@@ -629,8 +629,8 @@ class TestRflSequenceBinding(_SeqHarness):
                                             spindle_speed=0, program=identity)
                 self.assertEqual(self.auto_run_calls, [])
                 self.assertEqual(self.mdi_calls, ["T5 M600"], "no flag, no retract, no start")
-                self.assertEqual(gateway._rfl_status["phase"], "program_changed")
-                self.assertFalse(gateway._rfl_busy())
+                self.assertEqual(gw_start._rfl_status["phase"], "program_changed")
+                self.assertFalse(gw_start._rfl_busy())
 
     def bound(self):
         """What the handler binds the sequence to: the path and the text's
@@ -652,7 +652,7 @@ class TestRflSequenceBinding(_SeqHarness):
         await gateway._rfl_sequence(4, pre_tool=5, safe_z=True, spindle_dir=None,
                                     spindle_speed=0, program=self.bound())
         self.assertEqual(len(self.auto_run_calls), 1)
-        self.assertEqual(gateway._rfl_status["phase"], "running")
+        self.assertEqual(gw_start._rfl_status["phase"], "running")
 
     def edit(self):
         with open(self.prog, "a") as f:
@@ -671,7 +671,7 @@ class TestRflSequenceBinding(_SeqHarness):
         with unittest.mock.patch.object(gateway, "_rfl_z_commanded", height):
             await gateway._rfl_sequence(4, pre_tool=0, safe_z=True, spindle_dir=None, spindle_speed=0, program=identity)
         self.assertEqual((len(looks), self.mdi_calls, self.auto_run_calls), (1, [], []))
-        self.assertEqual(gateway._rfl_status["phase"], "program_changed")
+        self.assertEqual(gw_start._rfl_status["phase"], "program_changed")
 
     async def test_a_program_changed_while_an_on_is_waited_for_starts_nothing(self):
         # …at every step that waits for it: before the flag, the retract, the entry, the start
@@ -694,10 +694,10 @@ class TestRflSequenceBinding(_SeqHarness):
                     return True
                 with unittest.mock.patch.object(gw_state, "_comp_coming", coming):
                     await gateway._rfl_sequence(4, pre_tool=5, safe_z=True, spindle_dir=None, spindle_speed=0, program=identity)
-                if gateway._rfl_flag_task is not None:
-                    await asyncio.wait_for(gateway._rfl_flag_task, 2)
+                if gw_start._rfl_flag_task is not None:
+                    await asyncio.wait_for(gw_start._rfl_flag_task, 2)
                 self.assertEqual((left, self.mdi_calls, self.auto_run_calls), ([0], steps[:n] + ["#3116=0"] * (n > 1), []))
-                self.assertEqual(gateway._rfl_status["phase"], "program_changed")
+                self.assertEqual(gw_start._rfl_status["phase"], "program_changed")
 
     async def test_the_unchanged_program_runs(self):
         identity = self.bound()
@@ -721,7 +721,7 @@ class TestRflSequenceBinding(_SeqHarness):
         task = asyncio.ensure_future(gateway._rfl_sequence(
             4, pre_tool=5, safe_z=True, spindle_dir=None, spindle_speed=0,
             program=self.bound()))
-        gateway._rfl_task = task
+        gw_start._rfl_task = task
         await started.wait()
         gateway._preempt_inflight(by="abort", from_client=99)
         done, _ = await asyncio.wait({task}, timeout=2)
@@ -729,8 +729,8 @@ class TestRflSequenceBinding(_SeqHarness):
         self.assertTrue(task.cancelled())
         self.assertEqual(self.mdi_calls, ["T5 M600"])
         self.assertEqual(self.auto_run_calls, [])
-        self.assertEqual(gateway._rfl_status["phase"], "aborted")
-        self.assertFalse(gateway._rfl_busy())
+        self.assertEqual(gw_start._rfl_status["phase"], "aborted")
+        self.assertFalse(gw_start._rfl_busy())
 
 
 class TestRflLifecycle(_SeqHarness):
@@ -751,7 +751,7 @@ class TestRflLifecycle(_SeqHarness):
 
     async def settle(self):
         for _ in range(200):
-            if not gateway._rfl_busy():
+            if not gw_start._rfl_busy():
                 return
             await asyncio.sleep(0.01)
         self.fail("the run-from-line latch stayed set")
@@ -781,8 +781,8 @@ class TestRflLifecycle(_SeqHarness):
         await self.settle()
         self.assertTrue(task.cancelled())
         self.assertEqual((self.mdi_calls, self.auto_run_calls), ([], []))
-        self.assertEqual(gateway._rfl_status["phase"], "aborted")
-        self.assertIsNone(gateway._rfl_task)
+        self.assertEqual(gw_start._rfl_status["phase"], "aborted")
+        self.assertIsNone(gw_start._rfl_task)
 
     async def test_one_abort_during_the_retract(self):
         self.blocking_steps()
@@ -793,8 +793,8 @@ class TestRflLifecycle(_SeqHarness):
         self.assertEqual(self.mdi_calls, ["T5 M600", "#3116=5", "G53 G0 Z0", "#3116=0"])
         self.assertEqual(self.cleared, ["#3116=0"])
         self.assertEqual(self.auto_run_calls, [])
-        self.assertEqual(gateway._rfl_status["phase"], "aborted")
-        self.assertFalse(gateway._skip_flag_unknown, "known clear once the clear was taken")
+        self.assertEqual(gw_start._rfl_status["phase"], "aborted")
+        self.assertFalse(gw_start._skip_flag_unknown, "known clear once the clear was taken")
 
     async def test_an_abort_while_the_flag_is_being_set_still_clears_it(self):
         # Codex R18 XZ-11 (abort_during_flag_completion): #3116=5 was sent
@@ -822,8 +822,8 @@ class TestRflLifecycle(_SeqHarness):
         self.assertEqual(self.mdi_calls, ["T5 M600", "#3116=5", "#3116=0"])
         self.assertEqual(self.cleared, ["#3116=0"])
         self.assertEqual(self.auto_run_calls, [])
-        self.assertEqual(gateway._rfl_status["phase"], "aborted")
-        self.assertFalse(gateway._skip_flag_unknown)
+        self.assertEqual(gw_start._rfl_status["phase"], "aborted")
+        self.assertFalse(gw_start._skip_flag_unknown)
 
     async def test_the_flag_stays_unknown_after_the_sequences_own_start(self):
         # o<450> consumes it in the run-from-line skim, which an abort can
@@ -832,8 +832,8 @@ class TestRflLifecycle(_SeqHarness):
         await self.start()
         self.assertEqual(self.mdi_calls, ["T5 M600", "#3116=5"])
         self.assertEqual(self.auto_run_calls, [(linuxcnc.AUTO_RUN, 4)])
-        self.assertEqual(gateway._rfl_status["phase"], "running")
-        self.assertTrue(gateway._skip_flag_unknown)
+        self.assertEqual(gw_start._rfl_status["phase"], "running")
+        self.assertTrue(gw_start._skip_flag_unknown)
 
     async def test_a_second_abort_during_the_flag_clear(self):
         clearing, release = asyncio.Event(), asyncio.Event()
@@ -848,12 +848,12 @@ class TestRflLifecycle(_SeqHarness):
         await asyncio.wait_for(clearing.wait(), 2)
         gateway._preempt_inflight(by="abort", from_client=2)
         await asyncio.sleep(0.05)
-        self.assertTrue(gateway._rfl_busy(), "no new sequence while the old flag is being cleared")
+        self.assertTrue(gw_start._rfl_busy(), "no new sequence while the old flag is being cleared")
         release.set()
         await self.settle()
         self.assertEqual(self.cleared, ["#3116=0"], "the second abort did not cut the clear short")
         self.assertEqual(self.auto_run_calls, [])
-        self.assertEqual(gateway._rfl_status["phase"], "aborted")
+        self.assertEqual(gw_start._rfl_status["phase"], "aborted")
 
     async def test_a_failing_flag_clear_is_told_and_releases(self):
         async def clear():
@@ -864,10 +864,10 @@ class TestRflLifecycle(_SeqHarness):
         gateway._preempt_inflight(by="estop", from_client=1)
         await self.settle()
         self.assertEqual(self.cleared, [])
-        self.assertEqual(gateway._rfl_status["phase"], "flag_clear_failed")
-        self.assertFalse(gateway._rfl_status["ok"])
-        self.assertIn("#3116", gateway._rfl_status["error"])
-        self.assertTrue(gateway._skip_flag_unknown, "the next start clears it first")
+        self.assertEqual(gw_start._rfl_status["phase"], "flag_clear_failed")
+        self.assertFalse(gw_start._rfl_status["ok"])
+        self.assertIn("#3116", gw_start._rfl_status["error"])
+        self.assertTrue(gw_start._skip_flag_unknown, "the next start clears it first")
 
     async def test_the_flag_clear_waits_until_the_abort_stopped_the_interpreter(self):
         # Live 2026-09-27 (R17 check): the clear ran the instant the sequence
@@ -890,7 +890,7 @@ class TestRflLifecycle(_SeqHarness):
         await self.settle()
         self.assertEqual(seen, [linuxcnc.INTERP_IDLE], "cleared only once the interpreter was idle")
         self.assertEqual(self.cleared, ["#3116=0"])
-        self.assertEqual(gateway._rfl_status["phase"], "aborted")
+        self.assertEqual(gw_start._rfl_status["phase"], "aborted")
 
     async def test_a_moment_of_idle_before_the_abort_lands_is_not_trusted(self):
         # The interpreter reads idle for an instant between two blocks (or
@@ -922,8 +922,8 @@ class TestRflLifecycle(_SeqHarness):
         gateway._preempt_inflight(by="estop", from_client=1)
         await self.settle()
         self.assertEqual(self.cleared, [], "no MDI with the machine off")
-        self.assertEqual(gateway._rfl_status["phase"], "flag_clear_failed")
-        self.assertIn("#3116", gateway._rfl_status["error"])
+        self.assertEqual(gw_start._rfl_status["phase"], "flag_clear_failed")
+        self.assertIn("#3116", gw_start._rfl_status["error"])
 
     async def test_an_old_task_never_releases_a_newer_one(self):
         old = self.start()
@@ -931,10 +931,10 @@ class TestRflLifecycle(_SeqHarness):
         await self.settle()
         self.blocking_steps()
         new = self.start()
-        old_status = dict(gateway._rfl_status)
-        gateway._rfl_finished(old)                  # a late callback of the old task
-        self.assertIs(gateway._rfl_task, new)
-        self.assertEqual(gateway._rfl_status, old_status)
-        self.assertTrue(gateway._rfl_busy())
+        old_status = dict(gw_start._rfl_status)
+        gw_start._rfl_finished(old)                  # a late callback of the old task
+        self.assertIs(gw_start._rfl_task, new)
+        self.assertEqual(gw_start._rfl_status, old_status)
+        self.assertTrue(gw_start._rfl_busy())
         new.cancel()
         await self.settle()

@@ -1254,7 +1254,7 @@ class TheSkipFlagClearOnAReplacedLink(unittest.TestCase):
     def setUp(self):
         for name in ("_skip_flag_unknown", "_rfl_flag_task"):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
-        gateway._skip_flag_unknown = True
+        gw_start._skip_flag_unknown = True
         stat = _ModeStat(linuxcnc.MODE_MDI)
         stat.task_state = linuxcnc.STATE_ON
         stat.joint, stat.joints = ({"homing": 0},) * 3, 3
@@ -1269,18 +1269,18 @@ class TheSkipFlagClearOnAReplacedLink(unittest.TestCase):
 
         async def go():
             with gw_link._pinned_link(), mock.patch.object(gateway, "_rfl_mdi_step", step), \
-                    mock.patch.object(gateway, "_rfl_phase", lambda *a, **k: None):
+                    mock.patch.object(gw_start, "_rfl_phase", lambda *a, **k: None):
                 gateway._rfl_clear_flag()
-                await gateway._rfl_flag_task
+                await gw_start._rfl_flag_task
         asyncio.run(go())
 
     def test_cleared_on_its_own_link_the_flag_is_known(self):
         self.run_clear(replace=False)
-        self.assertFalse(gateway._skip_flag_unknown)
+        self.assertFalse(gw_start._skip_flag_unknown)
 
     def test_cleared_on_a_replaced_link_the_flag_stays_unknown(self):
         self.run_clear(replace=True)
-        self.assertTrue(gateway._skip_flag_unknown, "a replaced Link's #3116=0 vouched the flag")
+        self.assertTrue(gw_start._skip_flag_unknown, "a replaced Link's #3116=0 vouched the flag")
 
 
 class TheG30ConfirmedReadKeepsItsLink(unittest.TestCase):

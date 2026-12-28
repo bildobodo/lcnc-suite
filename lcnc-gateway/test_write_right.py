@@ -989,7 +989,7 @@ class TestRunFromLine(_Right):
                 await _settled()
         gw_link._cmd_lock = None
         asyncio.run(go())
-        return self.lines(), [a for n, a, _k in self.cmd.calls if n == "auto"], gateway._rfl_status
+        return self.lines(), [a for n, a, _k in self.cmd.calls if n == "auto"], gw_start._rfl_status
 
     def test_to_its_start(self):
         lines, auto, status = self.run_from_line(None)
@@ -999,13 +999,13 @@ class TestRunFromLine(_Right):
         lines, auto, status = self.run_from_line(_line("#3116=5"))
         self.assertEqual((lines, auto), (["T5 M600"], []))
         self.assertEqual((status["phase"], status["error"]), ("failed", NOT_ARMED), status)
-        self.assertFalse(gateway._skip_flag_unknown, "a line refused before its begin set nothing")
+        self.assertFalse(gw_start._skip_flag_unknown, "a line refused before its begin set nothing")
 
     def test_disarmed_after_the_flag_clears_it_as_owed(self):
         lines, auto, status = self.run_from_line(_line("G53 G0 Z0"))
         self.assertEqual((lines, auto), (["T5 M600", "#3116=5", "#3116=0"], []))
         self.assertEqual((status["phase"], status["error"]), ("failed", NOT_ARMED), status)
-        self.assertFalse(gateway._skip_flag_unknown)
+        self.assertFalse(gw_start._skip_flag_unknown)
 
     def test_another_connection_after_a_step_is_named_in_its_own_words(self):
         lines, auto, status = self.run_from_line(None, after=_line("T5 M600"))

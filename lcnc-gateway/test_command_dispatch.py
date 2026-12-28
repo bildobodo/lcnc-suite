@@ -69,7 +69,7 @@ def _payload(**over):
 # The skip flag's state as the gateway boots (read at collection, before any
 # test changes it): unknown — the var file carries #3116 across a LinuxCNC
 # restart and nothing tells a new gateway the interpreter's value.
-_SKIP_FLAG_AT_BOOT = getattr(gateway, "_skip_flag_unknown", None)
+_SKIP_FLAG_AT_BOOT = getattr(gw_start, "_skip_flag_unknown", None)
 
 
 
@@ -306,13 +306,13 @@ class TestHandlerExecution(unittest.TestCase):
         limits = gw_facts._session.machine_limits
         gw_facts._session.machine_limits = None
         self.addCleanup(lambda: setattr(gw_facts._session, "machine_limits", limits))
-        saved = (getattr(gateway, "_skip_flag_unknown", None), gateway._rfl_task, gateway._rfl_flag_task)
-        self.addCleanup(lambda: setattr(gateway, "_skip_flag_unknown", saved[0]))
-        self.addCleanup(lambda: setattr(gateway, "_rfl_task", saved[1]))
-        self.addCleanup(lambda: setattr(gateway, "_rfl_flag_task", saved[2]))
+        saved = (getattr(gw_start, "_skip_flag_unknown", None), gw_start._rfl_task, gw_start._rfl_flag_task)
+        self.addCleanup(lambda: setattr(gw_start, "_skip_flag_unknown", saved[0]))
+        self.addCleanup(lambda: setattr(gw_start, "_rfl_task", saved[1]))
+        self.addCleanup(lambda: setattr(gw_start, "_rfl_flag_task", saved[2]))
         # Known clear unless a test says otherwise (TestSkipFlag below).
-        gateway._skip_flag_unknown = False
-        gateway._rfl_task = gateway._rfl_flag_task = None
+        gw_start._skip_flag_unknown = False
+        gw_start._rfl_task = gw_start._rfl_flag_task = None
         # The sending connection, registered and armed: a load / unload is
         # admitted at its commit for THIS connection (button gates BG-03, the
         # BG-14 rule).
@@ -836,37 +836,37 @@ class TestHandlerExecution(unittest.TestCase):
         for name, msg in self._starts():
             with self.subTest(start=name):
                 cmd = self._rcs()
-                gateway._skip_flag_unknown = True
+                gw_start._skip_flag_unknown = True
                 r = self._send(msg)
                 self.assertTrue(r["ok"], r)
                 self.assertEqual(self._started(cmd), expected[name])
-                self.assertFalse(gateway._skip_flag_unknown, "known clear once the interpreter took it")
+                self.assertFalse(gw_start._skip_flag_unknown, "known clear once the interpreter took it")
                 cmd.calls.clear()
                 self.assertTrue(self._send(msg)["ok"])
                 self.assertNotIn(("mdi", ("#3116=0.000000",)), self._started(cmd), "only once")
         self._with_program()
         with self.subTest(start="auto_run without a pre-measurement"):
             cmd = self._rcs()
-            gateway._skip_flag_unknown = True
+            gw_start._skip_flag_unknown = True
             r, _ = self._auto_run()
             self.assertTrue(r["ok"], r)
             self.assertEqual(self._started(cmd), [("mdi", ("#3116=0.000000",)), ("auto", (linuxcnc.AUTO_RUN, 4))])
         with self.subTest(start="auto_run with safe Z (the sequence's skim)"):
             cmd = self._rcs()
-            gateway._skip_flag_unknown = True
+            gw_start._skip_flag_unknown = True
             r, spawned = self._auto_run(safe_z=True)
             self.assertTrue(r["ok"], r)
             self.assertEqual((self._mdis(cmd), len(spawned)), (["#3116=0.000000"], 1))
         with self.subTest(start="auto_run with a pre-measurement: the values carry the clear"):
             cmd = self._rcs()
-            gateway._skip_flag_unknown = True
+            gw_start._skip_flag_unknown = True
             vals = _ts_section(self)          # the server's section, the dialog's values (P2)
             r, spawned = self._auto_run(pre_tool=5, probe_vars=vals)
             self.assertTrue(r["ok"], r)
             sent = " ".join(self._mdis(cmd))
             self.assertTrue("#3100=150.000000" in sent and "#3116=0.000000" in sent, sent)
             self.assertEqual(len(spawned), 1)
-            self.assertFalse(gateway._skip_flag_unknown)
+            self.assertFalse(gw_start._skip_flag_unknown)
 
     def test_an_entry_line_past_the_limit_is_refused_before_the_start_guard(self):
         # Codex R366 VM-I11, R367: with the program loaded and confirmed (the
@@ -875,13 +875,13 @@ class TestHandlerExecution(unittest.TestCase):
         # switch, no sequence; a sane entry goes to the sequence
         self._with_program()
         cmd = self._rcs()
-        gateway._skip_flag_unknown = True
+        gw_start._skip_flag_unknown = True
         r, spawned = self._auto_run(entry_x=1e300, entry_y=0.0)
         self.assertFalse(r["ok"], r)
         self.assertIn("bytes", r["error"])
         self.assertEqual([c for c in cmd.calls if c[0] in ("mdi", "mode", "auto")], [], "nothing written")
         self.assertEqual(spawned, [])
-        self.assertTrue(gateway._skip_flag_unknown, "the clear never ran")
+        self.assertTrue(gw_start._skip_flag_unknown, "the clear never ran")
         cmd = self._rcs()
         r, spawned = self._auto_run(entry_x=10.0, entry_y=0.0)
         self.assertTrue(r["ok"], r)
@@ -902,11 +902,11 @@ class TestHandlerExecution(unittest.TestCase):
         for name, msg in self._starts():
             with self.subTest(start=name):
                 cmd = self._rcs(rc=3)   # RCS_ERROR
-                gateway._skip_flag_unknown = True
+                gw_start._skip_flag_unknown = True
                 r = self._send(msg)
                 self.assertEqual(r, {"ok": False, "error": "Skip flag #3116 not cleared — nothing started"})
                 self.assertEqual(self._started(cmd), [("mdi", ("#3116=0.000000",))], "the clear, never the start")
-                self.assertTrue(gateway._skip_flag_unknown)
+                self.assertTrue(gw_start._skip_flag_unknown)
 
     # --- 3b-2 B (after Codex R747 MT-I203): a start's FIRST write — the
     # guard's clear, the toolsetter sync, the run-from-line values, the MDI
@@ -930,7 +930,7 @@ class TestHandlerExecution(unittest.TestCase):
                 with self.subTest(start=name, mode=mode):
                     cmd = self._rcs()
                     current().stat.task_mode = mode
-                    gateway._skip_flag_unknown = True
+                    gw_start._skip_flag_unknown = True
                     count, patch_ = self._unhomed_at_the_first_thread_read()
                     with patch_:
                         r = self._send(msg)
@@ -938,7 +938,7 @@ class TestHandlerExecution(unittest.TestCase):
                     self.assertFalse(r["ok"], r)
                     self.assertIn("homed", r["error"].lower(), r)
                     self.assertEqual(self._writes(cmd), [], "neither the switch nor the clear")
-                    self.assertTrue(gateway._skip_flag_unknown, "the flag stays unknown")
+                    self.assertTrue(gw_start._skip_flag_unknown, "the flag stays unknown")
 
     def test_flag_unknown_a_run_from_line_unhomed_at_the_first_write_writes_nothing(self):
         self._with_program()
@@ -946,7 +946,7 @@ class TestHandlerExecution(unittest.TestCase):
         for over in ({}, {"safe_z": True}, {"pre_tool": 5, "probe_vars": vals}):
             with self.subTest(**{k: v for k, v in over.items() if k != "probe_vars"}):
                 cmd = self._rcs()
-                gateway._skip_flag_unknown = True
+                gw_start._skip_flag_unknown = True
                 count, patch_ = self._unhomed_at_the_first_thread_read()
                 with patch_:
                     r, spawned = self._auto_run(**over)
@@ -954,7 +954,7 @@ class TestHandlerExecution(unittest.TestCase):
                 self.assertFalse(r["ok"], r)
                 self.assertIn("homed", r["error"].lower(), r)   # the refusal's own reason
                 self.assertEqual((self._writes(cmd), spawned), ([], []), "no clear, no values, no sequence")
-                self.assertTrue(gateway._skip_flag_unknown)
+                self.assertTrue(gw_start._skip_flag_unknown)
 
     def test_a_start_whose_toolsetter_sync_is_its_first_write_carries_its_class(self):
         # the flag known: the toolsetter values (set up, not yet booked) are
@@ -1100,7 +1100,7 @@ class TestHandlerExecution(unittest.TestCase):
             def go():
                 cmd = self._rcs()
                 st.homed, st.interp_state, st.task_mode = homed, interp, mode
-                gateway._skip_flag_unknown = flag_unknown
+                gw_start._skip_flag_unknown = flag_unknown
                 return cmd
             return go
         self._with_program()
@@ -1203,14 +1203,14 @@ class TestHandlerExecution(unittest.TestCase):
         # run from line's own, whose skim owns the flag. No MDI while paused.
         cmd = self._rcs()
         current().stat.paused = True
-        gateway._skip_flag_unknown = True
+        gw_start._skip_flag_unknown = True
         r = self._send({"cmd": "auto_step"})
         self.assertTrue(r["ok"], r)
         self.assertEqual(self._started(cmd), [("auto", (linuxcnc.AUTO_STEP,))])
 
     def test_a_held_jog_names_itself_when_the_flag_is_to_be_cleared(self):
         cmd = self._rcs()
-        gateway._skip_flag_unknown = True
+        gw_start._skip_flag_unknown = True
 
         async def _refuse(mode, **_kw):
             raise RuntimeError("Task refused the mode switch — release the jog")
@@ -1225,13 +1225,13 @@ class TestHandlerExecution(unittest.TestCase):
         for vars_ in (None, {"3100": 150}):
             with self.subTest(vars=vars_):
                 self._rcs()
-                gateway._skip_flag_unknown = False
+                gw_start._skip_flag_unknown = False
                 msg = {"cmd": "mdi", "text": "#3116=5"}
                 if vars_:
                     msg["vars"] = vars_   # its values' #3116=0 go first, the line after
                 r = self._send(msg)
                 self.assertTrue(r["ok"], r)
-                self.assertTrue(gateway._skip_flag_unknown, "the next start clears it first")
+                self.assertTrue(gw_start._skip_flag_unknown, "the next start clears it first")
 
     def _auto_run(self, published=None, published_version=7, pending_load=None, published_program="active", **over):
         """auto_run as the dialog sends it: the path, the published version
@@ -2170,7 +2170,7 @@ class TestHandlerExecution(unittest.TestCase):
                 unittest.mock.patch.object(gw_state._bulk, "published_program", gw_start._active_program_id()):
             r, load = _run(scenario())
         self.assertTrue(r["ok"], r)
-        self.assertEqual((gateway._rfl_status or {}).get("phase"), "aborted", "the end is reported")
+        self.assertEqual((gw_start._rfl_status or {}).get("phase"), "aborted", "the end is reported")
         self.assertTrue(load["ok"], load)
 
     def test_no_program_is_loaded_while_a_run_from_line_sequence_runs(self):
@@ -2278,12 +2278,12 @@ class TestAnOldClientsStartWithTheQuestionInPlace(unittest.TestCase):
         for name, msg in (("cycle_start", {"cmd": "cycle_start"}), ("auto_step", {"cmd": "auto_step"})):
             with self.subTest(start=name):
                 cmd = TestHandlerExecution._rcs(self)
-                gateway._skip_flag_unknown = True     # a start would clear it first: nothing may
+                gw_start._skip_flag_unknown = True     # a start would clear it first: nothing may
                 r = TestHandlerExecution._send(self, msg)
                 self.assertEqual(r, {"ok": False, "error": start_ask.OLD_CLIENT_ERROR})
                 self.assertEqual([c for c in cmd.calls if c[0] in ("mode", "mdi", "auto")], [],
                                  "nothing written")
-                self.assertTrue(gateway._skip_flag_unknown, "the flag clear did not run")
+                self.assertTrue(gw_start._skip_flag_unknown, "the flag clear did not run")
 
 
 class TestPayloadValidation(unittest.TestCase):
@@ -2833,8 +2833,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self._kins_cmd_cache = gw_facts._session.kins_mode_commands
         self._prov = dict(gw_facts._session.prov)
         gw_facts._session.prov.clear()
-        self._skip_flag = gateway._skip_flag_unknown
-        gateway._skip_flag_unknown = False   # these starts are about the mode, not the flag
+        self._skip_flag = gw_start._skip_flag_unknown
+        gw_start._skip_flag_unknown = False   # these starts are about the mode, not the flag
         # A fresh, empty reader by default (the eoffset pin read off): a stale
         # one refuses every eoffset-guarded handler (button gates BG-12).
         self._reader()
@@ -2845,7 +2845,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         coord_fixture.without_records(self)
 
     def tearDown(self):
-        gateway._skip_flag_unknown = self._skip_flag
+        gw_start._skip_flag_unknown = self._skip_flag
         gw_facts._kins_is_switchable = self._switchable
         gw_facts._twp_capable = self._capable
         gw_state._reader_get = self._reader_get

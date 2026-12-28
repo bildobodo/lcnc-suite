@@ -769,7 +769,7 @@ class TestTheFlagClearIsPartOfTheStart(_Writer):
         super().setUp()
         self.takes_the_mode()
         self.cmd.wait_complete = lambda *a: linuxcnc.RCS_DONE
-        p = mock.patch.object(gateway, "_skip_flag_unknown", True)
+        p = mock.patch.object(gw_start, "_skip_flag_unknown", True)
         p.start()
         self.addCleanup(p.stop)
         p = mock.patch.object(gateway, "_var_file_thread", mock.AsyncMock(return_value=None))
@@ -786,7 +786,7 @@ class TestTheFlagClearIsPartOfTheStart(_Writer):
                                                "interp_state": linuxcnc.INTERP_READING})
                 self.assertFalse(r["ok"], r)
                 self.assertEqual([n for n in self.cmd.names() if n in ("mode", "mdi", "auto")], [])
-                self.assertTrue(gateway._skip_flag_unknown, "the flag stays unknown")
+                self.assertTrue(gw_start._skip_flag_unknown, "the flag stays unknown")
 
     def issued(self):
         return [n for n in self.cmd.names() if n in ("mode", "mdi", "auto")]
@@ -798,7 +798,7 @@ class TestTheFlagClearIsPartOfTheStart(_Writer):
         r = self.at_the_write({"cmd": "cycle_start"}, running, at=1)   # the switch to MDI
         self.assertEqual(r, {"ok": False, "error": "Machine busy — wait until it is idle"})
         self.assertEqual(self.issued(), [])
-        self.assertTrue(gateway._skip_flag_unknown)
+        self.assertTrue(gw_start._skip_flag_unknown)
 
     def test_a_start_while_the_clear_is_queued(self):
         def running():
@@ -809,7 +809,7 @@ class TestTheFlagClearIsPartOfTheStart(_Writer):
         # guard passes a refused line's reason through, not "not cleared")
         self.assertEqual(r, {"ok": False, "error": "Machine busy — wait until it is idle"})
         self.assertEqual(self.issued(), ["mode"])
-        self.assertTrue(gateway._skip_flag_unknown)
+        self.assertTrue(gw_start._skip_flag_unknown)
 
     def test_an_idle_controller_clears_and_starts(self):
         r = self.send({"cmd": "cycle_start"})
@@ -817,7 +817,7 @@ class TestTheFlagClearIsPartOfTheStart(_Writer):
         names = [n for n in self.cmd.names() if n in ("mode", "mdi", "auto")]
         self.assertEqual(names, ["mode", "mdi", "mode", "auto"])
         self.assertIn("#3116=0", self.cmd.args_of("mdi")[0])
-        self.assertFalse(gateway._skip_flag_unknown)
+        self.assertFalse(gw_start._skip_flag_unknown)
 
 
 class _Ini:

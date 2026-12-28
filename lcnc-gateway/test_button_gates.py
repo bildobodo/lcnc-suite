@@ -358,9 +358,9 @@ class _Handlers(unittest.TestCase):
         saved = dict(shared=gw_state._shared_status, reader_get=gw_state._reader_get,
                      stale=gw_state._reader_is_stale, switchable=gw_facts._kins_is_switchable,
                      capable=gw_facts._twp_capable, jogs=dict(gw_lane._jogs.rows),
-                     skip=gateway._skip_flag_unknown)
+                     skip=gw_start._skip_flag_unknown)
         gw_facts._kins_is_switchable = lambda: False
-        gateway._skip_flag_unknown = False
+        gw_start._skip_flag_unknown = False
 
         def restore():
             gw_state._shared_status = saved["shared"]
@@ -370,7 +370,7 @@ class _Handlers(unittest.TestCase):
             gw_facts._twp_capable = saved["capable"]
             gw_lane._jogs.rows.clear()
             gw_lane._jogs.rows.update(saved["jogs"])
-            gateway._skip_flag_unknown = saved["skip"]
+            gw_start._skip_flag_unknown = saved["skip"]
         self.addCleanup(restore)
 
     def _send(self, msg, armed=True, **over):
@@ -698,7 +698,7 @@ class TestStartAfterPreparation(_Handlers):
         async def unchanged(_program):
             return None
         with patch.object(gateway,'_rfl_program_changed',unchanged), \
-             patch.object(gateway,'_rfl_phase',lambda *args:phases.append(args)):
+             patch.object(gw_start,'_rfl_phase',lambda *args:phases.append(args)):
             _run(gateway._rfl_sequence(10,0,False,None,0,program=object()))
         _trace_probe({'case':self.id().split('.')[-1],'commands':self.cmd.names(),'phases':phases,'now':self.now})
         self.assertNotIn('auto',self.cmd.names(),'Final RFL mode preparation changed the frame')

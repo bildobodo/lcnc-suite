@@ -62,18 +62,18 @@ class _StartCoord(_Base):
         b = gw_state._bulk
         saved = (gw_state._status_runtime.program, b.last_file, b.published_program, b.preview_version,
                  b.published_source, b.published_toolsetter, dict(gw_start._asks.open), gw_start._run_basis,
-                 gateway._skip_flag_unknown, gateway._rfl_task, gw_start._calc_gen._fence)
+                 gw_start._skip_flag_unknown, gw_start._rfl_task, gw_start._calc_gen._fence)
 
         def restore():
             (gw_state._status_runtime.program, b.last_file, b.published_program, b.preview_version,
-             b.published_source, b.published_toolsetter, opn, gw_start._run_basis, gateway._skip_flag_unknown,
-             gateway._rfl_task, gw_start._calc_gen._fence) = saved
+             b.published_source, b.published_toolsetter, opn, gw_start._run_basis, gw_start._skip_flag_unknown,
+             gw_start._rfl_task, gw_start._calc_gen._fence) = saved
             gw_start._asks.open.clear()
             gw_start._asks.open.update(opn)
         self.addCleanup(restore)
         gw_start._asks.open.clear()
-        gateway._skip_flag_unknown = False
-        gateway._rfl_task = None
+        gw_start._skip_flag_unknown = False
+        gw_start._rfl_task = None
         gw_state._status_runtime.program = program = gateway._status_runtime_mod.LoadedProgram()
         program.update(None, True, time.monotonic())
         load_program(program, "/x.ngc")
@@ -405,10 +405,10 @@ class TestRunFromLineSequence(_StartCoord):
         p = um.patch.object(gw_facts, "_declared_linear_unit", lambda: "mm")     # the harness has no INI
         p.start()
         self.addCleanup(p.stop)
-        saved = (gateway._rfl_task, gateway._rfl_status, dict(gateway._rfl_current), gateway._rfl_flag_task)
-        self.addCleanup(lambda: (setattr(gateway, "_rfl_task", saved[0]), setattr(gateway, "_rfl_status", saved[1]),
-                                 gateway._rfl_current.clear(), gateway._rfl_current.update(saved[2]),
-                                 setattr(gateway, "_rfl_flag_task", saved[3])))
+        saved = (gw_start._rfl_task, gw_start._rfl_status, dict(gw_start._rfl_current), gw_start._rfl_flag_task)
+        self.addCleanup(lambda: (setattr(gw_start, "_rfl_task", saved[0]), setattr(gw_start, "_rfl_status", saved[1]),
+                                 gw_start._rfl_current.clear(), gw_start._rfl_current.update(saved[2]),
+                                 setattr(gw_start, "_rfl_flag_task", saved[3])))
 
     def job(self, **over):
         j = {**self.start("rfl"), "pre_tool": 5, "probe_vars": {"3009": 1.0}, "entry_x": 15.0, "entry_y": 25.0, **over}
@@ -426,14 +426,14 @@ class TestRunFromLineSequence(_StartCoord):
         async def go():
             r2 = await gateway.handle_command({**job, "consent": {"ask_id": ask["ask_id"], "kind": "unchecked"}},
                                               True, self.key)
-            if gateway._rfl_task is not None:
-                await gateway._rfl_task
+            if gw_start._rfl_task is not None:
+                await gw_start._rfl_task
             return r2
         return ask, _run(with_poller(self.ctl, go()))
 
     def assert_ran_unverified_without_a_read(self, r):
         self.assertEqual((r["ok"], r["rfl"]), (True, "accepted"), r)
-        self.assertEqual(gateway._rfl_status["phase"], "running", gateway._rfl_status)
+        self.assertEqual(gw_start._rfl_status["phase"], "running", gw_start._rfl_status)
         mdis = [n for n in self.order if n == "mdi"]
         self.assertGreaterEqual(len(mdis), 4, f"M600, the flag, the retract, the entry move: {self.order}")
         self.assertEqual(self.order[-1], "auto", "the AUTO write last")
@@ -467,7 +467,7 @@ class TestRunFromLineSequence(_StartCoord):
         self.assertFalse(ask["verified"])
         self.assertIn("G54 X", ask["why"], "the finding in the question")
         self.assertEqual((r["ok"], r["rfl"]), (True, "accepted"), r)
-        self.assertEqual(gateway._rfl_status["phase"], "running", gateway._rfl_status)
+        self.assertEqual(gw_start._rfl_status["phase"], "running", gw_start._rfl_status)
         self.assertNotIn("read", self.order)
         self.assertFalse(gw_start._run_basis["verified"])
 
@@ -545,12 +545,12 @@ class TestTheStartsOwnSkipFlagClear(_StartCoord):
 
     def test_the_clear_books_none_and_the_start_stays_verified_without_a_read(self):
         self.confirm()
-        gateway._skip_flag_unknown = True
+        gw_start._skip_flag_unknown = True
         reads = self.order.count("read")
         with um.patch.object(gateway, "_start_guard", REAL_START_GUARD):
             r = self.send(self.start("start"))
         self.assertTrue(r["ok"], r)
-        self.assertFalse(gateway._skip_flag_unknown, "the start's clear ran")
+        self.assertFalse(gw_start._skip_flag_unknown, "the start's clear ran")
         self.assertTrue(any(n == "mdi" and a[0] == "#3116=0.000000" for n, a in self.ctl.calls), self.ctl.calls)
         self.assertEqual(self.order.count("read"), reads, "no read in a slot the entry did not predict")
         self.assertEqual(self.order.count("auto"), 1)

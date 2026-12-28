@@ -30,6 +30,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current, without_connection  # noqa: E402
 from command_policy import NOT_ARMED, STATE_UNKNOWN  # noqa: E402
@@ -95,7 +96,7 @@ class TestMacroWritesRunTheSourceWriteRule(_Folder):
         self.assert_untouched(self.put())
 
     def test_a_run_from_line_refuses_a_macro_save(self):
-        gateway._rfl_task = _Pending()
+        gw_start._rfl_task = _Pending()
         self.assertIsNotNone(gateway._write_admission_refusal(self.conn_key))
         self.assert_untouched(self.put())
 

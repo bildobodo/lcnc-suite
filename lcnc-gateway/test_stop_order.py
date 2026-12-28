@@ -1625,7 +1625,7 @@ class TestTwoPagesAtTheLock(_Wire):
                         and (not st.paused or pol.is_paused) and pol.is_running == (
                             st.interp_state == linuxcnc.INTERP_READING))
             self.until(a, adopted)
-            self.enterContext(mock.patch.object(gateway, "_skip_flag_unknown", False))
+            self.enterContext(mock.patch.object(gw_start, "_skip_flag_unknown", False))
             self.cmd.calls.clear()
             real = gw_lane._cmd_blocking
 

@@ -92,7 +92,7 @@ class _Base(unittest.TestCase):
         prov = dict(gw_facts._session.prov)
         gw_facts._session.prov.clear()
         self.addCleanup(lambda: (gw_facts._session.prov.clear(), gw_facts._session.prov.update(prov)))
-        gateway._skip_flag_unknown = False
+        gw_start._skip_flag_unknown = False
         self.reader = ReaderStandIn(self, gateway, COMP_OFF)
         # a complete scan's map is there (test_surface_gateway.py: without)
         self.enterContext(mock.patch.object(gateway, "_surface_map_refusal", lambda *_a: None))
@@ -2027,7 +2027,7 @@ class TestClassAtTheFirstWrite(_Base):
 
     # --- MT-I203 (Codex R747): with #3116 unknown the clear is the first write
     def _flag_unknown(self):
-        gateway._skip_flag_unknown = True          # the boot value
+        gw_start._skip_flag_unknown = True          # the boot value
         p = mock.patch.object(gw_state, "_resolve_var_file_path", lambda: None)
         p.start()
         self.addCleanup(p.stop)
@@ -2041,7 +2041,7 @@ class TestClassAtTheFirstWrite(_Base):
         self.assertEqual(count[0], 1)
         self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)})
         self.assertEqual(self._sent(), [], "neither the switch nor the flag line")
-        self.assertTrue(gateway._skip_flag_unknown, "the flag stays unknown")
+        self.assertTrue(gw_start._skip_flag_unknown, "the flag stays unknown")
 
     def test_flag_unknown_a_tool_change_in_another_frame_at_the_flag_line(self):
         self._switchable(twp=False, identity_first=True)
@@ -2053,7 +2053,7 @@ class TestClassAtTheFirstWrite(_Base):
         self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)},
                          "the class's reason, not 'not cleared'")
         self.assertEqual(self._sent(), ["mode"], "the switch went out, the flag line did not")
-        self.assertTrue(gateway._skip_flag_unknown)
+        self.assertTrue(gw_start._skip_flag_unknown)
 
     def test_flag_unknown_a_tool_change_unchanged_clears_then_changes(self):
         self._switchable(twp=False, identity_first=True)
@@ -2061,7 +2061,7 @@ class TestClassAtTheFirstWrite(_Base):
         r = self._send({"cmd": "tool_change", "tool_number": 3}, kins_type=0)
         self.assertTrue(r["ok"], r)
         self.assertEqual(self._mdi_lines(), ["#3116=0.000000", "T3 M6", "G43 H3"])
-        self.assertFalse(gateway._skip_flag_unknown)
+        self.assertFalse(gw_start._skip_flag_unknown)
 
     def test_a_tool_change_unchanged_sends_m6_and_g43(self):
         self._switchable(twp=False, identity_first=True)   # raw 0 = the machine frame

@@ -708,3 +708,123 @@ def _void_start_asks_at_stop(by: str) -> list:
     before the preemption and the lane, at EVERY arrival (a join and one past
     the origin bound too). A consent sent after it redeems nothing."""
     return _void_start_asks(by)
+
+
+# ---- Run-from-line toolchange guard (RFL × M600) ----
+# LinuxCNC's run-from-line skim re-enters M600 remap bodies in lines 1..N-1:
+# G38 probes are queue-busters and execute for REAL while plain moves are
+# discarded, and the routine's G43 does not survive into the synthesized state
+# (no TLO at cycle start — Z-crash risk on hardware). Guard sequence: measure
+# the tool via MDI first (full routine: real retract + G43 applied), arm the
+# one-shot #3116 skip flag (tool_touch_off.ngc o<450> no-ops under the skim,
+# re-issuing only the modal G43), then AUTO_RUN. Runs as a BACKGROUND task:
+# the measurement takes minutes and handle_command holds _cmd_lock for its
+# whole body — running it inline would freeze every client's commands (incl.
+# Abort) and starve this client's heartbeat. Each CMD step takes the lock
+# individually; completion waits poll STAT lock-free. Progress is broadcast
+# via the status fanout (rfl_status field), single-flight via _rfl_busy().
+_rfl_status: Optional[dict] = None   # last guard-sequence phase, riding the status fanout
+
+
+# The running sequence: abort/estop from ANY client end it (_preempt_inflight)
+# — it is no in-flight handler, so the preemption never saw it (Codex R16).
+_rfl_task: Optional[asyncio.Task] = None
+
+
+# The #3116 clear after a sequence that armed the flag: its OWN task, so a
+# second abort cannot interrupt it inside the sequence's finally (Codex R17
+# XZ-10) — and no abort waits for it.
+_rfl_flag_task: Optional[asyncio.Task] = None
+
+
+# A phase the body sets on its way; any other phase is a verdict.
+_RFL_UNDECIDED = frozenset({"queued", "measuring", "safe_z", "positioning", "starting"})
+
+
+#: the sequence that owns the latch and its start proof — its id and the
+#: page's attempt ride every `rfl_status` (v3 §D.2)
+_rfl_seq_counter = 0
+
+
+_rfl_current: Dict[str, Any] = {}
+
+
+# May the one-shot skip flag #3116 be non-zero in the interpreter? The gateway
+# cannot read it live (the var file holds it as of the last synch or shutdown),
+# so it tracks what it sent (Codex R18 XZ-11). True at boot — the var file
+# carries #3116 across a LinuxCNC restart; True from the moment a sequence MAY
+# have sent #3116=<tool> (a cancelled send still completes) and after the
+# sequence's own start — o<450> consumes it in the skim, which an abort can
+# cut short; True after an MDI line that names it. False only once a
+# #3116=0 the gateway sent was taken by the interpreter. Every start from
+# idle clears it first while True (_start_guard).
+_skip_flag_unknown = True
+
+
+def _skip_flag_is(unknown: bool) -> None:
+    """What the gateway knows of it from here on."""
+    global _skip_flag_unknown
+    _skip_flag_unknown = unknown
+
+
+def _rfl_busy_reason() -> Optional[str]:
+    """Why a load, an unload or a start waits for run from line, or None."""
+    if _rfl_task is not None and not _rfl_task.done():
+        return "Run from line is starting — abort it first"
+    if _rfl_flag_task is not None and not _rfl_flag_task.done():
+        return "Run from line is ending — wait"
+    return None
+
+
+def _rfl_busy() -> bool:
+    """A run-from-line sequence, or its skip-flag clear, still runs. Derived
+    from the tasks themselves: a boolean latch set before the task and
+    cleared in its body stayed set for good when the task was cancelled
+    before its first step, or when a second abort interrupted the clear in
+    its finally (Codex R17 XZ-10) — load, unload and every later sequence
+    were refused until a restart."""
+    return any(t is not None and not t.done() for t in (_rfl_task, _rfl_flag_task))
+
+
+def _rfl_finished(task: asyncio.Task) -> None:
+    """The sequence task's end — also for a task cancelled before its body
+    ran. Only the task that still owns the slot reports: an old task's end
+    never touches a newer sequence."""
+    global _rfl_task
+    if _rfl_task is not task:
+        return
+    _rfl_task = None
+    if (_rfl_status or {}).get("phase") in _RFL_UNDECIDED:
+        if task.cancelled():
+            _rfl_phase("aborted", False, "aborted")
+        else:
+            exc = task.exception()
+            _rfl_phase("failed", False, f"{type(exc).__name__}: {exc}" if exc else "ended without a verdict")
+
+
+def _rfl_queued(attempt: Any) -> None:
+    """A sequence was accepted: its id and the page's attempt from here on."""
+    global _rfl_seq_counter, _rfl_current
+    _rfl_seq_counter += 1
+    _rfl_current = {"seq_id": _rfl_seq_counter, "attempt": attempt}
+    _rfl_phase("queued")
+
+
+def _rfl_begins(task: asyncio.Task) -> None:
+    """THE sequence from here on; its end gives the slot back."""
+    global _rfl_task
+    _rfl_task = task
+    task.add_done_callback(_rfl_finished)
+
+
+def _rfl_flag_clearing(task: asyncio.Task) -> None:
+    """The flag's clear after a sequence: busy until it is through."""
+    global _rfl_flag_task
+    _rfl_flag_task = task
+
+
+def _rfl_phase(phase: str, ok: bool = True, error: str = "") -> None:
+    global _rfl_status
+    _rfl_status = {"phase": phase, "ok": ok, "error": error, "ts": int(time.time() * 1000), **_rfl_current}
+    _trace.emit("rfl.phase", level="info" if ok else "warn",
+                phase=phase, ok=ok, error=error, **_rfl_current)

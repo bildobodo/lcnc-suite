@@ -700,7 +700,7 @@ class TestTheMdiLine(_Dispatch):
         pins = {"z_eoffset_enable": 0, "comp_enabled": 0, "kins_type": 0,
                 "twp_active": 0, "jog_active": 0, "z_eoffset": z_eoffset}
         books = []
-        with unittest.mock.patch.object(gateway, "_skip_flag_unknown", False), \
+        with unittest.mock.patch.object(gw_start, "_skip_flag_unknown", False), \
                 unittest.mock.patch.object(gw_state, "_reader_is_stale", lambda: False), \
                 unittest.mock.patch.object(gw_state, "_reader_get", lambda key: pins.get(key)), \
                 unittest.mock.patch.object(gw_state, "_reader_fresh_snapshot", lambda: dict(pins)), \

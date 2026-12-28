@@ -54,18 +54,18 @@ class StartAskBase(unittest.TestCase):
         st.gcodes = (0, 10, -1, 170, 400, 210, 900, 940, 540, 490, 980, 640, -1, 970, 911, 80, -1)
         work_frame(st)
         st.joint_actual_position = (1.5, -2.0, 30.0) + (0.0,) * 13
-        saved = (gateway._skip_flag_unknown, gateway._rfl_task, gateway._rfl_flag_task, gw_start._run_basis, gw_start._run_seq,
+        saved = (gw_start._skip_flag_unknown, gw_start._rfl_task, gw_start._rfl_flag_task, gw_start._run_basis, gw_start._run_seq,
                  gw_state._status_runtime.program, dict(gw_start._asks.open), gw_state._bulk.last_file,
                  gw_state._bulk.published_program, gw_state._bulk.preview_version, gw_state._bulk.published_source,
                  gw_start._calc_gen._fence)
         def restore():
-            (gateway._skip_flag_unknown, gateway._rfl_task, gateway._rfl_flag_task, gw_start._run_basis, gw_start._run_seq,
+            (gw_start._skip_flag_unknown, gw_start._rfl_task, gw_start._rfl_flag_task, gw_start._run_basis, gw_start._run_seq,
              gw_state._status_runtime.program, opn, gw_state._bulk.last_file, gw_state._bulk.published_program,
              gw_state._bulk.preview_version, gw_state._bulk.published_source, gw_start._calc_gen._fence) = saved
             gw_start._asks.open.clear(); gw_start._asks.open.update(opn)
         self.addCleanup(restore)
-        gateway._skip_flag_unknown = False
-        gateway._rfl_task = gateway._rfl_flag_task = None
+        gw_start._skip_flag_unknown = False
+        gw_start._rfl_task = gw_start._rfl_flag_task = None
         gw_start._asks.open.clear()
         clients = dict(gw_state._clients)
         self.addCleanup(lambda: (gw_state._clients.clear(), gw_state._clients.update(clients)))
@@ -264,7 +264,7 @@ class TestTheEntryPoll(StartAskBase):
         r = self.send(job)
         self.assert_unread_ask(r, "rfl")
         self.failed = 0
-        with unittest.mock.patch.object(gateway, "_rfl_start", lambda *a, **k: gateway._rfl_current.update(
+        with unittest.mock.patch.object(gateway, "_rfl_start", lambda *a, **k: gw_start._rfl_current.update(
                 {"seq_id": 78, "attempt": k["start_ctx"].attempt})):
             r2 = self.send({**job, "consent": {"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}})
         self.assertEqual((r2["ok"], r2["rfl"]), (True, "accepted"))
@@ -572,7 +572,7 @@ class TestRunFromLine(StartAskBase):
         self.assertEqual((r["ask"]["reason"], r["ask"]["offers"]), ("run_from_line", ["unchecked"]))
         self.assertEqual(self.writes(), [])
         started = []
-        with unittest.mock.patch.object(gateway, "_rfl_start", lambda *a, **k: (started.append(k), gateway._rfl_current.update(
+        with unittest.mock.patch.object(gateway, "_rfl_start", lambda *a, **k: (started.append(k), gw_start._rfl_current.update(
                 {"seq_id": 77, "attempt": k["start_ctx"].attempt}))):
             r2 = self.send({**self.job(), "attempt": 1, "check": {"calc": "none"},
                             "consent": {"ask_id": r["ask"]["ask_id"], "kind": "unchecked"}})

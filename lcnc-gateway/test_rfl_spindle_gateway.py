@@ -82,7 +82,7 @@ class _Spin(start._StartCoord):
         self.cmd.spindle, self.cmd.auto, self.cmd.mdi = spindle, auto, mdi
         self.book = gw_lane.SpindleBook()
         for target, name, value in ((gw_lane, "_rfl_spindles", self.book), (gateway, "_stop_lane", gateway._StopLaneState()),
-                                    (rfl_spindle, "GRACE_S", self.GRACE), (gateway, "_rfl_status", None),
+                                    (rfl_spindle, "GRACE_S", self.GRACE), (gw_start, "_rfl_status", None),
                                     (gw_state, "_shared_status", _payload(task_mode=linuxcnc.MODE_MANUAL))):
             p = mock.patch.object(target, name, value)
             p.start()
@@ -127,7 +127,7 @@ class _Spin(start._StartCoord):
             except asyncio.CancelledError:
                 pass
             await self.polls(after)
-            return dict(gateway._rfl_status) if way == "sequence" else r
+            return dict(gw_start._rfl_status) if way == "sequence" else r
         return start._run(with_poller(self.ctl, body()))
 
     def each(self):
@@ -646,7 +646,7 @@ class TestTheLane(_Spin):
         # a pre-measured tool, given up behind the spindle: the clear's MDI
         # line would close the spindle stop's class
         self.refuse_auto()
-        gateway._skip_flag_unknown = True
+        gw_start._skip_flag_unknown = True
 
         async def body():
             real, stop = gateway._rfl_start_run, gateway._rfl_spindle_off
@@ -1192,10 +1192,10 @@ class TestTheMachineAtEachStep(_Spin):
 
             async def handled():
                 r = await gateway.handle_command(msg, True, self.key)
-                if gateway._rfl_task is None:
+                if gw_start._rfl_task is None:
                     return r
-                await gateway._rfl_task
-                return gateway._rfl_status
+                await gw_start._rfl_task
+                return gw_start._rfl_status
             return handled
         entry = {"x": 15.0, "y": 25.0, "wcs": self.WCS, "units": None}
         return lambda: gateway._rfl_sequence(2, 5, True, "forward", 1000, entry)
@@ -1205,7 +1205,7 @@ class TestTheMachineAtEachStep(_Spin):
         if FWD in self.sent:
             return await super().polls(seconds)
         end = time.monotonic() + seconds
-        while gateway._rfl_flag_task is not None and not gateway._rfl_flag_task.done() and time.monotonic() < end:
+        while gw_start._rfl_flag_task is not None and not gw_start._rfl_flag_task.done() and time.monotonic() < end:
             await super().polls(0.01)
 
     def run_with(self, way, after=None, change=None):

@@ -224,7 +224,7 @@ class TestAStopAtEveryDoor(unittest.TestCase):
         def asked(case):
             case.consent, case.started = {"ask_id": case.send(job(case))["ask"]["ask_id"], "kind": "unchecked"}, []
             case.enterContext(mock.patch.object(gateway, "_rfl_start", lambda *_a, **k: (
-                case.started.append("sequence"), gateway._rfl_current.update({"seq_id": 77, "attempt": k["start_ctx"].attempt}))))
+                case.started.append("sequence"), gw_start._rfl_current.update({"seq_id": 77, "attempt": k["start_ctx"].attempt}))))
         self.sweep(_Ask, lambda c: {**job(c), "consent": c.consent}, before=asked, more=lambda c: c.started)
 
     def test_a_run_from_line_the_direct_way(self):

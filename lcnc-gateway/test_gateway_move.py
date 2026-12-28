@@ -869,8 +869,8 @@ class TestASmallMove(unittest.TestCase):
 class TestTheGraph(unittest.TestCase):
     #: the largest ring is the surface scan's own: it moves as one. Before the
     #: refactoring it was 593 names in 13,000 lines and more
-    MOST = {"ring_names": 22, "ring_lines": 139, "plain_rings": 3, "values_with_several_writers": 27,
-            "whole_ring_names": 22, "whole_ring_lines": 139, "values_with_several_changers": 33}
+    MOST = {"ring_names": 22, "ring_lines": 139, "plain_rings": 3, "values_with_several_writers": 26,
+            "whole_ring_names": 22, "whole_ring_lines": 139, "values_with_several_changers": 32}
 
     def test_the_knot_only_becomes_smaller(self):
         now = gd.Deps().numbers()
@@ -878,13 +878,7 @@ class TestTheGraph(unittest.TestCase):
 
     #: what still reaches over a border, every group of each count with all its
     #: names; each goes with the part that parts it (the goal: none, Codex R866)
-    RUN = {"run from line": "_apply_probe_vars_detail _rfl_busy_reason _rfl_clear_flag _rfl_current _rfl_finished"
-                            " _rfl_flag_task _rfl_phase _rfl_seq_counter _rfl_sequence _rfl_start _rfl_status _rfl_task"
-                            " _skip_flag_unknown",
-           "the start": "_cmds_mdi_and_frames _start_guard"}
     ACROSS = [
-        ("writers", RUN),
-        ("changers", RUN),
         ("changers", {"probing": "_surface_map_now",
                       "the status cycle": "_cycle_fault _reconnect_fails _shared_timing _status_poller",
                       "work zeros": "_coord_wire_now"})]

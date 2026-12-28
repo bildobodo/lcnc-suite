@@ -7745,7 +7745,7 @@ def _write_admission_refusal(conn_key=None, *, tool_table: bool = False,
             return why
         if gw_start._source_claims:
             return "A program or macro is starting or running — wait"
-        why = _rfl_busy_reason()
+        why = gw_start._rfl_busy_reason()
         if why:
             return why
         return "A program is loading — wait" if gw_state._status_runtime.program_changing and not own_change else None
@@ -8902,53 +8902,12 @@ def _book_tool_change_confirmed(request: int) -> None:
     _tool_change_confirmed = request
 
 
-# ---- Run-from-line toolchange guard (RFL × M600) ----
-# LinuxCNC's run-from-line skim re-enters M600 remap bodies in lines 1..N-1:
-# G38 probes are queue-busters and execute for REAL while plain moves are
-# discarded, and the routine's G43 does not survive into the synthesized state
-# (no TLO at cycle start — Z-crash risk on hardware). Guard sequence: measure
-# the tool via MDI first (full routine: real retract + G43 applied), arm the
-# one-shot #3116 skip flag (tool_touch_off.ngc o<450> no-ops under the skim,
-# re-issuing only the modal G43), then AUTO_RUN. Runs as a BACKGROUND task:
-# the measurement takes minutes and handle_command holds _cmd_lock for its
-# whole body — running it inline would freeze every client's commands (incl.
-# Abort) and starve this client's heartbeat. Each CMD step takes the lock
-# individually; completion waits poll STAT lock-free. Progress is broadcast
-# via the status fanout (rfl_status field), single-flight via _rfl_busy().
-_rfl_status: Optional[dict] = None   # last guard-sequence phase, riding the status fanout
-# The running sequence: abort/estop from ANY client end it (_preempt_inflight)
-# — it is no in-flight handler, so the preemption never saw it (Codex R16).
-_rfl_task: Optional[asyncio.Task] = None
-# The #3116 clear after a sequence that armed the flag: its OWN task, so a
-# second abort cannot interrupt it inside the sequence's finally (Codex R17
-# XZ-10) — and no abort waits for it.
-_rfl_flag_task: Optional[asyncio.Task] = None
-# A phase the body sets on its way; any other phase is a verdict.
-_RFL_UNDECIDED = frozenset({"queued", "measuring", "safe_z", "positioning", "starting"})
 #: the run-from-line job the dialog confirmed, frozen (start message v3 §D.1,
 #: Codex R503 Q-C7): its digest binds the ask, the consent and the sequence
 _RFL_JOB_FIELDS = ("file", "version", "source", "program_id", "line", "pre_tool", "probe_vars", "safe_z",
                    "entry_x", "entry_y", "entry_wcs", "entry_units", "spindle_dir", "spindle_speed")
-#: the sequence that owns the latch and its start proof — its id and the
-#: page's attempt ride every `rfl_status` (v3 §D.2)
-_rfl_seq_counter = 0
-_rfl_current: Dict[str, Any] = {}
-# May the one-shot skip flag #3116 be non-zero in the interpreter? The gateway
-# cannot read it live (the var file holds it as of the last synch or shutdown),
-# so it tracks what it sent (Codex R18 XZ-11). True at boot — the var file
-# carries #3116 across a LinuxCNC restart; True from the moment a sequence MAY
-# have sent #3116=<tool> (a cancelled send still completes) and after the
-# sequence's own start — o<450> consumes it in the skim, which an abort can
-# cut short; True after an MDI line that names it. False only once a
-# #3116=0 the gateway sent was taken by the interpreter. Every start from
-# idle clears it first while True (_start_guard).
-_skip_flag_unknown = True
 
 
-def _skip_flag_is(unknown: bool) -> None:
-    """What the gateway knows of it from here on."""
-    global _skip_flag_unknown
-    _skip_flag_unknown = unknown
 
 
 def _skip_flag_cleared(vars_to_set: Dict[str, Any]) -> Dict[str, Any]:
@@ -8960,23 +8919,8 @@ def _skip_flag_cleared(vars_to_set: Dict[str, Any]) -> Dict[str, Any]:
     return {**vars_to_set, "3116": 0}
 
 
-def _rfl_busy_reason() -> Optional[str]:
-    """Why a load, an unload or a start waits for run from line, or None."""
-    if _rfl_task is not None and not _rfl_task.done():
-        return "Run from line is starting — abort it first"
-    if _rfl_flag_task is not None and not _rfl_flag_task.done():
-        return "Run from line is ending — wait"
-    return None
 
 
-def _rfl_busy() -> bool:
-    """A run-from-line sequence, or its skip-flag clear, still runs. Derived
-    from the tasks themselves: a boolean latch set before the task and
-    cleared in its body stayed set for good when the task was cancelled
-    before its first step, or when a second abort interrupted the clear in
-    its finally (Codex R17 XZ-10) — load, unload and every later sequence
-    were refused until a restart."""
-    return any(t is not None and not t.done() for t in (_rfl_task, _rfl_flag_task))
 
 
 async def _start_guard(armed: bool, clears_flag: bool = False,
@@ -8997,10 +8941,10 @@ async def _start_guard(armed: bool, clears_flag: bool = False,
     current read (3b-2 B, Codex R747 MT-I203) — the clear is the handler's
     FIRST write, so its class goes with it, before the queue, at the switch
     and at the flag line; refused there, the flag stays unknown."""
-    why = _rfl_busy_reason()
+    why = gw_start._rfl_busy_reason()
     if why:
         return {"ok": False, "error": why}
-    if _skip_flag_unknown and not clears_flag:
+    if gw_start._skip_flag_unknown and not clears_flag:
         # The clear is part of the start (button gates BG-32, Codex R217): a
         # program or MDI running by a current read — another client's, since
         # the snapshot — meets neither the switch to MDI nor the #3116 write;
@@ -9030,50 +8974,21 @@ async def _start_guard(armed: bool, clears_flag: bool = False,
 
 
 
-def _rfl_finished(task: asyncio.Task) -> None:
-    """The sequence task's end — also for a task cancelled before its body
-    ran. Only the task that still owns the slot reports: an old task's end
-    never touches a newer sequence."""
-    global _rfl_task
-    if _rfl_task is not task:
-        return
-    _rfl_task = None
-    if (_rfl_status or {}).get("phase") in _RFL_UNDECIDED:
-        if task.cancelled():
-            _rfl_phase("aborted", False, "aborted")
-        else:
-            exc = task.exception()
-            _rfl_phase("failed", False, f"{type(exc).__name__}: {exc}" if exc else "ended without a verdict")
 
 
-def _rfl_queued(attempt: Any) -> None:
-    """A sequence was accepted: its id and the page's attempt from here on."""
-    global _rfl_seq_counter, _rfl_current
-    _rfl_seq_counter += 1
-    _rfl_current = {"seq_id": _rfl_seq_counter, "attempt": attempt}
-    _rfl_phase("queued")
 
 
-def _rfl_begins(task: asyncio.Task) -> None:
-    """THE sequence from here on; its end gives the slot back."""
-    global _rfl_task
-    _rfl_task = task
-    task.add_done_callback(_rfl_finished)
 
 
-def _rfl_flag_clearing(task: asyncio.Task) -> None:
-    """The flag's clear after a sequence: busy until it is through."""
-    global _rfl_flag_task
-    _rfl_flag_task = task
 
 
 def _rfl_start(*args, start_ctx: Optional[gw_start._StartCtx] = None, **kwargs) -> asyncio.Task:
     """Queue the sequence as the background task that owns the latch — and
     its start proof (start message v3 §D.2). Its id is `_rfl_current
     ["seq_id"]`; every `rfl_status` names it and the page's attempt."""
-    _rfl_queued(start_ctx.attempt if start_ctx is not None else None)
+    gw_start._rfl_queued(start_ctx.attempt if start_ctx is not None else None)
     task = asyncio.create_task(_rfl_sequence(*args, start_ctx=start_ctx, **kwargs))
-    _rfl_begins(task)
+    gw_start._rfl_begins(task)
     register_bg_task(task)
     return task
 
@@ -9132,14 +9047,14 @@ def _rfl_clear_flag() -> None:
             # the flag stays unknown and the next start clears it first
             ok, why = False, gw_link.LINK_CHANGED
         if ok:
-            _skip_flag_is(unknown=False)
+            gw_start._skip_flag_is(unknown=False)
             _trace.emit("rfl.flag_cleared")
             return
         _trace.emit("rfl.flag_clear_failed", level="error", err=why)
-        _rfl_phase("flag_clear_failed", False,
+        gw_start._rfl_phase("flag_clear_failed", False,
                    f"skip flag #3116 not cleared ({why}) — the next start clears it first")
 
-    _rfl_flag_clearing(register_bg_task(asyncio.create_task(clear())))
+    gw_start._rfl_flag_clearing(register_bg_task(asyncio.create_task(clear())))
 
 
 async def _rfl_program_changed(identity) -> Optional[str]:
@@ -9209,11 +9124,6 @@ async def _rfl_mdi_step(text: str, timeout_s: float, began: Optional[Callable[[]
     return await _rfl_wait_interp_idle(timeout_s)
 
 
-def _rfl_phase(phase: str, ok: bool = True, error: str = "") -> None:
-    global _rfl_status
-    _rfl_status = {"phase": phase, "ok": ok, "error": error, "ts": int(time.time() * 1000), **_rfl_current}
-    _trace.emit("rfl.phase", level="info" if ok else "warn",
-                phase=phase, ok=ok, error=error, **_rfl_current)
 
 
 _RFL_WCS_OK = {"G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"}
@@ -9638,7 +9548,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
         # phase carries the reason to every client.
         why = await _rfl_program_changed(program)
         if why:
-            _rfl_phase("program_changed", False, f"{why} — confirm Run from line again")
+            gw_start._rfl_phase("program_changed", False, f"{why} — confirm Run from line again")
             return False
         return True
 
@@ -9666,42 +9576,42 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
         if entry and (entry.get("x") is not None or entry.get("y") is not None):
             unit = await gw_state._beside(gw_facts._declared_linear_unit)
             if unit is None:
-                _rfl_phase("positioning_failed", False, "Machine unit not read — set [TRAJ] LINEAR_UNITS")
+                gw_start._rfl_phase("positioning_failed", False, "Machine unit not read — set [TRAJ] LINEAR_UNITS")
                 return
             place = (entry, unit)
         gw_link.link().stat.poll()
         held = _rfl_frame()
         if held is None:
-            _rfl_phase("failed", False, _RFL_FRAME_UNREAD)
+            gw_start._rfl_phase("failed", False, _RFL_FRAME_UNREAD)
             return
         hold(held)
         if pre_tool:
             if not await still_bound():
                 return
-            _rfl_phase("measuring")
+            gw_start._rfl_phase("measuring")
             err_mark = gw_state._err_notes.total
             # and a rotary axis jogged since the handler's look: seen here (and
             # by the routine itself)
             measures = gw_start._start_admit("run", True, measures=True)
             ok, why = await _rfl_mdi_step(f"T{pre_tool} M600", timeout_s=240.0, admit=lambda: step_admit(measures))
             if not ok:
-                _rfl_phase("measure_failed", False, why)
+                gw_start._rfl_phase("measure_failed", False, why)
                 return
             gw_link.link().stat.poll()
             measured, applied = _rfl_tool_measured(pre_tool)
             if not measured:
-                _rfl_phase("measure_failed", False,
+                gw_start._rfl_phase("measure_failed", False,
                            f"verification failed (tool={gw_link.safe_get('tool_in_spindle', None)}, applied Z={'not read' if applied is None else format(applied[2], '.4f')})")
                 return
             if gw_state._err_notes.total != err_mark:
                 # An error (or operator abort → probe-interrupted error) surfaced
                 # during the measurement window — refuse to continue into motion.
-                _rfl_phase("measure_failed", False, "errors during measurement (aborted?)")
+                gw_start._rfl_phase("measure_failed", False, "errors during measurement (aborted?)")
                 return
             now = _rfl_frame()
             frame_why = _rfl_frame_refusal(now, held, measured=True)
             if frame_why or now is None:
-                _rfl_phase("measure_failed", False, frame_why or _RFL_FRAME_UNREAD)
+                gw_start._rfl_phase("measure_failed", False, frame_why or _RFL_FRAME_UNREAD)
                 return
             held = now
             hold(held)
@@ -9715,15 +9625,15 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             def flag_began() -> None:
                 nonlocal flag_armed
                 flag_armed = True
-                _skip_flag_is(unknown=True)
+                gw_start._skip_flag_is(unknown=True)
             ok, why = await _rfl_mdi_step(f"#3116={pre_tool}", timeout_s=10.0, began=flag_began, admit=step_admit)
             if not ok:
-                _rfl_phase("flag_failed", False, why)
+                gw_start._rfl_phase("flag_failed", False, why)
                 return
         if safe_z:
             if not await still_bound():
                 return
-            _rfl_phase("safe_z")
+            gw_start._rfl_phase("safe_z")
             # "Safe Z" = at or above machine Z0 (the controlled point, TLO
             # included — the frame G53 addresses: _rfl_z_commanded, the value
             # the interp synchs #<_abs_z> to). Never LOWER Z to get there: on a
@@ -9733,7 +9643,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             # go_to_zero/home/g30.ngc.
             z_now, why = await _rfl_z_commanded()
             if z_now is None:
-                _rfl_phase("safe_z_failed", False, why)
+                gw_start._rfl_phase("safe_z_failed", False, why)
                 return
             if z_now >= 0.0:
                 _trace.emit("rfl.safe_z_already_above", z=round(z_now, 3))
@@ -9743,14 +9653,14 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 found["z"] = lambda: _rfl_z_refusal(retract=True)
                 ok, why = await _rfl_mdi_step("G53 G0 Z0", timeout_s=120.0, admit=step_admit)
                 if not ok:
-                    _rfl_phase("safe_z_failed", False, why)
+                    gw_start._rfl_phase("safe_z_failed", False, why)
                     return
                 z_now, why = await _rfl_z_commanded()
                 if z_now is None or z_now < -_RFL_Z_TOP_TOL:
                     # Move ended early (an abort mid-move leaves interp idle
                     # with no error text) — machine is BELOW safe height;
                     # refuse to start.
-                    _rfl_phase("safe_z_failed", False,
+                    gw_start._rfl_phase("safe_z_failed", False,
                                why or f"Z did not reach safe height (at {z_now:.2f}, needs >= 0)")
                     return
             found["z"] = lambda: _rfl_z_refusal(retract=False)
@@ -9761,24 +9671,24 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             # instead of wherever the machine happens to stand.
             if not await still_bound():
                 return
-            _rfl_phase("positioning")
+            gw_start._rfl_phase("positioning")
             ok, why = await _rfl_mdi_step(_rfl_entry_mdi(place[0]), timeout_s=120.0, admit=step_admit)
             if not ok:
-                _rfl_phase("positioning_failed", False, why)
+                gw_start._rfl_phase("positioning_failed", False, why)
                 return
             gw_link.link().stat.poll()
             now = _rfl_frame()
             frame_why = _rfl_frame_refusal(now, held, place[0].get("wcs"), units=place[0].get("units"))
             ok, why = (False, frame_why) if frame_why else _rfl_entry_reached(*place)
             if not ok or now is None:
-                _rfl_phase("positioning_failed", False, why)
+                gw_start._rfl_phase("positioning_failed", False, why)
                 return
             entry_of = place
             hold(now)
             found["xy"] = lambda: _rfl_entry_refusal(*entry_of)
         if not await still_bound():
             return
-        _rfl_phase("starting")
+        gw_start._rfl_phase("starting")
         async with _errand_turn():
             # The handler's admission is minutes old: the same current read
             # decides — early, and again at the write itself, after the mode
@@ -9788,7 +9698,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             admit = _basis_admit(basis, step_admit)
             why = admit()
             if why:
-                _rfl_phase("failed", False, why)
+                gw_start._rfl_phase("failed", False, why)
                 return
             try:
                 await _rfl_start_run(start_line, spindle_dir, spindle_speed, admit, start_ctx)
@@ -9796,27 +9706,27 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 # the sequence's proof is `unchecked` (it covers any later
                 # publication): only a changed program or job reaches here —
                 # ended by name, nothing replayed (v3 §D.2)
-                _rfl_phase("failed", False, f"not started — {asked.decision.reason.replace('_', ' ')}")
+                gw_start._rfl_phase("failed", False, f"not started — {asked.decision.reason.replace('_', ' ')}")
                 return
             except _NOT_WRITTEN as refused:
-                _rfl_phase("failed", False, str(refused))
+                gw_start._rfl_phase("failed", False, str(refused))
                 return
         # Consumed by the skim (o<450> self-clears #3116); _skip_flag_unknown
         # stays set — an abort in the skim leaves it, the next start clears.
         flag_armed = False
-        _rfl_phase("running")
+        gw_start._rfl_phase("running")
     except asyncio.CancelledError:
         # abort/estop (_preempt_inflight): nothing further moves.
-        _rfl_phase("aborted", False, "aborted")
+        gw_start._rfl_phase("aborted", False, "aborted")
         raise
     except _NOT_WRITTEN as refused:
         # disarmed, or another LinuxCNC connection, between two steps (stage
         # 3a): the step that ran is done, nothing further goes out
         _trace.emit("rfl.sequence_refused", level="warn", reason=str(refused))
-        _rfl_phase("failed", False, str(refused))
+        gw_start._rfl_phase("failed", False, str(refused))
     except Exception as e:
         _trace.emit_exc("rfl.sequence_failed", e)
-        _rfl_phase("failed", False, f"{type(e).__name__}: {e}")
+        gw_start._rfl_phase("failed", False, f"{type(e).__name__}: {e}")
     finally:
         if flag_armed:
             # Never leave a stale skip flag behind — it could silently skip a
@@ -9967,7 +9877,7 @@ def _ts_read_back_due(st) -> bool:
         return False
     if _due_refusal(gw_link.current_link(), still=True) is not None:
         return False           # not begun at an error: due again once the controller rests
-    return not (gw_link._get_cmd_lock().locked() or _rfl_busy() or gw_lane._jogs.rows or st.current_vel)
+    return not (gw_link._get_cmd_lock().locked() or gw_start._rfl_busy() or gw_lane._jogs.rows or st.current_vel)
 
 
 def _ts_poll(st) -> Optional[str]:
@@ -10219,7 +10129,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
                 _trace.emit("probe.set_vars_file_failed", level="warn", msg=file_error)
         gw_lane._probe_book.persisted([int(k) for k in applied], persisted)
     if mdi_ok and vals.get("3116") == 0 and gw_link._own_link_current():
-        _skip_flag_is(unknown=False)
+        gw_start._skip_flag_is(unknown=False)
     _trace.emit("probe.set_vars_result", mdi_set=mdi_ok, applied=sorted(applied), persisted=persisted,
                 file_error=file_error)
     return {"mdi_set": mdi_ok, "applied_keys": sorted(applied), "persisted": persisted, "file_error": file_error,
@@ -11574,7 +11484,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             reply.update(persisted=persisted, mdi_set=True)
         if "3116" in text:
             # The operator's own line names the flag: no longer known.
-            _skip_flag_is(unknown=True)
+            gw_start._skip_flag_is(unknown=True)
         await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=admit)
         await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, text), wait=None,
                             admit=lambda: admit() or gw_lane._interp_idle_refusal())
@@ -12278,7 +12188,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
                     return refused
             _rfl_start(start_line, pre_tool, safe_z, spindle_dir, spindle_speed, entry,
                        program=identity, basis=basis, start_ctx=sctx)
-            seq_id = _rfl_current.get("seq_id")
+            seq_id = gw_start._rfl_current.get("seq_id")
             # the SEQUENCE was accepted — not the AUTO write (v3 §D.2): its
             # end comes through `rfl_status` with this seq_id
             return {"ok": True, "rfl": "accepted", "seq_id": seq_id, "toolsetter": ts_note}
@@ -17429,7 +17339,7 @@ def _preempt_inflight(by: str, from_client: int) -> int:
                     from_client=from_client, victims=victims)
     # The run-from-line sequence is a background task, not a handler — it
     # used to measure, retract and start on after an abort between steps.
-    rfl = _rfl_task
+    rfl = gw_start._rfl_task
     if rfl is not None and not rfl.done():
         rfl.cancel()
         _trace.emit("rfl.cancelled", level="warn", by=by, from_client=from_client)
@@ -18392,7 +18302,7 @@ async def ws_endpoint(ws: WebSocket):
                                 or _reserved_fixture_warning) else None
                         ),
                         probe_results=client.probe_results,
-                        rfl_status=_rfl_status,
+                        rfl_status=gw_start._rfl_status,
                         rfl_spindle_open=gw_lane._rfl_spindles.shown(),
                         vis_epoch=(_vis_epoch_sel if _vis_now else None),
                     )

@@ -25,6 +25,7 @@ import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_start  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import FakeConnection, current, load_program, swap_connection  # noqa: E402
 from gateway_util import (TOOLSETTER_BASIS_KEYS, RemapEnv, toolsetter_basis_view,  # noqa: E402
@@ -83,9 +84,9 @@ class TestBooking(_BasisCase):
         Link a reconnect replaced during its wait went out — its effect on
         the new Link is not confirmed: booked unknown (the next start writes
         it again), and a #3116=0 there vouches nothing."""
-        saved = gateway._skip_flag_unknown
-        self.addCleanup(setattr, gateway, "_skip_flag_unknown", saved)
-        gateway._skip_flag_unknown = True
+        saved = gw_start._skip_flag_unknown
+        self.addCleanup(setattr, gw_start, "_skip_flag_unknown", saved)
+        gw_start._skip_flag_unknown = True
         mdi = self.task.mdi
 
         def replaced_after_the_write(text):
@@ -100,12 +101,12 @@ class TestBooking(_BasisCase):
         r = _run(pinned())
         self.assertFalse(r["mdi_set"])
         self.assertEqual(self.origin(3009), "unknown")
-        self.assertTrue(gateway._skip_flag_unknown, "a #3116=0 done on a replaced Link vouched the flag")
+        self.assertTrue(gw_start._skip_flag_unknown, "a #3116=0 done on a replaced Link vouched the flag")
 
     def test_values_done_on_their_own_link_are_applied(self):
-        saved = gateway._skip_flag_unknown
-        self.addCleanup(setattr, gateway, "_skip_flag_unknown", saved)
-        gateway._skip_flag_unknown = True
+        saved = gw_start._skip_flag_unknown
+        self.addCleanup(setattr, gw_start, "_skip_flag_unknown", saved)
+        gw_start._skip_flag_unknown = True
 
         async def pinned():
             with gw_link._pinned_link():
@@ -113,7 +114,7 @@ class TestBooking(_BasisCase):
         r = _run(pinned())
         self.assertTrue(r["mdi_set"], r)
         self.assertEqual(self.origin(3009), "applied")
-        self.assertFalse(gateway._skip_flag_unknown)
+        self.assertFalse(gw_start._skip_flag_unknown)
 
     def test_at_start_every_key_is_assumed_from_the_file(self):
         _run(gw_toolsetter._ts_ensure())
@@ -801,7 +802,7 @@ class TestStartWrites(_BasisCase):
         from test_command_dispatch import _payload
         gw_toolsetter._ts_book({**FILE, 3009: 3.0}, "read")
         self.task.params[3009] = 3.0
-        gateway._skip_flag_unknown = False
+        gw_start._skip_flag_unknown = False
         gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
         entered, release = threading.Event(), threading.Event()
         mdi = self.task.mdi
@@ -843,7 +844,7 @@ class TestRemapBodies(_BasisCase):
 
     def _mdi(self, text):
         from test_command_dispatch import _payload
-        gateway._skip_flag_unknown = False
+        gw_start._skip_flag_unknown = False
         gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
         return _run(gateway.handle_command({"cmd": "mdi", "text": text}, True))
 

@@ -675,9 +675,9 @@ class TestRunFromLinesSpindle(start._StartCoord):
     def sequence(self):
         async def go():
             await gateway._rfl_sequence(2, 0, False, "forward", 1000)
-            return dict(gateway._rfl_status)
-        saved = gateway._rfl_status
-        self.addCleanup(setattr, gateway, "_rfl_status", saved)
+            return dict(gw_start._rfl_status)
+        saved = gw_start._rfl_status
+        self.addCleanup(setattr, gw_start, "_rfl_status", saved)
         self.sent.clear()
         st = start._run(go())
         return {"ok": st["ok"], "error": st["error"]}
@@ -870,7 +870,7 @@ class TestTheSkipFlagsClear(unittest.TestCase):
         for name in ("_skip_flag_unknown", "_rfl_flag_task", "_cmd_lock"):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
         gw_link._cmd_lock = None
-        gateway._skip_flag_unknown = True
+        gw_start._skip_flag_unknown = True
         self.cmd = fields._RecordingCmd()
         connect_fake(self, cmd=self.cmd)
         self.st = current().stat
@@ -893,12 +893,12 @@ class TestTheSkipFlagsClear(unittest.TestCase):
             gw_link._cmd_lock = None
             with gw_link._pinned_link():
                 gateway._rfl_clear_flag()
-                await gateway._rfl_flag_task
+                await gw_start._rfl_flag_task
             while clock[0] < then:
                 await sleep(0.05)
         with mock.patch.object(gateway.time, "monotonic", lambda: t0 + clock[0]), \
                 mock.patch.object(gateway.asyncio, "sleep", sleep), \
-                mock.patch.object(gateway, "_rfl_phase", lambda *a: self.phases.append(a)):
+                mock.patch.object(gw_start, "_rfl_phase", lambda *a: self.phases.append(a)):
             asyncio.run(go())
         return clock[0]
 
@@ -907,27 +907,27 @@ class TestTheSkipFlagsClear(unittest.TestCase):
 
     def test_at_rest_it_clears(self):
         self.clear()
-        self.assertEqual((self.lines(), gateway._skip_flag_unknown), (["#3116=0"], False))
+        self.assertEqual((self.lines(), gw_start._skip_flag_unknown), (["#3116=0"], False))
 
     def test_what_was_not_read_behind_the_line_vouches_for_nothing(self):
         """Codex R757 MT-I219."""
         for name in ("state", "queued_mdi_commands", "echo_serial_number", "interp_state"):
             with self.subTest(name):
-                gateway._skip_flag_unknown = True
+                gw_start._skip_flag_unknown = True
                 self.cmd.calls.clear()
                 self.phases.clear()
                 old = vars(self.st).copy()
                 took = self.clear((0.65, lambda name=name: setattr(self.st, name, None)))
                 vars(self.st).clear()
                 vars(self.st).update(old)
-                self.assertEqual((self.lines()[:1], gateway._skip_flag_unknown), (["#3116=0"], True))
+                self.assertEqual((self.lines()[:1], gw_start._skip_flag_unknown), (["#3116=0"], True))
                 self.assertEqual(self.phases[0][:2], ("flag_clear_failed", False))
                 self.assertLess(took, 2.0, "said at once, not at the deadline")
 
     def test_work_still_under_way_is_waited_for_past_the_grace(self):
         took = self.clear((0.65, lambda: setattr(self.st, "state", EXEC)), (5.0, lambda: setattr(self.st, "state", DONE)))
         self.assertGreaterEqual(took, 5.0)
-        self.assertFalse(gateway._skip_flag_unknown)
+        self.assertFalse(gw_start._skip_flag_unknown)
 
     def test_an_error_seen_once_behind_the_line_is_no_success(self):
         """… though DONE follows it, in the grace or while a line runs."""
@@ -935,26 +935,26 @@ class TestTheSkipFlagsClear(unittest.TestCase):
             return lambda: [setattr(self.st, k, v) for k, v in fields_.items()]
         for runs in (linuxcnc.INTERP_IDLE, linuxcnc.INTERP_READING):
             with self.subTest(interp=runs):
-                gateway._skip_flag_unknown = True
+                gw_start._skip_flag_unknown = True
                 self.cmd.calls.clear()
                 show(state=DONE, interp_state=linuxcnc.INTERP_IDLE)()
                 self.clear((0.65, show(state=ERROR, interp_state=runs)),
                            (1.25, show(state=DONE, interp_state=linuxcnc.INTERP_IDLE)))
-                self.assertEqual((self.lines()[:1], gateway._skip_flag_unknown), (["#3116=0"], True))
+                self.assertEqual((self.lines()[:1], gw_start._skip_flag_unknown), (["#3116=0"], True))
 
     def test_an_error_that_stands_past_the_deadline(self):
         self.st.state = ERROR
         took = self.clear((11.0, lambda: setattr(self.st, "state", DONE)), then=15.0)
         self.assertGreaterEqual(took, 15.0)
         self.assertEqual(self.cmd.calls, [], "no attempt, and none once the error ended")
-        self.assertTrue(gateway._skip_flag_unknown, "the next start clears it first")
+        self.assertTrue(gw_start._skip_flag_unknown, "the next start clears it first")
         self.assertEqual(self.phases[0][:2], ("flag_clear_failed", False))
         self.assertIn(WHY_ERROR, self.phases[0][2])
 
     def test_an_error_that_ends_in_time(self):
         self.st.state = ERROR
         self.clear((4.0, lambda: setattr(self.st, "state", DONE)))
-        self.assertEqual((self.lines(), gateway._skip_flag_unknown), (["#3116=0"], False))
+        self.assertEqual((self.lines(), gw_start._skip_flag_unknown), (["#3116=0"], False))
 
     def test_a_lock_free_only_after_the_deadline_writes_nothing(self):
         # the look admitted it; the lock (another command) came free too late
@@ -968,7 +968,7 @@ class TestTheSkipFlagsClear(unittest.TestCase):
             self.clear()
         self.assertTrue(box["r"])
         self.assertEqual(self.lines(), [])
-        self.assertTrue(gateway._skip_flag_unknown)
+        self.assertTrue(gw_start._skip_flag_unknown)
 
 
 if __name__ == "__main__":
