@@ -31,6 +31,7 @@ import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_start  # noqa: E402
+import gw_sources  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current, without_connection  # noqa: E402
 from command_policy import NOT_ARMED, STATE_UNKNOWN  # noqa: E402
@@ -92,12 +93,12 @@ class TestMacroWritesRunTheSourceWriteRule(_Folder):
 
     def test_a_program_load_refuses_a_macro_save(self):
         gw_state._status_runtime._changing = True
-        self.assertIsNotNone(gateway._write_admission_refusal(self.conn_key))
+        self.assertIsNotNone(gw_sources._write_admission_refusal(self.conn_key))
         self.assert_untouched(self.put())
 
     def test_a_run_from_line_refuses_a_macro_save(self):
         gw_start._rfl_task = _Pending()
-        self.assertIsNotNone(gateway._write_admission_refusal(self.conn_key))
+        self.assertIsNotNone(gw_sources._write_admission_refusal(self.conn_key))
         self.assert_untouched(self.put())
 
     def test_a_program_load_refuses_a_macro_delete(self):
@@ -118,8 +119,8 @@ class TestNoControllerStatusIsNoKnownIdle(_Admission):
 
     def test_the_rule_names_the_unknown_state(self):
         with without_connection():
-            self.assertEqual(gateway._write_admission_refusal(self.writer.conn_key), STATE_UNKNOWN)
-            self.assertEqual(gateway._write_admission_refusal(self.writer.conn_key, tool_table=True),
+            self.assertEqual(gw_sources._write_admission_refusal(self.writer.conn_key), STATE_UNKNOWN)
+            self.assertEqual(gw_sources._write_admission_refusal(self.writer.conn_key, tool_table=True),
                              STATE_UNKNOWN)
 
     def test_a_program_upload_publishes_nothing(self):

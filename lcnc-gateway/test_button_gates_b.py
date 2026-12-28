@@ -22,6 +22,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
+import gw_sources  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
 import settings_store  # noqa: E402
@@ -142,7 +143,7 @@ class TestWriteAdmission(_Admission):
     the interpreter, the tool-change request."""
 
     def admit(self, tool_table=False):
-        return gateway._write_admission_refusal(self.writer.conn_key, tool_table=tool_table)
+        return gw_sources._write_admission_refusal(self.writer.conn_key, tool_table=tool_table)
 
     def test_an_idle_machine_admits(self):
         self.assertIsNone(self.admit())

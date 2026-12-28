@@ -33,6 +33,7 @@ import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_sources  # noqa: E402
 import link_fixture  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
@@ -265,7 +266,7 @@ class TestMTI35TheWriterAfterTheAdmissionsReads(_Commit):
     def test_the_early_writer_check_stays_first(self):
         self.writer.armed = False
         gw_start._source_claims.append(gw_start._StartClaim("mdi"))
-        self.assertEqual(gateway._write_admission_refusal(self.writer.conn_key), NOT_ARMED)
+        self.assertEqual(gw_sources._write_admission_refusal(self.writer.conn_key), NOT_ARMED)
 
 
 class TestMTI35ProgramsAndMacros(_Folder):
@@ -401,7 +402,7 @@ class TestMTI35ProgramsAndMacros(_Folder):
         # which parse reads this file (its paths resolved) is asked before the
         # admission, not between it and the file
         order = []
-        real_admit, real_effect = gateway._write_admission_refusal, gateway._file_publish_effect
+        real_admit, real_effect = gw_sources._write_admission_refusal, gateway._file_publish_effect
 
         def admit(*a, **k):
             order.append("admission")
@@ -414,7 +415,7 @@ class TestMTI35ProgramsAndMacros(_Folder):
             with self.subTest(name):
                 before = self.disk()
                 order.clear()
-                with patch.object(gateway, "_write_admission_refusal", admit), \
+                with patch.object(gw_sources, "_write_admission_refusal", admit), \
                         patch.object(gateway, "_file_publish_effect", effect):
                     r = self.run_job(name)
                 self.put_back(before)
@@ -426,7 +427,7 @@ class TestMTI35ProgramsAndMacros(_Folder):
     def test_a_parse_that_begins_behind_the_path_reads_is_an_input(self):
         # the paths are read before the admission: a parse of this very file
         # that begins while the admission reads must still see its effect
-        real = gateway._write_admission_refusal
+        real = gw_sources._write_admission_refusal
 
         def admitted_then_parsed(*a, **k):
             why = real(*a, **k)
@@ -436,7 +437,7 @@ class TestMTI35ProgramsAndMacros(_Folder):
             with self.subTest(begins=begins):
                 before, gen = self.disk(), gw_start._calc_gen.snapshot()
                 with patch.object(gw_state._bulk, "inflight", None), patch.object(gw_state._bulk, "last_file", None), \
-                        patch.object(gateway, "_write_admission_refusal", admitted_then_parsed if begins else real):
+                        patch.object(gw_sources, "_write_admission_refusal", admitted_then_parsed if begins else real):
                     r = self.run_job("save")
                 self.put_back(before)
                 self.assertTrue(r.get("ok"), r)

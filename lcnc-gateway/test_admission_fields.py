@@ -166,11 +166,11 @@ class TestReaderBinding(_Base):
     def test_a_fresh_snapshot_of_the_live_connection(self):
         self.reader.snapshot(kins_type=0)
         self.assertEqual(gw_state._reader_fresh_snapshot(), {"kins_type": 0})
-        self.assertEqual(gateway._reader_fresh_get("kins_type"), 0)
+        self.assertEqual(gw_state._reader_fresh_get("kins_type"), 0)
 
     def test_older_than_a_period_but_inside_the_bound_counts(self):
         self.reader.snapshot(age=1.0, kins_type=0)   # a stuttering source, connected (R683)
-        self.assertEqual(gateway._reader_fresh_get("kins_type"), 0)
+        self.assertEqual(gw_state._reader_fresh_get("kins_type"), 0)
 
     def test_past_the_bound_is_unknown(self):
         self.reader.snapshot(age=gw_state._hal_bridge.stale_sec + 0.5, kins_type=0)
@@ -181,12 +181,12 @@ class TestReaderBinding(_Base):
         self.reader.lose()
         self.assertFalse(gw_state._reader_is_stale(), "the display's history is still young")
         self.assertIsNone(gw_state._reader_fresh_snapshot())
-        self.assertIsNone(gateway._reader_fresh_get("kins_type"))
+        self.assertIsNone(gw_state._reader_fresh_get("kins_type"))
 
     def test_a_new_registration_before_its_first_snapshot_is_unknown(self):
         self.reader.snapshot(kins_type=1)
         self.reader.reconnect()
-        self.assertIsNone(gateway._reader_fresh_get("kins_type"),
+        self.assertIsNone(gw_state._reader_fresh_get("kins_type"),
                           "the old connection's value is no answer for the new one (Codex test_generation)")
 
     def test_home_per_axis_closes_at_a_loss(self):

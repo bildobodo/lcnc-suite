@@ -133,7 +133,7 @@ from gateway_util import (
     PROV_UNKNOWN_KINS,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import HOMING_UNKNOWN, needs_rest, command_effect, NOT_ARMED, STATE_UNKNOWN, MOTION_UNKNOWN, MACHINE_MOVING, MACHINE_MOVING_WAIT, motion_still_of, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, CALIBRATION_GATE, COMMAND_GATES, STATELESS_GATES, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
+from command_policy import HOMING_UNKNOWN, needs_rest, command_effect, NOT_ARMED, MOTION_UNKNOWN, MACHINE_MOVING, motion_still_of, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, CALIBRATION_GATE, COMMAND_GATES, STATELESS_GATES, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
 from tool_table import (
     parse_tool_table,
     parse_tool_table_bytes,
@@ -175,7 +175,6 @@ from tool_store import ToolLibraryStore, ToolLibraryUnreadable
 import tool_proof as _tool_proof_mod
 from tool_proof import (scan_table as _tool_scan, compare as _tool_compare, changed_while_read as _tool_changed,
                         edit_basis_refusal as _tool_edit_refusal, EDIT_CHANGED as _TOOL_EDIT_CHANGED,
-                        prepared_refusal as _tool_prepared_refusal,
                         load_refusal as _tool_load_refusal_of, LoadRead as _ToolLoadJudged,
                         load_differences as _tool_load_differences, memory_rev as _tool_memory_rev,
                         content_rev as _tool_content_rev, spindle_read as _spindle_read,
@@ -721,6 +720,7 @@ import gw_coords
 import gw_toolsetter
 import gw_start
 import gw_lane
+import gw_sources
 
 _hal_last_hb = False
 # How long the HAL heartbeat outlives the last sign of life of any screen
@@ -1183,14 +1183,6 @@ _reader_state_now = gw_state._hal_bridge.reader_state
 
 
 
-def _reader_fresh_get(field: str):
-    """One field of _reader_fresh_snapshot — None while there is no fresh
-    snapshot of the live connection (button gates BG-12; admission package
-    stage 1). A decision on SEVERAL fields, or on a field AND whether the
-    reader answered at all, reads the snapshot once instead (Codex R684
-    MT684-03). Displays keep _reader_get and the reader_stale banner."""
-    snap = gw_state._reader_fresh_snapshot()
-    return None if snap is None else snap.get(field)
 
 
 
@@ -3534,7 +3526,7 @@ class _ToolWriteJob:
     All of it is the write's own owner's (Codex R471 MT-I41)."""
     seq: int
     scan: Any                       # tool_proof.scan_table of the bytes written
-    owner: "_ToolOwner"             # the Link, instance, configuration and table it belongs to
+    owner: gw_sources._ToolOwner             # the Link, instance, configuration and table it belongs to
     task: Optional[asyncio.Task] = None
     # the reload's outcome: confirmed / unconfirmed / not checked / superseded / controller changed /
     # reload not sent / reload failed (the NML write raised: its effect is unknown) / failed (the wait) / cancelled
@@ -3587,37 +3579,13 @@ def _stat_tool_table(owner: Optional[gw_link.Link] = None) -> Optional[tuple]:
         return None
 
 
-@dataclass(frozen=True)
-class _ToolOwner:
-    """What ONE tool-table read or write is of (Codex R468 MT-I37): the Link
-    LinuxCNC's table is read through, the bound instance the table is named
-    by (a rebind sets _bound_instance BEFORE its new Link is published), the
-    configuration its library section is kept under, and that configuration's
-    table file and changer (rule R's scope). Captured once, at the start
-    (_tool_owner) — the globals go on while a thread reads, and a later look
-    at them gives one instance's proof another one's name, or asks another
-    controller to load what it was not written for (Codex R471 MT-I41)."""
-    link: Optional[gw_link.Link]
-    instance: Optional[Tuple[int, int]]
-    ini_key: str
-    table: Optional[str]
-    scope: Optional[str]
-
-    def refusal(self) -> Optional[str]:
-        """None while this is still what the gateway is connected to, else
-        why not (LINK_CHANGED). The PUBLISHED Link, not current_link(): a
-        read begun without one must see one that came meanwhile."""
-        if (gw_link._link is self.link and gw_instance._bound_instance == self.instance
-                and gw_facts._current_ini_path() == self.ini_key):
-            return None
-        return gw_link.LINK_CHANGED
 
 
-def _tool_owner() -> _ToolOwner:
+def _tool_owner() -> gw_sources._ToolOwner:
     """The owner NOW: the command's Link (current_link: none when its pin is
     no longer the published one — refusal() then says so). It may open the
     INI: a coroutine asks beside the event loop (_beside)."""
-    return _ToolOwner(link=gw_link.current_link(), instance=gw_instance._bound_instance, ini_key=gw_facts._current_ini_path(),
+    return gw_sources._ToolOwner(link=gw_link.current_link(), instance=gw_instance._bound_instance, ini_key=gw_facts._current_ini_path(),
                       table=get_tool_tbl_path(), scope=_tool_table_scope())
 
 
@@ -3674,7 +3642,7 @@ def _read_table_bytes(tbl_path: str) -> Tuple[bytes, bool, float]:
     return data, sig(st0) == sig(st1) == sig(st2), st1.st_mtime
 
 
-def _owner_tool_table(owner: "_ToolOwner") -> Optional[tuple]:
+def _owner_tool_table(owner: gw_sources._ToolOwner) -> Optional[tuple]:
     """STAT.tool_table of the OWNER's Link — never of one published since."""
     return None if owner.link is None else _stat_tool_table(owner.link)
 
@@ -3695,7 +3663,7 @@ def _spindle_tool(conn: Optional[gw_link.Link]) -> Optional[int]:
 
 
 def _tool_files_attempt(tbl_path: str, scope: Optional[str],
-                        owner: Optional["_ToolOwner"] = None) -> Tuple[bytes, Any, Dict[str, Any]]:
+                        owner: Optional[gw_sources._ToolOwner] = None) -> Tuple[bytes, Any, Dict[str, Any]]:
     """ONE attempt of rule R, in ONE thread: the file's bytes from one fd
     (_read_table_bytes — differing signatures: the file changed under the
     read, nothing is proven), THEN STAT.tool_table — the `owner`'s, else the
@@ -3716,7 +3684,7 @@ def _tool_files_attempt(tbl_path: str, scope: Optional[str],
 TOOL_RELOAD_FILE_CHANGED = "Tool table file changed again — load it in LinuxCNC"
 
 
-async def _reload_tool_table(data: bytes, owner: _ToolOwner) -> _ToolWriteJob:
+async def _reload_tool_table(data: bytes, owner: gw_sources._ToolOwner) -> _ToolWriteJob:
     """Ask the write's OWN controller to load the table just written (`data`,
     its bytes) and book the write's JOB (not started: _finish_tool_write
     starts it once the metadata are written too). The file IS replaced, so
@@ -3776,7 +3744,7 @@ async def _reload_tool_table(data: bytes, owner: _ToolOwner) -> _ToolWriteJob:
     return _book_tool_write(scan=_tool_scan(data), owner=owner, outcome=outcome)
 
 
-async def _finish_tool_write(data: bytes, library: dict, owner: _ToolOwner) -> _ToolWriteJob:
+async def _finish_tool_write(data: bytes, library: dict, owner: gw_sources._ToolOwner) -> _ToolWriteJob:
     """The rest of a tool-table write whose file IS replaced — a state of its
     own, never an error of the write (Codex R471 MT-I42): the reload on the
     owner's controller, then the metadata prepared before the write, under
@@ -3963,20 +3931,20 @@ def _link_name(conn: Optional[gw_link.Link]) -> Optional[str]:
     return None if conn is None else f"{gw_state._TRIP_EPOCH}.{conn.seq}"
 
 
-def _tool_load_owner(owner: _ToolOwner) -> Dict[str, Optional[str]]:
+def _tool_load_owner(owner: gw_sources._ToolOwner) -> Dict[str, Optional[str]]:
     """What a comparison is of, and a request must still be of."""
     name = _tool_table_name(owner.table, owner.instance) if owner.table else {"path": None, "instance": None}
     return {"path": name["path"], "instance": name["instance"], "ini": owner.ini_key, "link": _link_name(owner.link)}
 
 
-def _tool_load_read(owner: _ToolOwner) -> _ToolLoadRead:
+def _tool_load_read(owner: gw_sources._ToolOwner) -> _ToolLoadRead:
     """ONE attempt, in ONE thread: the file, then the owner's STAT (polled
     here for its spindle tool). OSError propagates."""
     data, same, saved_at = _read_table_bytes(owner.table or "")
     return _tool_load_against(owner, data, same, saved_at, None)
 
 
-def _tool_load_against(owner: _ToolOwner, data: bytes, same: bool, saved_at: float,
+def _tool_load_against(owner: gw_sources._ToolOwner, data: bytes, same: bool, saved_at: float,
                        polled: Optional[Any]) -> _ToolLoadRead:
     """The file's bytes as read against LinuxCNC's table NOW and its spindle
     tool: `polled` the status the caller has just polled (its
@@ -3993,7 +3961,7 @@ def _tool_load_against(owner: _ToolOwner, data: bytes, same: bool, saved_at: flo
     return _ToolLoadRead(data, saved_at, scan, proof, table, spindle)
 
 
-def _tool_load_preview(owner: _ToolOwner) -> Dict[str, Any]:
+def _tool_load_preview(owner: gw_sources._ToolOwner) -> Dict[str, Any]:
     """The preview's reply but its owner's last word (in a thread)."""
     read = _tool_load_read(owner)
     refusal = _tool_load_words(read.data, read.scan, read.proof, read.spindle)
@@ -4032,7 +4000,7 @@ async def _preview_tool_load() -> Dict[str, Any]:
     return {"ok": False, "error": why} if why else reply
 
 
-def _tool_load_commit(owner: _ToolOwner, base: Dict[str, Any], removed: List[int], data: bytes, same: bool,
+def _tool_load_commit(owner: gw_sources._ToolOwner, base: Dict[str, Any], removed: List[int], data: bytes, same: bool,
                       saved_at: float, polled: Any, got: List[_ToolLoadRead]) -> Optional[str]:
     """The comparison again, inside the LAST admission (Codex R491 MT-I47):
     the file's bytes this commit read, against LinuxCNC's table read right
@@ -4088,7 +4056,7 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
     file: Tuple[bytes, bool, float] = (b"", False, 0.0)
 
     def before_the_read() -> Optional[str]:
-        return _write_admission_refusal(conn_key, tool_table=True, owner=owner)
+        return gw_sources._write_admission_refusal(conn_key, tool_table=True, owner=owner)
 
     def read_it() -> Union[str, Tuple[bytes, bool, float]]:
         try:
@@ -4102,7 +4070,7 @@ async def _send_tool_load(base: Dict[str, Any], removed: List[int], conn_key) ->
         # its image is taken here, AFTER the file's read (R491 MT-I47)
         data, same, saved_at = file
         got.clear()
-        why = _write_admission_refusal(
+        why = gw_sources._write_admission_refusal(
             conn_key, tool_table=True, owner=owner, load=data,
             controller=lambda polled: _tool_load_commit(owner, base, removed, data, same, saved_at, polled, got))
         return why or (TOOL_LOAD_PREEMPTED if preempted.is_set() else None)
@@ -4242,7 +4210,7 @@ TOOL_TABLE_WATCH_S = 1.0
 _tool_table_watch: Dict[str, Any] = {"sig": None, "failed": False}
 
 
-def _tool_table_file_sig(path: str, owner: Optional[_ToolOwner] = None) -> Optional[Tuple[str, str, int, int, int]]:
+def _tool_table_file_sig(path: str, owner: Optional[gw_sources._ToolOwner] = None) -> Optional[Tuple[str, str, int, int, int]]:
     """The file's signature under the bound instance — or, for a write's own
     baseline, under the instance it belongs to (`owner`)."""
     try:
@@ -4285,7 +4253,7 @@ async def _tool_table_watch_loop() -> None:
 
 
 async def _persist_imported_tools(tbl_path: str, tbl_tools: list, library: dict,
-                                  conn_key=None, *, owner: "_ToolOwner") -> _ToolWriteJob:
+                                  conn_key=None, *, owner: gw_sources._ToolOwner) -> _ToolWriteJob:
     """Persist a full tool-table replacement (the REST Fusion import) atomically
     w.r.t. every other tool / NML operation (issue #24).
 
@@ -4322,10 +4290,10 @@ async def _persist_imported_tools(tbl_path: str, tbl_tools: list, library: dict,
         # Admitted at the write itself (button gates BG-14): the writer's
         # connection, the toolTableWrite rule on a current read — and what
         # the reload of this file needs.
-        why = _write_admission_refusal(conn_key, tool_table=True, owner=owner, load=data)
+        why = gw_sources._write_admission_refusal(conn_key, tool_table=True, owner=owner, load=data)
         if why:
             raise HTTPException(status_code=409, detail=why)
-        with _file_effect("tool_table_file"):   # begun right before the file is replaced, ended at its end (P2b-3)
+        with gw_sources._file_effect("tool_table_file"):   # begun right before the file is replaced, ended at its end (P2b-3)
             return write_tool_table(tbl_path, tbl_tools)
 
     async def section() -> _ToolWriteJob:
@@ -4569,7 +4537,7 @@ def _features_change_refusal(conn_key, old: Dict[str, bool], new: Dict[str, bool
     standing; switching a function OFF also needs its own state known and
     ended — the compensation off (a fresh reader). Nothing here sends a
     machine command; switching ON switches nothing on."""
-    why = _write_admission_refusal(conn_key)
+    why = gw_sources._write_admission_refusal(conn_key)
     if why:
         return why
     if gw_link._get_cmd_lock().locked():
@@ -4582,7 +4550,7 @@ def _features_change_refusal(conn_key, old: Dict[str, bool], new: Dict[str, bool
     if not still:
         return "Machine moving — switch once it stands"
     if old["surfaceMap"] and not new["surfaceMap"]:
-        enabled = _reader_fresh_get("z_eoffset_enable")
+        enabled = gw_state._reader_fresh_get("z_eoffset_enable")
         if enabled is None:
             return "Compensation state unknown — HAL reader stale"
         if enabled:
@@ -4673,14 +4641,11 @@ def _var_file_write_began(why: str) -> Callable[[str, Dict[str, Any]], Any]:
     in the write's thread, begun right before the file is replaced, ended
     when the writer returned or raised."""
     def run(path: str, values: Dict[str, Any]) -> Any:
-        with _file_effect(why):
+        with gw_sources._file_effect(why):
             return _write_var_file_updates(path, values)
     return run
 
 
-def _parse_file_names() -> Tuple[Optional[str], Optional[str]]:
-    """The published and the running parse's file, as they name them."""
-    return gw_state._bulk.last_file, (gw_state._bulk.inflight or {}).get("file")
 
 
 def _file_publish_effect(dest_path: str) -> "contextlib.AbstractContextManager[None]":
@@ -4696,18 +4661,13 @@ def _file_publish_effect(dest_path: str) -> "contextlib.AbstractContextManager[N
     cp = canonical_path(dest_path)
     mdir = _macro_folder_path()
     if mdir and canonical_path(os.path.dirname(dest_path)) == canonical_path(mdir):
-        return _file_effect("macro_file")
-    names = _parse_file_names()
+        return gw_sources._file_effect("macro_file")
+    names = gw_sources._parse_file_names()
     if cp in {canonical_path(f) for f in names if f}:
-        return _file_effect("program_file")
-    return _file_effect_if_another_parse(names)
+        return gw_sources._file_effect("program_file")
+    return gw_sources._file_effect_if_another_parse(names)
 
 
-@contextlib.contextmanager
-def _file_effect_if_another_parse(names: Tuple[Optional[str], Optional[str]]) -> Iterator[None]:
-    """No effect while the parse files still are `names`, else a program's."""
-    with contextlib.nullcontext() if _parse_file_names() == names else _file_effect("program_file"):
-        yield
 
 
 def _same_file(a: Optional[str], b: Optional[str]) -> bool:
@@ -4764,23 +4724,6 @@ def _program_began(why: str, load: Optional[str] = None,
 
 
 
-@contextlib.contextmanager
-def _file_effect(why: str) -> Iterator[None]:
-    """A FILE writer's effect (P2b-3, Codex R446 MT-I25), around the change
-    in the writer's thread — the tool table, the parameter file, a program
-    or a macro: begun right before the file changes (an observer owned by the
-    running action, else by an action of its own — an HTTP writer has no
-    queue hold — then the generation), ended at the writer's ACTUAL end:
-    `done` when it returned, `unknown` when it raised or was cut. The 2 s
-    quiet and the next drift decision start at that end."""
-    o = gw_lane._actions.begin_file(gw_lane._current_action.get(), why)
-    gw_start._calc_gen.began(why)
-    try:
-        yield
-    except BaseException:
-        gw_lane._actions.end_file(o, "unknown")
-        raise
-    gw_lane._actions.end_file(o, "done")
 
 
 
@@ -7681,108 +7624,8 @@ def _require_writer(conn_key) -> None:
         raise HTTPException(status_code=403, detail=why)
 
 
-def _tool_load_refusal(stat: linuxcnc.stat, hal: Mapping[str, Any], data: bytes,
-                       scope: Optional[str]) -> Optional[str]:
-    """What a tool-table write that SENDS A RELOAD needs beyond the write's
-    own admission (tool guard, Codex R476 answer 2), judged on the controller
-    status `stat` as just polled and `hal`, the ONE fresh reader snapshot the
-    admission took (never fields of two, Codex R481 MT-I45): the machine
-    STANDS — a load sent while something moves waits behind the motion and
-    runs later (emctaskmain.cc 2.9.4:1556); a manual jog keeps the
-    interpreter idle — and the prepared tool stays what it is
-    (tool_proof.prepared_refusal on `data`, the bytes about to be written:
-    the load gives every row its index anew). Unread refuses by name."""
-    still = motion_still_of(getattr(stat, "inpos", None), getattr(stat, "current_vel", None))
-    if still is None:
-        return MOTION_UNKNOWN
-    if not still:
-        return MACHINE_MOVING_WAIT
-    index, preparing = getattr(stat, "pocket_prepped", None), hal.get("tool_prepare")
-    number, pocket = hal.get("tool_prep_number"), hal.get("tool_prep_pocket")
-    why = _tool_prepared_refusal(data, scope, index, preparing, number, pocket)
-    if why:
-        _trace.emit("tools.prepared_refused", level="warn", reason=why, index=index, preparing=preparing,
-                    number=number, pocket=pocket)
-    return why
 
 
-def _write_admission_refusal(conn_key=None, *, tool_table: bool = False,
-                             owner: Optional[_ToolOwner] = None,
-                             load: Optional[bytes] = None,
-                             controller: Optional[Callable[[Any], Optional[str]]] = None,
-                             own_change: bool = False) -> Optional[str]:
-    """May a program / macro / tool-table write publish NOW? None = yes, else
-    the refusal — the commit-time half of sourceWrite / toolTableWrite
-    (button gates BG-14). Called at the commit itself, inside the
-    serialization a start registers under (_source_lock, or _cmd_lock for
-    the tool table), on a CURRENT read: the writer's connection — an HTTP
-    write's X-Conn-Key, a WS command's own connection — registered and armed
-    NOW (Codex R211 BG-23: never the arm the dispatcher saw), no start claim
-    open, no run from line and no load / unload in progress, a controller
-    status (none is no known idle, BG-26), the interpreter idle by a poll
-    that succeeded now, and for the tool table no tool change asking for a
-    tool (a FRESH reader snapshot, taken once). E-Stop does not refuse: the files are not the
-    machine. `owner` (a tool-table write): the Link, the instance and the
-    configuration it was begun under are still the gateway's (Codex R468
-    MT-I37). `load` (with its owner): the bytes of the file about to be
-    written, whose reload the write then sends — _tool_load_refusal on this
-    function's own poll (a write without a reload, the metadata refresh, has
-    none).
-    `own_change`: the load or unload in progress is the caller's own
-    (_program_change_admission).
-    `controller` (TF-2): the caller's judgement of the status THIS function
-    polled, run after its own reads and before its last word.
-    What the event loop changes — the writer, the owner, the claims — is
-    asked FIRST (its own reasons, no reads for a writer already refused) and
-    AGAIN after this function's controller and HAL reads, as its last word
-    (Codex R471 MT-I35: a disarm during the poll still wrote): memory only,
-    no read between it and the caller's file effect. A caller that reads
-    files of its own in its commit asks the whole admission again after
-    them."""
-    def standing() -> Optional[str]:
-        why = gw_state._writer_refusal(conn_key) or (owner.refusal() if owner is not None else None)
-        if why:
-            return why
-        if gw_start._source_claims:
-            return "A program or macro is starting or running — wait"
-        why = gw_start._rfl_busy_reason()
-        if why:
-            return why
-        return "A program is loading — wait" if gw_state._status_runtime.program_changing and not own_change else None
-
-    why = standing()
-    if why:
-        return why
-    if gw_link._stat_now() is None:
-        return STATE_UNKNOWN
-    try:
-        stat = gw_link.link().stat
-        stat.poll()
-    except Exception as e:  # noqa: BLE001 - no fresh read, no write
-        _trace.emit_exc("write.stat_poll_failed", e)
-        return "Machine status not read — try again"
-    interp = gw_link.safe_get("interp_state", None)
-    if interp is None:
-        return STATE_UNKNOWN
-    if interp != linuxcnc.INTERP_IDLE:
-        return "A program or MDI runs — wait"
-    if tool_table or load is not None:
-        hal = gw_state._reader_fresh_snapshot()          # ONE snapshot for every pin asked here
-        if hal is None or hal.get("tool_change") is None:
-            return "Tool change request unknown — HAL reader stale"
-        if hal["tool_change"]:
-            return "Tool change pending — finish it first"
-        if load is not None:
-            why = _tool_load_refusal(stat, hal, load, owner.scope if owner is not None else _TOOL_SCOPE_UNKNOWN)
-            if why:
-                return why
-    if controller is not None:
-        # the caller's own judgement of THIS poll (TF-2's comparison, Codex
-        # R491 MT-I47): no second controller state supplies a part of it
-        why = controller(stat)
-        if why:
-            return why
-    return standing()
 
 
 #: this command's load record is withdrawn: a load's or unload's second pass
@@ -7800,7 +7643,7 @@ def _program_change_admission(conn_key: Optional[str]) -> Optional[Dict[str, Any
     (handle_command): the first comes back for the load record, the second —
     None — goes on to the write. Under `_cmd_lock`."""
     mine = _proof_withdrawn.get()
-    why = _write_admission_refusal(conn_key, own_change=mine)
+    why = gw_sources._write_admission_refusal(conn_key, own_change=mine)
     if why:
         return {"ok": False, "error": why}
     return None if mine else _WITHDRAW_PROOF
@@ -7852,7 +7695,7 @@ class _ToolBasisRefused(PermissionError):
         self.state = state
 
 
-async def _tool_table_for_edit(tbl_path: str) -> Tuple[Optional[List[Dict[str, Any]]], _ToolOwner, Optional[str]]:
+async def _tool_table_for_edit(tbl_path: str) -> Tuple[Optional[List[Dict[str, Any]]], gw_sources._ToolOwner, Optional[str]]:
     """(tools, owner, None) — the table as a tool edit rewrites it
     (_tool_edit_basis) and what it was read under — or (None, owner, the
     refusal): nothing is written."""
@@ -7901,7 +7744,7 @@ def _tool_table_name(tbl_path: str, inst: Optional[Tuple[int, int]]) -> Dict[str
             "instance": f"{inst[0]}:{inst[1]}" if inst is not None else "unbound"}
 
 
-def _tool_edit_check(tbl_path: str, base: List[Dict[str, Any]], owner: _ToolOwner,
+def _tool_edit_check(tbl_path: str, base: List[Dict[str, Any]], owner: gw_sources._ToolOwner,
                      expected: Optional[Dict[str, Any]] = None,
                      tool: Optional[int] = None) -> Callable[[], Optional[List[str]]]:
     """The writer-side check of EVERY tool edit (save / add / delete /
@@ -7937,7 +7780,7 @@ def _tool_edit_check(tbl_path: str, base: List[Dict[str, Any]], owner: _ToolOwne
 
 
 def _write_tool_table_admitted(tbl_path: str, tools: list, conn_key,
-                               check: Callable[[], Optional[List[str]]], owner: _ToolOwner,
+                               check: Callable[[], Optional[List[str]]], owner: gw_sources._ToolOwner,
                                update_library: Callable[[dict], Any]) -> Tuple[bytes, dict]:
     """A WS tool edit's write, admitted at the write itself, in its thread
     (button gates BG-14): its connection armed NOW (BG-23); the handler
@@ -7964,7 +7807,7 @@ def _write_tool_table_admitted(tbl_path: str, tools: list, conn_key,
     any command (_held_back). A write once begun is not taken back: the
     section runs to its end (_persist_tool_edit), its reload the table's own
     follow-up. The bytes written, and the library to save."""
-    why = _write_admission_refusal(conn_key, tool_table=True, owner=owner)
+    why = gw_sources._write_admission_refusal(conn_key, tool_table=True, owner=owner)
     if why:
         raise PermissionError(why)
     conflict = check()
@@ -7981,16 +7824,16 @@ def _write_tool_table_admitted(tbl_path: str, tools: list, conn_key,
     except ToolTableUnwritable as e:
         _trace.emit("tools.line_refused", level="warn", reason=str(e))
         raise PermissionError(str(e)) from None
-    why = _write_admission_refusal(conn_key, tool_table=True, owner=owner, load=data) or gw_start._held_back()
+    why = gw_sources._write_admission_refusal(conn_key, tool_table=True, owner=owner, load=data) or gw_start._held_back()
     if why:
         _trace.emit("tools.edit_admission_lost", level="warn", reason=why)
         raise PermissionError(why)
-    with _file_effect("tool_table_file"):   # begun right before the file is replaced, ended at its end (P2b-3)
+    with gw_sources._file_effect("tool_table_file"):   # begun right before the file is replaced, ended at its end (P2b-3)
         return write_tool_table(tbl_path, tools), library
 
 
 async def _persist_tool_edit(tbl_path: str, tools: list, conn_key, update_library,
-                             *, check: Callable[[], Optional[List[str]]], owner: _ToolOwner,
+                             *, check: Callable[[], Optional[List[str]]], owner: gw_sources._ToolOwner,
                              meta_dirty: bool = False) -> None:
     """A WS tool edit's persist as ONE section, to its END (button gates
     BG-22, Codex R211): the table write (admitted in its thread, `check`
@@ -11531,7 +11374,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             return refused
         # The one condition under which task ignores the forced switch
         # (emctask.cc:268-271), read at its source (motion.jog-is-active).
-        jog_active = _reader_fresh_get("jog_active")   # the live connection's (stage 1)
+        jog_active = gw_state._reader_fresh_get("jog_active")   # the live connection's (stage 1)
         if jog_active is None:
             return {"ok": False, "error": "Jog state unknown — wait"}
         if jog_active:
@@ -14609,7 +14452,7 @@ def _controller_capture_state(armed: bool):
     except Exception as e:  # noqa: BLE001 - no poll, no take-over
         _trace.emit_exc("g30.capture_poll_failed", e)
         return None, _G30_NO_STATUS
-    kins = _reader_fresh_get("kins_type")   # the live connection's (admission package stage 1)
+    kins = gw_state._reader_fresh_get("kins_type")   # the live connection's (admission package stage 1)
     interp = gw_link.safe_get("interp_state", None)
     task_mode = gw_link.safe_get("task_mode", None)
     return _dc_replace(
@@ -14868,7 +14711,7 @@ async def _comp_seen(shown: Callable[[], bool], asked: Callable[[], bool], withi
 def _comp_map_now() -> Optional[Tuple[int, Any]]:
     """The map that moves Z and the homing it does so under; None: not read,
     or none does."""
-    which = _reader_fresh_get("comp_map_on")
+    which = gw_state._reader_fresh_get("comp_map_on")
     return (which, _map_session()) if which else None
 
 
@@ -14877,7 +14720,7 @@ def _comp_ask_step(st: Any) -> None:
     terms = _status_runtime_mod.interp_terms(st.interp_state, st.paused)
     gw_state._comp_asks.step(idle=terms["is_idle"] if terms["interp_known"] and st.paused is not None else None,
                     paused=terms["is_paused"], program=st.task_mode == linuxcnc.MODE_AUTO,
-                    comp_on=_reader_fresh_get("z_eoffset_enable"), on_map=_comp_map_now())
+                    comp_on=gw_state._reader_fresh_get("z_eoffset_enable"), on_map=_comp_map_now())
 
 
 async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
@@ -16242,7 +16085,7 @@ def _macro_write_gate(state: Dict[str, Any], path: str, base: str, conn_key):
         # asked first (no file read for a writer already refused) and again
         # after the gate's own reads below, right before the publish (Codex
         # R471 MT-I35)
-        why = _write_admission_refusal(conn_key) or _feature_refusal("macros")
+        why = gw_sources._write_admission_refusal(conn_key) or _feature_refusal("macros")
         if why:
             return {"kind": "busy", "reason": why}
         try:
@@ -16259,7 +16102,7 @@ def _macro_write_gate(state: Dict[str, Any], path: str, base: str, conn_key):
                                else "Deleted on disk — reload or keep editing")}
         taken = bool(state["prefix"]) and os.path.exists(os.path.join(state["prefix"], name + ".ngc"))
         # before `taken`: a delete and a rename's old name go on past it
-        why = _write_admission_refusal(conn_key)
+        why = gw_sources._write_admission_refusal(conn_key)
         if why:
             return {"kind": "busy", "reason": why}
         if taken:
@@ -16273,8 +16116,8 @@ def _program_write_refusal(dest_path: str, conn_key) -> Optional[str]:
     sourceWrite rule with the writer's connection, then the macro-name rule —
     which reads the macro folder, so the sourceWrite rule again after it,
     right before the publish (Codex R471 MT-I35)."""
-    return (_write_admission_refusal(conn_key) or _program_name_refusal(dest_path)
-            or _write_admission_refusal(conn_key))
+    return (gw_sources._write_admission_refusal(conn_key) or _program_name_refusal(dest_path)
+            or gw_sources._write_admission_refusal(conn_key))
 
 
 def _program_name_refusal(dest_path: str) -> Optional[str]:
@@ -16545,7 +16388,7 @@ async def _save_refreshed_metadata(plan: dict, conn_key=None) -> None:
     # write is still running. Finish that write and publish its version first.
     async def persist():
         def _save():
-            why = _write_admission_refusal(conn_key, tool_table=True)
+            why = gw_sources._write_admission_refusal(conn_key, tool_table=True)
             if why:
                 raise HTTPException(status_code=409, detail=why)
             save_tool_library(plan["library"], ini_key=plan["ini_key"])

@@ -25,6 +25,7 @@ import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_sources  # noqa: E402
 import gateway_source  # noqa: E402
 import tool_proof  # noqa: E402
 from command_policy import (COMMAND_GATES, COMMAND_SCHEMA, NOT_ARMED, READ_ONLY_COMMANDS, REASON_MAX_CHARS,  # noqa: E402
@@ -762,7 +763,7 @@ class TestTheGuardsReads(_Load):
                             st.enter_context(p)
                         r = self.run_held(msg, reached, release, lambda: do(self))
                     # (the shared admission's own reads are of the command's Link: gone, its state is unknown)
-                    self.not_requested(r, gateway.STATE_UNKNOWN if what == "Link" and read != "2b" else why)
+                    self.not_requested(r, gw_sources.STATE_UNKNOWN if what == "Link" and read != "2b" else why)
 
     def test_unchanged_at_each_read_it_is_requested(self):
         for read in (1, 2):
@@ -903,13 +904,13 @@ class TestTheGuardsReads(_Load):
     def test_the_bytes_judged_are_the_bytes_read_at_the_commit(self):
         self.hand_edit()
         given = []
-        real = gateway._write_admission_refusal
+        real = gw_sources._write_admission_refusal
 
         def admission(*a, **kw):
             given.append(kw.get("load"))
             return real(*a, **kw)
         msg = self.message()
-        with patch.object(gateway, "_write_admission_refusal", admission):
+        with patch.object(gw_sources, "_write_admission_refusal", admission):
             self.assertTrue(self.send(msg)["ok"])
         self.assertEqual(given, [None, self.table.read_bytes()])
 
@@ -919,7 +920,7 @@ class TestTheGuardsReads(_Load):
         # that and the NML write (MT-I35; Codex R491's order)
         self.hand_edit()
         order = []
-        real_admit, real_bytes, real_stat, real_writer = (gateway._write_admission_refusal, gateway._read_table_bytes,
+        real_admit, real_bytes, real_stat, real_writer = (gw_sources._write_admission_refusal, gateway._read_table_bytes,
                                                           gateway._stat_tool_table, gw_state._writer_refusal)
 
         def admission(*a, **kw):
@@ -928,7 +929,7 @@ class TestTheGuardsReads(_Load):
             return got
         msg = self.message()
         self.io.then = lambda: order.append("NML")
-        with patch.object(gateway, "_write_admission_refusal", admission), \
+        with patch.object(gw_sources, "_write_admission_refusal", admission), \
                 patch.object(gateway, "_read_table_bytes", lambda p: order.append("bytes") or real_bytes(p)), \
                 patch.object(gateway, "_stat_tool_table", lambda o=None: order.append("table") or real_stat(o)), \
                 patch.object(gw_state, "_writer_refusal", lambda k: order.append("writer") or real_writer(k)):

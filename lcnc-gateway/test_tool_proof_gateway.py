@@ -25,6 +25,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
+import gw_sources  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -607,13 +608,13 @@ class TestMTTF1TheBasisMustBeComplete(_Tools):
                 self.table.write_text(TABLE)
                 load_into(current().stat, self.table)
                 msg = make(self)
-                real = gateway._write_admission_refusal
+                real = gw_sources._write_admission_refusal
 
                 def admit(*a, **k):
                     current().stat.tool_table = loaded_table(TABLE.replace("Z22 D4", "Z21 D4"))
                     return real(*a, **k)
                 before_lib = self.library()
-                with patch.object(gateway, "_write_admission_refusal", admit):
+                with patch.object(gw_sources, "_write_admission_refusal", admit):
                     r = self.send(msg)
                 self.assertEqual((r["ok"], r.get("error")), (False, tool_proof.EDIT_CHANGED),
                                  f"old file, new memory: refused in the write thread — {r}")
@@ -628,14 +629,14 @@ class TestMTTF1TheBasisMustBeComplete(_Tools):
                 self.table.write_text(TABLE)
                 load_into(current().stat, self.table)
                 msg = make(self)
-                real = gateway._write_admission_refusal
+                real = gw_sources._write_admission_refusal
 
                 def admit(*a, **k):
                     current().stat.tool_table = loaded_table(TABLE.replace("Z22 D4", "Z21 D4"))
                     with open(self.table, "r+b") as f:
                         f.truncate(len(TABLE.split("T3")[0]))
                     return real(*a, **k)
-                with patch.object(gateway, "_write_admission_refusal", admit):
+                with patch.object(gw_sources, "_write_admission_refusal", admit):
                     r = self.send(msg)
                 self.assertFalse(r["ok"], r)
                 self.assertEqual(self.table.read_text(), TABLE.split("T3")[0], "nothing written")
@@ -665,14 +666,14 @@ class TestMTTF1TheBasisMustBeComplete(_Tools):
             with self.subTest(cmd):
                 self.table.write_text(TABLE)
                 load_into(current().stat, self.table)
-                real = gateway._write_admission_refusal
+                real = gw_sources._write_admission_refusal
 
                 def admit(*a, **k):
                     measured = TABLE.replace("Z47.690467", "Z47.5")
                     self.table.write_text(measured)
                     load_into(current().stat, self.table)
                     return real(*a, **k)
-                with patch.object(gateway, "_write_admission_refusal", admit):
+                with patch.object(gw_sources, "_write_admission_refusal", admit):
                     r = self.send(self.EDITS[cmd](self))
                 self.assertEqual((r["ok"], r.get("conflict"), r.get("fields")), (False, True, ["table"]), r)
                 self.assertIn("Z47.5", self.table.read_text(), "io's write stands")

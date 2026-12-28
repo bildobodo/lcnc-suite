@@ -99,7 +99,7 @@ class TestTheChangeIsAdmitted(_Store, unittest.TestCase):
         current().stat.enabled = True
         fresh = {"z_eoffset_enable": False, "tool_change": False}
         self.reader = fresh
-        p = unittest.mock.patch.object(gateway, "_reader_fresh_get", lambda k: self.reader.get(k))
+        p = unittest.mock.patch.object(gw_state, "_reader_fresh_get", lambda k: self.reader.get(k))
         p.start()
         self.addCleanup(p.stop)
         jogs = dict(gw_lane._jogs.rows)

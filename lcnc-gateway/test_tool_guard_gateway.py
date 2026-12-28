@@ -26,6 +26,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_start  # noqa: E402
+import gw_sources  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from unittest.mock import patch  # noqa: E402
@@ -327,7 +328,7 @@ class TestWhatIsNotKnown(_Guard):
                     self.fresh()
                     self.prepare(2, 5, 5)
                     taken = publishing(a, b, after)
-                    got = gateway._write_admission_refusal(self.writer.conn_key, tool_table=True,
+                    got = gw_sources._write_admission_refusal(self.writer.conn_key, tool_table=True,
                                                            owner=gateway._tool_owner(), load=data)
                     self.assertEqual(got, why)
                     self.assertIn("tool_change", taken)
@@ -350,7 +351,7 @@ class TestWhatIsNotKnown(_Guard):
         # the live connection's "now" (admission stage 1: reader_current, never
         # the cached history a display reads)
         with patch.object(gw_state._hal_bridge, "reader_current", state):
-            self.assertEqual(gateway._write_admission_refusal(self.writer.conn_key, tool_table=True),
+            self.assertEqual(gw_sources._write_admission_refusal(self.writer.conn_key, tool_table=True),
                              "Tool change request unknown — HAL reader stale")
         self.assertEqual(len(taken), 1, "one snapshot")
 
@@ -465,7 +466,7 @@ class TestStandstillAtTheSend(_Guard):
         self.conn.stat.inpos = False
         self.prepare(2, 5, 15)
         self.reader["tool_prepare"] = True
-        self.assertIsNone(gateway._write_admission_refusal(self.writer.conn_key, tool_table=True))
+        self.assertIsNone(gw_sources._write_admission_refusal(self.writer.conn_key, tool_table=True))
 
 
 # ---- the writer is the last word -----------------------------------------------

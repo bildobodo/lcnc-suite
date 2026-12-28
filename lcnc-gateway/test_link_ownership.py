@@ -1514,7 +1514,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
         with mock.patch.object(gw_facts, "_twp_capability", lambda: True), \
-                mock.patch.object(gateway, "_reader_fresh_get", lambda f: None):
+                mock.patch.object(gw_state, "_reader_fresh_get", lambda f: None):
             asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [])
         self.assertEqual(gateway._reserved_heal_pending, 7, "unknown defers, never heals or drops")

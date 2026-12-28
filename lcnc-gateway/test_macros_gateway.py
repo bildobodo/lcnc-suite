@@ -24,6 +24,7 @@ import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_sources  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
@@ -181,7 +182,7 @@ class StartClaims(_Base):
                      dict(interp_state=linuxcnc.INTERP_READING)]:
             for _ in range(3):
                 self.assertEqual(self._poll(**{**done, **over}), 1, over)
-            self.assertIsNotNone(gateway._write_admission_refusal(self.conn_key), over)
+            self.assertIsNotNone(gw_sources._write_admission_refusal(self.conn_key), over)
         self.assertEqual(self._poll(**done), 0)
 
     def test_a_refused_start_releases_only_on_its_own_proof(self):
@@ -217,12 +218,12 @@ class StartClaims(_Base):
         self.assertEqual(self._poll(**done), 0)
 
     def test_a_write_waits_for_every_claim_and_for_an_idle_interpreter(self):
-        self.assertIsNone(gateway._write_admission_refusal(self.conn_key))
+        self.assertIsNone(gw_sources._write_admission_refusal(self.conn_key))
         gw_start._source_claims.append(gw_start._StartClaim("mdi"))
-        self.assertIn("starting or running", gateway._write_admission_refusal(self.conn_key))
+        self.assertIn("starting or running", gw_sources._write_admission_refusal(self.conn_key))
         gw_start._source_claims.clear()
         current().stat.interp_state = linuxcnc.INTERP_READING
-        self.assertIn("runs", gateway._write_admission_refusal(self.conn_key))
+        self.assertIn("runs", gw_sources._write_admission_refusal(self.conn_key))
 
     def test_no_command_reaches_the_controller_around_the_start_hook(self):
         src = gateway_source.text()
@@ -839,14 +840,14 @@ class RunMacro(_Folder):
         # the compensation turns on while the jog pin is read (after the
         # handler's first read) — no claim, no switch, no call
         case = self
-        real_get = gateway._reader_fresh_get
+        real_get = gw_state._reader_fresh_get
 
         def get(field):
             v = real_get(field)
             if field == "jog_active":
                 case.comp = True
             return v
-        p = patch.object(gateway, "_reader_fresh_get", get)
+        p = patch.object(gw_state, "_reader_fresh_get", get)
         p.start()
         self.addCleanup(p.stop)
         r = self.send()

@@ -866,3 +866,13 @@ def _resolve_var_file_path() -> Optional[str]:
 
 #: the answer to a command that still waited for settings when a stop came
 STOP_CAME_BEHIND = "Not done — a stop came after it"
+
+
+def _reader_fresh_get(field: str):
+    """One field of _reader_fresh_snapshot — None while there is no fresh
+    snapshot of the live connection (button gates BG-12; admission package
+    stage 1). A decision on SEVERAL fields, or on a field AND whether the
+    reader answered at all, reads the snapshot once instead (Codex R684
+    MT684-03). Displays keep _reader_get and the reader_stale banner."""
+    snap = _reader_fresh_snapshot()
+    return None if snap is None else snap.get(field)

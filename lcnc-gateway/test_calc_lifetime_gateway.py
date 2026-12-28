@@ -19,6 +19,7 @@ import gw_coords  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_sources  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from calc_lifetime import ActionLedger, Generation  # noqa: E402
@@ -402,7 +403,7 @@ class TheFileWritersBegin(_Base):
         ending in that gap is discarded."""
         snap = self.gen.snapshot()
         seen = []
-        with patch.object(gateway, "_write_admission_refusal", return_value=None), \
+        with patch.object(gw_sources, "_write_admission_refusal", return_value=None), \
              patch.object(gateway, "write_tool_table", lambda *_a: seen.append(self.gen.snapshot())):
             gateway._write_tool_table_admitted("/t.tbl", [], "k", lambda: None,   # the edit's check: passed
                                                gateway._tool_owner(), lambda library: None)
@@ -807,7 +808,7 @@ class TheFileWritersOwnTheirEnd(_Base):
 
         def save(library, **_k):
             busy["metadata"] = gw_lane._actions.busy()
-        with patch.object(gateway, "_write_admission_refusal", return_value=None), \
+        with patch.object(gw_sources, "_write_admission_refusal", return_value=None), \
              patch.object(gateway, "write_tool_table", side_effect=write), \
              patch.object(gateway, "_reload_tool_table", side_effect=reload), \
              patch.object(gateway, "save_tool_library", side_effect=save):
@@ -819,7 +820,7 @@ class TheFileWritersOwnTheirEnd(_Base):
         self.assertIsNone(gw_lane._actions.busy())
 
     def test_a_failed_import_ends_its_action(self):
-        with patch.object(gateway, "_write_admission_refusal", return_value=None), \
+        with patch.object(gw_sources, "_write_admission_refusal", return_value=None), \
              patch.object(gateway, "write_tool_table", side_effect=OSError(5, "I/O error")):
             with self.assertRaises(OSError):
                 _run(gateway._persist_imported_tools("/t.tbl", [], {}, conn_key="k", owner=gateway._tool_owner()))

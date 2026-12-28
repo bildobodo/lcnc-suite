@@ -147,6 +147,7 @@ import command_lock  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
+import gw_sources  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 
 
@@ -226,7 +227,7 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
             with self.subTest(values=values):
                 preview = await self.preview()
                 with patch.multiple(stat, **dict(zip(fields, values))):
-                    self.assertIsNotNone(gateway._tool_load_refusal(stat, READER_AT_REST, self.table_bytes, None))
+                    self.assertIsNotNone(gw_sources._tool_load_refusal(stat, READER_AT_REST, self.table_bytes, None))
                     result = await gateway.refresh_tool_library_metadata(self.upload(), preview["revision"],
                                                                          x_conn_key=self.conn_key)
                 self.assertTrue(result["ok"], result)

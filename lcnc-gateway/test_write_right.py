@@ -37,6 +37,7 @@ import gw_instance  # noqa: E402
 import gw_coords  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_sources  # noqa: E402
 import gateway_source  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
@@ -1355,7 +1356,7 @@ class TestALoadRefusedBeforeItsOpen(_TwoPrograms, _Right):
                     seen = []
 
                     async def withdrawn():
-                        seen.append((gw_link._get_cmd_lock().locked(), gateway._write_admission_refusal(self.ck)))
+                        seen.append((gw_link._get_cmd_lock().locked(), gw_sources._write_admission_refusal(self.ck)))
                         between()
                         return True
                     with mock.patch.object(gw_start, "_load_proof_withdrawn", withdrawn):

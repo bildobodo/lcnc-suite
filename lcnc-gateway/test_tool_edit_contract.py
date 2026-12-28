@@ -29,6 +29,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_sources  # noqa: E402
 from link_fixture import current, using  # noqa: E402
 from test_button_gates import _payload  # noqa: E402
 from test_button_gates_b import _Admission  # noqa: E402
@@ -316,14 +317,14 @@ class TestAnEditOpenedOnAnotherRowWritesNothing(_ToolEdit):
     def test_another_row_changed_between_the_edits_read_and_its_write(self):
         # T3 measured while the edit of T1 waits for its write: a rewrite from
         # the older read would put T3's old length back
-        real = gateway._write_admission_refusal
+        real = gw_sources._write_admission_refusal
 
         def admit(*a, **k):
             self.measured(3, 40)
             return real(*a, **k)
         before_library = self.library()
         msg = self.with_expect({"cmd": "save_tool", "tool_number": 1, "z_offset": 49.0})
-        with patch.object(gateway, "_write_admission_refusal", admit):
+        with patch.object(gw_sources, "_write_admission_refusal", admit):
             reply, reloads = self.send(msg)
         self.assertEqual((reply["ok"], reply.get("conflict"), reply.get("fields")), (False, True, ["table"]), reply)
         self.assertIn("T3 P3 Z40 D4", self.table.read_text(), "the controller's write stands")
