@@ -428,6 +428,57 @@ class TestASmallMove(unittest.TestCase):
         other = {**after, "gateway.py": after["gateway.py"].replace("of: Optional[gw_core.Link]", "of: Optional[int]")}
         self.assertIn("changed: Box", gm.proof(before, other, {}))
 
+    def typed(self, how, head="from typing import Annotated, Dict, Literal, Optional\nimport typing as t\nimport asyncio\n"):
+        return files(gateway=head + f"class Link:\n    pass\ndef ask(x: {how}):\n    pass\n")
+
+    def test_only_a_type_in_quotes_is_a_type(self):
+        """Codex R866 MT-I385: a value of `Literal`, what `Annotated` carries."""
+        for how, moved in (('Optional["Link"]', "Optional[gw_core.Link]"), ('"Optional[Link]"', "Optional[gw_core.Link]"),
+                           ("\"Optional['Link']\"", "Optional[gw_core.Link]"), ('list["Link"] | None', "list[gw_core.Link] | None"),
+                           ('Annotated["Link", "Link"]', 'Annotated[gw_core.Link, "Link"]'),
+                           ('asyncio.Task["Link"]', "asyncio.Task[gw_core.Link]"),
+                           ('t.Callable[["Link"], int]', "t.Callable[[gw_core.Link], int]"),
+                           ('Literal["Link"]', 'Literal["Link"]'), ('t.Literal["Link", 1]', 't.Literal["Link", 1]'),
+                           ('Annotated[int, "Link"]', 'Annotated[int, "Link"]'), ("\"Literal['Link']\"", "\"Literal['Link']\"")):
+            with self.subTest(how):
+                before = self.typed(how)
+                after = gm.move(before, ["Link"], CORE)
+                self.assertIn(f"def ask(x: {moved}):", after["gateway.py"])
+                self.assertEqual(gm.proof(before, after, {}), [])
+
+    def test_a_value_changed_in_a_type_is_no_move(self):
+        for was, now in (('Literal["Link"]', "Literal[gw_core.Link]"), ('Annotated[int, "Link"]', "Annotated[int, gw_core.Link]"),
+                         ("Dict[str, Literal[-1, 1]]", 'Dict[str, Literal["-1", 1]]')):
+            with self.subTest(was):
+                before = self.typed(was)
+                after = gm.move(before, ["Link"], CORE)
+                after["gateway.py"] = after["gateway.py"].replace(was, now)
+                self.assertIn("changed: ask", gm.proof(before, after, {}))
+
+    def test_a_string_nobody_can_read_is_refused_and_named(self):
+        """A class of one's own may take it for a type or for a word."""
+        before = self.typed('Mine["Link"]', "class Mine:\n    def __class_getitem__(cls, k):\n        return k\n")
+        with self.assertRaisesRegex(gm.Refused, "type or a value: Link"):
+            gm.move(before, ["Link"], CORE)
+        after = files(gateway="import gw_core\nclass Mine:\n    def __class_getitem__(cls, k):\n        return k\n"
+                              "def ask(x: Mine[\"Link\"]):\n    pass\n", gw_core="class Link:\n    pass\n")
+        self.assertIn("unclear type: ask says 'Link'", gm.proof(before, after, {}))
+
+    def test_who_moves_takes_what_its_quoted_types_need(self):
+        """Codex R866 MT-I386."""
+        before = files(gateway="import asyncio\nfrom typing import Any, Optional\ndef ends(task: \"asyncio.Task[Any]\") -> \"Optional[str]\":\n"
+                               "    return None\ndef ask(task):\n    return ends(task)\n")
+        after = gm.move(before, ["ends"], CORE)
+        self.assertEqual(after[CORE].split("\n\n\n")[0], "import asyncio\nfrom typing import Any, Optional")
+        self.assertEqual(gm.proof(before, after, {}), [])
+        bare = {**after, CORE: after[CORE].replace("import asyncio\n", "").replace("Any, ", "")}
+        found = gm.proof(before, bare, {})
+        self.assertIn("type unknown: gw_core.py: ends says asyncio", found)
+        self.assertIn("type unknown: gw_core.py: ends says Any", found)
+        for how in ('"list[Link]"', '"list[\'Link\']"', 'Optional["Link"]'):
+            with self.subTest(how), self.assertRaisesRegex(gm.Refused, "needs what stays in gateway.py: Link"):
+                gm.move(self.typed(how), ["ask"], CORE)
+
     def test_a_value_taken_at_the_import_is_named(self):
         before = files(gateway="now = 1\ndef tick():\n    global now\n    now = 2\ndef ask(x=now):\n    return x\n")
         after = files(gateway="import gw_core\ndef ask(x=gw_core.now):\n    return x\n",

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import builtins
 import collections
 import copy
 import difflib
@@ -61,27 +62,81 @@ def _qualified(text: str, tree: ast.AST, names: Set[str], part: str) -> str:
     return "".join(lines)
 
 
-def _quoted(tree: ast.AST) -> Iterator[Tuple[ast.Constant, ast.expr]]:
-    """A type written as a string, with what it says: `x: "Optional[Link]"`."""
+def _meanings(tree: ast.Module) -> Dict[str, str]:
+    """{name: what it is} of the file's imports."""
+    return {k: v for s in tree.body for k, v in gd._source().imported(s).items()}
+
+
+def _generic(e: ast.expr, means: Dict[str, str]) -> str:
+    """What the `X` of `X[…]` makes of a string in it: "value" (Literal),
+    "first" (Annotated: a type, then values), "type", or "unclear" — a class of
+    our own or of somebody else's may take it for anything."""
+    root, *rest = ast.unparse(e).split(".")
+    module, _, name = means.get(root, "").partition(":")
+    last = [*filter(None, [name]), *rest][-1:]
+    if module in ("typing", "typing_extensions") and last in (["Literal"], ["Annotated"]):
+        return "value" if last == ["Literal"] else "first"
+    stands = module.split(".")[0] in sys.stdlib_module_names if module else root in dir(builtins)
+    return "type" if stands else "unclear"
+
+
+def _strings(e: ast.AST, means: Dict[str, str], sure: bool = True) -> Iterator[Tuple[ast.Constant, ast.expr, bool]]:
+    """The strings of an annotation that name a type, with what each says —
+    not sure: that may name one. The values in it (`Literal["r"]`) are none."""
+    if isinstance(e, ast.Constant):
+        if isinstance(e.value, str):
+            try:
+                yield e, ast.parse(e.value, mode="eval").body, sure
+            except SyntaxError:
+                return
+    elif isinstance(e, ast.Subscript):
+        kind = _generic(e.value, means)
+        inside = e.slice.elts if isinstance(e.slice, ast.Tuple) else [e.slice]
+        for x in {"value": [], "first": inside[:1]}.get(kind, inside):
+            yield from _strings(x, means, sure and kind != "unclear")
+    elif isinstance(e, (ast.BinOp, ast.Tuple, ast.List, ast.Starred)):
+        for x in ast.iter_child_nodes(e):
+            yield from _strings(x, means, sure)
+    elif not isinstance(e, (ast.Name, ast.Attribute)):
+        for x in ast.iter_child_nodes(e):
+            yield from _strings(x, means, False)
+
+
+def _quoted(tree: ast.AST, means: Dict[str, str]) -> Iterator[Tuple[ast.Constant, ast.expr, bool]]:
+    """… of every annotation under `tree`: `x: "Optional[Link]"`."""
     for n in ast.walk(tree):
         for a in (getattr(n, "annotation", None), getattr(n, "returns", None)):
-            for c in ast.walk(a) if a is not None else ():
-                if isinstance(c, ast.Constant) and isinstance(c.value, str):
-                    try:
-                        yield c, ast.parse(c.value, mode="eval").body
-                    except SyntaxError:
-                        continue
+            if a is not None:
+                yield from _strings(a, means)
 
 
-def _unquoted(text: str, names: Set[str]) -> str:
+def _named(says: ast.expr, means: Dict[str, str]) -> Set[str]:
+    """The names a quoted type needs, those of a type quoted in it as well."""
+    return {n.id for n in ast.walk(says) if isinstance(n, ast.Name)}.union(
+        *(_named(inner, means) for _c, inner, _sure in _strings(says, means)))
+
+
+def _type_names(tree: ast.AST, means: Dict[str, str]) -> Set[str]:
+    return set().union(*(_named(says, means) for _c, says, _sure in _quoted(tree, means)))
+
+
+def _unquoted(text: str, names: Set[str], means: Dict[str, str]) -> str:
     """Those of them that name one of `names`, as the type itself: it is
     imported now, above whoever wrote it so because it stood further down."""
-    lines = text.splitlines(keepends=True)
-    for c, _says in sorted(_quoted(ast.parse(text)), key=lambda q: -q[0].col_offset):
-        if {n.id for n in ast.walk(_says) if isinstance(n, ast.Name)} & names and c.lineno == c.end_lineno:
-            raw = lines[c.lineno - 1].encode()
-            lines[c.lineno - 1] = (raw[:c.col_offset] + str(c.value).encode() + raw[c.end_col_offset:]).decode()
-    return "".join(lines)
+    while True:
+        lines = text.splitlines(keepends=True)
+        for c, says, sure in sorted(_quoted(ast.parse(text), means), key=lambda q: -q[0].col_offset):
+            if sure and _named(says, means) & names and c.lineno == c.end_lineno:
+                raw = lines[c.lineno - 1].encode()
+                lines[c.lineno - 1] = (raw[:c.col_offset] + str(c.value).encode() + raw[c.end_col_offset:]).decode()
+        now = "".join(lines)
+        if now == text:
+            break
+        text = now                      # a type quoted in a quoted type
+    left = _type_names(ast.parse(text), means) & names
+    if left:
+        raise Refused(f"in quotes where it may be a type or a value: {', '.join(sorted(left))}")
+    return text
 
 
 def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.py") -> Dict[str, str]:
@@ -93,7 +148,9 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     if found != want:
         raise Refused(f"not defined in {frm}, or in one statement with another name: {sorted(found ^ want)}")
     here = {n for s in tree.body for n in gs.bound(s)}
-    needs = sorted({n.id for s in stmts for n in gs.of_the_module(ast.Module(body=[s], type_ignores=[]))} & (here - want))
+    means = _meanings(tree)
+    typed = _type_names(ast.Module(body=list(stmts), type_ignores=[]), means)
+    needs = sorted(({n.id for s in stmts for n in gs.of_the_module(ast.Module(body=[s], type_ignores=[]))} | typed) & (here - want))
     if needs:
         raise Refused(f"needs what stays in {frm}: {', '.join(needs)}")
     for s in tree.body:
@@ -107,10 +164,10 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     moved = "\n\n".join("".join(lines[a:b]).rstrip("\n") + "\n" for a, b in spans)
     gone = {i for a, b in spans for i in range(a, b)}
     rest = "".join(x for i, x in enumerate(lines) if i not in gone)
-    rest = _unquoted(rest, want)
+    rest = _unquoted(rest, want, means)
     rest = _qualified(rest, ast.parse(rest), want, part)
     # what the moved text takes from elsewhere
-    used = {n.id for n in gs.of_the_module(ast.parse(moved))}
+    used = {n.id for n in gs.of_the_module(ast.parse(moved))} | typed
     imports = [_only(s, used) for s in tree.body if isinstance(s, (ast.Import, ast.ImportFrom)) and set(gs.imported(s)) & used]
     old = files.get(to, "")
     head = "\n".join(i for i in imports if i not in old)
@@ -266,12 +323,21 @@ class _Said(ast.NodeTransformer):
         return self.says.get(id(node), node)
 
 
-def _plain(stmt: ast.stmt) -> str:
-    """Its tree; a type in quotes is the type it says."""
-    if any(_quoted(stmt)):
-        stmt = copy.deepcopy(stmt)
-        _Said({id(c): says for c, says in _quoted(stmt)}).visit(stmt)
+def _plain(stmt: ast.stmt, means: Dict[str, str]) -> str:
+    """Its tree; a type in quotes is the type it says. What may be a value
+    stays the string it is."""
+    stmt = copy.deepcopy(stmt)
+    while says := {id(c): said for c, said, sure in _quoted(stmt, means) if sure}:
+        _Said(says).visit(stmt)
     return ast.dump(stmt)
+
+
+def _unknown_types(text: str) -> Set[Tuple[str, str]]:
+    """{(who, the name)}: a quoted type names what its file does not have."""
+    gs, tree = gd._source(), ast.parse(text)
+    have, means = gs._binds(tree)[0] | set(dir(builtins)), _meanings(tree)
+    have |= {n for s in ast.walk(tree) for n in gs.imported(s)}      # … under TYPE_CHECKING too
+    return {((gs.bound(s) or [_short(s)])[0], n) for s in tree.body for n in _type_names(s, means) - have}
 
 
 #: makes something new of what it is given, whenever it is asked
@@ -340,6 +406,8 @@ def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) 
     b, a = gs.Joined(before), gs.Joined(after)
     out = [f"view: {f}" for f in a.faults()]
 
+    means = {id(j): _meanings(j.tree) for j in (b, a)}
+
     def split(j):
         named, other = {}, collections.Counter()
         said: Dict[str, str] = {}
@@ -349,10 +417,10 @@ def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) 
             names = tuple(gs.bound(s))
             if names:
                 for n in names:
-                    named[n] = named.get(n, "") + _plain(s)
+                    named[n] = named.get(n, "") + _plain(s, means[id(j)])
             elif not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant)):   # a docstring is no statement
-                other[_plain(s)] += 1
-                said[_plain(s)] = _short(s)
+                other[_plain(s, means[id(j)])] += 1
+                said[_plain(s, means[id(j)])] = _short(s)
         return named, other, said
     nb, ob, sb = split(b)
     na, oa, sa = split(a)
@@ -362,8 +430,8 @@ def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) 
     out += [f"statement gone: {sb[k]}" for k in (ob - oa)] + [f"statement new: {sa[k]}" for k in (oa - ob)]
     # what runs at the import, in its order
     runs = [_running(j.tree.body, gs) for j in (b, a)]
-    order = [[_plain(s) for s in r] for r in runs]
-    text = {_plain(s): _short(s) for r in runs for s in r}
+    order = [[_plain(s, means[id(j)]) for s in r] for j, r in zip((b, a), runs)]
+    text = {_plain(s, means[id(j)]): _short(s) for j, r in zip((b, a), runs) for s in r}
     if collections.Counter(order[0]) == collections.Counter(order[1]) and order[0] != order[1]:
         m = difflib.SequenceMatcher(None, order[0], order[1], autojunk=False)
         out += [f"import order: {text[x]}" for tag, i, k, _p, _q in m.get_opcodes() if tag != "equal" for x in order[0][i:k]]
@@ -378,11 +446,16 @@ def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) 
     was_early = {(who, n) for text_ in before.values() for _l, who, n in _Import(text_, {f[:-3] for f in before}).early}
     out += list(dict.fromkeys(f"asked too early: {file}:{line} {who} asks for {n}" for file, text_ in after.items()
                               for line, who, n in _Import(text_, {f[:-3] for f in after}).early if (who, n) not in was_early))
+    # … and what its types in quotes name
+    was_unknown = set().union(*map(_unknown_types, before.values()))
+    out += [f"type unknown: {file}: {who} says {n}" for file, text_ in after.items() for who, n in sorted(_unknown_types(text_) - was_unknown)]
     was, now = b.owners(), a.owners()
     moved = {n for n in now if n in was and now[n] != was[n]}
     deps = gd.Deps(after)
     for s in a.tree.body:
         names = gs.bound(s)
+        out += [f"unclear type: {(names or [_short(s)])[0]} says {c.value!r}" for c, says, sure in _quoted(s, means[id(a)])
+                if not sure and _named(says, means[id(a)]) & moved]
         for f in ast.walk(s):
             if isinstance(f, _Fn):
                 early = [*f.args.defaults, *[d for d in f.args.kw_defaults if d], *f.decorator_list]
