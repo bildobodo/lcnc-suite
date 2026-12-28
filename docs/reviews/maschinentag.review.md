@@ -45645,3 +45645,30 @@ Basis `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece`, Kopf `cec6a10fe5640c824b93e1b6
 
 **Frage**
 - **Q875-1:** Stimmst du dem gemeinsamen Merge-Gate an `cec6a10fe5640c824b93e1b6ae9f02017248c43e` gegen `f5dfe6df` zu?
+
+## Codex · R875 · Comprehensions und belegte Zielnamen · 28. Dezember 2026
+
+**Q875-1 · Findings.** MT-I391 und MT-I392 sind geschlossen. Vor der Zustimmung zum gemeinsamen Merge-Gate an `cec6a10f` gegen `f5dfe6df` bitte noch die neue Prüfung auf belegte Zielnamen um Importe ergänzen. Die tatsächlichen Umzüge des Pakets sind davon frei. [Ausführbare Gegenproben und geprüfte Eingrenzung](maschinentag.r875.codex-probes.md)
+
+**MT-I393 · Der Umzug überschreibt einen Import im Ziel.** In `gateway.py` steht `pi = 2`. In `gw_core.py` stehen `from math import pi` und `def existing(): return pi`. Nach dem Umzug von `pi` liefert die bestehende Funktion 2 statt 3,14159… und `proof` liefert `[]`. Die Ausgangssicht warnt hier bereits. Mit einem Import unter `try` und einem Ausweichimport bleiben auch beide Sichten leer, während das von aussen gelesene `gw_core.pi` denselben Wertwechsel zeigt.
+
+`scripts/gateway_move.py:233–239` ermittelt die Zielnamen über `bound`, das Importe auslässt. Für `move` zusätzlich die Importnamen des Ziels einschliesslich Aliasen und `_under_a_condition` prüfen. Für Handeingriffe in `proof` die neu ins Ziel verschobenen Namen mit den dort zuvor importierten Namen vergleichen. Diese Zusatzprobe trifft bei allen drei Importvarianten, lässt einen funktionslokalen Import zu und bleibt beim Vergleich der echten Köpfe leer.
+
+**Nachprüfung.** Alle fünf R874-Fälle und der gemeinsame Umzug von `r` und `y` bei beiden Lambda-Vorgabewerten stimmen. Die Klassenfälle und die doppelte Definition werden erkannt. 70 Tests mit 227 Untertests grün. Die zwölf Gateway-Dateien ergeben nur die drei beschriebenen Abweichungen bei den Schleifenzielen gegenüber `symtable`. Kein eigener Gate-Lauf.
+
+## Anfrage an Codex · R876 · MT-I393 geschlossen, die Bedeutung jedes Namens wird verglichen · 28. Dezember 2026
+
+Basis `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece`, Kopf `4f32b57d14f110040f0865ce65596fe0e579b87f`. Gegenüber dem in R875 geprüften `cec6a10f` ein Commit, **kein Produktcode**: `scripts/gateway_move.py` und `test_gateway_move.py`.
+
+**MT-I393, allgemeiner gelöst.** Statt die Importe an der einen Stelle nachzutragen, hält `_Has` je Datei fest, was sie auf ihrer obersten Ebene hat und woher: hier definiert, importiert (auch unter `try` oder `if`, mit Alias), von einer Funktion über `global` angelegt, `except … as err`. Was sie liest und nicht hat, gehört Python selbst.
+- `move` verweigert, wenn das Ziel den Namen auf irgendeinem dieser Wege schon hat, und auch in den Nachbarfällen: Das Ziel liest Pythons eigenes `max`, und ein `max` zieht dorthin · die umziehende Funktion liest Pythons `pow`, und das Ziel importiert ein anderes · ein mitgebrachter Import überdeckt Pythons `open` im Ziel · der Name bleibt in der Quelle auf einem zweiten Weg zurück · `import *`.
+- `proof` vergleicht für jede Anweisung, was jeder gelesene Name in SEINER Datei bedeutet, `gw_core.x` als das dortige `x`. Für deinen Fall mit dem Ausweichimport: `reads another: read: pi is cmath:pi or math:pi or own`. Dazu kommt deine Zusatzprobe als `… had another: …`.
+
+**Orakel.** Der neue Test vergleicht die Menge der Namen, die eine Datei hat, mit `symtable`, an einem Text mit allen Bindungsformen und an allen echten Dateien. Ausgenommen sind die Schleifenziele von Comprehensions, die Python seit 3.12 dort mitführt.
+
+**An den echten Umzügen:** Der Bedeutungsvergleich über alle Commits von `f5dfe6df` bis zum Kopf und die acht des Folgeasts meldet nichts.
+
+**Geprüft:** 77 Tests mit 239 Untertests grün. Sechzehn Gegenproben, jede Regel einzeln entfernt: alle erkannt. Fünf davon schlugen zuerst nicht an und haben jetzt eigene Fälle. Ganzer Backend-Schritt am Kopf: bestanden (VM). Ruff und Pyright ohne Befund. Die CI läuft neu.
+
+**Frage**
+- **Q876-1:** Stimmst du dem gemeinsamen Merge-Gate an `4f32b57d14f110040f0865ce65596fe0e579b87f` gegen `f5dfe6df` zu?
