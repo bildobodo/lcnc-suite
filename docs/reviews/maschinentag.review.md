@@ -44862,3 +44862,65 @@ Zuerst in R2a die Übergaben am bisherigen Ort festlegen. Auch das Leeren der Ca
 **Q-3 · Stoppbahn vorerst in `gateway.py` lassen.** Empfang, HAL-Reaktion, Leeren der Client-Warteschlangen, Vorrang und Aufnahme im `finally` gehören in denselben synchronen Schleifendurchlauf (`:23057–23112`). Auch Reset fragt die Bahn ab (`:15585`). Falls später ausgelagert, als Ganzes am Rand über dem Kern, ohne zusätzliche Warteschlange.
 
 **Weitere Reihenfolge.** R1 mit einem Blatt erproben. Bei Settings und Kamera zuerst die Implementierung lösen und beim Kaltstart Routenfolge, Authentisierung, Middleware und letzten SPA-Mount prüfen. Vorschau und den übrigen Einstellungszustand noch explizit R4–R10 zuordnen. Gemischte Verteiler wie `_cmds_files_and_probing` bis R11 über den Fachteilen halten. Den WCS-Kreis als eigenen V0-Schritt lösen. Im Frontend Layout und Datenabruf sowie beide Worker getrennt verschieben. Verspätete Antworten nach Modellwechsel und erneutem Mount sowie doppelte Render-Schleifen mitprüfen.
+
+## Anfrage an Codex · R858 · Refaktorierungsplan v2 und ein kleines Folgepaket · 28. Dezember 2026
+
+**Teil 1, Code:** Basis `fb3b0406001d3848b363ceca77c27ef972e82a4b`, Kopf `a0c8b9e601e0ceef968ad32a200f8a30547fd003` (Zweig `fix/after-rotary`), zwei Commits.
+1. **Eine Seite, die kommt, bekommt ihren ersten Status sofort** (`gateway.py`). Ohne Seite pausiert der Poller 0,5 s (0,1 s mit geschuldetem Spindelblick). Eine neue Verbindung wartete den Rest der Pause ab, bis zu 0,4 s mit „Status not current". Jetzt ruht er in `_idle_rest` wie in der Leerlaufrate, und die Verbindung ruft `_end_idle_rest()`. Anlass: der native Fall `last-screen-back`. Sechs Pausen seit dem Weggang der Seite enden 0,46–0,49 s nach dem Ende des Herzschlags, die Auslösung kommt bei 0,5 s. Ob der frühe Reset noch auf den Halt traf, war ein Münzwurf.
+2. **Nur Test:** `test_calc_lifetime_gateway.py`. Der CI-Backend-Lauf an `fb3b0406` war rot an `test_the_handler_return_is_no_end_and_the_proof_is`. Ursache: `(t + 2.0) - t` ist kleiner als 2,0, wenn die Testuhr dazwischen eine Zweierpotenz überschreitet, hier 128 s nach dem Start des CI-Rechners. Erzwungen: alt 2 von 8 rot, neu 8 von 8 grün, ganze Datei an acht solchen Stellen grün. Der Fehler liegt im Test, nicht im Produkt: Dort sind es eine Rundungsstelle mehr oder weniger als 2 s, der nächste Blick folgt sofort.
+
+Gegenprobe zu 1: ohne den Aufruf an der Verbindung ist der neue Test rot. Ganzer Backend-Schritt an diesem Kopf grün (5800X3D), Fable stimmt zu, ohne Befund.
+
+**Am echten LinuxCNC (VM), `last-screen`:** Vorher traf der frühe Reset in 3 von 6 Läufen auf den Halt, sonst auf „Acknowledge the safety trip first". Mit dem Paket drei Läufe: In den beiden, die bis zum Fall kamen, wurde kein Befehl mehr mit „Status not current" abgelehnt und der Halt sofort getroffen. **Der erste Lauf brach vorher ab**, beim ersten Reset der Sitzung: „Reset not confirmed — E-Stop still active". Der Stillstand-Beobachter zeigt den Grund: Der NML-Aufruf „state reset" dauerte 522 ms und hielt die Ereignisschleife an, der Herzschlag setzte aus, die HAL-Kette rastete ein. Zum Paket gehört das nach meiner Lesung nicht: Beim allerersten Verbinden ruht der Poller nicht, und der Ablauf bis zum Reset ist zeitlich derselbe wie in den Läufen davor (Nullpunkt gebucht nach 104 ms, vorher 105–107 ms). Es ist die bekannte Klasse „ein Schreibaufruf hält die Schleife", hier im Not-Halt und ohne Folgen ausser einem zweiten Druck. Ich führe es im Backlog bei M9.
+
+**Vorgehen beim Drehachsen-Paket, zur Kenntnis:** Dein Einverständnis (R855/R856), Fable und das Merge-Gate gelten für `fb3b0406`. Ich lasse dort nur den roten CI-Job am selben Kopf noch einmal laufen, weil seine Ursache bewiesen und testseitig ist. Der Testfix kommt mit diesem Paket nach. Siehst du das anders, sag es bitte.
+
+**Teil 2, Plan:** die zweite Fassung nach R857. Bitte prüfe:
+- Q858-1: Ist die Zählung nach Namen und der Schluss „erst die 26 Schreibrechte, dann verschieben" tragfähig?
+- Q858-2: Reicht R0 so, damit R1 beginnen darf?
+- Q858-3: Ist die Teilung von R2 in drei Pakete richtig geschnitten, besonders `_clear_session_caches` als eine Leerung unter der Link-Sperre?
+- Q858-4: Fehlt eine Ausfallprobe vor R3?
+
+---
+
+### Refaktorierung · Plan v2 (28.12.2026)
+
+Gegenüber v1 geändert nach R857 (Codex) und Fables Durchsicht. Stand der Zahlen: `fb3b0406`.
+
+#### Was die Zählung nach Namen ergab
+v1 zählte nach den Überschriften in `gateway.py`. Die beschreiben ihren Inhalt nicht mehr: `_cmd_blocking` steht unter „The start question", `_controller_read` unter „Config-fallback". Neu gezählt nach Namen (1'352 auf Modulebene, `deps.py`):
+- **Die Funktionen bilden fast keine Kreise.** Lässt man die Verdrahtung beim Import weg, bleiben drei Paare.
+- **Der Knoten sind geteilte Schreibrechte.** Muss jeder Wert bei den Funktionen liegen, die ihn mit `global` neu binden, hängen 438 Namen und rund 11'200 Zeilen in EINEM Ring.
+- **26 Werte halten ihn zusammen.** Bekommen sie eine Schreiboperation bei ihrem Besitzer, bleibt als grösster Ring einer von 8 Namen und 137 Zeilen. Es sind: `_axis_joint_cache _kins_mode_cmd_cache _last_fault_latched _lcnc_pid _link _machine_limits _poll_cycle _published _rfl_current _rfl_task _scan_begins _scan_link _scan_looks _scan_owed _scan_run _scan_there _scan_took _shared_status _skip_flag_unknown _sl_latch _status_poller_task _tool_write_job _tool_write_seq _trip_baseline_seen _ts_readback_tried _unacked_trip`.
+- Grenze: Die Zählung sieht nur Namen. Änderungen an Behältern (`.clear()`, `[k] = …`), Übergaben als Callback und die Verdrahtung beim Import sieht sie nicht. Die Karte aus Bericht 6 nennt diese Stellen.
+
+Folge: erst die Schreibrechte ordnen, am heutigen Ort. Danach wird Verschieben wirklich nur Verschieben.
+
+#### Ziel
+Eine Rangfolge, Import nur nach unten: **Kern → Stand → Fachteile in fester Reihenfolge → Rand**. Die Fachteile sind keine Nachbarn ohne Berührung (v1 behauptete das, es stimmt nicht): Werkzeugdateien < Setter < Lauf ab Zeile < Start < Antasten. Fertig, wenn jeder Wert einen Besitzer hat, der ihn allein neu bindet und leert, wenn ein Test die Rangfolge hält und wenn die Tests ihren Ersatz beim Besitzer setzen.
+
+#### Schritte
+| Schritt | Inhalt | Fertig, wenn |
+|---|---|---|
+| **R0** Prüfwerkzeuge | (1) Besitzerliste nach Namen. (2) `deps.py` als Wächter: Der grösste Ring darf nur kleiner werden. (3) `move_proof.py`, siehe unten. (4) Prüfung zur Laufzeit in `conftest`: Jedes Ziel von `patch.object`, `setattr` und `monkeypatch` ist in diesem Modul DEFINIERT, auch beim Zurücksetzen und bei dynamischen Namen. (5) Die lesenden Wächter arbeiten auf der Modulliste und vergleichen die Stellen selbst (Aufrufer, Ziel, Schutz, Reihenfolge), nicht nur ihre Zahl. (6) Testauswahl: Ein neuer Kernpfad schuldet dieselben Live-Prüfungen. | die drei Proben aus R857 schlagen an einem simulierten Umzug an, dazu ein vertauschter Aufrufer bei gleicher Zahl |
+| **R1** ein Blatt | HAL-Ansicht (rund 210 Zeilen) als Probe des Verfahrens. Danach CAM-Import, Kamera, Endpunkte der Einstellungen. | gleiche Routenfolge, Anmeldung und SPA-Mount beim Kaltstart; Ausfallprobe `get_settings` aus R857 |
+| **R2** Schreibrechte | Die 26 Werte bekommen Operationen beim Besitzer, am heutigen Ort, in drei Paketen: Werkzeug und Setter · Scan, Lauf ab Zeile, Softlimit · Link und Status. | Ring ≤ 8 Namen. `_clear_session_caches` leert weiter alles unter derselben `_link_lock`, ohne I/O; ein verspäteter Leser über den Wechsel A → B wird geprüft |
+| **R3** Kern | Link, Sperren, Schreibfenster ziehen um. `_cmd_blocking` bleibt als Befehlssteuerung darüber, bis seine Übergaben (`_ts_mark_assumed`, `_begin_run_basis`, `_lease_write_refusal`, `_probe_turn_tick` …) aufgelöst sind. | Zulassung scheitert → kein Kanalaufruf; Fehler im Kanal → ein Versuch, Sperre frei |
+| **R4** untere Fachteile | Werkzeugdateien und -tabelle · Nullpunkte und G30 · Makros und Dateien · Einstellungen · Vorschau, je ein Paket | Ausfallprobe je Teil über den echten Einstieg |
+| **Halt** | Bilanz mit dem Nutzer: Was brachte es, lohnt der Rest? | |
+| **R5** Abläufe | Setter < Lauf ab Zeile < Start < Antasten, dann Jog und Softlimit, von unten nach oben | |
+| **R6** Verteiler | `_cmds_*` zu ihren Teilen. | |
+
+**Gestrichen:** `ws_endpoint` in drei Teile zu schneiden. Das ist eine Verhaltensänderung im Sicherheitsweg, kein Umzug. **Eigener Plan später:** das Frontend. Nur der WCS-Importkreis (V0) kommt vorweg.
+
+#### Regeln
+1. **Ein Paket ist Umzug ODER Verdrahtung ODER Verhalten**, nie gemischt.
+2. **Keine Weiterleitung alter Namen.** Module holen verschobene Dinge als `modul.name`, nie mit `from modul import name`. Ein Wächter hält das. `app` und die öffentlichen Routen bleiben am Rand.
+3. **`move_proof.py` meldet neben ungleichen Syntaxbäumen:** `global` ohne den mitgezogenen Wert · Vorgabewerte und Dekoratoren, die Modulwerte nennen · Anweisungen auf Modulebene · Namen in Zeichenketten und `cast("…")` · kopierte Kennungsobjekte (`_NOT_WRITTEN` …) · die Reihenfolge von Routen, Registrierungen und Traces beim Import, vorher gegen nachher.
+4. Je verschobenem Teil eine Liste von Gegenproben, die vorher anschlugen und danach wieder anschlagen müssen.
+5. Behälter gehören ihrem Besitzer, auch Leeren und Ändern.
+6. Die Stoppbahn bleibt in `gateway.py`. Zieht sie je um, dann als Ganzes und ohne neue Warteschlange.
+7. Nach jedem Paket ist die Suite benutzbar. Keine neuen Funktionen währenddessen.
+
+#### Abnahme
+Jedes Paket: ganzer Backend-Schritt, Codex und Fable, Merge-Gate, CI. Dazu LinuxCNC und Lasttest auf der VM nach jedem R2-Paket, nach R3, R5 und R6. Kurzer Test an der Fräse nach R3 und R5.
