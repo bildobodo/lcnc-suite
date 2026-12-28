@@ -26,6 +26,7 @@ import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_settings  # noqa: E402
+import gw_params  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import side_read  # noqa: E402
@@ -186,7 +187,7 @@ class _Base(unittest.TestCase):
         for k, v in stat.items():
             setattr(self.stat, k, v)
         self.err.queue.extend(messages)
-        gateway._poll_cycle += 1
+        gw_state._poll_cycle += 1
         t0 = gateway.time.monotonic()
         polled = gw_link.current_link()
         gateway._release_after_poll(t0, polled)
@@ -198,7 +199,7 @@ class _Base(unittest.TestCase):
     def run_async(self, coro):
         """`coro` beside a status poller cycling every few ms."""
         async def both():
-            gw_link._cmd_lock = gw_lane._source_lock = gateway._var_file_lock = gateway._cal_lock = None
+            gw_link._cmd_lock = gw_lane._source_lock = gw_params._var_file_lock = gateway._cal_lock = None
             gw_state._shared_status = td._payload()
 
             async def poller():
@@ -337,7 +338,7 @@ class TestTheCall(_Base):
             gateway._cal_status_cycle(0.0, conn, f, False, True, [], None)
             await asyncio.sleep(0)
             self.assertFalse(q.done())
-            gateway._poll_cycle += 1
+            gw_state._poll_cycle += 1
             gateway._cal_status_cycle(0.0, conn, f, False, True, [], None)
             return await q
         self.assertIsNone(asyncio.run(go()))
@@ -546,7 +547,7 @@ class TestApply(_Base):
         run = self.offered()
         gw_lane._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
         n = len(self.cmd.mdis())
-        with unittest.mock.patch.object(gateway, "_controller_gate_refusal", lambda g, a: "Machine off"):
+        with unittest.mock.patch.object(gw_state, "_controller_gate_refusal", lambda g, a: "Machine off"):
             r = self.apply(run)
         self.assertTrue(r["ok"])
         self.assertEqual((r["machine"]["outcome"], self.machine()), ("saved_not_written", "saved_not_written"))
@@ -562,7 +563,7 @@ class TestApply(_Base):
 
     def test_taken_but_the_file_not(self):
         run = self.offered()
-        with unittest.mock.patch.object(gateway, "_write_var_file_updates", side_effect=OSError("read-only")):
+        with unittest.mock.patch.object(gw_params, "_write_var_file_updates", side_effect=OSError("read-only")):
             r = self.apply(run)
         self.assertEqual(r["machine"]["outcome"], "taken_persist_unconfirmed")
         self.assertEqual(self.machine(), "taken_persist_unconfirmed")
@@ -596,7 +597,7 @@ class TestApply(_Base):
         # _cmd_lock, and once the MDI line's start claim is registered by that
         # one first. Here the save comes between that read and the write: at
         # the switch to MDI (from MANUAL), at the parameter line (in MDI).
-        real = gateway._apply_probe_vars_detail
+        real = gw_params._apply_probe_vars_detail
         for mode, why in ((linuxcnc.MODE_MANUAL, "command is running"), (linuxcnc.MODE_MDI, "starting or running")):
             with self.subTest(mode=mode):
                 run, saves, box = self.offered(), [], {}
@@ -613,7 +614,7 @@ class TestApply(_Base):
                             gateway._save_settings("features", off, gw_settings._settings_admission("features", self.key),
                                                    base_rev=rev, writer=self.key), box["loop"]).exception(5))
                     return self.unit
-                with unittest.mock.patch.object(gateway, "_apply_probe_vars_detail", detail), \
+                with unittest.mock.patch.object(gw_params, "_apply_probe_vars_detail", detail), \
                         unittest.mock.patch.object(gw_facts, "_declared_linear_unit", unit):
                     r = self.apply(run)
                 self.assertEqual([type(e) for e in saves], [PermissionError], saves)
@@ -626,7 +627,7 @@ class TestApply(_Base):
         # the machine step's admission polls the controller in the write's
         # thread: a disarm, a lost connection, another Link during that poll
         # — at each of its calls — sends no parameter (Codex R471 MT-I35)
-        real = gateway._controller_gate_refusal
+        real = gw_state._controller_gate_refusal
         for how in ("disarm", "gone", "link"):
             at = 0
             while True:
@@ -647,7 +648,7 @@ class TestApply(_Base):
                             swap_connection(FakeConnection(stat=self.stat, cmd=self.cmd, err=self.err))
                     return why
                 n = len(self.cmd.mdis())
-                with unittest.mock.patch.object(gateway, "_controller_gate_refusal", gate):
+                with unittest.mock.patch.object(gw_state, "_controller_gate_refusal", gate):
                     r = self.apply(run)
                 gw_state._clients[911] = writer
                 writer.armed = True
@@ -663,7 +664,7 @@ class TestApply(_Base):
     def test_a_machine_step_that_raises_is_its_outcome_not_apply_s_error(self):
         for exc in (linuxcnc.error("NML gone"), RuntimeError("boom")):
             run = self.offered()
-            with unittest.mock.patch.object(gateway, "_apply_probe_vars_detail", side_effect=exc):
+            with unittest.mock.patch.object(gw_params, "_apply_probe_vars_detail", side_effect=exc):
                 r = self.apply(run)
             self.assertTrue(r["ok"], r)
             self.assertEqual((r["machine"]["outcome"], r["machine"]["why"]), ("saved_not_written", str(exc)))
@@ -1207,7 +1208,7 @@ class TestTheChunkStates(_Base):
             gw_link._cmd_lock = None
             async with gw_link._get_cmd_lock():
                 with gw_link._pinned_link():
-                    out["r"] = await gateway._apply_probe_vars_detail(vars_ or {"3032": 0.2}, True, admit=admit, job="t",
+                    out["r"] = await gw_params._apply_probe_vars_detail(vars_ or {"3032": 0.2}, True, admit=admit, job="t",
                                                                       progress=progress)
         asyncio.run(go())
         self.assertEqual(out["r"]["chunks"], progress)

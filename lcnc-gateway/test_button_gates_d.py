@@ -26,6 +26,8 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_files  # noqa: E402
+import gw_params  # noqa: E402
+import gw_g30  # noqa: E402
 from link_fixture import connect_fake, current, writes_no_toolsetter_value  # noqa: E402
 from command_policy import COMMAND_GATES  # noqa: E402
 from test_button_gates import _Handlers, _payload, _run, closing_at_thread_read, controller_reads  # noqa: E402
@@ -394,7 +396,7 @@ class TestG30ReadGate(_Writer):
 
     def test_off_and_unhomed_reach_the_handler(self):
         for over in ({"enabled": False, "task_mode": linuxcnc.MODE_AUTO}, {"homed": False}):
-            with self.subTest(**over), mock.patch.object(gateway, "_g30_command",
+            with self.subTest(**over), mock.patch.object(gw_g30, "_g30_command",
                                                          mock.AsyncMock(return_value={"ok": True, "seen": 1})):
                 r = self.send({"cmd": "read_g30"}, **over)
                 self.assertEqual(r, {"ok": True, "seen": 1})
@@ -773,7 +775,7 @@ class TestTheFlagClearIsPartOfTheStart(_Writer):
         p = mock.patch.object(gw_start, "_skip_flag_unknown", True)
         p.start()
         self.addCleanup(p.stop)
-        p = mock.patch.object(gateway, "_var_file_thread", mock.AsyncMock(return_value=None))
+        p = mock.patch.object(gw_params, "_var_file_thread", mock.AsyncMock(return_value=None))
         p.start()
         self.addCleanup(p.stop)
         current().stat.ini_filename = None   # the var-file half is not this test's

@@ -10,6 +10,7 @@ stop then does — the lanes, HAL, the clients' waking — stands above
 (`_stop_arrival`, `_stop_turn`), as does everything that sends a command.
 
 Used as `gw_state.name`, never `from gw_state import` (gateway_source.py)."""
+from command_policy import COMMAND_GATES, STOP_COMMANDS
 import contextlib
 from typing import Iterable, Iterator
 from side_read import SideRead
@@ -918,3 +919,55 @@ def _file_time(asked: Tuple[Optional[str], Any]) -> Optional[float]:
         return os.path.getmtime(asked[0]) if asked[0] else None
     except OSError:
         return None
+
+
+_poll_cycle = 0                 # the status poller's cycles
+
+
+def _next_poll_cycle() -> int:
+    global _poll_cycle
+    _poll_cycle += 1
+    return _poll_cycle
+
+
+def _controller_gate_refusal(gate: str, armed: bool) -> Optional[str]:
+    """`gate` judged on a CURRENT controller read (_controller_read) — its
+    reason, or None (button gates BG-04 / BG-31, Codex R216; the deciding
+    fields since admission package stage 1). Called before the queue (the
+    early reason) and as a write's `admit` inside its thread (Codex R217:
+    _gate_admit, _start_admit), where it polls STAT itself."""
+    if gate in _STOP_COMMAND_GATES:       # a stop reads no file (R750 MT-I210)
+        return _gate_on(gate, _controller_read(armed, _NO_DECL_FACTS, stop=True), armed)
+    return _gate_on(gate, _controller_read(armed), armed)
+
+
+def _gate_admit(gate: str, armed: bool) -> Callable[[], Optional[str]]:
+    """`gate` on a current controller read, as a write's `admit` (Codex
+    R217): called before the queue for the early reason and again INSIDE the
+    write's thread, where it polls STAT itself."""
+    return lambda: _controller_gate_refusal(gate, armed)
+
+
+def _gates_admit(gates: Tuple[str, ...], armed: bool) -> Callable[[], Optional[str]]:
+    """Several classes judged on ONE current controller read — the first
+    refusal, or None — as a write's `admit` like _gate_admit (3b-2 B: a
+    `FRAME machine` macro is `probe` AND `machineFrame`)."""
+    def admit() -> Optional[str]:
+        read = _controller_read(armed)
+        for gate in gates:
+            why = _gate_on(gate, read, armed)
+            if why:
+                return why
+        return None
+    return admit
+
+
+#: for a STOP's gate, which asks none of them (test_write_window holds it):
+#: the facts unread without a file read before the stop (Codex R750 MT-I210)
+_NO_DECL_FACTS: Dict[str, Any] = {
+    "kins_switchable": False, "kins_read": False, "twp_capable": False, "identity_first": False, "coord_without_homing": False,
+    "spindle_before_homing": False, "joint_jog_before_homing": False, "table_axes": frozenset()}
+
+
+#: the gates of the stops (always, abort, pause, spindleStop)
+_STOP_COMMAND_GATES = frozenset(COMMAND_GATES[c] for c in STOP_COMMANDS)

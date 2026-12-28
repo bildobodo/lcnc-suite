@@ -26,6 +26,9 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_params  # noqa: E402
+import gw_zeros  # noqa: E402
+import gw_g30  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
 from gateway_util import read_var_snapshot, g30_window_refusal  # noqa: E402
@@ -134,8 +137,8 @@ class _G30Case(unittest.TestCase):
             for k in sorted(PARAMS):
                 f.write(f"{k}\t{PARAMS[k]:f}\n")
         self.task.save()                          # a .bak exists, like after any synch
-        self.addCleanup(lambda: (setattr(gw_link, "_cmd_lock", None), setattr(gateway, "_var_file_lock", None)))
-        gw_link._cmd_lock = gateway._var_file_lock = None
+        self.addCleanup(lambda: (setattr(gw_link, "_cmd_lock", None), setattr(gw_params, "_var_file_lock", None)))
+        gw_link._cmd_lock = gw_params._var_file_lock = None
         connect_fake(self, cmd=self.task)
         # on, homed, idle and standing on the controller's own read: set_g30
         # judges its class there at the switch and the write (3b-2 B)
@@ -194,7 +197,7 @@ class TestG30Write(_G30Case):
             r = self.send({"cmd": "set_g30", "values": {"x": 120.0}, "based_on": self.stored()})
         self.assertEqual(count[0], 1, "only the read's own synch: refused before any write of its own")
         self.assertEqual((r["ok"], r["confirmed"], r["values"]["X"]), (False, True, 100.0), r)
-        self.assertEqual(r["error"], gateway._controller_gate_refusal("g30Write", True))
+        self.assertEqual(r["error"], gw_state._controller_gate_refusal("g30Write", True))
         self.assertEqual(self.task.names(), ["synch"], "no switch, no values")
 
     def _unhomed(self):
@@ -210,7 +213,7 @@ class TestG30Write(_G30Case):
             r = self.send({"cmd": "set_g30", "values": {"x": 120.0}, "based_on": self.stored()},
                           task_mode=linuxcnc.MODE_MANUAL)
         self.assertEqual(count[0], 2)
-        self.assertEqual((r["ok"], r["error"]), (False, gateway._controller_gate_refusal("g30Write", True)), r)
+        self.assertEqual((r["ok"], r["error"]), (False, gw_state._controller_gate_refusal("g30Write", True)), r)
         self.assertEqual(self.task.names(), ["synch"], "no switch, no values")
 
     def test_the_class_closed_at_the_writes_own_admit(self):
@@ -222,7 +225,7 @@ class TestG30Write(_G30Case):
             r = self.send({"cmd": "set_g30", "values": {"x": 120.0}, "based_on": self.stored()},
                           task_mode=linuxcnc.MODE_MANUAL)
         self.assertEqual(count[0], 3)
-        self.assertEqual((r["ok"], r["error"]), (False, gateway._controller_gate_refusal("g30Write", True)), r)
+        self.assertEqual((r["ok"], r["error"]), (False, gw_state._controller_gate_refusal("g30Write", True)), r)
         self.assertEqual(self.task.names(), ["synch", "mode"], "the switch went out, no #518x line")
         self.assertEqual(self.file(5181), 100.0)
 
@@ -284,7 +287,7 @@ class TestG30Write(_G30Case):
     def test_a_line_past_linuxcnc_s_limit_is_refused_before_the_synch(self):
         # Codex R366 VM-I11, R367: an axis without a declared window bounds no
         # value — the #518x= line is judged before the first synch
-        with unittest.mock.patch.object(gateway, "_g30_limits", lambda: {"X": (-250.0, 250.0)}):
+        with unittest.mock.patch.object(gw_g30, "_g30_limits", lambda: {"X": (-250.0, 250.0)}):
             r = self.send({"cmd": "set_g30", "values": {"a": 1e300}, "based_on": self.stored()})
         self.assertFalse(r["ok"], r)
         self.assertIn("bytes", r["error"])
@@ -439,7 +442,7 @@ class TestG30Read(_G30Case):
     def test_the_display_route_names_a_missing_row_as_none_never_zero(self):
         with open(self.path, "w") as f:
             f.write("5181\t100.000000\n5182\t0.000000\n")      # Z, A, C rows missing
-        r = gateway._read_g30_vars()
+        r = gw_g30._read_g30_vars()
         self.assertEqual(r["values"], {"X": 100.0, "Y": 0.0, "Z": None, "A": None, "C": None})
         self.assertIn("mtime_ms", r)
 
@@ -463,7 +466,7 @@ class TestSynchInAuto(_G30Case):
             with self.subTest(interp=interp):
                 self.task.calls.clear()
                 current().stat.interp_state = interp
-                self.assertEqual(_run(gateway._synch_interp_params()), (None, "auto"))
+                self.assertEqual(_run(gw_params._synch_interp_params()), (None, "auto"))
                 self.assertEqual(self.task.calls, [])
 
     def test_a_read_in_auto_is_not_confirmed_and_says_why(self):
@@ -512,7 +515,7 @@ class TestSynchInAuto(_G30Case):
             with self.subTest(state=state):
                 self.task.calls.clear()
                 current().stat.task_state = state
-                rc, how = _run(gateway._synch_interp_params())
+                rc, how = _run(gw_params._synch_interp_params())
                 self.assertEqual((rc, how, self.task.names()), (1, "task_plan_synch", ["synch"]))
 
     def test_mdi_and_manual_take_task_plan_synch(self):
@@ -521,7 +524,7 @@ class TestSynchInAuto(_G30Case):
                 self.task.calls.clear()
                 current().stat.task_mode = mode
                 current().stat.interp_state = linuxcnc.INTERP_IDLE
-                rc, how = _run(gateway._synch_interp_params())
+                rc, how = _run(gw_params._synch_interp_params())
                 self.assertEqual((rc, how, self.task.names()), (1, "task_plan_synch", ["synch"]))
         r = self.send({"cmd": "read_g30"})
         self.assertTrue(r["confirmed"], r)
@@ -543,7 +546,7 @@ class TestG30Exclusive(_G30Case):
                 {"cmd": "set_g30", "values": {"x": 120.0}, "based_on": self.stored()}, True))
             while not entered.is_set():
                 await asyncio.sleep(0.005)
-            seed = asyncio.ensure_future(gateway._ensure_prov_var_rows())
+            seed = asyncio.ensure_future(gw_zeros._ensure_prov_var_rows())
             await asyncio.sleep(0.2)
             self.assertFalse(seed.done(), "the seed waits for the var-file lock")
             self.task.block = None
@@ -556,7 +559,7 @@ class TestG30Exclusive(_G30Case):
 
     def test_a_cancelled_probe_vars_write_holds_the_lock_to_its_end(self):
         started, release, written = threading.Event(), threading.Event(), threading.Event()
-        real = gateway._write_var_file_updates
+        real = gw_params._write_var_file_updates
 
         def slow_write(path, values):
             started.set()
@@ -566,8 +569,8 @@ class TestG30Exclusive(_G30Case):
 
         async def scenario():
             async def probe_vars():
-                async with gateway._get_var_file_lock():
-                    await gateway._var_file_thread(slow_write, self.path, {"3100": 151.0})
+                async with gw_params._get_var_file_lock():
+                    await gw_params._var_file_thread(slow_write, self.path, {"3100": 151.0})
             job = asyncio.ensure_future(probe_vars())
             while not started.is_set():
                 await asyncio.sleep(0.005)
@@ -575,12 +578,12 @@ class TestG30Exclusive(_G30Case):
             await asyncio.sleep(0)
             job.cancel()                      # a second cancel while it waits
             await asyncio.sleep(0.05)
-            self.assertTrue(gateway._get_var_file_lock().locked(), "the lock outlives the cancel")
+            self.assertTrue(gw_params._get_var_file_lock().locked(), "the lock outlives the cancel")
             release.set()
             with self.assertRaises(asyncio.CancelledError):
                 await job
             self.assertTrue(written.is_set(), "released only after the write ended")
-            self.assertFalse(gateway._get_var_file_lock().locked())
+            self.assertFalse(gw_params._get_var_file_lock().locked())
         _run(scenario())
 
     def test_a_cancelled_handlers_file_write_ends_before_the_next_g30_begins(self):
@@ -590,7 +593,7 @@ class TestG30Exclusive(_G30Case):
         # that write's new inode for its own.
         started, release = threading.Event(), threading.Event()
         order = []
-        real_write, real_snap = gateway._write_var_file_updates, gateway.read_var_snapshot
+        real_write, real_snap = gw_params._write_var_file_updates, gateway.read_var_snapshot
 
         def slow_write(path, values):
             started.set()
@@ -627,7 +630,7 @@ class TestG30Exclusive(_G30Case):
         async def scenario():
             from test_command_dispatch import _payload
             gw_state._shared_status = _payload()
-            with unittest.mock.patch.object(gateway, "_write_var_file_updates", slow_write), \
+            with unittest.mock.patch.object(gw_params, "_write_var_file_updates", slow_write), \
                     unittest.mock.patch.object(gateway, "read_var_snapshot", snap), \
                     unittest.mock.patch.object(gateway.linuxcnc, "ini", _Ini):
                 first = asyncio.ensure_future(gateway.handle_command(

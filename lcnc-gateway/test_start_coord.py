@@ -27,6 +27,7 @@ import gw_state  # noqa: E402
 import gw_coords  # noqa: E402
 import gw_start  # noqa: E402
 import gw_settings  # noqa: E402
+import gw_zeros  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import settings_store  # noqa: E402
@@ -168,7 +169,7 @@ class _PointsMixin:
 
         async def failed_read(*a, **k):
             return False, "Full coordinate read failed — no reply"
-        with um.patch.object(gateway, "_coord_read_safe", failed_read):
+        with um.patch.object(gw_zeros, "_coord_read_safe", failed_read):
             r = self.send(self.start(self.ACTION))
         self.assertFalse(r["ok"], r)
         self.assertEqual((r["ask"]["at"], r["ask"]["verified"]), ("record", False))
@@ -399,10 +400,8 @@ class TestRunFromLineSequence(_StartCoord):
 
         async def applied(*a, **k):
             return None, True
-        p = um.patch.multiple(gateway, _rfl_wait_interp_idle=idle, _toolsetter_basis=lambda: basis,
-                              _apply_probe_vars=applied, _basis_refusal=lambda b: None)
-        p.start()
-        self.addCleanup(p.stop)
+        self.enterContext(link_fixture.replaced(_rfl_wait_interp_idle=idle, _toolsetter_basis=lambda: basis,
+                                                _apply_probe_vars=applied, _basis_refusal=lambda b: None))
         p = um.patch.object(gw_facts, "_declared_linear_unit", lambda: "mm")     # the harness has no INI
         p.start()
         self.addCleanup(p.stop)

@@ -23,6 +23,7 @@ import gw_sources  # noqa: E402
 import gw_files  # noqa: E402
 import gw_drift  # noqa: E402
 import gw_tools  # noqa: E402
+import gw_params  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from calc_lifetime import ActionLedger, Generation  # noqa: E402
@@ -427,8 +428,8 @@ class TheFileWritersBegin(_Base):
 
     def test_the_parameter_file_begins(self):
         snap = self.gen.snapshot()
-        with patch.object(gateway, "_write_var_file_updates", lambda *_a: None):
-            gateway._var_file_write_began("var_file")("/v.var", {"3014": 1.0})
+        with patch.object(gw_params, "_write_var_file_updates", lambda *_a: None):
+            gw_params._var_file_write_began("var_file")("/v.var", {"3014": 1.0})
         self.assertNotEqual(self.gen.snapshot(), snap)
 
 

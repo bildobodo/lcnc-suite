@@ -25,6 +25,7 @@ import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_coords  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_zeros  # noqa: E402
 import gateway_source  # noqa: E402
 from cal_runs import DrainRequest  # noqa: E402
 import link_fixture  # noqa: E402
@@ -146,8 +147,8 @@ class TestLossConsequences(unittest.TestCase):
         self.addCleanup(lambda: (gw_state._err_notes.words.clear(), gw_state._err_notes.words.extend(notices)))
         gw_state._err_notes.words.clear()
         with mock.patch.object(gateway, "_cal_drains", [drain_req]), \
-                mock.patch.object(gateway, "_coord_drains", [coord_drain]), \
-                mock.patch.object(gateway, "_coord_reads", [read]), \
+                mock.patch.object(gw_zeros, "_coord_drains", [coord_drain]), \
+                mock.patch.object(gw_zeros, "_coord_reads", [read]), \
                 mock.patch.object(gateway, "_cal", cal), \
                 mock.patch.object(gw_coords, "_coord_ledger", ledger):
             gateway._err_on_loss("Messages lost (2 in 17–19)")
@@ -173,8 +174,8 @@ class TestLossConsequences(unittest.TestCase):
         ledger = mock.Mock()
         ledger.book.side_effect = RuntimeError("ALL booking failed")
         with mock.patch.object(gateway, "_cal_drains", [drain_req]), \
-                mock.patch.object(gateway, "_coord_drains", [mock.Mock(fut=fut)]), \
-                mock.patch.object(gateway, "_coord_reads", [read]), \
+                mock.patch.object(gw_zeros, "_coord_drains", [mock.Mock(fut=fut)]), \
+                mock.patch.object(gw_zeros, "_coord_reads", [read]), \
                 mock.patch.object(gateway, "_cal", cal), \
                 mock.patch.object(gw_coords, "_coord_ledger", ledger):
             with self.assertRaisesRegex(RuntimeError, "ALL booking"):
@@ -197,7 +198,7 @@ class TestLossConsequences(unittest.TestCase):
         ledger.book.side_effect = RuntimeError("ALL booking failed")
         pending_read = mock.Mock(lost=False)
         with mock.patch.object(gw_coords, "_coord_ledger", ledger), \
-                mock.patch.object(gateway, "_coord_reads", [pending_read]), \
+                mock.patch.object(gw_zeros, "_coord_reads", [pending_read]), \
                 mock.patch.object(gateway, "_cal", mock.Mock()):
             r.step(msgs(3))
             r.consume()
@@ -386,7 +387,7 @@ class TestEveryConsumerMustComplete(unittest.TestCase):
         r, source, batch, link = self.prepared((13, reply))
         req = mock.Mock(link_seq=link.seq, texts=[])
         req.collector.feed.side_effect = RuntimeError("collector failed")
-        with mock.patch.object(gateway, "_coord_reads", [req]):
+        with mock.patch.object(gw_zeros, "_coord_reads", [req]):
             self.coord(link, batch)
         req.collector.feed.assert_called()
         self.assertUnsecured(r, gateway._err_settle(source, batch), "coordinates")
@@ -407,7 +408,7 @@ class TestEveryConsumerMustComplete(unittest.TestCase):
         from test_err_client import msgs
         r, source, batch, link = self.prepared()
         pending = mock.Mock(lost=False)
-        with mock.patch.object(gateway, "_coord_reads", [pending]), \
+        with mock.patch.object(gw_zeros, "_coord_reads", [pending]), \
                 mock.patch.object(gw_coords, "_coord_ledger", mock.Mock(**{"book.side_effect": RuntimeError("x")})):
             self.coord(link, batch)
         self.assertIsNotNone(gateway._err_settle(source, batch))

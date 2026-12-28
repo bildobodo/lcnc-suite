@@ -29,6 +29,7 @@ import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_tools  # noqa: E402
+import gw_zeros  # noqa: E402
 import gateway_util  # noqa: E402
 import status_runtime  # noqa: E402
 import coord_fixture  # noqa: E402
@@ -1554,7 +1555,7 @@ class TestStepAndResume(_Base):
                 with futures.ThreadPoolExecutor(1) as pool:
                     pool.submit(gateway._poll_and_serialize).result(timeout=5)
             return real(*a)
-        asked = gateway._controller_gate_refusal
+        asked = gw_state._controller_gate_refusal
 
         def ask(gate, armed):
             writer.asked = True
@@ -1564,7 +1565,7 @@ class TestStepAndResume(_Base):
                 writer.asked = False
         self._change_at_read(1, lambda: (setattr(st, "paused", False), setattr(st, "interp_state", linuxcnc.INTERP_IDLE)))
         with mock.patch.object(status_runtime, "homed_of", between), \
-                mock.patch.object(gateway, "_controller_gate_refusal", ask):
+                mock.patch.object(gw_state, "_controller_gate_refusal", ask):
             r = self._send({"cmd": "cycle_resume"}, **self._paused_state())
         self.assertEqual((r["ok"], polled, self._names()), (False, [True], []), r)
 
@@ -1780,7 +1781,7 @@ class TestFeatureJobGate(_Store, _Base):
         current().stat.homed = (0,) * 9
         r = self._measure()
         self.assertFalse(r["ok"], r)
-        self.assertEqual(r["error"], gateway._controller_gate_refusal("machineFrame", True))
+        self.assertEqual(r["error"], gw_state._controller_gate_refusal("machineFrame", True))
         self.assertEqual([n for n in self._names() if n in ("mode", "mdi")], [])
 
 
@@ -1800,9 +1801,9 @@ class TestCalibrationReset(cal._Base):
         return r["machine"]
 
     def _not_written(self):
-        why = gateway._controller_gate_refusal("probe", True)
+        why = gw_state._controller_gate_refusal("probe", True)
         self.assertIsNotNone(why)
-        self.assertIsNone(gateway._controller_gate_refusal("ready", True), "only `probe` refuses here")
+        self.assertIsNone(gw_state._controller_gate_refusal("ready", True), "only `probe` refuses here")
         return {"outcome": "saved_not_written", "why": why}
 
     def test_compensation_off_is_written_once(self):
@@ -1882,7 +1883,7 @@ class TestHomeAndHeal(_Base):
             self.assertEqual(gateway._reserved_heal_check(), (None, ""))
             current().stat.homed = (0,) * 9
             self.assertEqual(gateway._reserved_heal_check(),
-                             ("defer", gateway._controller_gate_refusal("ready", True)))
+                             ("defer", gw_state._controller_gate_refusal("ready", True)))
 
 
 # ---------------------------------------------------------------------------
@@ -1908,7 +1909,7 @@ class TestNoNewRefusalOnThreeAxes(_Base):
                 self.cmd.calls.clear()
                 r = self._send(msg, task_mode=linuxcnc.MODE_MDI)
                 # written (this fake reads no table back: "written — not read back")
-                self.assertNotIn(r.get("error"), (gateway._RESERVED_PLANE_UNKNOWN, gateway._RESERVED_PLANE_ACTIVE), r)
+                self.assertNotIn(r.get("error"), (gw_zeros._RESERVED_PLANE_UNKNOWN, gw_zeros._RESERVED_PLANE_ACTIVE), r)
                 self.assertTrue(any(l.startswith("G10 L2 P6") for l in self._mdi_lines()), (r, self._mdi_lines()))
 
     def test_go_to_zero(self):
@@ -1983,14 +1984,14 @@ class TestClassAtTheFirstWrite(_Base):
     def test_clear_wcs_with_the_compensation_on_since_the_snapshot(self):
         self.reader.snapshot(kins_type=0, z_eoffset_enable=True)
         r = self._before_any_thread({"cmd": "clear_wcs", "target": "G54"})
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("probe", True)})
         self.assertEqual(self._sent(), [], "neither the switch nor a row")
 
     def test_set_wcs_unhomed_since_the_snapshot(self):
         # (the compensation it reads first on the loop: require_no_eoffset)
         current().stat.homed = (0,) * 16
         r = self._before_any_thread({"cmd": "set_wcs", "target": "G54", "x": 1.0})
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("probe", True)})
         self.assertEqual(self._sent(), [], "neither the switch nor a row")
 
     def test_clear_wcs_with_the_compensation_on_at_the_switch(self):
@@ -2016,7 +2017,7 @@ class TestClassAtTheFirstWrite(_Base):
         self._switchable(twp=False, identity_first=True)   # raw 0 = the machine frame
         self.reader.snapshot(kins_type=1, z_eoffset_enable=False)     # TCP now
         r = self._before_any_thread({"cmd": "tool_change", "tool_number": 3}, kins_type=0)
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("machineFrame", True)})
         self.assertEqual(self._sent(), [], "neither the switch nor the M6")
 
     def test_a_tool_change_in_another_frame_at_the_switch(self):
@@ -2040,7 +2041,7 @@ class TestClassAtTheFirstWrite(_Base):
         with patch:
             r = self._send({"cmd": "tool_change", "tool_number": 3}, kins_type=0)
         self.assertEqual(count[0], 1)
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("machineFrame", True)})
         self.assertEqual(self._sent(), [], "neither the switch nor the flag line")
         self.assertTrue(gw_start._skip_flag_unknown, "the flag stays unknown")
 
@@ -2051,7 +2052,7 @@ class TestClassAtTheFirstWrite(_Base):
         with patch:
             r = self._send({"cmd": "tool_change", "tool_number": 3}, kins_type=0)
         self.assertEqual(count[0], 2)
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)},
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("machineFrame", True)},
                          "the class's reason, not 'not cleared'")
         self.assertEqual(self._sent(), ["mode"], "the switch went out, the flag line did not")
         self.assertTrue(gw_start._skip_flag_unknown)
@@ -2108,7 +2109,7 @@ class TestClassAtTheFirstWrite(_Base):
         with patch:
             r = self._send({"cmd": "clear_wcs", "target": "reserved"}, kins_type=0, task_mode=self.MDI)
         self.assertEqual(count[0], 1)
-        self.assertEqual(r, {"ok": False, "error": gateway._RESERVED_PLANE_ACTIVE})
+        self.assertEqual(r, {"ok": False, "error": gw_zeros._RESERVED_PLANE_ACTIVE})
         self.assertEqual(self._sent(), [], "no row")
 
     def test_g59_by_name_under_an_active_plane_is_refused(self):
@@ -2121,7 +2122,7 @@ class TestClassAtTheFirstWrite(_Base):
             with self.subTest(msg=msg):
                 self.cmd.calls.clear()
                 r = self._before_any_thread(msg, kins_type=0, task_mode=self.MDI)
-                self.assertEqual(r, {"ok": False, "error": gateway._RESERVED_PLANE_ACTIVE})
+                self.assertEqual(r, {"ok": False, "error": gw_zeros._RESERVED_PLANE_ACTIVE})
                 self.assertEqual(self._sent(), [])
 
     def test_reserved_rows_the_plane_active_before_the_second_row(self):
@@ -2135,14 +2136,14 @@ class TestClassAtTheFirstWrite(_Base):
         self.assertEqual(self._mdi_lines()[:1], ["G10 L2 P6 X0 Y0 Z0 A0 C0 R0"])
         self.assertNotIn("G10 L2 P7 X0 Y0 Z0 A0 C0 R0", self._mdi_lines(), "P7 refused")
         self.assertTrue(r["error"].startswith("Only G59 cleared"), r)
-        self.assertIn(gateway._RESERVED_PLANE_ACTIVE, r["error"])
+        self.assertIn(gw_zeros._RESERVED_PLANE_ACTIVE, r["error"])
 
     def test_reserved_rows_with_the_plane_state_unknown_are_refused(self):
         # the reader has no plane pin: unknown is no "off"
         self._twp_in_mdi()
         self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
         r = self._before_any_thread({"cmd": "clear_wcs", "target": "reserved"}, kins_type=0, task_mode=self.MDI)
-        self.assertEqual(r, {"ok": False, "error": gateway._RESERVED_PLANE_UNKNOWN})
+        self.assertEqual(r, {"ok": False, "error": gw_zeros._RESERVED_PLANE_UNKNOWN})
         self.assertEqual(self._sent(), [])
 
     def test_reserved_rows_with_the_plane_off_are_cleared(self):
@@ -2233,7 +2234,7 @@ class TestClassAtTheFirstWrite(_Base):
         with patch:
             r = self._send(msg, **snap)
         self.assertEqual(count[0], n, "the n-th read in the thread was the last")
-        why = gateway._controller_gate_refusal(gateway.COMMAND_GATES[msg["cmd"]], True)
+        why = gw_state._controller_gate_refusal(gateway.COMMAND_GATES[msg["cmd"]], True)
         self.assertTrue(why, "the change closes the class")
         self.assertEqual(r, {"ok": False, "error": why})
 
@@ -2264,7 +2265,7 @@ class TestClassAtTheFirstWrite(_Base):
         current().stat.homed = (0,) * 16
         r = self._before_any_thread({"cmd": "touchoff", "axes": {"X": 1.5}, "expect": {"kins_type": 0, "g5x_index": 1}},
                                     kins_type=0, g5x_index=1, task_mode=linuxcnc.MODE_MDI)
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("touchoff", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("touchoff", True)})
         self.assertEqual(self._sent(), [])
 
     def test_a_touch_off_in_mdi_unchanged_writes_its_row(self):
@@ -2341,7 +2342,7 @@ class TestClassAtTheFirstWrite(_Base):
         # judged only inside the switch's thread
         current().stat.homed = (0,) * 16
         r = self._before_any_thread(self.TOUCH, kins_type=0, g5x_index=1)
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("touchoff", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("touchoff", True)})
         self.assertEqual(self._sent(), [])
 
     def test_a_touch_off_in_mdi_whose_fixture_moves_at_the_last_write(self):

@@ -26,6 +26,7 @@ import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_start  # noqa: E402
+import gw_params  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import FakeConnection, current, load_program, swap_connection  # noqa: E402
 from gateway_util import (TOOLSETTER_BASIS_KEYS, RemapEnv, toolsetter_basis_view,  # noqa: E402
@@ -97,7 +98,7 @@ class TestBooking(_BasisCase):
 
         async def pinned():
             with gw_link._pinned_link():
-                return await gateway._apply_probe_vars_detail({"3009": 7.0, "3116": 0}, True)
+                return await gw_params._apply_probe_vars_detail({"3009": 7.0, "3116": 0}, True)
         r = _run(pinned())
         self.assertFalse(r["mdi_set"])
         self.assertEqual(self.origin(3009), "unknown")
@@ -110,7 +111,7 @@ class TestBooking(_BasisCase):
 
         async def pinned():
             with gw_link._pinned_link():
-                return await gateway._apply_probe_vars_detail({"3009": 7.0, "3116": 0}, True)
+                return await gw_params._apply_probe_vars_detail({"3009": 7.0, "3116": 0}, True)
         r = _run(pinned())
         self.assertTrue(r["mdi_set"], r)
         self.assertEqual(self.origin(3009), "applied")
@@ -145,7 +146,7 @@ class TestBooking(_BasisCase):
                 self.task._last = 3      # RCS_ERROR
         failing_second.__name__ = "mdi"     # the binding's name: _cmd_blocking books before the send
         self.task.mdi = failing_second
-        _file_ok, mdi_ok = _run(gateway._apply_probe_vars(vals, True))
+        _file_ok, mdi_ok = _run(gw_params._apply_probe_vars(vals, True))
         self.assertFalse(mdi_ok)
         self.assertEqual(len(calls), 2)
         first = [int(w[1:].split("=")[0]) for w in calls[0].split()]
@@ -178,7 +179,7 @@ class TestBooking(_BasisCase):
         self.task.mdi = blocking_second
 
         async def go():
-            t = asyncio.create_task(gateway._apply_probe_vars(vals, True))
+            t = asyncio.create_task(gw_params._apply_probe_vars(vals, True))
             while not entered.is_set():
                 await asyncio.sleep(0.01)
             t.cancel()
@@ -201,7 +202,7 @@ class TestBooking(_BasisCase):
             self.assertEqual((self.origin(k), self.value(k)), ("assumed", FILE[k]), k)
 
     def test_an_mdi_line_that_writes_a_key_makes_it_assumed(self):
-        _run(gateway._apply_probe_vars({"3009": 7.0}, True))
+        _run(gw_params._apply_probe_vars({"3009": 7.0}, True))
         self.assertEqual(self.origin(3009), "applied")
         r = self.send({"cmd": "mdi", "text": "#3009 = 4 (the operator's own)"})
         self.assertTrue(r["ok"], r)
@@ -223,7 +224,7 @@ class TestBooking(_BasisCase):
                 v = gw_toolsetter._ts_basis_version
 
     def test_an_mdi_call_into_another_file_makes_every_key_assumed(self):
-        _run(gateway._apply_probe_vars({str(k): 5.0 for k in TOOLSETTER_BASIS_KEYS}, True))
+        _run(gw_params._apply_probe_vars({str(k): 5.0 for k in TOOLSETTER_BASIS_KEYS}, True))
         self.assertEqual(toolsetter_basis_view(gw_toolsetter._ts_basis)["state"], "confirmed")
         self.send({"cmd": "mdi", "text": "o<probe_x> call"})
         self.assertEqual(toolsetter_basis_view(gw_toolsetter._ts_basis)["state"], "assumed")
@@ -313,12 +314,12 @@ class TestEdges(_BasisCase):
 
     def test_a_changed_basis_re_parses_a_program_that_runs_the_routine_once(self):
         self.assertIsNone(gw_toolsetter._ts_drift_reason())
-        _run(gateway._apply_probe_vars({"3009": 8.0}, True))
+        _run(gw_params._apply_probe_vars({"3009": 8.0}, True))
         self.assertEqual(gw_toolsetter._ts_drift_reason(), "toolsetter")
         gw_toolsetter._ts_reparse_asked()
         self.assertIsNone(gw_toolsetter._ts_drift_reason(), "once per version")
         gw_state._bulk.published_toolsetter = {"routine": False, "writes": []}
-        _run(gateway._apply_probe_vars({"3009": 9.0}, True))
+        _run(gw_params._apply_probe_vars({"3009": 9.0}, True))
         self.assertIsNone(gw_toolsetter._ts_drift_reason(), "a program without the routine")
 
     def test_an_unconfirmed_basis_is_read_back_once_while_the_program_is_loaded(self):
@@ -344,7 +345,7 @@ class TestEdges(_BasisCase):
         self.assertFalse(gateway._ts_read_back_due(_St), "confirmed")
 
     def test_a_program_start_makes_the_keys_its_text_writes_assumed(self):
-        _run(gateway._apply_probe_vars({str(k): 5.0 for k in TOOLSETTER_BASIS_KEYS}, True))
+        _run(gw_params._apply_probe_vars({str(k): 5.0 for k in TOOLSETTER_BASIS_KEYS}, True))
         rt = gw_state._status_runtime
         self.addCleanup(setattr, rt, "program", rt.program)
         rt.program = gateway._status_runtime_mod.LoadedProgram()
@@ -495,7 +496,7 @@ class _HoldBase(_BasisCase):
         #3014=v (assumed, then applied), the routine call (every key
         assumed)."""
         v = FILE[3014] if value is None else value
-        _run(gateway._apply_probe_vars({"3014": v}, True))
+        _run(gw_params._apply_probe_vars({"3014": v}, True))
         _run(gw_toolsetter._ts_mark_assumed(None))
 
 
@@ -618,24 +619,24 @@ class TestHoldAndAttempt(_HoldBase):
     def test_a_recurring_input_after_a_failed_attempt_is_a_new_attempt(self):
         """MT427-01: A → B (its parse failed) → A → B: the second B is a new
         revision, a new attempt."""
-        _run(gateway._apply_probe_vars({"3009": 50.0}, True))      # B
+        _run(gw_params._apply_probe_vars({"3009": 50.0}, True))      # B
         self.assertEqual(gw_toolsetter._ts_drift_reason(), "toolsetter")
         gw_toolsetter._ts_reparse_asked()                                 # its parse fails: nothing published
         self.assertIsNone(gw_toolsetter._ts_drift_reason(), "the same attempt never repeats")
-        _run(gateway._apply_probe_vars({"3009": FILE[3009]}, True))  # A again
+        _run(gw_params._apply_probe_vars({"3009": FILE[3009]}, True))  # A again
         self.assertIsNone(gw_toolsetter._ts_drift_reason(), "equal to the published A")
-        _run(gateway._apply_probe_vars({"3009": 50.0}, True))      # B again
+        _run(gw_params._apply_probe_vars({"3009": 50.0}, True))      # B again
         self.assertEqual(gw_toolsetter._ts_drift_reason(), "toolsetter", "a new attempt")
 
     def test_another_program_is_another_attempt(self):
-        _run(gateway._apply_probe_vars({"3009": 50.0}, True))
+        _run(gw_params._apply_probe_vars({"3009": 50.0}, True))
         gw_toolsetter._ts_reparse_asked()
         self.assertIsNone(gw_toolsetter._ts_drift_reason())
         gw_state._bulk.published_source = "src-2"                   # a new version of the file
         self.assertEqual(gw_toolsetter._ts_drift_reason(), "toolsetter")
 
     def test_a_masked_toolsetter_reason_is_said_and_booked(self):
-        _run(gateway._apply_probe_vars({"3009": 50.0}, True))
+        _run(gw_params._apply_probe_vars({"3009": 50.0}, True))
         with mock.patch.object(gw_state._bulk, "schedule_refresh", return_value=True):
             self.assertTrue(gateway._schedule_drift_refresh("/p.ngc", "wcsoff:G54:z", "toolsetter"))
         self.assertEqual([f["by"] for f in self.tags("gcode.reparse_toolsetter_masked")], ["wcsoff:G54:z"])
@@ -921,7 +922,7 @@ class TestTakeOverThenFile(_BasisCase):
 
     def test_a_set_survives_the_synch_of_its_own_mode_switch(self):
         current().stat.task_mode = gateway.linuxcnc.MODE_MANUAL
-        persisted, mdi_ok = _run(gateway._apply_probe_vars({"3102": -179.0}, True))
+        persisted, mdi_ok = _run(gw_params._apply_probe_vars({"3102": -179.0}, True))
         self.assertTrue(mdi_ok and persisted)
         self.assertIn(("mode", gateway.linuxcnc.MODE_MDI), self.task.calls, "the switch synched")
         self.assertEqual(self.task.params[3102], -179.0)
@@ -938,7 +939,7 @@ class TestTakeOverThenFile(_BasisCase):
                 self.task._last = 3      # RCS_ERROR
         failing_second.__name__ = "mdi"
         self.task.mdi = failing_second
-        r = _run(gateway._apply_probe_vars_detail(vals, True))
+        r = _run(gw_params._apply_probe_vars_detail(vals, True))
         first = [int(w[1:].split("=")[0]) for w in calls[0].split()]
         second = [int(w[1:].split("=")[0]) for w in calls[1].split()]
         self.assertFalse(r["mdi_set"])
@@ -952,12 +953,12 @@ class TestTakeOverThenFile(_BasisCase):
     def test_nothing_taken_writes_nothing(self):
         self.task.mdi_rc = 3                  # every chunk RCS_ERROR
         before = self.file_value(3102)
-        r = _run(gateway._apply_probe_vars_detail({"3102": -170.0}, True))
+        r = _run(gw_params._apply_probe_vars_detail({"3102": -170.0}, True))
         self.assertEqual((r["mdi_set"], r["persisted"], r["applied_keys"]), (False, False, []))
         self.assertEqual(self.file_value(3102), before)
 
     def test_the_sent_number_is_the_booking_and_the_file(self):
-        r = _run(gateway._apply_probe_vars_detail({"3102": -180.1234567}, True))
+        r = _run(gw_params._apply_probe_vars_detail({"3102": -180.1234567}, True))
         self.assertTrue(r["mdi_set"] and r["persisted"])
         self.assertEqual(self.value(3102), -180.123457)
         self.assertEqual(self.file_value(3102), -180.123457)
@@ -966,8 +967,8 @@ class TestTakeOverThenFile(_BasisCase):
     def test_a_file_failure_after_the_take_over_keeps_the_take_over(self):
         def broken(*a, **k):
             raise OSError(28, "No space left on device")
-        with unittest.mock.patch.object(gateway, "_write_var_file_updates", broken):
-            r = _run(gateway._apply_probe_vars_detail({"3102": -170.0}, True))
+        with unittest.mock.patch.object(gw_params, "_write_var_file_updates", broken):
+            r = _run(gw_params._apply_probe_vars_detail({"3102": -170.0}, True))
         self.assertTrue(r["mdi_set"])
         self.assertFalse(r["persisted"])
         self.assertIn("No space left", r["file_error"])
@@ -1022,7 +1023,7 @@ class TestBookingOnTheWire(_BasisCase):
         self.assertEqual(set(first["keys"]), {str(k) for k in TOOLSETTER_BASIS_KEYS})
         self.assertEqual(first["keys"]["3102"], {"value": FILE[3102], "origin": "assumed"})
         self.assertIsNone(gateway._ts_booking_for(client), "unchanged: not again")
-        _run(gateway._apply_probe_vars({"3102": -170.0}, True))
+        _run(gw_params._apply_probe_vars({"3102": -170.0}, True))
         again = gateway._ts_booking_for(client)
         self.assertEqual(again["keys"]["3102"], {"value": -170.0, "origin": "applied"})
         self.assertGreater(again["version"], first["version"])

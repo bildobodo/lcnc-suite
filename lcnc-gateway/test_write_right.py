@@ -41,6 +41,7 @@ import gw_sources  # noqa: E402
 import gw_settings  # noqa: E402
 import gw_files  # noqa: E402
 import gw_tools  # noqa: E402
+import gw_zeros  # noqa: E402
 import gateway_source  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
@@ -378,7 +379,7 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
         alone = [h.lineno for h in ast.walk(tree) if isinstance(h, ast.ExceptHandler) and h.type is not None
                  and any(isinstance(n, ast.Name) and n.id == "_WriteRefused" for n in ast.walk(h.type))]
         self.assertEqual(alone, [], "catch _NOT_WRITTEN")
-        self.assertEqual(set(gateway._NOT_WRITTEN), {gw_state._WriteRefused, gw_link.NotConnected})
+        self.assertEqual(set(gw_lane._NOT_WRITTEN), {gw_state._WriteRefused, gw_link.NotConnected})
 
     def test_only_the_named_places_set_a_right(self):
         self.assertEqual(sorted(w for name, attr, w in self.src.attrs if (name, attr) == ("_write_right", "set")),
@@ -548,7 +549,7 @@ class TestASequenceCutShort(_Right):
         sent = []
         for p in (mock.patch.object(gateway, "check_command", lambda *_a, **_k: None),
                   # the class on the controller's read (3b-2 B) is stubbed with the dispatcher's
-                  mock.patch.object(gateway, "_controller_gate_refusal", lambda *_a: None),
+                  mock.patch.object(gw_state, "_controller_gate_refusal", lambda *_a: None),
                   mock.patch.object(gateway, "require_no_eoffset", lambda: None),
                   mock.patch.object(gateway, "touchoff_route", lambda *_a: ("mdi", None)),
                   mock.patch.object(gateway, "touchoff_expect_check", lambda *_a: None),
@@ -557,15 +558,15 @@ class TestASequenceCutShort(_Right):
                   mock.patch.object(gw_state, "_controller_read", lambda _a: gw_state._ControllerRead(fstate, {}, None)),
                   mock.patch.object(gw_state, "_gate_on", lambda *_a: None),
                   mock.patch.object(gateway, "_coord_touchoff_admission", admitted),
-                  mock.patch.object(gateway, "_stamp_wcs_provenance", mock.AsyncMock(return_value={}))):
+                  mock.patch.object(gw_zeros, "_stamp_wcs_provenance", mock.AsyncMock(return_value={}))):
             self.enterContext(p)
         msg = {"cmd": "touchoff", "axes": {"x": 1.0}}
         self.assertTrue(self.act(msg)["ok"])
-        stamp = gateway._stamp_wcs_provenance
+        stamp = gw_zeros._stamp_wcs_provenance
         self.assertIs(stamp.await_args.kwargs["owner"], gw_link.link())
         stamp.reset_mock()
         r = self.act(msg, after=_line("G10 L20"), change=lambda: sent.append(_replace_link()))
-        self.assertEqual((r["ok"], r["error"]), (False, gateway.WCS_TXT_LINK_CHANGED))
+        self.assertEqual((r["ok"], r["error"]), (False, gw_zeros.WCS_TXT_LINK_CHANGED))
         self.assertEqual((self.lines(), sent[0].calls, stamp.await_count), (["G10 L20 P1 X1.000000"] * 2, [], 0))
 
     def read_back_case(self, route, after_mdi):
@@ -633,7 +634,7 @@ class TestASequenceCutShort(_Right):
                            ("no offsets", lambda st: setattr(st, "g5x_offset", ()))):
             with self.subTest(read=name):
                 r, x, prov = self.read_back_case("mdi", poll_then(what))
-                self.assertEqual((r["ok"], r["error"], x, prov), (False, gateway.WCS_TXT_LINK_CHANGED, 0.0, {}))
+                self.assertEqual((r["ok"], r["error"], x, prov), (False, gw_zeros.WCS_TXT_LINK_CHANGED, 0.0, {}))
 
         def lost_and_unread(st, _pins, gone):
             real = st.poll
@@ -644,12 +645,12 @@ class TestASequenceCutShort(_Right):
                 fails(st)
             st.poll = poll
         r, x, _prov = self.read_back_case("mdi", lost_and_unread)
-        self.assertEqual((r["ok"], r["error"], x), (False, gateway.WCS_TXT_LINK_CHANGED, 0.0))
+        self.assertEqual((r["ok"], r["error"], x), (False, gw_zeros.WCS_TXT_LINK_CHANGED, 0.0))
 
         # the same connection: taken over
         def same(st, _pins, _gone):
             st.g5x_offset = (7.0,) + (0.0,) * 8
-        with mock.patch.object(gateway, "_stamp_wcs_provenance", mock.AsyncMock(return_value={})):
+        with mock.patch.object(gw_zeros, "_stamp_wcs_provenance", mock.AsyncMock(return_value={})):
             r, x, _prov = self.read_back_case("mdi", same)
         self.assertEqual((r["ok"], x), (True, 7.0))
 
@@ -661,7 +662,7 @@ class TestASequenceCutShort(_Right):
                 pins.update(twp_datum_seq=2, twp_ox=8.0)
             return after
         r, x, prov = self.read_back_case("plane", settled(False))
-        self.assertEqual((r["ok"], r["error"], x, prov), (False, gateway.WCS_TXT_LINK_CHANGED, 0.0, {}))
+        self.assertEqual((r["ok"], r["error"], x, prov), (False, gw_zeros.WCS_TXT_LINK_CHANGED, 0.0, {}))
         self.assertIsNone(self.ahead)
         r, x, prov = self.read_back_case("plane", settled(True))
         self.assertEqual(self.ahead, (42.0, 0, {"x", "y", "z"}), "a file of before M535 does not bring the old row back")
@@ -685,8 +686,8 @@ class TestASequenceCutShort(_Right):
         async def stamp(rows, xyz, **kw):
             seen.append(("stamp", list(rows), sorted(xyz)))
             return {}
-        with mock.patch.object(gateway, "_wcs_read_back_rows", read_back), \
-                mock.patch.object(gateway, "_stamp_wcs_provenance", stamp):
+        with mock.patch.object(gw_zeros, "_wcs_read_back_rows", read_back), \
+                mock.patch.object(gw_zeros, "_stamp_wcs_provenance", stamp):
             r = self.act({"cmd": "clear_wcs", "target": "all"}, at=_line("G10 L2 P3"), in_the_thread=True)
             self.assertEqual(r["error"], "Only G54, G55 cleared — disarmed")
             self.assertFalse(r["ok"])
@@ -695,7 +696,7 @@ class TestASequenceCutShort(_Right):
             # its read-back failing too hides neither
             self.cmd.calls.clear()
             self.writer.armed, self.writer.armed_link = True, gw_link.link()
-            with mock.patch.object(gateway, "_wcs_read_back", mock.AsyncMock(return_value="not read")):
+            with mock.patch.object(gw_zeros, "_wcs_read_back", mock.AsyncMock(return_value="not read")):
                 r = self.act({"cmd": "clear_wcs", "target": "all"}, at=_line("G10 L2 P3"), in_the_thread=True)
             self.assertEqual((r["ok"], r["error"]), (False, "Only G54, G55 cleared — disarmed; not read"))
             # nothing cleared: nothing owed
@@ -722,7 +723,7 @@ class TestASequenceCutShort(_Right):
                   mock.patch.object(gw_state, "_reader_get", reader.get),
                   mock.patch.object(gateway, "require_no_eoffset", lambda: None),
                   mock.patch.object(gateway, "check_command", lambda *_a, **_k: None),
-                  mock.patch.object(gateway, "_controller_gate_refusal", lambda *_a: None),   # 3b-2 B
+                  mock.patch.object(gw_state, "_controller_gate_refusal", lambda *_a: None),   # 3b-2 B
                   mock.patch.object(gateway, "_settle_datum_after_m535", datum),
                   mock.patch.object(gateway, "_adopt_m535_datum", lambda *_a, **_k: True)):
             self.enterContext(p)
@@ -1961,7 +1962,7 @@ class TestHalOutputs(_Right):
         """R701 MT-I148: the pulse and the shutdown leave in the handler's own
         step: no write thread asks after them. The others: the same answer
         before anything else happens."""
-        other = arming.FollowUp("g30_confirm", gw_link.link(), frozenset({gateway._CALL_SYNCH}))
+        other = arming.FollowUp("g30_confirm", gw_link.link(), frozenset({gw_lane._CALL_SYNCH}))
         for msg in (self.CASES[0][0], self.CASES[2][0], {"cmd": "machine_on"}, {"cmd": "tool_change", "tool_number": 5}):
             for right, tag in ((None, "write.no_right"), (other, "write.outside_follow_up")):
                 with self.subTest(cmd=msg["cmd"], right=right):

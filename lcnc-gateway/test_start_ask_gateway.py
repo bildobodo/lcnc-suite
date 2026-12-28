@@ -20,6 +20,7 @@ import gw_state  # noqa: E402
 import gw_coords  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
+import gw_params  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from test_button_gates import controller_reads  # noqa: E402
 from test_command_dispatch import _RecordingCmd, _payload, _run  # noqa: E402
@@ -606,9 +607,9 @@ class TestTheToolsetterPrediction(StartAskBase):
         entry = gateway._start_entry
 
         async def spy(sctx, basis):
-            self.lock_states.append((gw_link._get_cmd_lock().locked(), gateway._get_var_file_lock().locked()))
+            self.lock_states.append((gw_link._get_cmd_lock().locked(), gw_params._get_var_file_lock().locked()))
             r = await entry(sctx, basis)
-            self.lock_states.append((gw_link._get_cmd_lock().locked(), gateway._get_var_file_lock().locked()))
+            self.lock_states.append((gw_link._get_cmd_lock().locked(), gw_params._get_var_file_lock().locked()))
             return r
         q = unittest.mock.patch.object(gateway, "_start_entry", spy)
         q.start()

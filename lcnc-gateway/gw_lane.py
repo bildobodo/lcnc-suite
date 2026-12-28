@@ -5,6 +5,8 @@ A stop goes beside it (`_send_jog_stop`). Who writes and on what admission is
 said by the callers above; the lane asks nothing of them.
 
 Used as `gw_lane.name`, never `from gw_lane import` (gateway_source.py)."""
+from command_policy import NOT_ARMED
+import arming as _arming
 import asyncio
 import time
 import os
@@ -1158,3 +1160,34 @@ def _interp_idle_refusal() -> Optional[str]:
 
 #: a command LinuxCNC's channel did not take (_NotSent)
 NOT_SENT = "Not sent to LinuxCNC — try again"
+
+
+#: A write that did not go out, however its sequence noticed: refused in its
+#: own thread, or the sequence's connection already gone where `link()` is
+#: asked again — between two writes, at a read between them. ONE cut: whoever
+#: catches the first catches the second, or the reply names only the lost
+#: connection and not how far the sequence got (Codex R701 MT-I149; the rule:
+#: test_write_right). One write may have gone under either name: set_mode's
+#: own switch, when its check afterwards finds another connection — nothing
+#: but the mode, and asking again is right.
+_NOT_WRITTEN = (gw_state._WriteRefused, gw_link.NotConnected)
+
+
+#: the calls a follow-up names most: the parameter synch, the switch to MDI
+_CALL_SYNCH: Tuple[Any, ...] = ("task_plan_synch",)
+
+
+_CALL_MDI_MODE: Tuple[Any, ...] = ("mode", linuxcnc.MODE_MDI)
+
+
+#: … and the one HAL follow-up: the finished scan's file is ready to load
+_CALL_COMP_RELOAD: Tuple[Any, ...] = ("set_p", "compensation.reload-req")
+
+
+def _cut_short(refused: BaseException) -> str:
+    """Why a LATER write of a sequence did not go out, for the reply that
+    names what did (plan v5 §9): the operator reads the state the machine is
+    left in, not only "Not armed"."""
+    why = str(refused)
+    return {NOT_ARMED: "disarmed", _arming.DISARMED_MEANWHILE: "disarmed", gw_link.LINK_CHANGED: "connection changed",
+            NOT_SENT: "LinuxCNC did not take it"}.get(why, why)

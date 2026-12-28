@@ -54,8 +54,8 @@ SUBJECTS: Dict[str, str] = {
                                       "_arm_lease_timer _on_lease_timer _mode_ignored_seq _note_mode_ignored",
     "the soft limits": "_sl_* _servo_hist _servo_latest",
     "the status cycle": "_start_status_poller _status_watch_loop _status_watch_task _status_awaited _status_stands _watch_status "
-                        "_status_poller _cycle_fault _reconnect_fails _shared_timing _idle_rest _poll_rest _next_poll_cycle "
-                        "_poll_cycle _note_poll _poll_record",
+                        "_status_poller _cycle_fault _reconnect_fails _shared_timing _idle_rest _poll_rest "
+                        "_note_poll _poll_record",
     "the clients": "ws_endpoint _next_client_id _fb_scale _spindle_load_pin _log_timing _timing_log_* _ensure_halshow_loop _halshow_* "
                    "_cancel_bg_tasks _connection_ends _revoke _shutting_down lifespan _client_watch_* _start_client_watch "
                    "_fanout_* _quiet_envelope_state _quiet_unencodable_traced",
@@ -64,9 +64,8 @@ SUBJECTS: Dict[str, str] = {
                    "_start_reader_recv_loop _estop_loop_* _devices_presence _note_device_presence",
     "the camera": "_camera_*",
     "work zeros": "_coord_* _reserved_*",
-    "the parameter file": "_var_file_lock _get_var_file_lock",
     "the toolsetter's values": "_ts_*",
-    "run from line": "_rfl_* _skip_flag_* _apply_probe_vars_detail",
+    "run from line": "_rfl_* _skip_flag_*",
     "the start": "_start_guard _cmds_mdi_and_frames",
     "the preview": "_preview_*",
     "probing": "_scan_* _look_at_scan _map_session _surface_* _homing_sent _homings _was_homed _cal_* _calibration_job "

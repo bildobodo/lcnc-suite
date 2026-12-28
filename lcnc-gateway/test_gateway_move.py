@@ -41,13 +41,13 @@ def files(**parts):
 
 
 class _Moved(unittest.TestCase):
-    """The files' lock in a part of its own."""
+    """The calibration's lock in a part of its own."""
 
     @classmethod
     def setUpClass(cls):
         cls.before = gs.sources()
         with mock.patch.object(gs, "LAYERS", (*gs.LAYERS, CORE)):
-            cls.after = gm.move(cls.before, ["_var_file_lock", "_get_var_file_lock"], CORE)
+            cls.after = gm.move(cls.before, ["_cal_lock", "_get_cal_lock"], CORE)
 
     def setUp(self):
         self.enterContext(mock.patch.object(gs, "LAYERS", (*gs.LAYERS, CORE)))
@@ -89,12 +89,12 @@ class TestTheGuardsAfterAMove(_Moved):
         turn, thread, _coroutine, files_lock, nml, hal, *_ = self.GUARDS
         for guard, body in ((turn, "{link}async def extra():\n    async with gw_link._get_cmd_lock():\n        pass\n"),
                             (thread, "async def extra():\n    await asyncio.to_thread(print)\n"),
-                            (files_lock, "async def extra():\n    async with {core}_get_var_file_lock():\n        pass\n"),
+                            (files_lock, "{params}async def extra():\n    async with gw_params._get_var_file_lock():\n        pass\n"),
                             (nml, "async def extra():\n    await _cmd_blocking(None, None)\n"),
                             (hal, "def extra():\n    _hal_send({{}})\n")):
-            for part, core, link in (("gateway.py", "gw_core.", ""), (CORE, "", "import gw_link\n\n\n")):
+            for part, link, params in (("gateway.py", "", ""), (CORE, "import gw_link\n\n\n", "import gw_params\n\n\n")):
                 with self.subTest(guard[1], part=part):
-                    self.assertTrue(self.run_guard(*guard, self.beside(body.format(core=core, link=link), part)))
+                    self.assertTrue(self.run_guard(*guard, self.beside(body.format(link=link, params=params), part)))
 
     def test_a_caller_swapped_for_another_is_found_though_the_number_stays(self):
         a, b = "async def _errand_turn(", "async def _errand_turn_of_another_name("
@@ -199,17 +199,17 @@ class TestAReplacementGoesWhereTheNameLives(unittest.TestCase):
 class TestTheMove(_Moved):
     def test_a_move_is_nothing_but_a_move(self):
         self.assertEqual(gm.proof(self.before, self.after, {}), [])
-        self.assertEqual(gs.Joined(self.after).owners()["_get_var_file_lock"], [CORE])
-        self.assertNotIn("def _get_var_file_lock", self.after["gateway.py"])
+        self.assertEqual(gs.Joined(self.after).owners()["_get_cal_lock"], [CORE])
+        self.assertNotIn("def _get_cal_lock", self.after["gateway.py"])
 
     def test_the_graph_is_what_it_was(self):
         self.assertEqual(gd.Deps(self.after).numbers(), gd.Deps(self.before).numbers())
 
     def test_a_test_that_replaces_it_at_the_old_place_is_named(self):
-        tests = {"t.py": "gateway._var_file_lock = None\nmock.patch.object(gateway, '_get_var_file_lock', f)\n"
-                         "gw_core._var_file_lock = None\n"}
+        tests = {"t.py": "gateway._cal_lock = None\nmock.patch.object(gateway, '_get_cal_lock', f)\n"
+                         "gw_core._cal_lock = None\n"}
         self.assertEqual(gm.proof(self.before, self.after, tests),
-                         ["t.py: gateway._get_var_file_lock lives in gw_core", "t.py: gateway._var_file_lock lives in gw_core"])
+                         ["t.py: gateway._cal_lock lives in gw_core", "t.py: gateway._get_cal_lock lives in gw_core"])
 
 
     def test_the_part_is_imported_before_it_is_asked(self):

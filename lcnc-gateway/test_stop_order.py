@@ -1266,16 +1266,16 @@ class TestEveryStopHasItsThread(_Right):
             gw_state._shared_status = _payload(**over)
             for cmd in sorted(gateway._WS_STOP_CMDS):
                 got = set()
-                for mask in range(2 ** len(gateway._NO_DECL_FACTS)):
+                for mask in range(2 ** len(gw_state._NO_DECL_FACTS)):
                     # a fact that names axes says none or one, every other no or yes
                     facts = {k: ("AC" if mask >> i & 1 else "") if k == "table_axes" else bool(mask >> i & 1)
-                             for i, k in enumerate(gateway._NO_DECL_FACTS)}
+                             for i, k in enumerate(gw_state._NO_DECL_FACTS)}
                     got.add(gateway.check_command(cmd, gw_state._live_policy_state(True, facts)))
                 with self.subTest(cmd=cmd, state=over):
                     self.assertEqual(len(got), 1, got)
 
     def test_the_facts_named_are_the_facts_read(self):
-        self.assertEqual(set(gateway._NO_DECL_FACTS), set(gw_facts._decl_facts()))
+        self.assertEqual(set(gw_state._NO_DECL_FACTS), set(gw_facts._decl_facts()))
 
     def test_a_change_stops_before_anything_reads_the_ini(self):
         """Codex R751 MT-I213: with the limits not in memory a change of axis

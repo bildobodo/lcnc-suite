@@ -38,6 +38,8 @@ import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_files  # noqa: E402
 import gw_sources  # noqa: E402
+import gw_params  # noqa: E402
+import gw_g30  # noqa: E402
 import gateway_source  # noqa: E402
 import linuxcnc  # noqa: E402
 import link_fixture  # noqa: E402
@@ -951,11 +953,11 @@ class MultiStepCommandsKeepTheirLink(unittest.TestCase):
         async def no_guard(armed, **_k):
             return None
         gateway._start_guard = no_guard
-        gateway.reject_if_auto_running = lambda: None
+        gw_params.reject_if_auto_running = lambda: None
         gw_state._shared_status = None   # (handlers called directly below)
         # the class on a current read (3b-2 B) is not this test's subject:
         # with no status at all it would refuse every handler here
-        p = mock.patch.object(gateway, "_controller_gate_refusal", lambda gate, armed: None)
+        p = mock.patch.object(gw_state, "_controller_gate_refusal", lambda gate, armed: None)
         p.start()
         self.addCleanup(p.stop)
 
@@ -1014,7 +1016,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         for name in ("reject_if_auto_running", "_reserved_heal_pending", "_reserved_fixture_warning",
                      "_reserved_heal_inflight", "_reserved_heal_last_try"):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
-        gateway.reject_if_auto_running = lambda: None
+        gw_params.reject_if_auto_running = lambda: None
         gateway._reserved_heal_pending = 7
         gateway._reserved_heal_inflight = False
         # a fresh _cmd_lock for this test's loop (a Lock binds to the loop of
@@ -1302,14 +1304,14 @@ class TheG30ConfirmedReadKeepsItsLink(unittest.TestCase):
         self.events = []
         for name in ("_cmd_lock", "_var_file_lock"):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
-        gw_link._cmd_lock = gateway._var_file_lock = None
+        gw_link._cmd_lock = gw_params._var_file_lock = None
         self.cmd = _Synch(self.var, 2.0, self.events, keys=self.KEYS)
         connect_fake(self, stat=_ModeStat(linuxcnc.MODE_MDI), cmd=self.cmd)
 
     def read(self):
         async def go():
             with gw_link._pinned_link():
-                return await gateway._g30_synch_read(self.var, self.KEYS)
+                return await gw_g30._g30_synch_read(self.var, self.KEYS)
         return asyncio.run(go())
 
     def replaced(self):
@@ -1320,7 +1322,7 @@ class TheG30ConfirmedReadKeepsItsLink(unittest.TestCase):
 
     def test_a_link_replaced_in_the_synchs_wait_confirms_nothing(self):
         self.cmd.on_wait = self.replaced
-        with self.assertRaises(gateway._G30Unconfirmed):
+        with self.assertRaises(gw_g30._G30Unconfirmed):
             self.read()
 
     def test_a_link_replaced_at_the_last_file_read_confirms_nothing(self):
@@ -1333,7 +1335,7 @@ class TheG30ConfirmedReadKeepsItsLink(unittest.TestCase):
                 self.replaced()
             return out
         with mock.patch.object(gateway, "read_var_snapshot", second_read_replaces):
-            with self.assertRaises(gateway._G30Unconfirmed):
+            with self.assertRaises(gw_g30._G30Unconfirmed):
                 self.read()
 
 
@@ -1390,7 +1392,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         gateway._reserved_fixture_warning = ""
         gateway._reserved_heal_inflight = False
         gw_link._cmd_lock = None
-        gateway.reject_if_auto_running = lambda: None
+        gw_params.reject_if_auto_running = lambda: None
         self.events = []
 
     TWP, TCP = {"type": "xyzacb-trsrn"}, {"type": "xyzac-trt"}
@@ -1558,7 +1560,7 @@ class AnAbortDuringTheHeal(unittest.TestCase):
         for name in ("reject_if_auto_running", "_reserved_heal_pending", "_reserved_fixture_warning",
                      "_reserved_heal_inflight", "_reserved_heal_last_try", "_reserved_heal_task"):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
-        gateway.reject_if_auto_running = lambda: None
+        gw_params.reject_if_auto_running = lambda: None
         gateway._reserved_heal_pending = 7
         gateway._reserved_heal_inflight = False
         # a fresh _cmd_lock for this test's loop (a Lock binds to the loop of

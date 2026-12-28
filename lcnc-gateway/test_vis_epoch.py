@@ -159,9 +159,9 @@ class TestOnTheRoute(unittest.TestCase):
                 # the page hides, the machine starts a program, the page shows
                 ws.send_json({"cmd": "tab_visibility", "hidden": True, "epoch": 2})
                 stat.task_mode = AUTO
-                cyc = gateway._poll_cycle
+                cyc = gw_state._poll_cycle
                 deadline = time.monotonic() + 5
-                while gateway._poll_cycle < cyc + 2 and time.monotonic() < deadline:
+                while gw_state._poll_cycle < cyc + 2 and time.monotonic() < deadline:
                     time.sleep(0.02)   # a poll has seen AUTO
                 ws.send_json({"cmd": "tab_visibility", "hidden": False, "epoch": 3})
                 deadline = time.monotonic() + 3

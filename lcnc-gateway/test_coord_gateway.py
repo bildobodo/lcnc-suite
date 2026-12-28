@@ -20,6 +20,8 @@ import gw_coords  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_params  # noqa: E402
+import gw_zeros  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import coord_fixture  # noqa: E402
@@ -47,7 +49,7 @@ class _Base(unittest.TestCase):
 
     def read(self, rows=(1,), deliberate=False):
         async def go():
-            return await gateway._coord_read(self.link, rows, deliberate, "test")
+            return await gw_zeros._coord_read(self.link, rows, deliberate, "test")
         return _run(with_poller(self.ctl, go()))
 
     def snap(self):
@@ -175,7 +177,7 @@ class TestPollerObservations(_Base):
     """v3 §2.4 (b), (c), (e): effects without an own write."""
 
     def _cycle(self, msgs=()):
-        gateway._poll_cycle += 1
+        gw_state._poll_cycle += 1
         return gateway._coord_status_cycle(self.link, list(msgs), None)
 
     def test_a_foreign_echo_books_all(self):
@@ -261,7 +263,7 @@ class TestRead(_Base):
         self.ctl.drop_reply = True
         ok, why = self.read()
         self.assertFalse(ok)
-        self.assertEqual(why, gateway.COORD_TXT_FULL_NO_REPLY)
+        self.assertEqual(why, gw_zeros.COORD_TXT_FULL_NO_REPLY)
         self.assertEqual(gw_coords._coord_instance()["cap"], cb.CAP_FAILED)
         self.ctl.drop_reply = False
         ok, why = self.read()
@@ -276,7 +278,7 @@ class TestRead(_Base):
         n = len(self.ctl.calls)
         for _ in range(3):
             ok, why = self.read()
-            self.assertEqual(why, gateway.COORD_TXT_ERROR)
+            self.assertEqual(why, gw_zeros.COORD_TXT_ERROR)
         self.assertEqual(len(self.ctl.calls), n, "no ;py, line written after an error")
         self.read(deliberate=True)
         self.assertEqual(sum(1 for c in self.ctl.calls[n:] if c[0] == "mdi"), 1)
@@ -286,11 +288,11 @@ class TestRead(_Base):
         self.ctl.fail_py = "uninit"
         ok, why = self.read()
         self.assertFalse(ok)
-        self.assertEqual(why, gateway.COORD_TXT_UNAVAILABLE, "the read that found it says restart")
+        self.assertEqual(why, gw_zeros.COORD_TXT_UNAVAILABLE, "the read that found it says restart")
         self.assertEqual(gw_coords._coord_instance()["cap"], cb.CAP_UNAVAILABLE)
         n = len(self.ctl.calls)
         ok, why = self.read(deliberate=True)
-        self.assertEqual(why, gateway.COORD_TXT_UNAVAILABLE)
+        self.assertEqual(why, gw_zeros.COORD_TXT_UNAVAILABLE)
         self.assertEqual(len(self.ctl.calls), n)
 
     def test_a_cut_traceback_stays_an_error(self):
@@ -300,7 +302,7 @@ class TestRead(_Base):
         self.ctl.fail_py = "traceback"
         ok, why = self.read()
         self.assertFalse(ok)
-        self.assertEqual(why, gateway.COORD_TXT_ERROR, "a job error says read again, never restart")
+        self.assertEqual(why, gw_zeros.COORD_TXT_ERROR, "a job error says read again, never restart")
         self.assertEqual(gw_coords._coord_instance()["cap"], cb.CAP_ERROR)
         n = len(self.ctl.calls)
         self.read(deliberate=True)
@@ -330,12 +332,12 @@ class TestRead(_Base):
         with open(self.inst["record"]["ini"], "ab") as f:
             f.write(b"# edited\n")
         ok, why = self.read()
-        self.assertEqual(why, gateway.COORD_TXT_UNKNOWN)
+        self.assertEqual(why, gw_zeros.COORD_TXT_UNKNOWN)
         self.assertEqual(self.ctl.calls, [])
         with open(self.inst["record"]["ini"], "wb") as f:
             f.write(b"[PYTHON]\nTOPLEVEL = t.py\n")        # the same bytes again: still UNKNOWN (R513)
         ok, why = self.read()
-        self.assertEqual(why, gateway.COORD_TXT_UNKNOWN)
+        self.assertEqual(why, gw_zeros.COORD_TXT_UNKNOWN)
 
     def test_the_latch_ends_the_confirmation_of_before(self):
         """R518 MT-I60: read on a PATH that is no longer known, it confirms nothing."""
@@ -513,7 +515,7 @@ class TestStart(_Base):
 
         async def boom(*a, **k):
             raise ValueError("LinuxCNC refused the mode switch to MDI (rc=3)")
-        with um.patch.object(gateway, "_coord_read", boom):
+        with um.patch.object(gw_zeros, "_coord_read", boom):
             why = _run(with_poller(self.ctl, gateway._coord_start_read("test")))
         self.assertEqual(why, gw_coords.COORD_TXT_CHANGED)
 
@@ -634,12 +636,12 @@ class TestTouchoff(_Base):
         self.inst["start_path"] = cb.PATH_UNKNOWN
         coord_fixture.delivery(self, cb.DELIVERY_INTERIM)
         r = self.send({"Z": 0.0})
-        self.assertEqual(r["error"], gateway.COORD_TXT_UNAVAILABLE)
+        self.assertEqual(r["error"], gw_zeros.COORD_TXT_UNAVAILABLE)
         self.assertEqual(self.mdis(), [])
 
     def test_a_basis_changed_between_admission_and_write_is_refused(self):
         """MF2 / MF28: the write-thread admit."""
-        orig = gateway._coord_drain
+        orig = gw_zeros._coord_drain
 
         calls = {"n": 0}
 
@@ -649,8 +651,8 @@ class TestTouchoff(_Base):
             if calls["n"] == 2:   # the touch-off's own drain (the read's came first)
                 self.ctl.conn.stat.g92_offset = (1.0,) + (0.0,) * 8   # the status moved, nothing booked
             return why
-        gateway._coord_drain = drain_then_book
-        self.addCleanup(setattr, gateway, "_coord_drain", orig)
+        gw_zeros._coord_drain = drain_then_book
+        self.addCleanup(setattr, gw_zeros, "_coord_drain", orig)
         r = self.send({"Z": 0.0})
         self.assertFalse(r["ok"])
         self.assertEqual(r["error"], gw_coords.COORD_TXT_CHANGED)
@@ -780,7 +782,7 @@ class TestR518(_Base):
 
             async def bounded_poller():
                 while not stop.is_set():
-                    gateway._poll_cycle += 1
+                    gw_state._poll_cycle += 1
                     msgs = list(self.ctl.errors)
                     self.ctl.errors.clear()
                     final = any((m := _re.search(r" (\d+)/(\d+) ", t)) and m[1] == m[2] for _k, t in msgs)
@@ -825,7 +827,7 @@ class TestR518(_Base):
             f.write(b"# edited after the read\n")
         ok, why = self.read(deliberate=True)
         self.assertFalse(ok)
-        self.assertEqual(why, gateway.COORD_TXT_UNKNOWN)
+        self.assertEqual(why, gw_zeros.COORD_TXT_UNKNOWN)
         self.assertIsNotNone(gw_coords._coord_basis_unconfirmed())
         self.assertEqual(gateway._coord_basis_status()["state"], "unconfirmed")
 
@@ -858,7 +860,7 @@ class TestR518(_Base):
                 raise RuntimeError("completion poll failed")
             return orig()
         self.ctl.conn.stat.poll = poll
-        r = _run(with_poller(self.ctl, gateway._coord_read_safe(self.link, (1,), True, "R519")))
+        r = _run(with_poller(self.ctl, gw_zeros._coord_read_safe(self.link, (1,), True, "R519")))
         self.ctl.conn.stat.poll = orig
         self.assertFalse(r[0])
         self.assertIsNotNone(gw_coords._coord_basis_unconfirmed())
@@ -871,8 +873,8 @@ class TestR518(_Base):
             async def pause(conn):
                 entered.set()
                 await asyncio.Event().wait()
-            with um.patch.object(gateway, "_coord_drain", pause):
-                task = asyncio.create_task(gateway._coord_read_safe(self.link, (1,), True, "R519"))
+            with um.patch.object(gw_zeros, "_coord_drain", pause):
+                task = asyncio.create_task(gw_zeros._coord_read_safe(self.link, (1,), True, "R519"))
                 await entered.wait()
                 task.cancel()
                 try:
@@ -882,7 +884,7 @@ class TestR518(_Base):
             return False
         self.assertTrue(_run(with_poller(self.ctl, cancel_before_empty())), "the cancel propagates")
         self.assertIsNotNone(gw_coords._coord_basis_unconfirmed())
-        self.assertEqual((len(gateway._coord_reads), len(gw_coords._coord_jobs)), (0, 0), "cleaned up")
+        self.assertEqual((len(gw_zeros._coord_reads), len(gw_coords._coord_jobs)), (0, 0), "cleaned up")
         self.assertTrue(self.read()[0])
         self.assertIsNone(gw_coords._coord_basis_unconfirmed())
 
@@ -924,9 +926,9 @@ class TestR518NamedRows(_Base):
         async def stamp(*a, **k):
             self.stamps.append(a)
             return {}
-        saved = gateway._stamp_wcs_provenance
-        gateway._stamp_wcs_provenance = stamp
-        self.addCleanup(setattr, gateway, "_stamp_wcs_provenance", saved)
+        saved = gw_zeros._stamp_wcs_provenance
+        gw_zeros._stamp_wcs_provenance = stamp
+        self.addCleanup(setattr, gw_zeros, "_stamp_wcs_provenance", saved)
 
     def test_an_error_never_updates_the_cache(self):
         for msg, wanted in (({"cmd": "set_wcs", "target": "G54", "x": 7}, 7.0),
@@ -1110,7 +1112,7 @@ class TestR518NamedRows(_Base):
             self.assertEqual(row["a"], 1.25)
         else:
             self.assertFalse(r["ok"], r)
-            self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+            self.assertEqual(r["error"], gw_zeros.WCS_TXT_LINK_CHANGED)
             self.assertNotIn("not written", r["error"])         # the G10 may have taken effect
             self.assertEqual(gw_state._status_runtime.wcs_cache[0]["x"], 3.0, "a read of a gone Link adopts nothing")
             self.assertEqual(self.stamps, [])
@@ -1152,7 +1154,7 @@ class TestR518NamedRows(_Base):
                 self.assertEqual(len(reads), 1)
                 self.assertTrue(reads[0][0], "the read itself adopted")
                 self.assertFalse(r["ok"], r)
-                self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+                self.assertEqual(r["error"], gw_zeros.WCS_TXT_LINK_CHANGED)
                 self.assertEqual(gw_state._status_runtime.wcs_cache[0]["x"], 3.0)
                 self.assertEqual(self.stamps, [])
 
@@ -1185,7 +1187,7 @@ class TestR518NamedRows(_Base):
             self.stamps.append(a)
             swap_connection(FakeConnection())
             return {}
-        gateway._stamp_wcs_provenance = stamp
+        gw_zeros._stamp_wcs_provenance = stamp
         for msg in ({"cmd": "set_wcs", "target": "G54", "x": 7}, {"cmd": "clear_wcs", "target": "G54"}):
             with self.subTest(cmd=msg["cmd"]):
                 saved = gw_link._link
@@ -1195,7 +1197,7 @@ class TestR518NamedRows(_Base):
                     with gw_link._link_lock:
                         gw_link._link = saved
                 self.assertFalse(r["ok"], r)
-                self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+                self.assertEqual(r["error"], gw_zeros.WCS_TXT_LINK_CHANGED)
 
     def test_a_timeout_after_the_effect_claims_no_more_than_it_knows(self):
         """R519 Rest B: a timeout is an UNKNOWN completion, never "not written"."""
@@ -1279,7 +1281,7 @@ class TestR521RealStamp(_Base):
     def _stamp_case(self, cmd, change):
         value = 7.0 if cmd == "set_wcs" else 0.0
         msg = {"cmd": cmd, "target": "G54", **({"x": 7, "y": 0, "z": 0} if cmd == "set_wcs" else {})}
-        r, seen = self._case(msg, value, f"#{gateway.wcs_prov_params(1)['kins']}=", change)
+        r, seen = self._case(msg, value, f"#{gw_zeros.wcs_prov_params(1)['kins']}=", change)
         if change == "none":
             self.assertTrue(r["ok"], r)
             self.assertIn("wcs.provenance_stamped", seen)
@@ -1287,7 +1289,7 @@ class TestR521RealStamp(_Base):
             self.assertEqual(gw_facts._session.prov[1]["a"], 0.0)
         else:
             self.assertFalse(r["ok"], r)
-            self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
+            self.assertEqual(r["error"], gw_zeros.WCS_TXT_LINK_CHANGED)
             self.assertNotIn("wcs.provenance_stamped", seen)
             self.assertIn("wcs.provenance_link_changed", seen)
             self._lost_link_entry()
@@ -1391,7 +1393,7 @@ class TestF1OwnParamWrites(_Base):
             return _run(with_poller(self.ctl, send()))
         r, booked = self._booked(go)
         self.assertTrue(r["ok"], r)
-        stamp = f"#{gateway.wcs_prov_params(1)['kins']}="
+        stamp = f"#{gw_zeros.wcs_prov_params(1)['kins']}="
         self.assertTrue(any(c[0] == "mdi" and c[1][0].startswith(stamp) for c in self.ctl.calls), "the real stamp ran")
         self.assertEqual(gw_facts._session.prov[1]["x"], 7.0)
         self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
@@ -1414,7 +1416,7 @@ class TestF1OwnParamWrites(_Base):
         self.ctl._answer = answer
         with tempfile.TemporaryDirectory() as d:
             var = os.path.join(d, "sim.var")
-            n = gateway.wcs_prov_params(1)
+            n = gw_zeros.wcs_prov_params(1)
             with open(var, "w") as f:
                 f.writelines(f"{k}\t0.000000\n" for k in sorted({*range(5221, 5231), *n.values()}))
 
@@ -1425,7 +1427,7 @@ class TestF1OwnParamWrites(_Base):
                     return await gateway.handle_command(
                         {"cmd": "set_wcs", "target": "G54", "x": 7, "y": 3}, True)
                 return _run(with_poller(self.ctl, send()))
-            with um.patch.object(gateway, "_records_an_angle", lambda: True), \
+            with um.patch.object(gw_zeros, "_records_an_angle", lambda: True), \
                     um.patch.object(gw_state, "_resolve_var_file_path", lambda: var), \
                     um.patch.object(gw_state._status_runtime, "resolve_var_file_path", lambda: var):
                 r, booked = self._booked(go)
@@ -1437,7 +1439,7 @@ class TestF1OwnParamWrites(_Base):
         self.read()
         self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
         rev = self.snap().rev
-        (_file_ok, mdi_ok), booked = self._booked(lambda: _run(gateway._apply_probe_vars({"3116": 0}, True)))
+        (_file_ok, mdi_ok), booked = self._booked(lambda: _run(gw_params._apply_probe_vars({"3116": 0}, True)))
         self.assertTrue(mdi_ok)
         self.assertTrue(any(c[0] == "mdi" and c[1][0] == "#3116=0.000000" for c in self.ctl.calls))
         self.assertNotIn("mdi", [b.get("op") for b in booked], booked)
@@ -1508,7 +1510,7 @@ class TestEoffsetApplied(_Base):
         self.at(48.0, 0.0)
         ok, why = self.read()
         self.assertFalse(ok)
-        self.assertEqual(why, gateway.COORD_TXT_FULL_UNREADABLE)
+        self.assertEqual(why, gw_zeros.COORD_TXT_FULL_UNREADABLE)
 
     def test_an_unknown_applied_state_refuses(self):
         self.reader(-2.0, None)

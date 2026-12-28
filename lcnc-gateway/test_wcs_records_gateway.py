@@ -26,6 +26,8 @@ import gw_link
 import gw_facts
 import gw_state
 import gw_lane
+import gw_params
+import gw_zeros
 import link_fixture
 from command_policy import WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN
 from link_fixture import current
@@ -35,7 +37,7 @@ CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the c
 
 TWP = Path(__file__).resolve().parent.parent / "examples" / "sim_config" / "twp" / "python"
 twp_prov = runpy.run_path(str(TWP / "twp_prov.py"))
-P1 = gateway.wcs_prov_params(1)
+P1 = gw_zeros.wcs_prov_params(1)
 AT30 = {"kins": 0.0, "a": 30.0, "x": 0.0, "y": 0.0, "z": 0.0}
 UNKNOWN = f" #{P1['stamped']}=1.000000 #{P1['kins']}=-1.000000"
 FULL = {"cmd": "touchoff", "axes": {"X": 0.0, "Y": 0.0, "Z": 0.0}}
@@ -156,7 +158,7 @@ class _Machine(_Base):
         st.position = st.actual_position = (0.0, 0.0, 0.0, a) + (0.0,) * 5
 
     def stamp(self, row, rec):
-        n = gateway.wcs_prov_params(row)
+        n = gw_zeros.wcs_prov_params(row)
         self.params.update({n[k]: v for k, v in rec.items()})
         self.params[n["stamped"]] = 1.0
 
@@ -227,7 +229,7 @@ class _Machine(_Base):
         gw_facts._session.prov_rows_ensured.clear()
         for i, r in enumerate(gw_state._status_runtime.wcs_cache):
             r.update({k: self.params[5221 + 20 * i + j] for j, k in enumerate("xyz")})
-        _run(gateway._ensure_prov_var_rows())
+        _run(gw_zeros._ensure_prov_var_rows())
 
     def zero(self):
         n = len(self.cmd.calls)
@@ -296,7 +298,7 @@ class TestTheBlock(_Machine):
     def test_no_a_axis_nothing_of_it(self):
         current().stat.axis_mask = 0b111
         current().stat.joints = 3
-        with mock.patch.object(gateway, "_wcs_records_read", side_effect=AssertionError("nothing to read")):
+        with mock.patch.object(gw_zeros, "_wcs_records_read", side_effect=AssertionError("nothing to read")):
             for msg in WRITERS:
                 r = self._send(msg)
                 self.assertTrue(r["ok"], r)
@@ -468,7 +470,7 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
         self.assertEqual(self.shown(), (None, True))
 
     def test_a_link_replaced_while_it_is_read_adopts_nothing(self):
-        real, done = gateway._synch_interp_params, []
+        real, done = gw_params._synch_interp_params, []
 
         async def synch():
             r = await real()
@@ -477,7 +479,7 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
                 conn = current()
                 link_fixture.publish(conn.stat, conn.cmd, link_fixture.source(conn.err))
             return r
-        with mock.patch.object(gateway, "_synch_interp_params", synch):
+        with mock.patch.object(gw_params, "_synch_interp_params", synch):
             r, lines = self.zero()
         self.assertFalse(r["ok"], r)
         self.assertEqual((lines, gw_facts._session.prov), ([], {}))
@@ -620,7 +622,7 @@ class TestPartialTouchOffs(_Machine):
         """MT-I236: no synch, an unreadable file, a number that is none: Z
         alone at A0 makes no A0 of the X and Y of A30."""
         def no_synch():
-            return mock.patch.object(gateway, "_synch_interp_params", mock.AsyncMock(return_value=(None, "auto")))
+            return mock.patch.object(gw_params, "_synch_interp_params", mock.AsyncMock(return_value=(None, "auto")))
 
         def no_file():
             return mock.patch.object(gateway, "read_var_snapshot", side_effect=OSError("momentarily unreadable"))
@@ -797,12 +799,12 @@ class TestAForeignG10(_Machine):
                     self.assertReturnsTo(0.0)
 
     def test_a_clear_does_not_stamp_what_somebody_wrote_since(self):
-        real = gateway._wcs_read_back
+        real = gw_zeros._wcs_read_back
 
         async def back(*a, **k):
             self._foreign(7.0)
             return await real(*a, **k)
-        with mock.patch.object(gateway, "_wcs_read_back", back):
+        with mock.patch.object(gw_zeros, "_wcs_read_back", back):
             self._send(CLEAR)
         self.assertUnknown(why=WCS_RECORD_REFUTED)
 
@@ -817,7 +819,7 @@ class TestAForeignG10(_Machine):
     def test_an_offset_that_cannot_be_read_confirms_nothing(self):
         self.assertReturnsTo(30.0)
         with mock.patch.object(gw_link, "safe_get", lambda *_a: None):
-            self.assertEqual(gateway._wcs_record_why(1), WCS_RECORD_UNKNOWN)
+            self.assertEqual(gw_zeros._wcs_record_why(1), WCS_RECORD_UNKNOWN)
 
     def test_what_a_program_recorded_itself_is_read(self):
         """M535 in a program: another offset, and its own record."""
@@ -866,7 +868,7 @@ class TestTheRowsInTheFile(_Machine):
         with gw_link._link_lock:
             gw_link._link_changed()
         self.assertNotIn(self.var, gw_facts._session.prov_rows_ensured)
-        _run(gateway._ensure_prov_var_rows())            # the connect's own look heals nothing
+        _run(gw_zeros._ensure_prov_var_rows())            # the connect's own look heals nothing
         self.refused = lambda line: line.startswith(STAMP)
         self._send(CLEAR)
         self.linuxcnc_ends_and_starts()
@@ -881,7 +883,7 @@ class TestTheRowsInTheFile(_Machine):
             link_fixture.publish(conn.stat, conn.cmd, link_fixture.source(conn.err))
             return real(path, keys)
         with mock.patch.object(gateway, "read_var_snapshot", read):
-            _run(gateway._ensure_prov_var_rows())
+            _run(gw_zeros._ensure_prov_var_rows())
         self.assertNotIn(self.var, gw_facts._session.prov_rows_ensured)
 
     def test_it_is_healed_before_the_first_write(self):
@@ -910,7 +912,7 @@ class TestTheRowsInTheFile(_Machine):
             return mock.patch.object(gw_state, "_resolve_var_file_path", lambda: None)
 
         def read_only():
-            return mock.patch.object(gateway, "_write_var_file_updates", side_effect=PermissionError("read only"))
+            return mock.patch.object(gw_params, "_write_var_file_updates", side_effect=PermissionError("read only"))
 
         def no_heal():
             self.refused = lambda line: line == UNKNOWN.strip()
@@ -922,7 +924,7 @@ class TestTheRowsInTheFile(_Machine):
                     with self.subTest(how.__name__, **msg):
                         self.gateway_starts()
                         n = len(self._mdi_lines())
-                        self.assertEqual(self._send(msg), {"ok": False, "error": gateway.WCS_RECORD_NO_ROWS})
+                        self.assertEqual(self._send(msg), {"ok": False, "error": gw_zeros.WCS_RECORD_NO_ROWS})
                         self.assertFalse([x for x in self._mdi_lines()[n:] if x != UNKNOWN.strip()])
 
 
@@ -1037,7 +1039,7 @@ class TestPlane(_Machine):
         self.assertReturnsTo(0.0)
 
     def test_the_read_after_a_partial_one_is_refused(self):
-        with mock.patch.object(gateway, "_synch_interp_params", side_effect=gw_state._WriteRefused("closed")):
+        with mock.patch.object(gw_params, "_synch_interp_params", side_effect=gw_state._WriteRefused("closed")):
             r = self._touch_off(Z=0.0)
         self.assertEqual((r["ok"], r["record"], self.shown()), (True, "G54: record not confirmed", (None, True)))
 

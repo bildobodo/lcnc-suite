@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import asyncio
-import functools
 import collections
 import gzip
 import hashlib
@@ -75,12 +74,7 @@ from gateway_util import (
     home_admission,
     unhome_admission,
     ALLOWED_EXTENSIONS,
-    AXIS_LETTERS,
-    g30_param,
-    g30_window_refusal,
-    read_axis_limits,
     read_var_snapshot,
-    wrap_rotary,
     FILE_UNREAD,
     LOAD_RECORD_NAME,
     canonical_path,
@@ -118,18 +112,9 @@ from gateway_util import (
     kins_marker_policy,
     parse_telemetry_batch,
     TELEMETRY_BODY_MAX,
-    wcs_prov_params,
-    WCS_VAR_BASES,
-    wcs_record_fits,
-    wcs_record_of,
-    wcs_stamp_decision,
-    WCS_REFUTED,
-    wcs_unknown_words,
-    PROV_STAMPED,
-    PROV_UNKNOWN_KINS,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import HOMING_UNKNOWN, needs_rest, command_effect, NOT_ARMED, MOTION_UNKNOWN, MACHINE_MOVING, motion_still_of, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, CALIBRATION_GATE, COMMAND_GATES, STATELESS_GATES, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons, RESERVED_FIXTURES
+from command_policy import HOMING_UNKNOWN, needs_rest, command_effect, NOT_ARMED, MOTION_UNKNOWN, motion_still_of, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, CALIBRATION_GATE, COMMAND_GATES, STATELESS_GATES, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons
 from tool_table import (
     parse_tool_table,
     tool_table_bytes,
@@ -331,6 +316,7 @@ import gw_link
 import gw_instance
 import gw_turn
 import gw_tools
+import gw_zeros
 
 
 
@@ -594,12 +580,7 @@ if gw_instance._ALLOW_REBIND:
 
 
 
-# ---- WCS offset cache ---- moved to status_runtime (M2). Constants rebound
-# here; the cache list itself is rebound after the runtime instance exists.
-_WCS_BASES = _status_runtime_mod.WCS_BASES
-_WCS_NAMES = _status_runtime_mod.WCS_NAMES
 _G5X_MAP = {"G54": 1, "G55": 2, "G56": 3, "G57": 4, "G58": 5, "G59": 6, "G59.1": 7, "G59.2": 8, "G59.3": 9}
-_WCS_AXIS_KEYS = _status_runtime_mod.WCS_AXIS_KEYS
 
 # ---- Connected WebSocket clients ----
 # ClientState + the client registry moved to ws_fanout (M3). The registry
@@ -645,6 +626,8 @@ import gw_sources
 import gw_settings
 import gw_files
 import gw_drift
+import gw_params
+import gw_g30
 
 _hal_last_hb = False
 # How long the HAL heartbeat outlives the last sign of life of any screen
@@ -1026,7 +1009,7 @@ def _live_kins_frame_of(st):
 gw_state._the_bulk_is(_bulk_mod.BulkPipeline(
     get_stat=lambda: gw_link._stat_now(),
     get_machine_units=lambda: gw_machine.get_machine_units(),
-    build_wcs_rotation_patches=lambda: _build_wcs_rotation_patches(),
+    build_wcs_rotation_patches=lambda: gw_zeros._build_wcs_rotation_patches(),
     get_live_kins=lambda: _live_kins_for_parse(),
     # The fixture cache + g92 the var-file patches come from, flattened
     # like the worker's __WCSOFF__ line — the in-flight supersede compares
@@ -1528,33 +1511,14 @@ _halshow_topology_sent: dict = {}              # client_id → True once topolog
 
 
 
-# The parameter (var) file's writers inside the gateway (Codex R23/R24):
-# _apply_probe_vars' file half, _ensure_prov_var_rows, and the G30 commands
-# for their WHOLE synch-and-read-back — a G30 proof is a NEW inode after
-# task_plan_synch, and a gateway write in between would fake it. Order:
-# _cmd_lock before _var_file_lock, never the reverse (_ensure_prov_var_rows
-# takes only this one). It coordinates the gateway's own writers — never an
-# external editor. Non-reentrant; _var_file_thread takes no lock.
-_var_file_lock: Optional[asyncio.Lock] = None
-
-
-def _get_var_file_lock() -> asyncio.Lock:
-    global _var_file_lock
-    if _var_file_lock is None:
-        _var_file_lock = asyncio.Lock()
-    return _var_file_lock
 
 
 
 
 
 
-async def _var_file_thread(fn, *args):
-    """Run a parameter-file read or write in a thread, to its end (the
-    caller's _var_file_lock is never released under a write still running); no
-    stop waits for it (Codex R765 MT-I239) — none takes that lock."""
-    async with gw_link._get_cmd_lock().aside():
-        return await gw_link._thread_to_end(asyncio.ensure_future(asyncio.to_thread(fn, *args)))
+
+
 
 # Timing log (toggled via "timing_log" WS command from Debug tab)
 _timing_log_enabled = False
@@ -1894,8 +1858,8 @@ def _surface_scan_ended() -> None:
 async def _comp_reload(scan_lk: Optional[gw_link.Link]) -> None:
     """compensation.py told to load the file. It may not be loaded in all configs."""
     try:
-        with gw_state._follow_up("comp_reload", scan_lk, _CALL_COMP_RELOAD):
-            why_reload = gw_state._write_refusal(_CALL_COMP_RELOAD)
+        with gw_state._follow_up("comp_reload", scan_lk, gw_lane._CALL_COMP_RELOAD):
+            why_reload = gw_state._write_refusal(gw_lane._CALL_COMP_RELOAD)
         if why_reload:
             raise gw_state._WriteRefused(why_reload)
         gw_state._note_write()   # the reload bump is a HAL write (Q-F16-1 v3.1 A)
@@ -2511,7 +2475,7 @@ async def _status_poller():
                     # so a reader that connected before LinuxCNC did must be
                     # reconfigured now.
                     gw_state.register_bg_task(asyncio.create_task(_reader_configure_extra_pins()))
-                    gw_state.register_bg_task(asyncio.create_task(_ensure_prov_var_rows()))
+                    gw_state.register_bg_task(asyncio.create_task(gw_zeros._ensure_prov_var_rows()))
                     _poll_fails = 0
                 else:
                     if pid is not None and gw_instance._ever_connected:
@@ -2534,7 +2498,7 @@ async def _status_poller():
                             _reconnect_fails = 0
                             _hal_connect()
                             gw_state.register_bg_task(asyncio.create_task(_reader_configure_extra_pins()))
-                            gw_state.register_bg_task(asyncio.create_task(_ensure_prov_var_rows()))
+                            gw_state.register_bg_task(asyncio.create_task(gw_zeros._ensure_prov_var_rows()))
                     else:
                         gw_link._revoke_link("the instance check found no LinuxCNC")
                         continue
@@ -2546,7 +2510,7 @@ async def _status_poller():
             # loop too.
             # (P5: a drain request is answered by a cycle that began after it,
             # and a show's epoch by a poll that began after it — plan checks v3 §2)
-            _cycle_of_poll = _next_poll_cycle()
+            _cycle_of_poll = gw_state._next_poll_cycle()
             t0 = time.monotonic()
             polled_link = gw_link.current_link()     # the Link this poll reads (VM-I09)
             gw_phase._set_phase("status_poller.poll_and_serialize")
@@ -3000,12 +2964,12 @@ def _err_on_loss(why: str) -> None:
     # its waiter ended (the request leaves _cal_drains with its waiter)
     for creq in list(_cal_drains):
         step("calibration drain", lambda creq=creq: creq.answer(_errc.LOST))
-    for dreq in list(_coord_drains):
+    for dreq in list(gw_zeros._coord_drains):
         def coord_drain(dreq: Any = dreq) -> None:
             if not dreq.fut.done():
                 dreq.fut.set_result(_errc.LOST)
         step("coordinate drain", coord_drain)
-    for rreq in list(_coord_reads):
+    for rreq in list(gw_zeros._coord_reads):
         def coord_read(rreq: Any = rreq) -> None:
             rreq.lost = True
         step("coordinate read", coord_read)
@@ -3128,8 +3092,8 @@ gw_state._the_runtime_is(_status_runtime_mod.StatusRuntime(
     get_soft_limit=lambda pstate: _sl_status_now(pstate),
     # the touch-off angles; a stamp the row's own X/Y/Z refute is unknown
     # (late-bound: _wcs_angle_shown is defined below)
-    get_prov_a=lambda: [(gw_facts._session.prov.get(i) or {}).get("a") if _wcs_angle_shown(i) else None for i in range(1, 10)],
-    get_prov_open=lambda: [not _wcs_angle_shown(i) for i in range(1, 10)] if _records_an_angle() else None,
+    get_prov_a=lambda: [(gw_facts._session.prov.get(i) or {}).get("a") if gw_zeros._wcs_angle_shown(i) else None for i in range(1, 10)],
+    get_prov_open=lambda: [not gw_zeros._wcs_angle_shown(i) for i in range(1, 10)] if gw_zeros._records_an_angle() else None,
     # The loaded program's proof across a gateway restart (Codex R16 XZ-08):
     # the gateway's own record, per LinuxCNC instance, in the suite's dir.
     get_instance=lambda: gw_instance._bound_instance,
@@ -3154,9 +3118,7 @@ _seed_wcs_cache = gw_state._status_runtime.seed_wcs_cache
 
 
 
-to_float_list = _status_runtime_mod.to_float_list
 _read_var_file = _status_runtime_mod.read_var_file
-_write_var_file_updates = _status_runtime_mod.write_var_file_updates
 
 
 
@@ -3562,14 +3524,6 @@ gw_state._bulk.epoch = gw_state._TRIP_EPOCH
 gw_state._bulk.on_job_end = lambda job, end: gw_drift._dd_job_ended(job, end)   # the decision keeps its job's end (R446 MT-I27)
 
 
-def _var_file_write_began(why: str) -> Callable[[str, Dict[str, Any]], Any]:
-    """The parameter file's writer within its effect (P2b-3, R446 MT-I25):
-    in the write's thread, begun right before the file is replaced, ended
-    when the writer returned or raised."""
-    def run(path: str, values: Dict[str, Any]) -> Any:
-        with gw_sources._file_effect(why):
-            return _write_var_file_updates(path, values)
-    return run
 
 
 
@@ -3891,15 +3845,6 @@ def _run_for_pin(file: Optional[str]) -> Optional[Dict[str, Any]]:
 
 
 
-#: A write that did not go out, however its sequence noticed: refused in its
-#: own thread, or the sequence's connection already gone where `link()` is
-#: asked again — between two writes, at a read between them. ONE cut: whoever
-#: catches the first catches the second, or the reply names only the lost
-#: connection and not how far the sequence got (Codex R701 MT-I149; the rule:
-#: test_write_right). One write may have gone under either name: set_mode's
-#: own switch, when its check afterwards finds another connection — nothing
-#: but the mode, and asking again is right.
-_NOT_WRITTEN = (gw_state._WriteRefused, gw_link.NotConnected)
 
 
 
@@ -4139,54 +4084,17 @@ def _due_refusal(conn: Optional[gw_link.Link], still: bool = False) -> Optional[
 # record of the bound instance (ini_start_record); the INI's hash is checked
 # again in the same step as every name read and every `;py,` attempt.
 
-#: v3 §3.3 (i): the replies may come after the last line's DONE poll — up to
-#: two drains' worth (ERR_DRAIN_S 0.5)
-COORD_READ_REPLY_S = 1.0
-#: the drain before a touch-off's write (v4 §6.3): a cycle that BEGAN after the
-#: request and read the channel until it was EMPTY — at most this long
-COORD_DRAIN_S = 2.0
-#: one read line's own completion
-COORD_LINE_WAIT_S = 5.0
-COORD_TXT_FULL_NO_REPLY = "Full coordinate read failed — no reply"
-COORD_TXT_FULL_UNREADABLE = "Full coordinate read failed — reply unreadable"
-COORD_TXT_DET_NO_REPLY = "Coordinate read incomplete — no reply"
-COORD_TXT_DET_UNREADABLE = "Coordinate read incomplete — reply unreadable"
-COORD_TXT_UNAVAILABLE = "Full coordinate read unavailable — restart LinuxCNC"
-COORD_TXT_ERROR = "Full coordinate read failed — read again in Offsets"
-COORD_TXT_UNKNOWN = "Coordinate read unknown — restart LinuxCNC"
 COORD_TXT_NEEDS_FULL = "Touch-off needs a full coordinate read"
 COORD_TXT_INCONSISTENT = "Touch-off refused — controller coordinates inconsistent"
 COORD_TXT_NOT_DRAINED = "Touch-off refused — error channel not read to its end"
-COORD_TXT_DRAIN = "Coordinate read incomplete — messages still waiting"
-COORD_TXT_LOST = "Coordinate read incomplete — messages lost"
 
 
 
-_coord_reads: List["_CoordReadReq"] = []      # registered collectors (served by the poller)
-_coord_drains: List["_CoordDrainReq"] = []    # touch-off drains (served by the poller)
-_coord_last: Optional[Dict[str, Any]] = None  # the last read: {at, id, kind, ok, reason}
 _coord_wire_now: Dict[str, Any] = {"v": None}  # the poller's `coord_basis` frame entry of its last cycle
 
 
-@dataclass
-class _CoordReadReq:
-    """ONE read's reply side, registered BEFORE its first write (v3 §3.3):
-    the poller feeds it every OPERATOR_DISPLAY text of the Link; `texts`
-    keeps everything else seen meanwhile (the plugin-init error's text)."""
-    collector: _cb.Collector
-    link_seq: int
-    cycle0: int
-    texts: List[Tuple[int, str]]
-    link_changed: bool = False
-    lost: bool = False             # messages lost while it read (F-FLOOD): never confirmed
 
 
-@dataclass
-class _CoordDrainReq:
-    cycle0: int
-    link_seq: int
-    fut: "asyncio.Future[Optional[str]]"
-    deadline: float
 
 
 
@@ -4265,8 +4173,8 @@ def _coord_serve_drains(polled: Optional[gw_link.Link], not_drained: Optional[st
         else:
             polled_seq = polled.seq
         now = time.monotonic()
-        for req in _coord_drains:
-            if req.fut.done() or _poll_cycle <= req.cycle0:
+        for req in gw_zeros._coord_drains:
+            if req.fut.done() or gw_state._poll_cycle <= req.cycle0:
                 continue
             if polled_seq is None or polled_seq != req.link_seq:
                 req.fut.set_result("the connection changed")
@@ -4299,20 +4207,20 @@ def _coord_consume(polled: Optional[gw_link.Link], messages: list) -> list:
                 err_seen = True
             consumed = False
             if kind == 13 and _cb._REPLY_HEAD.match(t):
-                for req in _coord_reads:
+                for req in gw_zeros._coord_reads:
                     if polled_seq is not None and req.link_seq == polled_seq and req.collector.feed(t):
                         consumed = True
                         break
                 if not consumed:
                     _trace.emit("coord.read_foreign_reply", text=t[:120])
             if not consumed:
-                for req in _coord_reads:
+                for req in gw_zeros._coord_reads:
                     req.texts.append((kind, t))
                 out.append((kind, text))
         if err_seen:
             rev = gw_coords._coord_ledger.book(_cb.ALL, "error_path")
             _trace.emit("coord.booked", op="error_message", rev=rev, effect="ALL")
-        for req in _coord_reads:
+        for req in gw_zeros._coord_reads:
             if polled_seq is None or req.link_seq != polled_seq:
                 req.link_changed = True
         return out
@@ -4322,241 +4230,19 @@ def _coord_consume(polled: Optional[gw_link.Link], messages: list) -> list:
 
 
 def _coord_wants_drain() -> bool:
-    return bool(_coord_reads) or bool(_coord_drains)
-
-
-async def _coord_drain(conn: gw_link.Link) -> Optional[str]:
-    """None: a status cycle that BEGAN after this question read the channel
-    of `conn` until it was EMPTY, and its error effects are booked (v4 §6.3).
-    Else why not."""
-    fut: "asyncio.Future[Optional[str]]" = asyncio.get_running_loop().create_future()
-    req = _CoordDrainReq(cycle0=_poll_cycle, link_seq=conn.seq, fut=fut,
-                         deadline=time.monotonic() + COORD_DRAIN_S)
-    _coord_drains.append(req)
-    try:
-        return await asyncio.wait_for(fut, COORD_DRAIN_S + 1.0)
-    except asyncio.TimeoutError:
-        return "no status cycle"
-    finally:
-        _coord_drains.remove(req)
+    return bool(gw_zeros._coord_reads) or bool(gw_zeros._coord_drains)
 
 
 
 
 
 
-async def _coord_read(conn: gw_link.Link, rows: Iterable[int], deliberate: bool, why: str,
-                      admit: Optional[Callable[[], Optional[str]]] = None) -> Tuple[bool, Optional[str]]:
-    """ONE coordinate read (see _coord_read_attempt). The lifetime of the
-    attempt covers EVERY exit (R519 MT-I60 rest): once its first write
-    began, an exit without a valid adoption — a refusal, an exception (a
-    failed poll, a refused switch), a cancel before the drain or the
-    adoption — leaves no older confirmation standing. The booking is bound
-    to the read's own Link: a late exit never touches a newer Link (a new
-    Link starts open anyway). The cancel propagates; the cleanup stays."""
-    st = {"attempted": False, "adopted": False}
-    try:
-        return await _coord_read_attempt(conn, rows, deliberate, why, st, admit)
-    finally:
-        if st["attempted"] and not st["adopted"] and gw_coords._coord_ledger.snapshot().link_seq == conn.seq:
-            rev_f = gw_coords._coord_ledger.book(_cb.ALL, "read_failed")
-            _trace.emit("coord.booked", op="read_failed", rev=rev_f, effect="ALL", why=why)
 
 
-async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberate: bool, why: str,
-                              st: Dict[str, bool],
-                              admit: Optional[Callable[[], Optional[str]]] = None) -> Tuple[bool, Optional[str]]:
-    """ONE coordinate read (v3 §3, v4 §2–3, v5 §2). Caller holds _cmd_lock.
-    `admit`: the class of the command that reads as its FIRST write (a start,
-    a touch-off) — held at the forced switch and at every read line (3b-2 A,
-    Codex R748 MT-I207); None: a follow-up's read, its own right.
-    On a PYTHON path the FULL job (it can confirm); on a DETECTOR path, only
-    when `deliberate` (Offsets → Read), the DEBUG job (it can only find).
-    (ok, reason): ok = the read completed and its result was adopted into
-    the ledger (a finding included); reason = why not, or the finding."""
-    global _coord_last
-    path = await gw_coords._coord_path_now()       # the hash in THIS step (v6 §2.2)
-    inst = gw_coords._coord_instance()
-    if path == _cb.PATH_PYTHON:
-        if not _cb.may_attempt_full(path, inst["cap"], deliberate):
-            return False, (COORD_TXT_ERROR if inst["cap"] == _cb.CAP_ERROR else COORD_TXT_UNAVAILABLE)
-        full = True
-    elif path == _cb.PATH_DETECTOR and deliberate:
-        full = False
-    elif path == _cb.PATH_DETECTOR:
-        return False, "Coordinates not confirmed — no full read here"
-    else:
-        return False, COORD_TXT_UNKNOWN
-    cfg = gw_state._coord_config(conn)
-
-    def _standing_at() -> Tuple[Optional[str], Tuple[float, ...], Tuple[int, ...], Any]:
-        # one poll says all four: standing, where, the axes, the fixture
-        return (gw_coords._coord_standing(conn), tuple(getattr(conn.stat, "position", None) or ()), gw_coords._coord_axes(conn.stat),
-                getattr(conn.stat, "g5x_index", None))
-    why_not, p0, axes, act = await gw_link._in_write_status(conn, _standing_at)
-    if why_not:
-        return False, why_not
-    want = set(int(n) for n in rows) | ({act} if isinstance(act, int) and 1 <= act <= 9 else set())
-    nonce = os.urandom(8).hex()
-    job = (_cb.python_read_job if full else _cb.debug_read_job)(axes, want, nonce)
-    req = _CoordReadReq(collector=_cb.Collector(nonce, len(job.lines), debug=not full), link_seq=conn.seq,
-                        cycle0=_poll_cycle, texts=[])
-    read_id = f"{nonce[:8]}"
-    _coord_reads.append(req)                   # registered BEFORE the first write (v3 §3.3)
-    gw_coords._coord_job_begins(job)
-    completion_error = False
-    outcome_reason: Optional[str] = None
-    # an INPUT action of the gateway's own (v3 §3.1, §5.3): no exemption — its
-    # switch and its lines bump the generation like every MDI; its end opens
-    # the drift decision
-    act = gw_lane._actions.internal("coord_read")
-    act_token = gw_lane._current_action.set(act)
-    act_how = "error"
-    try:
-        _trace.emit("coord.read_begin", id=read_id, full=full, why=why, rows=sorted(want), lines=len(job.lines))
-        # the forced switch: `#<_…>` / `current_*` from the controller NOW
-        # (Interp::synch); it books by the queue-loss rule, BEFORE rev0
-        st["attempted"] = True                 # the first write begins here
-        await gw_lane.set_mode(linuxcnc.MODE_MDI, force=True, conn=conn, admit=admit)
-        rev0 = gw_coords._coord_ledger.snapshot().rev
-        last_serial = None
-        for line in job.lines:
-            rc = await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=COORD_LINE_WAIT_S, coord_job=job,
-                                     admit=admit)
-            serial = getattr(conn.cmd, "serial", None)
-            if rc == getattr(linuxcnc, "RCS_ERROR", 3):
-                completion_error = True
-                if full:   # the plugin-init text may follow its ERROR: wait for it, bounded
-                    deadline = time.monotonic() + COORD_READ_REPLY_S
-                    while (time.monotonic() < deadline
-                           and not any(_cb.plugin_uninit(t, job.lines) for _k, t in req.texts)):
-                        await asyncio.sleep(0.01)
-                break
-            if gw_lane._cmd_rc_failed(rc):
-                outcome_reason = "no completion"
-                break
-
-            def _own_done() -> bool:
-                conn.stat.poll()
-                return (getattr(conn.stat, "echo_serial_number", None) == serial
-                        and getattr(conn.stat, "state", None) == getattr(linuxcnc, "RCS_DONE", 1))
-            if not await gw_link._in_write_status(conn, _own_done):
-                outcome_reason = "changed"      # a higher echo: a foreign write after it
-                break
-            last_serial = serial
-        if not completion_error and outcome_reason is None:
-            deadline = time.monotonic() + COORD_READ_REPLY_S
-            while (not req.collector.complete() and req.collector.failure is None and not req.link_changed
-                   and time.monotonic() < deadline):
-                await asyncio.sleep(0.01)
-        act_how = "ok"
-    except asyncio.CancelledError:
-        act_how = "cancelled"
-        raise
-    finally:
-        gw_lane._current_action.reset(act_token)
-        gw_drift._release_action(act, act_how)
-        _coord_reads.remove(req)
-        gw_coords._coord_job_ends(job)
-    texts = [t for _k, t in req.texts]
-    transport_ok = req.collector.complete() and not req.link_changed and not req.lost
-    if full:
-        outcome = _cb.job_outcome(completion_error, transport_ok or outcome_reason == "changed", texts, job.lines)
-    else:
-        outcome = _cb.OUT_OK
-    result: Optional[_cb.ReadResult] = None
-    reason: Optional[str] = None
-    if completion_error:
-        reason = ((COORD_TXT_UNAVAILABLE if outcome == _cb.OUT_PLUGIN_UNINIT else COORD_TXT_ERROR)
-                  if full else COORD_TXT_DET_UNREADABLE)
-    elif req.lost:
-        reason = COORD_TXT_LOST
-    elif outcome_reason == "changed" or req.link_changed:
-        reason = gw_coords.COORD_TXT_CHANGED
-    elif outcome_reason is not None or not req.collector.complete():
-        unreadable = req.collector.failure is not None
-        if full:
-            reason = COORD_TXT_FULL_UNREADABLE if unreadable else COORD_TXT_FULL_NO_REPLY
-        else:
-            reason = COORD_TXT_DET_UNREADABLE if unreadable else COORD_TXT_DET_NO_REPLY
-
-    def _recheck() -> Tuple[Optional[_cb.StatSide], Optional[str]]:
-        """After reception, in the read's own Link (v3 §3.3 step 5): the echo
-        is the last read line's, idle and DONE, the same Link, standing, the
-        position unchanged since the forced switch."""
-        why2 = gw_coords._coord_standing(conn)
-        if why2:
-            return None, gw_coords.COORD_TXT_CHANGED
-        if not gw_link._link_is_current(conn):
-            return None, gw_coords.COORD_TXT_CHANGED
-        if (getattr(conn.stat, "echo_serial_number", None) != last_serial
-                or getattr(conn.stat, "state", None) != getattr(linuxcnc, "RCS_DONE", 1)):
-            return None, gw_coords.COORD_TXT_CHANGED
-        if tuple(getattr(conn.stat, "position", None) or ()) != p0:
-            return None, gw_coords.COORD_TXT_CHANGED
-        return gw_coords._coord_stat_side(conn, cfg, axes)
-    adopted = False
-    if reason is None:
-        # v4 §6.3 (R518 MT-I58): a drain that BEGAN after this read's start,
-        # read the channel of this Link to EMPTY and booked its error effects
-        # — before the read may confirm; a complete reply is no such proof
-        d = await _coord_drain(conn)
-        if d:
-            _trace.emit("coord.read_not_drained", level="warn", why=d)
-            reason = COORD_TXT_DRAIN
-    if reason is None:
-        side, why2 = await gw_link._in_write_status(conn, _recheck)
-        if side is None:
-            reason = why2
-            if why2 not in (gw_coords.COORD_TXT_CHANGED,):
-                outcome = _cb.OUT_OK if full else outcome   # the transport worked; the basis stays open
-        else:
-            vals = _cb.job_values(job, req.collector.values())
-            if vals is None:
-                reason = COORD_TXT_FULL_UNREADABLE if full else COORD_TXT_DET_UNREADABLE
-                outcome = _cb.OUT_TRANSPORT
-            else:
-                ev = _cb.evaluate_full if full else _cb.evaluate_detector
-                result = ev(job, vals, side, conn.seq, read_id, time.time())
-                if result.failure:
-                    reason = COORD_TXT_FULL_UNREADABLE if full else COORD_TXT_DET_UNREADABLE
-                    outcome = _cb.OUT_TRANSPORT
-                elif result.values is not None:
-                    # ONE step under the ledger lock: no booking since rev0
-                    adopted = gw_coords._coord_ledger.adopt(result.values, result.findings, rev0, covers=result.covers,
-                                                  unproven=result.unproven)
-                    if not adopted:
-                        reason = gw_coords.COORD_TXT_CHANGED
-                    elif not full and result.point_agrees:
-                        gw_coords._coord_ledger.point_statement(tuple(side.position), gw_coords._coord_ledger.snapshot().rev,
-                                                      time.time())
-    if full:
-        await gw_coords._coord_set_capability(_cb.next_capability(inst["cap"], outcome))
-    st["adopted"] = adopted   # an unsuccessful attempt is booked by _coord_read on every exit
-    finding = None
-    if adopted and result is not None and result.findings:
-        finding = next(iter(result.findings.values()))
-    _coord_last = {"at": time.time(), "id": read_id, "full": full, "ok": adopted, "reason": reason or finding}
-    _trace.emit("coord.read_end", level="info" if adopted else "warn", id=read_id, full=full, adopted=adopted,
-                reason=reason, findings=dict(result.findings) if result is not None else None,
-                unproven=result.unproven if result is not None else None, outcome=outcome)
-    return adopted, reason or finding
 
 
-async def _coord_read_safe(conn: gw_link.Link, rows: Iterable[int], deliberate: bool, why: str,
-                           admit: Optional[Callable[[], Optional[str]]] = None) -> Tuple[bool, Optional[str]]:
-    """_coord_read for a caller that must not fail by it — a start (the
-    basis is a verification term, never a refusal) and a post-write read (the
-    write is done; its reply, cache adoption and stamp follow): a raise
-    (a refused mode switch, a Link change, a failed poll) is a reason,
-    traced. A cancel stays a cancel."""
-    try:
-        return await _coord_read(conn, rows, deliberate, why, admit)
-    except asyncio.CancelledError:
-        raise
-    except Exception as e:  # noqa: BLE001 - said as the read's reason; nothing confirmed
-        _trace.emit_exc("coord.read_raised", e, why=why)
-        return False, gw_coords.COORD_TXT_CHANGED
+
+
 
 
 
@@ -4593,7 +4279,7 @@ async def _coord_start_read(why: str, unchecked: bool = False,
     if gw_coords.coordinate_basis_reason(_cb.need_start(rows)) is None:
         return None
     conn = gw_link.link()
-    ok, reason = await _coord_read_safe(conn, rows, deliberate=False, why=why, admit=admit)
+    ok, reason = await gw_zeros._coord_read_safe(conn, rows, deliberate=False, why=why, admit=admit)
     return None if ok and reason is None else reason
 
 
@@ -4647,12 +4333,12 @@ async def _coord_touchoff_admission(conn: gw_link.Link, route: str, p: int, valu
     if path == _cb.PATH_DETECTOR:
         return COORD_TXT_NEEDS_FULL, None, False
     if path != _cb.PATH_PYTHON:
-        return COORD_TXT_UNAVAILABLE, None, False
+        return gw_zeros.COORD_TXT_UNAVAILABLE, None, False
     if cls == _cb.INCONSISTENT:
         return COORD_TXT_INCONSISTENT, None, False
     rows = set(gw_coords._COORD_PLANE_ROWS) if route == "plane" else {p}
     if cls != _cb.CONFIRMED:
-        ok, why = await _coord_read(conn, rows, deliberate=False, why="touchoff", admit=command)
+        ok, why = await gw_zeros._coord_read(conn, rows, deliberate=False, why="touchoff", admit=command)
         cls = _cb.classify(gw_coords._coord_ledger.snapshot(), need, seq)
         if cls == _cb.INCONSISTENT:
             return COORD_TXT_INCONSISTENT, None, False
@@ -4684,7 +4370,7 @@ async def _coord_touchoff_admission(conn: gw_link.Link, route: str, p: int, valu
             _trace.emit("coord.touchoff_l20_refused", reason=why, requested=sorted(values), index=p)
             return why, None, False
     # the drain: every error effect booked before the final admit (v4 §6.3)
-    d = await _coord_drain(conn)
+    d = await gw_zeros._coord_drain(conn)
     if d:
         _trace.emit("coord.touchoff_not_drained", level="warn", why=d)
         return COORD_TXT_NOT_DRAINED, None, False
@@ -4705,136 +4391,19 @@ async def _coord_touchoff_admission(conn: gw_link.Link, route: str, p: int, valu
     return None, admit, True
 
 
-def _wcs_outcome_text(what: str, rc: Optional[int]) -> str:
-    """A named-row write that was not DONE, said as far as it is known
-    (R519 Rest B): an ERROR failed; anything else is UNKNOWN — it may have
-    taken effect; the table shows what LinuxCNC holds."""
-    if rc == getattr(linuxcnc, "RCS_ERROR", 3):
-        return f"{what} failed — see the error channel"
-    return f"{what} not confirmed — check the table"
 
 
-#: a named-row read-back whose Link was revoked or replaced before it was
-#: adopted, or before the answer (R520 MT-I57 Rest A): the G10 may have taken
-#: effect — only its read-back is not confirmed
-WCS_TXT_LINK_CHANGED = "Work offset written — connection changed, not read back"
 CAPTURE_TXT_LINK_CHANGED = "Plane captured — connection changed, offset not read back"
 
 
-def _wcs_link_lost(owner: gw_link.Link) -> Optional[Dict[str, Any]]:
-    """The answer of a named-row write whose Link is no longer the published
-    one (R520): no success, the table as the gateway holds it; None while
-    `owner` is still current."""
-    return None if gw_link._link_is_current(owner) else _wcs_lost_answer(owner)
 
 
-def _wcs_lost_answer(owner: gw_link.Link) -> Dict[str, Any]:
-    _trace.emit("wcs.link_changed", level="warn", seq=owner.seq)
-    return {"ok": False, "error": WCS_TXT_LINK_CHANGED, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache]}
 
 
-def _wcs_file_identity() -> Optional[Tuple[str, int]]:
-    """The parameter file's path and inode now (None: no file)."""
-    path = gw_state._status_runtime.resolve_var_file_path()
-    if not path:
-        return None
-    try:
-        return path, os.stat(path).st_ino
-    except OSError:
-        return None
 
 
-async def _wcs_read_back(what: str, rows: Sequence[int], owner: gw_link.Link) -> Optional[str]:
-    """_wcs_read_back_rows as a follow-up (admission package stage 3a): the
-    rows LinuxCNC confirmed are read back whoever disarmed meanwhile — the
-    synch and ONE read job of exactly them. No confirmed row, no follow-up:
-    the read is the command's own."""
-    if not rows:
-        return await _wcs_read_back_rows(what, rows, owner)
-    with gw_state._follow_up("wcs_read_back", owner, _CALL_SYNCH, _CALL_MDI_MODE, read_rows=rows):
-        return await _wcs_read_back_rows(what, rows, owner)
 
 
-async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: gw_link.Link) -> Optional[str]:
-    """After a named-row write (set_wcs / clear_wcs) answered DONE: the rows
-    `rows` come back from the CONTROLLER as ONE bound, complete result —
-    never from the request (a G20 value typed is no machine value) and never
-    from older cache fields (R518 MT-I57, R519 Rest A):
-    - on a PYTHON path the full read after the write: its STORED rows
-      (machine units, every configured axis + R) — the ledger's effect proof;
-    - else (or when that read did not adopt) the parameter file the
-      interpreter's own synch wrote, proven FRESH (a new inode — RCS_DONE of
-      the synch alone does not prove a write, as for G30) and COMPLETE (every
-      configured axis + R of each row, finite) — a table read, never a
-      coordinate confirmation.
-    The cache rows change only then, together — and only while `owner`, the
-    Link the write went through, is still the published one: the adoption is
-    re-admitted under _link_lock (_owned_store), after every await of the
-    read (R520 MT-I57 Rest A — a file read that returns after a reconnect
-    adopts nothing into the table). None, or why not (nothing adopted; the
-    caller stamps nothing)."""
-    before = await gw_state._beside(_wcs_file_identity)
-    try:
-        rc, how = await _synch_interp_params()
-    except gw_lane._NotAtRest as refused:
-        # a row that ended in an error leaves the controller in it: no synch,
-        # the caller's partial result stands (3b-2 A)
-        rc, how = None, str(refused)
-    if rc is None or gw_lane._cmd_rc_failed(rc):
-        _trace.emit("wcs.read_back_failed", level="warn", what=what, rc=rc, how=how)
-        return "Work offset written — table not read back"
-    conn = owner
-    axes = gw_coords._coord_axes(conn.stat)
-    keys = list(_WCS_AXIS_KEYS)
-    got: Dict[int, Dict[str, float]] = {}
-    source = None
-    if rows and gw_coords._coord_path() == _cb.PATH_PYTHON:
-        ok, why = await _coord_read_safe(conn, rows, deliberate=False, why=f"{what}_after")
-        v = gw_coords._coord_ledger.snapshot().values
-        if ok and v is not None and v.full and v.link_seq == conn.seq and all(n in v.rows for n in rows):
-            for n in rows:
-                r = v.rows[n]
-                got[n] = {**{keys[i]: float(r[i]) for i in axes}, "r": float(r[9])}
-            source = "read"
-        else:
-            _trace.emit("wcs.read_back_read_not_adopted", level="warn", what=what, why=why)
-    if source is None:
-        after = await gw_state._beside(_wcs_file_identity)
-        if after is None or (before is not None and after == before):
-            _trace.emit("wcs.read_back_file_not_fresh", level="warn", what=what, before=before, after=after)
-            return "Work offset written — table not read back"
-        want = {str(_cb.row_base(n) + 1 + i): (n, keys[i]) for n in rows for i in axes}
-        want.update({str(_cb.row_base(n) + 10): (n, "r") for n in rows})
-        try:
-            async with gw_lane._file_turn(_get_var_file_lock()):       # after _cmd_lock, never the reverse
-                ino, vals = await _var_file_thread(read_var_snapshot, after[0], list(want))
-        except OSError as e:
-            _trace.emit_exc("wcs.read_back_file_unread", e)
-            return "Work offset written — table not read back"
-        if ino != after[1] or any(vals.get(k) is None for k in want):
-            _trace.emit("wcs.read_back_file_incomplete", level="warn", what=what,
-                        missing=sorted(k for k in want if vals.get(k) is None))
-            return "Work offset written — table not read back"
-        for k, (n, field) in want.items():
-            got.setdefault(n, {})[field] = float(vals[k])
-        source = "file"
-    # The cells to write, built OUTSIDE _link_lock from the read alone (no
-    # row content is read here, so nothing can go stale before the put);
-    # under the lock only plain item assignments IN PLACE — the same cells
-    # the former `row.update(fields)` wrote, each row object kept: a
-    # concurrent writer of another field (the poller's var-file seed, a
-    # touch-off's g5x read-back) keeps its value, and a holder of the row
-    # object never writes into a dropped one (no whole-row replacement).
-    cells = [(n - 1, field, value) for n, fields in got.items() if 1 <= n <= len(gw_state._status_runtime.wcs_cache)
-             for field, value in fields.items()]
-
-    def adopt() -> None:
-        gw_state._status_runtime.put_wcs_cells(cells)
-    if not gw_link._owned_store("wcs_read_back", owner, adopt):
-        _trace.emit("wcs.read_back_link_changed", level="warn", what=what, source=source, seq=owner.seq)
-        return WCS_TXT_LINK_CHANGED
-    _trace.emit("wcs.read_back", what=what, rows=sorted(got), source=source)
-    return None
 
 
 
@@ -4870,7 +4439,7 @@ def _coord_basis_status() -> Dict[str, Any]:
         "open_rows": sorted(int(r[3:]) for r in s.open if r.startswith("row")),
         "index_open": _cb.INDEX in s.open,
         "read": {"at": v.at, "id": v.read_id, "index": v.index, "index_stored": v.index_stored} if v else None,
-        "last": dict(_coord_last) if _coord_last else None,
+        "last": dict(gw_zeros._coord_last) if gw_zeros._coord_last else None,
         "point": point,
         # the publication's own basis (v3 §10: named apart from the current
         # one) — its START need and binding; None: confirmed — and WHICH
@@ -5519,7 +5088,7 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
             rc = await gw_lane._cmd_blocking(lk, gw_link.op(linuxcnc.command.teleop_enable, 0), wait=2, admit=finding_admit)
             _trace.emit("jog.joint_mode_beyond_limit", level="warn", joints=[letter], rc=rc,
                         msg="soft-limit move-off — joint mode")
-    except _NOT_WRITTEN as refused:
+    except gw_lane._NOT_WRITTEN as refused:
         return {"ok": False, "error": str(refused)}
     lk.stat.poll()
     if gw_link.safe_get("motion_mode", None) != linuxcnc.TRAJ_MODE_FREE:
@@ -5599,7 +5168,7 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
     try:
         rc = await gw_lane._cmd_blocking(lk, gw_link.op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, 1, joint, sign * speed, distance),
                                  wait=None, admit=jog_admit, began=began, written=written, raised=raised)
-    except _NOT_WRITTEN as refused:
+    except gw_lane._NOT_WRITTEN as refused:
         return {"ok": False, "error": str(refused)}
     _trace_jog("move_off", axis, 1, joint, vel=sign * speed, dist=distance, rc=rc, target=target, p0=p,
                kind="held" if held else "step", serial=getattr(box.get("rec"), "jog_serial", None))
@@ -5810,7 +5379,7 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
             # MT-I149)
             return {"ok": False, "error": _cut_steps_said([axis for axis, *_ in entries], len(steps_sent),
                                                           unclear is not None, letters, cut)}
-        if not isinstance(cut, _NOT_WRITTEN):
+        if not isinstance(cut, gw_lane._NOT_WRITTEN):
             raise
         why = str(cut)
         return _lease_refused(why) if why in (JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK) else {"ok": False, "error": why}
@@ -5832,7 +5401,7 @@ def _cut_steps_said(axes: List[int], sent: int, unclear: bool, letters: Sequence
     else:
         said = [(named(part), word) for part, word in parts if part]
         what = ", ".join(f"{who} {'step ' if not i else ''}{word}" for i, (who, word) in enumerate(said))
-    reason = _cut_short(cut) if isinstance(cut, _NOT_WRITTEN) else (str(cut) or type(cut).__name__)
+    reason = gw_lane._cut_short(cut) if isinstance(cut, gw_lane._NOT_WRITTEN) else (str(cut) or type(cut).__name__)
     return f"{what} — {reason}"
 
 
@@ -5856,28 +5425,6 @@ async def _stop_cut_start(cmd: str, begun: Dict[int, Tuple[Any, ...]], cut: Exce
     return failed
 
 
-def reject_if_auto_running() -> Optional[Dict[str, Any]]:
-    gw_link.link().stat.poll()
-    mode = gw_link.safe_get("task_mode", None)
-    interp = gw_link.safe_get("interp_state", None)
-
-    # If we're in AUTO and interpreter isn't idle, don't allow mode switches / jog / mdi
-    if mode == linuxcnc.MODE_AUTO and interp != linuxcnc.INTERP_IDLE:
-        return {
-            "ok": False,
-            "error": "Busy in AUTO (interpreter not IDLE) — command rejected",
-            "task_mode": mode,
-            "interp_state": interp,
-        }
-    # MDI commands are fire-and-forget — guard against overlapping commands
-    if mode == linuxcnc.MODE_MDI and interp != linuxcnc.INTERP_IDLE:
-        return {
-            "ok": False,
-            "error": "MDI command in progress — command rejected",
-            "task_mode": mode,
-            "interp_state": interp,
-        }
-    return None
 
 
 
@@ -6111,7 +5658,7 @@ async def _stop_owned_axes(lease_key: Tuple[str, int],
         try:
             await gw_lane._send_jog_stop(ax, owner=owner)
             out["stopped"].append(ax)
-        except _NOT_WRITTEN as refused:
+        except gw_lane._NOT_WRITTEN as refused:
             if str(refused) == gw_lane.JOG_STOP_NOT_OWNED:
                 out["not_owned"].append(ax)
             else:
@@ -6640,22 +6187,10 @@ def _settling_ends(received: int) -> None:
         _wake(client)
 
 
-#: the calls a follow-up names most: the parameter synch, the switch to MDI
-_CALL_SYNCH: Tuple[Any, ...] = ("task_plan_synch",)
-_CALL_MDI_MODE: Tuple[Any, ...] = ("mode", linuxcnc.MODE_MDI)
-#: … and the one HAL follow-up: the finished scan's file is ready to load
-_CALL_COMP_RELOAD: Tuple[Any, ...] = ("set_p", "compensation.reload-req")
 
 
 
 
-def _cut_short(refused: BaseException) -> str:
-    """Why a LATER write of a sequence did not go out, for the reply that
-    names what did (plan v5 §9): the operator reads the state the machine is
-    left in, not only "Not armed"."""
-    why = str(refused)
-    return {NOT_ARMED: "disarmed", _arming.DISARMED_MEANWHILE: "disarmed", gw_link.LINK_CHANGED: "connection changed",
-            gw_lane.NOT_SENT: "LinuxCNC did not take it"}.get(why, why)
 
 
 
@@ -7364,7 +6899,7 @@ async def _start_guard(armed: bool, clears_flag: bool = False,
         # A refused switch (a jog held) says so itself — the MDI below would
         # swallow it into "not cleared".
         await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=guard_admit)
-        r = await _apply_probe_vars_detail({"3116": 0}, armed, guard_admit)
+        r = await gw_params._apply_probe_vars_detail({"3116": 0}, armed, guard_admit)
         if not r["mdi_set"]:
             _trace.emit("rfl.flag_clear_failed", level="warn", by="start", why=r["not_written"])
             # a line its admission refused says why (nothing went out)
@@ -7436,7 +6971,7 @@ def _rfl_clear_flag() -> None:
                     continue
                 def in_time() -> Optional[str]:
                     return None if time.monotonic() < deadline else "no time left to clear it"
-                with gw_state._follow_up("skip_flag_clear", lk, _CALL_MDI_MODE, ("mdi", gw_lane._SKIP_FLAG_CLEAR)):
+                with gw_state._follow_up("skip_flag_clear", lk, gw_lane._CALL_MDI_MODE, ("mdi", gw_lane._SKIP_FLAG_CLEAR)):
                     try:
                         ok, why = await _rfl_mdi_step(gw_lane._SKIP_FLAG_CLEAR, timeout_s=10.0, admit=in_time)
                     except gw_lane._NotAtRest as refused:   # changed since the look: the wait goes on
@@ -7521,7 +7056,7 @@ async def _rfl_mdi_step(text: str, timeout_s: float, began: Optional[Callable[[]
     `began`: called in the write's thread right before the line goes out.
     `admit`: the step's own admission, at the switch and at the line."""
     async with gw_turn._errand_turn():
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return False, blocked.get("error", "busy")
         await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=admit)
@@ -7898,7 +7433,7 @@ async def _rfl_spindle_off(rec: SpindleRecord) -> Dict[str, Any]:
     then the record's terms)."""
     def admit() -> Optional[str]:
         began = time.monotonic()
-        read = gw_state._controller_read(False, _NO_DECL_FACTS, stop=True)
+        read = gw_state._controller_read(False, gw_state._NO_DECL_FACTS, stop=True)
         if read.state is not None:
             # a pause that came between its spindle and its start refused the
             # start: no program owns the spindle then — whether another took
@@ -7923,7 +7458,7 @@ async def _rfl_spindle_off(rec: SpindleRecord) -> Dict[str, Any]:
                     gw_state._stop_write.reset(tok)
         why = None
         return {"ok": True}
-    except _NOT_WRITTEN as refused:
+    except gw_lane._NOT_WRITTEN as refused:
         why = str(refused)
         return {"ok": False, "error": why}
     except Exception as e:
@@ -8113,7 +7648,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
                 # ended by name, nothing replayed (v3 §D.2)
                 gw_start._rfl_phase("failed", False, f"not started — {asked.decision.reason.replace('_', ' ')}")
                 return
-            except _NOT_WRITTEN as refused:
+            except gw_lane._NOT_WRITTEN as refused:
                 gw_start._rfl_phase("failed", False, str(refused))
                 return
         # Consumed by the skim (o<450> self-clears #3116); _skip_flag_unknown
@@ -8124,7 +7659,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
         # abort/estop (_preempt_inflight): nothing further moves.
         gw_start._rfl_phase("aborted", False, "aborted")
         raise
-    except _NOT_WRITTEN as refused:
+    except gw_lane._NOT_WRITTEN as refused:
         # disarmed, or another LinuxCNC connection, between two steps (stage
         # 3a): the step that ran is done, nothing further goes out
         _trace.emit("rfl.sequence_refused", level="warn", reason=str(refused))
@@ -8196,32 +7731,32 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[gw_lin
     Link the poll planned it on — it synchs there or not at all (stage 3a)."""
     # the same synch confirms the probe's values (P5), and the offset records
     # the page shows (3b-2 D)
-    records = range(1, 10) if _records_an_angle() else range(0)
-    keys = [str(k) for k in (*sorted(gw_lane._REMAP_KEYS), *_wcs_record_keys(records))]
+    records = range(1, 10) if gw_zeros._records_an_angle() else range(0)
+    keys = [str(k) for k in (*sorted(gw_lane._REMAP_KEYS), *gw_zeros._wcs_record_keys(records))]
     if attempt is None:
         attempt = gw_toolsetter._ts_attempt_key()   # a direct call; the poll passes the one it created
     try:
         async with gw_turn._errand_turn():
-            async with gw_lane._file_turn(_get_var_file_lock()):
+            async with gw_lane._file_turn(gw_params._get_var_file_lock()):
                 # the parameter file, the synch's mode check, the synch, its
                 # wait, the file read AND the booking on ONE Link (package 2b,
                 # Codex R359 / R360 VM-I06): a completion whose Link was
                 # replaced meanwhile books nothing
                 if lk is None or not gw_link._link_is_current(lk):
                     raise gw_link.NotConnected(gw_link.LINK_CHANGED)
-                with gw_link._pinned_link(), gw_state._follow_up("toolsetter_read_back", lk, _CALL_SYNCH):
+                with gw_link._pinned_link(), gw_state._follow_up("toolsetter_read_back", lk, gw_lane._CALL_SYNCH):
                     path = await gw_state._beside(gw_state._resolve_var_file_path)
                     if not path:
                         _trace.emit("toolsetter.read_back_failed", level="warn", why="no parameter file")
                         gw_toolsetter._ts_readback_ended(attempt, "failed")
                         return
-                    ino0, _ = await _var_file_thread(read_var_snapshot, path, keys)
-                    rc, how = await _synch_interp_params()
+                    ino0, _ = await gw_params._var_file_thread(read_var_snapshot, path, keys)
+                    rc, how = await gw_params._synch_interp_params()
                     if rc != getattr(linuxcnc, "RCS_DONE", 1):
                         _trace.emit("toolsetter.read_back_failed", level="warn", why="not synched", rc=rc, how=how)
                         gw_toolsetter._ts_readback_ended(attempt, "failed")
                         return
-                    ino1, vals = await _var_file_thread(read_var_snapshot, path, keys)
+                    ino1, vals = await gw_params._var_file_thread(read_var_snapshot, path, keys)
                     if ino1 == ino0:
                         _trace.emit("toolsetter.read_back_failed", level="warn", why="not saved")
                         gw_toolsetter._ts_readback_ended(attempt, "failed")
@@ -8229,9 +7764,9 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[gw_lin
                     owner = gw_link.link()     # the owner, admitted again for the booking (no await between)
                     gw_toolsetter._ts_book({k: vals.get(str(k)) for k in TOOLSETTER_BASIS_KEYS}, "read")
                     gw_lane._probe_book.book({k: vals.get(str(k)) for k in PROBE_KEYS}, "read", owner.seq, "read")
-                    _wcs_records_adopt(owner, records, vals)
+                    gw_zeros._wcs_records_adopt(owner, records, vals)
                     gw_toolsetter._ts_readback_ended(attempt, "confirmed")
-    except _NOT_WRITTEN as e:
+    except gw_lane._NOT_WRITTEN as e:
         # no connection, or its Link changed: the synch's own write refused
         # (_WriteRefused) — nothing synched and nothing booked; due again on
         # the next idle poll (the latch that keeps it to once per version and
@@ -8386,159 +7921,8 @@ def _ts_hold_reason(st) -> Optional[str]:
     return why
 
 
-async def _apply_probe_vars(vars_to_set: Dict[str, Any], armed: bool,
-                            admit: Optional[Callable[[], Optional[str]]] = None):
-    """(persisted, mdi_set) of _apply_probe_vars_detail — the four callers'
-    pair; `persisted` covers only the keys the interpreter took."""
-    r = await _apply_probe_vars_detail(vars_to_set, armed, admit)
-    return r["persisted"], r["mdi_set"]
 
 
-async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
-                                   admit: Optional[Callable[[], Optional[str]]] = None, *,
-                                   job: str = "params", progress: Optional[List[Dict[str, Any]]] = None
-                                   ) -> Dict[str, Any]:
-    """The routine parameters (#3004–#3115 …) into the INTERPRETER, then the
-    keys it took into the var file (P2, Codex R308–R309 FI308-03). Caller
-    holds _cmd_lock. A cancel (abort/estop preemption) propagates:
-    CancelledError is no Exception, and nothing is claimed persisted.
-
-    1) One canonical number per key — the MDI's `#n=%.6f`, the booking's and
-       the file's (the writer formats `%.6f` too).
-    2) MDI (armed + machine on + not running), in chunks ≤ 250 bytes for
-       LinuxCNC's 254-byte MDI line (command_policy.MDI_MAX_BYTES); `admit` at the switch and each write
-       (default: the interpreter KNOWN idle). Each chunk is booked: RCS_DONE
-       applied, a failure / timeout / cut unknown — no transaction, a taken
-       chunk is not rolled back (Codex R103); a chunk never sent keeps its
-       booking.
-    3) The var file gets ONLY the taken chunks' keys with their sent numbers,
-       AFTER the interpreter holds them: the mode switch's synch saves the
-       interpreter's values, and written first the file lost the new value to
-       it (live run 5, 2026-11-05). Nothing taken, no file write.
-
-    {"mdi_set": every chunk taken, "applied_keys": the keys taken,
-    "persisted": the file holds exactly those, "file_error": why not,
-    "refused": a final chunk LinuxCNC would not take — nothing written}. A file
-    failure after the take-over leaves the take-over as it is ("applied,
-    persistence not confirmed"). A taken #3116=0 makes the skip flag known
-    clear.
-
-    "chunks" (P5-1 d, plan v6; also filled into `progress` as it goes, so a
-    cancelled caller reads how far it came): per parameter chunk {"keys",
-    "state"} — `not_written` (refused provenly before its begin, or never
-    tried), `written_unknown` (its begin hook ran and no positive end
-    followed: no RCS_DONE, a timeout, another Link, an exception IN the call,
-    a cancel), `taken`. The mode switch is a write of its own and books no
-    chunk. The probe booking follows them: a taken chunk its values
-    (`job`), a chunk not written leaves what the machine holds."""
-    states: List[Dict[str, Any]] = progress if progress is not None else []
-    admit = admit or gw_lane._interp_idle_refusal
-    vals = {str(k): canonical_param(finite_float(v)) for k, v in vars_to_set.items()}
-    _trace.emit("probe.set_vars", vars=vals)
-    applied: Dict[str, float] = {}
-    mdi_ok = False
-    why_not: Optional[str] = None      # why a chunk was not written
-    not_written: Optional[str] = None  # its admission's reason: nothing went out (_NOT_WRITTEN)
-    chunk_vals: List[Dict[int, float]] = []
-    gw_link.link().stat.poll()
-    if not (armed and bool(gw_link.safe_get("enabled", False)) and not reject_if_auto_running()):
-        states.append({"keys": sorted(vals), "state": "not_written"})
-        gw_lane._probe_book.refused({int(k): v for k, v in vals.items()}, "machine not ready")
-    else:
-        chunks: List[tuple] = []
-        current, booked = "", {}
-        for k, v in vals.items():
-            item = f"#{int(k)}={v:.6f}"   # the number's one spelling — the check's (Codex R367)
-            if current and len(current) + 1 + len(item) > 250:
-                chunks.append((current, booked))
-                current, booked = item, {int(k): v}
-            else:
-                current = f"{current} {item}".strip() if current else item
-                booked[int(k)] = v
-        if current:
-            chunks.append((current, booked))
-        # Every FINAL chunk judged before the mode switch, any booking and
-        # the first write (Codex R367 VM-I11 rest A): one chunk LinuxCNC
-        # would refuse refuses them all — never a first chunk written and a
-        # later one refused.
-        refused = next((w for w in (mdi_line_refusal(c) for c, _b in chunks) if w), None)
-        chunk_states = [{"keys": sorted(str(k) for k in b), "state": "not_written"} for _c, b in chunks]
-        chunk_vals.extend(dict(b) for _c, b in chunks)
-        states.extend(chunk_states)
-        if refused:
-            _trace.emit("probe.set_vars_refused", level="warn", reason=refused)
-            for b in chunk_vals:
-                gw_lane._probe_book.refused(b, refused)
-            return {"mdi_set": False, "applied_keys": [], "persisted": False, "file_error": None,
-                    "refused": refused, "not_written": refused, "chunks": states}
-        await gw_toolsetter._ts_ensure()
-        inflight: Optional[Dict[int, Optional[float]]] = None
-        try:
-            # Not running by a current read at each write, as by the poll
-            # above (Codex R217 — the executor queue lies between them).
-            await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=admit)
-            mdi_ok = True
-            for (chunk, booked), state in zip(chunks, chunk_states):
-                inflight = booked
-                conn = gw_link.link()
-
-                def begun(st: Dict[str, Any] = state) -> None:
-                    st["state"] = "written_unknown"     # from here: an effect, until its end is proven
-                ret = await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, chunk), wait=5, admit=admit,
-                                          began=begun, probe_job=job, coord_own=gw_coords._OwnParamWrite(chunk))
-                inflight = None
-                if gw_lane._cmd_rc_failed(ret):   # success is RCS_DONE (1), not 0
-                    mdi_ok = False
-                    gw_toolsetter._ts_book({k: None for k in booked}, "unknown")
-                elif not gw_link._own_link_current():
-                    # done on a Link replaced meanwhile: the values went out,
-                    # their effect is not confirmed on this one (VM-I06 class)
-                    mdi_ok = False
-                    gw_toolsetter._ts_book({k: None for k in booked}, "unknown")
-                else:
-                    state["state"] = "taken"
-                    gw_toolsetter._ts_book(booked, "applied")
-                    gw_lane._probe_book.book(booked, "applied", conn.seq, job)
-                    applied.update({str(k): v for k, v in booked.items()})
-        except asyncio.CancelledError:
-            why_not = "cancelled"
-            if inflight is not None:
-                gw_toolsetter._ts_book({k: None for k in inflight}, "unknown")
-            raise
-        except Exception as e:
-            mdi_ok = False
-            why_not = str(e)
-            if isinstance(e, _NOT_WRITTEN):
-                not_written = why_not
-            if inflight is not None:
-                gw_toolsetter._ts_book({k: None for k in inflight}, "unknown")
-            _trace.emit("probe.mdi_set_failed", level="warn",
-                        exc=type(e).__name__, msg=str(e))
-        finally:
-            for st, chunk_v in zip(chunk_states, chunk_vals):
-                if st["state"] == "not_written" and why_not is not None:
-                    gw_lane._probe_book.refused(chunk_v, why_not)
-    persisted, file_error = False, None
-    if applied:
-        var_file = await gw_state._beside(gw_state._resolve_var_file_path)
-        if not var_file:
-            file_error = "no PARAMETER_FILE"
-        else:
-            try:
-                async with gw_lane._file_turn(_get_var_file_lock()):
-                    await _var_file_thread(_var_file_write_began("var_file"), var_file, applied)
-                    gw_state._status_runtime.mark_var_file_written(var_file, await _var_file_thread(gw_state._file_time, (var_file,)))
-                persisted = True
-            except Exception as e:  # noqa: BLE001 — the take-over stands; the file's failure is named
-                file_error = f"{type(e).__name__}: {e}"
-                _trace.emit("probe.set_vars_file_failed", level="warn", msg=file_error)
-        gw_lane._probe_book.persisted([int(k) for k in applied], persisted)
-    if mdi_ok and vals.get("3116") == 0 and gw_link._own_link_current():
-        gw_start._skip_flag_is(unknown=False)
-    _trace.emit("probe.set_vars_result", mdi_set=mdi_ok, applied=sorted(applied), persisted=persisted,
-                file_error=file_error)
-    return {"mdi_set": mdi_ok, "applied_keys": sorted(applied), "persisted": persisted, "file_error": file_error,
-            "refused": None, "not_written": not_written, "chunks": states}
 
 
 def _ts_booking_for(client) -> Optional[Dict[str, Any]]:
@@ -8624,7 +8008,7 @@ async def _toolsetter_sync(armed: bool, basis: Dict[str, Any],
         # image it aged it (Codex R749 MT-I208) — reported after the class
         changed = _basis_refusal(basis)
         return (admit() if admit is not None else None) or changed or gw_lane._interp_idle_refusal()
-    r = await _apply_probe_vars_detail({str(k): v for k, v in vals.items()}, armed, admit=sync_admit)
+    r = await gw_params._apply_probe_vars_detail({str(k): v for k, v in vals.items()}, armed, admit=sync_admit)
     _trace.emit("toolsetter.sync", set_up=True, wrote=True, taken=r["mdi_set"], digest=basis["digest"],
                 values={str(k): v for k, v in vals.items()}, persisted=r["persisted"], file_error=r["file_error"])
     if not r["mdi_set"]:
@@ -8653,7 +8037,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
       with the SERVER's confirmed toolsetter section (P2 — never the page's
       values; not set up, nothing starts), bound to it to the write."""
     require_armed(armed)
-    blocked = reject_if_auto_running()
+    blocked = gw_params.reject_if_auto_running()
     if blocked:
         return blocked
     feature = _features.COMMAND_FEATURES[cmd]
@@ -8668,7 +8052,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
             return {"ok": False, "error": _features.OFFSET_REFUSAL}
         purpose = "calibration" if routine in CAL_ROUTINES else "probe"
         if purpose == "calibration":        # the dispatcher asked the probing class
-            why = _controller_gate_refusal(CALIBRATION_GATE, armed)
+            why = gw_state._controller_gate_refusal(CALIBRATION_GATE, armed)
             if why:
                 return {"ok": False, "error": why}
         vars_to_set, line = msg.get("vars"), f"O<{routine}> CALL"
@@ -8724,12 +8108,12 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
         feature_why = gw_settings._feature_refusal(feature)
         basis_why = _basis_refusal(basis) if basis else None
         form = gw_facts._declared_linear_unit() if in_form_unit else None
-        return (feature_why or _controller_gate_refusal(job_gate, armed) or basis_why
+        return (feature_why or gw_state._controller_gate_refusal(job_gate, armed) or basis_why
                 or gw_lane._interp_idle_refusal() or (_probe_unit_refusal(form) if in_form_unit else None))
     if purpose == "calibration" and routine is not None:
         return await _calibration_job(routine, vars_to_set, armed, conn_key, admit, effect)
     try:
-        r = await _apply_probe_vars_detail(_skip_flag_cleared(vars_to_set), armed, admit=admit, job=purpose)
+        r = await gw_params._apply_probe_vars_detail(_skip_flag_cleared(vars_to_set), armed, admit=admit, job=purpose)
         persisted, mdi_ok = r["persisted"], r["mdi_set"]
         if not mdi_ok:
             gw_lane._actions.stopped_short(gw_lane._current_action.get())   # a chunk may be taken: partial (P2b-3)
@@ -8748,7 +8132,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
         # routine ends — its observer owns the action past this return (P2b-3)
         await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=None, admit=admit,
                             probe_effect=effect, probe_job=cmd, **watch)
-    except _NOT_WRITTEN as refused:
+    except gw_lane._NOT_WRITTEN as refused:
         gw_lane._actions.stopped_short(gw_lane._current_action.get())   # after its chunks: partial (P2b-3)
         return {"ok": False, "error": str(refused)}
     _trace.emit("features.job", cmd=cmd, line=line)
@@ -8766,13 +8150,8 @@ _cal_lock: Optional[asyncio.Lock] = None
 _cal_last_reserved = 0          # the last run token this process reserved
 _cal_writing = False            # Apply's / Reset's own #3032 write is under way
 _cal_drains: List[DrainRequest] = []
-_poll_cycle = 0                 # the status poller's cycles
 
 
-def _next_poll_cycle() -> int:
-    global _poll_cycle
-    _poll_cycle += 1
-    return _poll_cycle
 
 
 #: the record as last read, with what it was read under (store version, INI)
@@ -9147,7 +8526,7 @@ def _serve_cal_drains(c: Cycle) -> None:
     if gw_start._source_claims:
         c = _dc_replace(c, fields={**c.fields, "queued": None})     # not at rest
     for req in list(_cal_drains):
-        req.serve(_poll_cycle, c, now, gw_lane._CONTROLLER_CONSTS)
+        req.serve(gw_state._poll_cycle, c, now, gw_lane._CONTROLLER_CONSTS)
 
 
 async def _cal_drain_proof(conn: gw_link.Link) -> Optional[str]:
@@ -9160,7 +8539,7 @@ async def _cal_drain_proof(conn: gw_link.Link) -> Optional[str]:
     def done(why: Optional[str]) -> None:
         if not fut.done():
             fut.set_result(why)
-    req = DrainRequest(cycle=_poll_cycle, link_seq=conn.seq, done=done, deadline=time.monotonic() + CAL_SETTLE_S)
+    req = DrainRequest(cycle=gw_state._poll_cycle, link_seq=conn.seq, done=done, deadline=time.monotonic() + CAL_SETTLE_S)
     _cal_drains.append(req)
     try:
         return await asyncio.wait_for(fut, CAL_SETTLE_S + 1.0)
@@ -9221,7 +8600,7 @@ async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: boo
             if why:
                 return {"ok": False, "error": why}
             progress: List[Dict[str, Any]] = []
-            r = await _apply_probe_vars_detail(_skip_flag_cleared(vars_to_set), armed, admit=admit,
+            r = await gw_params._apply_probe_vars_detail(_skip_flag_cleared(vars_to_set), armed, admit=admit,
                                                job="calibration", progress=progress)
             if not r["mdi_set"]:
                 gw_lane._actions.stopped_short(gw_lane._current_action.get())
@@ -9244,7 +8623,7 @@ async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: boo
                 if run.opened_t and run.state != "sent":
                     _cal.call_failed(run)       # its effect is unknown: nothing is offered
                 raise
-        except _NOT_WRITTEN as refused:
+        except gw_lane._NOT_WRITTEN as refused:
             gw_lane._actions.stopped_short(gw_lane._current_action.get())
             return {"ok": False, "error": str(refused)}
     _trace.emit("features.job", cmd="probe_run", line=line)
@@ -9322,7 +8701,7 @@ async def _cal_write_machine(record: Dict[str, Any], conn_key: Optional[str], jo
                       else "The active offset changed meanwhile")
         form = gw_facts._declared_linear_unit()
         return (gw_state._writer_refusal(conn_key) or feature_why or _cal_origin_refusal(origin)
-                or _controller_gate_refusal(gate, True) or _probe_unit_refusal(form)
+                or gw_state._controller_gate_refusal(gate, True) or _probe_unit_refusal(form)
                 or record_why or _cal_origin_refusal(origin) or gw_state._writer_refusal(conn_key))
     why: Optional[str]
     try:
@@ -9337,7 +8716,7 @@ async def _cal_write_machine(record: Dict[str, Any], conn_key: Optional[str], jo
     failed: Optional[str] = None
     _cal_writing = True
     try:
-        r = await _apply_probe_vars_detail({str(OFFSET_KEY): value}, True, admit=admit, job=job, progress=progress)
+        r = await gw_params._apply_probe_vars_detail({str(OFFSET_KEY): value}, True, admit=admit, job=job, progress=progress)
         if not r["mdi_set"]:
             gw_lane._actions.stopped_short(gw_lane._current_action.get())
     except Exception as e:  # noqa: BLE001 - a cancel propagates; the rest is this step's outcome, named
@@ -9738,11 +9117,11 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         try:
             await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.state, linuxcnc.STATE_ESTOP_RESET), wait=None,
                                 written=_reset_written, stopped=_estop_since)
-        except _NOT_WRITTEN as refused:
+        except gw_lane._NOT_WRITTEN as refused:
             if _estop_since():
                 return {"ok": False, "error": ESTOP_HAS_THE_WORD}
             # the latch pulse went out, LinuxCNC's reset did not: it stays in E-Stop
-            cut = _cut_short(refused)
+            cut = gw_lane._cut_short(refused)
             return {"ok": False, "error": f"{cut[:1].upper()}{cut[1:]} — NML reset not sent"}
         if _estop_since():       # received while the reset was written: its own write follows
             return {"ok": False, "error": ESTOP_HAS_THE_WORD}
@@ -9779,7 +9158,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
 
     if cmd == "set_mode":
         require_armed(armed)
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
         mode = finite_int(msg["mode"])   # required (validate_payload)
@@ -9790,7 +9169,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         # kinematics with NO_FORCE_HOMING. Judged on the controller's
         # current read (Codex R216): the dispatcher's snapshot is a poll
         # old, and a homing or a move since then must meet no switch.
-        admit = _gate_admit("modeManual" if mode == linuxcnc.MODE_MANUAL else "modeCoord", armed)
+        admit = gw_state._gate_admit("modeManual" if mode == linuxcnc.MODE_MANUAL else "modeCoord", armed)
         why = admit()   # early: the reason without a queued write
         if why:
             return {"ok": False, "error": why}
@@ -9851,7 +9230,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "mdi":
         require_armed(armed)
 
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
 
@@ -9870,7 +9249,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
         # 3b-2 B (after MT-I203): the line's class (`ready`) on a current
         # read here, and with each write — the guard's clear, the values,
         # the switch and the line itself (it was judged on the snapshot)
-        admit = _gate_admit(COMMAND_GATES[cmd], armed)
+        admit = gw_state._gate_admit(COMMAND_GATES[cmd], armed)
         why = admit()
         if why:
             return {"ok": False, "error": why}
@@ -9879,7 +9258,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             return refused
         reply = {"ok": True}
         if vars_to_set is not None:
-            r = await _apply_probe_vars_detail(_skip_flag_cleared(vars_to_set), armed,
+            r = await gw_params._apply_probe_vars_detail(_skip_flag_cleared(vars_to_set), armed,
                                                admit=lambda: admit() or gw_lane._interp_idle_refusal())
             persisted, mdi_ok = r["persisted"], r["mdi_set"]
             if not mdi_ok:
@@ -9902,7 +9281,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
         # operator saw, after the interpreter's subroutine cache was
         # reset by a verified forced MDI switch (Codex VP69-01).
         require_armed(armed)
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
         name = msg.get("name")
@@ -9926,7 +9305,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
         # read here, and again at _start_guard's switch and flag line (its
         # first write may be the flag, Codex R747 MT-I203), at the forced
         # switch and at the call's write
-        admit = _gates_admit((COMMAND_GATES[cmd], "machineFrame") if frame0 == "machine"
+        admit = gw_state._gates_admit((COMMAND_GATES[cmd], "machineFrame") if frame0 == "machine"
                              else (COMMAND_GATES[cmd],), armed)
         why = admit()
         if why:
@@ -10004,7 +9383,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
         # in TCP. Resolve raw from the family, the command from the
         # remaps, and then VERIFY the pin actually reached that raw type.
         require_armed(armed)
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
         mode = finite_int(msg["mode"])   # required (validate_payload)
@@ -10058,7 +9437,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
         try:
             await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=kins_admit, conn=conn)
             await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=None, admit=kins_admit)
-        except _NOT_WRITTEN as refused:
+        except gw_lane._NOT_WRITTEN as refused:
             _trace.emit("kins_mode.refused", level="warn", reason=str(refused), mode=mode, at="write")
             return {"ok": False, "error": str(refused)}
         # The scrape says what the remap SHOULD do; the pin says what
@@ -10083,7 +9462,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
         # goto_zero_plan (pure, tested) — the gate, the dimming and this
         # handler read one rule.
         require_armed(armed)
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
         if gw_state._shared_status is None:
@@ -10110,7 +9489,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             # to the touch-off angle before X/Y (goto_zero_plan).
             fixture = finite_int(st.g5x_index, lo=1)
             return goto_zero_plan(st, None, clearance, stamp=gw_facts._session.prov.get(fixture), metric=_metric,
-                                  record_why=unread or _wcs_record_why(fixture))
+                                  record_why=unread or gw_zeros._wcs_record_why(fixture))
         read0 = gw_state._controller_read(armed)
 
         def zero_moved(read: gw_state._ControllerRead) -> Optional[str]:
@@ -10123,7 +9502,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
                 return gw_state._STATUS_NOT_READ
             same = (now.kins_type, now.g5x_index) == (then.kins_type, then.g5x_index)
             return None if same else _ZERO_BASIS_CHANGED
-        lines, why = zero_plan(read0, WCS_RECORD_UNKNOWN if _records_an_angle() else None)
+        lines, why = zero_plan(read0, WCS_RECORD_UNKNOWN if gw_zeros._records_an_angle() else None)
         if why == WCS_RECORD_UNKNOWN:
             # the only thing in the way: the table turns to what the
             # interpreter says NOW, never to what was read before
@@ -10134,7 +9513,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
                 read = gw_state._controller_read(armed)
                 return gw_state._gate_on(COMMAND_GATES[cmd], read, armed) or zero_moved(read)
             await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=record_admit)     # ON in AUTO takes no synch
-            if await _wcs_records_ready(gw_link.link(), [fixture], record_admit) is None:
+            if await gw_zeros._wcs_records_ready(gw_link.link(), [fixture], record_admit) is None:
                 return {"ok": False, "error": WCS_RECORD_UNREAD}
             read1 = gw_state._controller_read(armed)
             why = zero_moved(read1)
@@ -10163,7 +9542,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
                 # follows its own sent line (the interpreter is busy with it)
                 await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=None,
                                     admit=zero_admit if i == 0 else None)
-        except _NOT_WRITTEN as refused:
+        except gw_lane._NOT_WRITTEN as refused:
             _trace.emit("goto.zero_refused", level="warn", reason=str(refused), at="write")
             return {"ok": False, "error": str(refused)}
         _trace.emit("goto.zero", level="info", kins_type=read0.state.kins_type, lines=lines)
@@ -10348,7 +9727,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
 
     if cmd == "tool_change":
         require_armed(armed)
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
         tool_num = finite_int(msg["tool_number"], lo=0)
@@ -10356,7 +9735,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         # never checks it) on a current read before anything is written, and
         # again at the switch and at the M6's write. The G43 after it carries
         # none: the M6 runs by then, the interpreter is no longer idle.
-        admit = _gate_admit(COMMAND_GATES[cmd], armed)
+        admit = gw_state._gate_admit(COMMAND_GATES[cmd], armed)
         why = admit()
         if why:
             return {"ok": False, "error": why}
@@ -10379,10 +9758,10 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
             # echo, no line waiting (3b-2 A, Codex R717 MT717-01)
             await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, f"G43 H{tool_num}" if tool_num else "G49"), wait=None,
                                 follows=m6_serial[0] if m6_serial[0] is not None else -1)
-        except _NOT_WRITTEN as refused:
+        except gw_lane._NOT_WRITTEN as refused:
             # the change is LinuxCNC's already: say what it runs without
             _trace.emit("tool.change_cut_short", level="warn", tool=tool_num, reason=str(refused))
-            return {"ok": False, "error": f"T{tool_num} sent, length offset not set — {_cut_short(refused)}"}
+            return {"ok": False, "error": f"T{tool_num} sent, length offset not set — {gw_lane._cut_short(refused)}"}
         return {"ok": True}
     return _UNHANDLED
 
@@ -10409,9 +9788,9 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             # stays as it is (intent "continue", R685 / R686).
             try:
                 await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_STEP), wait=None,
-                                    admit=lambda: _controller_gate_refusal("resume", armed),
+                                    admit=lambda: gw_state._controller_gate_refusal("resume", armed),
                                     run_intent="continue")
-            except _NOT_WRITTEN as refused:
+            except gw_lane._NOT_WRITTEN as refused:
                 return {"ok": False, "error": str(refused)}
         elif mode == linuxcnc.MODE_AUTO and interp != linuxcnc.INTERP_IDLE:
             # Running (not paused). The 'step' gate forbids stepping while
@@ -10455,7 +9834,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
                                     start_ctx=sctx, run_intent="start")
             except gw_start._StartAsk as a:
                 return gw_start._start_ask_reply(sctx, a.at, a.decision, a.sit)
-            except _NOT_WRITTEN as refused:
+            except gw_lane._NOT_WRITTEN as refused:
                 return {"ok": False, "error": str(refused)}
             return {"ok": True, "toolsetter": ts_note, "coord": coord_note}
         return {"ok": True}
@@ -10561,7 +9940,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
             # handler (we hold _cmd_lock here and block this client's receive
             # loop). Validate, spawn, return immediately; progress rides the
             # status fanout as `rfl_status`.
-            blocked = reject_if_auto_running()
+            blocked = gw_params.reject_if_auto_running()
             if blocked:
                 return blocked
             # The skim of lines before N runs the M600 bodies: a flag that
@@ -10579,7 +9958,7 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
                     # reported after the start's class
                     changed = _basis_refusal(basis)
                     return run_admit() or changed or gw_lane._interp_idle_refusal()
-                rv = await _apply_probe_vars_detail(
+                rv = await gw_params._apply_probe_vars_detail(
                     _skip_flag_cleared({str(k): v for k, v in basis["values"].items()}), armed,
                     admit=values_admit)
                 if not rv["mdi_set"]:
@@ -10636,7 +10015,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "jog_cont":
         require_armed(armed)
 
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
 
@@ -10647,7 +10026,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "jog_cont_multi":
         require_armed(armed)
 
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
 
@@ -10680,7 +10059,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         if old:
             return {"ok": False, "error": old}
         require_armed(armed)
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
         return await _start_jogs("jog_change", armed, entries, lease_key=key)
@@ -10737,7 +10116,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "jog_incr":
         require_armed(armed)
 
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
 
@@ -10749,7 +10128,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "jog_incr_multi":
         require_armed(armed)
 
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
 
@@ -10839,8 +10218,8 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         # thread: a program that ended meanwhile is not paused at rest.
         try:
             await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_PAUSE), wait=None,
-                                admit=_gate_admit("pause", armed))
-        except _NOT_WRITTEN as refused:
+                                admit=gw_state._gate_admit("pause", armed))
+        except gw_lane._NOT_WRITTEN as refused:
             return {"ok": False, "error": str(refused)}
         return {"ok": True}
 
@@ -10852,8 +10231,8 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         # PLAN_RESUME in any state (emctaskmain.cc 2.9.4, Fable).
         try:
             await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RESUME), wait=None,
-                                admit=lambda: _controller_gate_refusal("resume", armed))
-        except _NOT_WRITTEN as refused:
+                                admit=lambda: gw_state._controller_gate_refusal("resume", armed))
+        except gw_lane._NOT_WRITTEN as refused:
             return {"ok": False, "error": str(refused)}
         return {"ok": True}
 
@@ -10895,8 +10274,8 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         # for its thread is no longer the operator's to stop — nothing sent.
         try:
             await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.spindle, linuxcnc.SPINDLE_OFF), wait=None,
-                                admit=_gate_admit("spindleStop", armed))
-        except _NOT_WRITTEN as refused:
+                                admit=gw_state._gate_admit("spindleStop", armed))
+        except gw_lane._NOT_WRITTEN as refused:
             return {"ok": False, "error": str(refused)}
         return {"ok": True}
 
@@ -11129,7 +10508,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "coord_read":
         require_armed(armed)
         conn = gw_link.link()
-        ok, why = await _coord_read(conn, range(1, 10), deliberate=True, why="offsets")
+        ok, why = await gw_zeros._coord_read(conn, range(1, 10), deliberate=True, why="offsets")
         need = _cb.need_display()
         confirmed = ok and gw_coords.coordinate_basis_reason(need) is None
         if ok and not confirmed and why is None:
@@ -11140,13 +10519,13 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
     # G30's stored position (operator P4): one sequence, three commands.
     if cmd == "read_g30":
         require_armed(armed)
-        return await _g30_command(cmd, msg, armed)
+        return await gw_g30._g30_command(cmd, msg, armed)
     if cmd == "capture_g30":
         require_armed(armed)
-        return await _g30_command(cmd, msg, armed)
+        return await gw_g30._g30_command(cmd, msg, armed)
     if cmd == "set_g30":
         require_armed(armed)
-        return await _g30_command(cmd, msg, armed)
+        return await gw_g30._g30_command(cmd, msg, armed)
 
     if cmd == "list_probe_macros":
         return {"ok": True, "macros": await gw_state._beside(gw_files.get_probe_macros)}
@@ -11178,7 +10557,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             why = _probe_unit_refusal()     # before any effect, by name (P5-1 c, MT440-01)
             if why:
                 return {"ok": False, "error": why}
-        r = await _apply_probe_vars_detail(_features.merged_sets(sets), armed, admit=admit, job="set_params")
+        r = await gw_params._apply_probe_vars_detail(_features.merged_sets(sets), armed, admit=admit, job="set_params")
         if not r.get("mdi_set"):
             gw_lane._actions.stopped_short(gw_lane._current_action.get())   # not every chunk taken: partial (P2b-3)
         return {"ok": True, **r}
@@ -11243,7 +10622,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
                 return _surface_map_refusal(want, asked)
             try:
                 delivered, _ = await _comp_switch_on(lambda: _comp_on_refusal(armed, the_map), want, the_map)
-            except _NOT_WRITTEN as refused:
+            except gw_lane._NOT_WRITTEN as refused:
                 _trace.emit("compensation.enable_refused", level="warn", reason=str(refused))
                 return {"ok": False, "error": str(refused)}
             return _compensation_reply("compensation.enable", delivered, enable=True)
@@ -11251,7 +10630,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             # OFF asks no machine state (the safe direction) — but the
             # command's right like every output (stage 3a plan v5 §8)
             delivered, _ = await gw_state._comp_send(False, lambda: None)
-        except _NOT_WRITTEN as refused:
+        except gw_lane._NOT_WRITTEN as refused:
             _trace.emit("compensation.disable_refused", level="warn", reason=str(refused))
             return {"ok": False, "error": str(refused)}
         return _compensation_reply("compensation.enable", delivered, enable=False)
@@ -11260,7 +10639,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         require_armed(armed)
         try:
             return await _comp_answer(msg["ask"], msg["choice"], armed)
-        except _NOT_WRITTEN as refused:
+        except gw_lane._NOT_WRITTEN as refused:
             _trace.emit("compensation.answer_refused", level="warn", reason=str(refused), choice=msg["choice"])
             return {"ok": False, "error": str(refused)}
 
@@ -11273,8 +10652,8 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
             # its class (probe: no compensation active, homed, idle …) on a
             # current read inside the write thread (admission package stage 1)
             delivered = await gw_state._admitted_hal_write({"compensation_method": method},
-                                                  lambda: _controller_gate_refusal("probe", armed))
-        except _NOT_WRITTEN as refused:
+                                                  lambda: gw_state._controller_gate_refusal("probe", armed))
+        except gw_lane._NOT_WRITTEN as refused:
             _trace.emit("compensation.method_refused", level="warn", reason=str(refused), method=method)
             return {"ok": False, "error": str(refused)}
         return _compensation_reply("compensation.method", delivered, method=method)
@@ -11302,7 +10681,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         try:
             # … and all of it again inside the write's thread
             delivered = await gw_state._admitted_hal_write({"tool_changed": True}, confirm_refusal, book=confirm_book)
-        except _NOT_WRITTEN as refused_late:
+        except gw_lane._NOT_WRITTEN as refused_late:
             _trace.emit("toolchange.confirm_refused", level="warn", request=request, reason=str(refused_late))
             return {"ok": False, "error": str(refused_late)}
         if delivered is True:
@@ -11342,7 +10721,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
     one 1600-line function was too complex for pyright to analyze)."""
     if cmd == "clear_wcs":
         require_armed(armed)
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
         # required: "all", "reserved" or a fixture name (validate_payload);
@@ -11368,7 +10747,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # the switch's and the first row's write thread; with it, on the
         # same read, G59–G59.3 under an active plane (MT-I204) — again
         # before EACH such row
-        row_admit = _wcs_write_admit(COMMAND_GATES[cmd], armed, indices)
+        row_admit = gw_zeros._wcs_write_admit(COMMAND_GATES[cmd], armed, indices)
         assert row_admit is not None       # a gate is given
         why = row_admit()
         if why:
@@ -11383,16 +10762,16 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         failed_at: Optional[int] = None
         failed_rc: Optional[int] = None
         cut: Optional[str] = None
-        await _wcs_records_ready(owner, [], row_admit)
+        await gw_zeros._wcs_records_ready(owner, [], row_admit)
         for p in indices:
-            line, own = _wcs_row_line(f"G10 L2 P{p} {zero_parts}", p)
+            line, own = gw_zeros._wcs_row_line(f"G10 L2 P{p} {zero_parts}", p)
             try:
-                rc = await gw_lane._cmd_blocking(owner, gw_link.op(linuxcnc.command.mdi, line), wait=5, began=_wcs_row_began(p), coord_own=own,
-                                         admit=_wcs_write_admit(None if written else COMMAND_GATES[cmd], armed, [p]))
-            except _NOT_WRITTEN as refused:
+                rc = await gw_lane._cmd_blocking(owner, gw_link.op(linuxcnc.command.mdi, line), wait=5, began=gw_zeros._wcs_row_began(p), coord_own=own,
+                                         admit=gw_zeros._wcs_write_admit(None if written else COMMAND_GATES[cmd], armed, [p]))
+            except gw_lane._NOT_WRITTEN as refused:
                 if not written:
                     raise              # nothing went out: the reason alone
-                cut = _cut_short(refused)
+                cut = gw_lane._cut_short(refused)
                 _trace.emit("wcs.clear_cut_short", level="warn", reason=str(refused), index=p, written=written)
                 break
             if gw_lane._cmd_rc_failed(rc):
@@ -11403,21 +10782,21 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         if failed_at is not None:
             # R518 MT-I57: a partial clear is no success; what LinuxCNC holds
             # now comes back from its own file, never from the request
-            why = await _wcs_read_back("clear_wcs", written, owner)
+            why = await gw_zeros._wcs_read_back("clear_wcs", written, owner)
             if why is None and gw_link._link_is_current(owner):     # those are cleared: their record goes with them
-                await _wcs_records_cleared(written, owner)
-            done = ", ".join(_WCS_NAMES[q - 1] for q in written)
-            lost = why == WCS_TXT_LINK_CHANGED or not gw_link._link_is_current(owner)
-            return {"ok": False, "error": (_wcs_outcome_text(f"{_WCS_NAMES[failed_at - 1]} clear", failed_rc)
+                await gw_zeros._wcs_records_cleared(written, owner)
+            done = ", ".join(gw_zeros._WCS_NAMES[q - 1] for q in written)
+            lost = why == gw_zeros.WCS_TXT_LINK_CHANGED or not gw_link._link_is_current(owner)
+            return {"ok": False, "error": (gw_zeros._wcs_outcome_text(f"{gw_zeros._WCS_NAMES[failed_at - 1]} clear", failed_rc)
                                            + (f" ({done} cleared)" if done else "")
                                            + ("; connection changed" if lost else "")),
-                    "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note([*written, failed_at])}
-        why = await _wcs_read_back("clear_wcs", written, owner)
-        only = f"Only {', '.join(_WCS_NAMES[q - 1] for q in written)} cleared — {cut}" if cut is not None else None
+                    "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **gw_zeros._wcs_record_note([*written, failed_at])}
+        why = await gw_zeros._wcs_read_back("clear_wcs", written, owner)
+        only = f"Only {', '.join(gw_zeros._WCS_NAMES[q - 1] for q in written)} cleared — {cut}" if cut is not None else None
         if why:
             return {"ok": False, "error": f"{only}; {why}" if only else why,
-                    "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note(written)}
-        lost = _wcs_link_lost(owner)       # no stamp for a Link that is gone (R520)
+                    "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **gw_zeros._wcs_record_note(written)}
+        lost = gw_zeros._wcs_link_lost(owner)       # no stamp for a Link that is gone (R520)
         if lost:
             return lost
         # A cleared offset is still an ESTABLISHED one — zeros touched
@@ -11425,13 +10804,13 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # the record true; leaving the previous stamp behind would make
         # it describe an offset that no longer exists. (Full-triple
         # write, so the mixed-angle decision always stamps.)
-        await _wcs_records_cleared(written, owner)
+        await gw_zeros._wcs_records_cleared(written, owner)
         if only:                       # disarmed between two rows: the rows before it are read and stamped
-            return {"ok": False, "error": only, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note(written)}
+            return {"ok": False, "error": only, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **gw_zeros._wcs_record_note(written)}
         # the stamp catches its own errors: the Link is judged once more
         # before the answer, as _g30_synch_read does (R520)
-        return _wcs_link_lost(owner) or {"ok": True, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache],
-                                         **_wcs_record_note(written)}
+        return gw_zeros._wcs_link_lost(owner) or {"ok": True, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache],
+                                         **gw_zeros._wcs_record_note(written)}
 
     if cmd == "touchoff":
         # Operator touch-off from the DRO / Zero buttons. Was a client-built
@@ -11444,7 +10823,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # THROUGH the plane (o<twp_touchoff>).
         require_armed(armed)
         require_no_eoffset()
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
         axes_in = msg.get("axes")
@@ -11486,7 +10865,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             _known["Z"] = _known["Z"] + finite_float(_z_now)
         _prospect = (f"o<twp_touchoff> call [7] [{values.get('X', 0.0):.6f}] [{values.get('Y', 0.0):.6f}] "
                      f"[{values.get('Z', 0.0):.6f}]" if route == "plane"
-                     else _wcs_row_line("G10 L20 P9 " + " ".join(f"{l}{v:.6f}" for l, v in _known.items()), 9)[0])
+                     else gw_zeros._wcs_row_line("G10 L20 P9 " + " ".join(f"{l}{v:.6f}" for l, v in _known.items()), 9)[0])
         why = mdi_line_refusal(_prospect)
         if why:
             return {"ok": False, "error": f"touchoff: {why}"}
@@ -11569,7 +10948,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         named_xyz = {"X", "Y", "Z"} & set(values)
         # Through the plane the remap decides, on the interpreter's own numbers;
         # what it decided is read after it.
-        prior = (await _wcs_records_ready(
+        prior = (await gw_zeros._wcs_records_ready(
             _cconn, [_p_target] if len(named_xyz) < 3 and route != "plane" else [], lambda: _decision()[0])
             if named_xyz else None) or {}
         _cwhy, _cadmit0, _cpost = await _coord_touchoff_admission(_cconn, route, _p_target, values, pstate, _expect,
@@ -11595,10 +10974,10 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             _datum_before = _status_runtime_mod.assemble_twp_datum(gw_state._reader_get)
             _seq_before = gw_state._reader_get("twp_datum_seq")
             rc = await gw_lane._cmd_blocking(_cconn, gw_link.op(linuxcnc.command.mdi, line), wait=30, admit=_cadmit,
-                                     began=_wcs_row_began(1))
+                                     began=gw_zeros._wcs_row_began(1))
             if gw_lane._cmd_rc_failed(rc):
                 _trace.emit("touchoff.plane_failed", level="warn", rc=rc, line=line)
-                return {"ok": False, "error": "Plane touch-off failed — see the error channel", **_wcs_record_note([1])}
+                return {"ok": False, "error": "Plane touch-off failed — see the error channel", **gw_zeros._wcs_record_note([1])}
             # The remap wrote G54 (a NON-active row: G59 is active) and its
             # own provenance in the INTERPRETER — neither STAT nor the var
             # file carries it. Seed our G54 row + stamp from the datum the
@@ -11607,15 +10986,15 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                               whole=mask == 7, owner=_cconn, step="touchoff.plane",     # its loss: the answer below
                               file_at=await gw_state._beside(gw_state._status_runtime.var_file_time))
             if mask != 7:
-                await _wcs_record_after_remap(_cconn)
+                await gw_zeros._wcs_record_after_remap(_cconn)
             _trace.emit("touchoff.plane", level="info", mask=mask, values=values)
             _cnote = None
             if _cpost:
-                with gw_state._follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows=gw_coords._COORD_PLANE_ROWS):
-                    _cnote = (await _coord_read_safe(_cconn, gw_coords._COORD_PLANE_ROWS, deliberate=False,
+                with gw_state._follow_up("touchoff_read_back", _cconn, gw_lane._CALL_MDI_MODE, read_rows=gw_coords._COORD_PLANE_ROWS):
+                    _cnote = (await gw_zeros._coord_read_safe(_cconn, gw_coords._COORD_PLANE_ROWS, deliberate=False,
                                                      why="touchoff_after"))[1]
-            return _wcs_link_lost(_cconn) or {"ok": True, "route": "plane", "index": 6, "coord": _cnote,
-                                              **_wcs_record_note([1])}
+            return gw_zeros._wcs_link_lost(_cconn) or {"ok": True, "route": "plane", "index": 6, "coord": _cnote,
+                                              **gw_zeros._wcs_record_note([1])}
         if "Z" in values:
             z_eoff = gw_state._reader_get("z_eoffset")
             if z_eoff is None:
@@ -11638,28 +11017,28 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # named row IS active this is the same write as before.
         if _p_target != p:
             return {"ok": False, "error": gw_coords.COORD_TXT_CHANGED}
-        line, own = _wcs_row_line(f"G10 L20 P{p} {words}", p) if named_xyz else (f"G10 L20 P{p} {words}", None)
+        line, own = gw_zeros._wcs_row_line(f"G10 L20 P{p} {words}", p) if named_xyz else (f"G10 L20 P{p} {words}", None)
         rc = await gw_lane._cmd_blocking(_cconn, gw_link.op(linuxcnc.command.mdi, line), wait=5, admit=_cadmit, coord_own=own,
-                                 began=_wcs_row_began(p) if named_xyz else None)
+                                 began=gw_zeros._wcs_row_began(p) if named_xyz else None)
         if gw_lane._cmd_rc_failed(rc):
             _trace.emit("touchoff.mdi_failed", level="warn", rc=rc, words=words)
-            return {"ok": False, "error": "Touch-off failed — see the error channel", **_wcs_record_note([p])}
+            return {"ok": False, "error": "Touch-off failed — see the error channel", **gw_zeros._wcs_record_note([p])}
         # the post-write full read: the effect proof of the new row (v4 §4.1)
         _cnote = None
         if _cpost:
-            with gw_state._follow_up("touchoff_read_back", _cconn, _CALL_MDI_MODE, read_rows={p}):
-                _cnote = (await _coord_read_safe(_cconn, {p}, deliberate=False, why="touchoff_after"))[1]
+            with gw_state._follow_up("touchoff_read_back", _cconn, gw_lane._CALL_MDI_MODE, read_rows={p}):
+                _cnote = (await gw_zeros._coord_read_safe(_cconn, {p}, deliberate=False, why="touchoff_after"))[1]
         st = _cconn.stat
         try:
             st.poll()
         except Exception:
-            lost = _wcs_link_lost(_cconn)
+            lost = gw_zeros._wcs_link_lost(_cconn)
             if lost:
                 return lost
             raise
         _p_after = finite_int(getattr(st, "g5x_index", p))
         off = list(getattr(st, "g5x_offset", None) or [])
-        cells = ([(ci, k, finite_float(off[i])) for i, k in enumerate(_WCS_AXIS_KEYS) if i < len(off)]
+        cells = ([(ci, k, finite_float(off[i])) for i, k in enumerate(gw_zeros._WCS_AXIS_KEYS) if i < len(off)]
                  if _p_after == p and len(off) >= 3 else [])
 
         def adopt_row() -> None:
@@ -11669,7 +11048,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # as that — never "try again" (R701 MT-I149), and no success whatever
         # the read showed (R702 MT-I156)
         if not gw_link._owned_store("touchoff_read_back", _cconn, adopt_row):
-            return _wcs_lost_answer(_cconn)
+            return gw_zeros._wcs_lost_answer(_cconn)
         if _p_after != p:
             # The row we wrote is no longer the active one, so STAT's
             # g5x_offset describes a DIFFERENT row: adopting it would
@@ -11677,23 +11056,23 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             _trace.emit("touchoff.fixture_changed_after_write", level="warn",
                         wrote=p, active=_p_after, words=words)
             return {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
-                    "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note([p])}
+                    "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **gw_zeros._wcs_record_note([p])}
         if not cells:
             _trace.emit("touchoff.no_readback", level="warn", index=p)
             return {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
-                    "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note([p])}
+                    "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **gw_zeros._wcs_record_note([p])}
         # Stamp the RESULTING triple (a Z-only touch-off leaves X/Y as
         # they were) — same contract as set_wcs.
-        prov = {} if not named_xyz else await _stamp_wcs_provenance(
+        prov = {} if not named_xyz else await gw_zeros._stamp_wcs_provenance(
             [p], {p: [finite_float(off[i]) for i in range(3)]},
             named=named_xyz, prior_by_index=prior, owner=_cconn)
-        lost = _wcs_link_lost(_cconn)      # the stamp catches its own errors (R520, as set_wcs)
+        lost = gw_zeros._wcs_link_lost(_cconn)      # the stamp catches its own errors (R520, as set_wcs)
         if lost:
             return lost
         _trace.emit("touchoff.mdi", level="info", index=p, words=words,
                     provenance=prov.get(p))
         resp = {"ok": True, "route": "mdi", "index": p, "coord": _cnote,
-                "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note([p])}
+                "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **gw_zeros._wcs_record_note([p])}
         if prov.get(p) == "unknown":
             resp["provenance"] = {"index": p, "action": prov[p]}
         return resp
@@ -11713,7 +11092,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # each failure names its step.
         require_armed(armed)
         require_no_eoffset()
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
         if gw_state._shared_status is None:
@@ -11735,7 +11114,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # With it, on the SAME STAT copy, G54's rotation (MT-I205, Codex
         # R747: it was read on the loop after the switch only — a rotation
         # from then to G69 let G69 and G68.3 out)
-        class_admit = _gate_admit(COMMAND_GATES[cmd], armed)
+        class_admit = gw_state._gate_admit(COMMAND_GATES[cmd], armed)
 
         def admit() -> Optional[str]:
             return class_admit() or _capture_rotation_refusal(gw_link.link().stat)
@@ -11746,8 +11125,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=admit)
         # G68.3 reads G54's record and refuses an unknown one: said before the
         # first step, never after G69
-        read1 = await _wcs_records_ready(gw_link.link(), [1], admit)
-        why = WCS_RECORD_UNREAD if read1 is None else _wcs_record_why(1, compare=False)
+        read1 = await gw_zeros._wcs_records_ready(gw_link.link(), [1], admit)
+        why = WCS_RECORD_UNREAD if read1 is None else gw_zeros._wcs_record_why(1, compare=False)
         if why:
             _trace.emit("twp.capture_refused", level="warn", reason=why, stage="record")
             return {"ok": False, "error": why}
@@ -11760,11 +11139,11 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             knows which frame stands."""
             try:
                 yield
-            except _NOT_WRITTEN as refused:
+            except gw_lane._NOT_WRITTEN as refused:
                 if confirmed is None:
                     raise
                 _trace.emit("twp.capture_cut_short", level="warn", reason=str(refused), after=confirmed, at=what)
-                raise gw_state._WriteRefused(f"Capture stopped after {confirmed} — {_cut_short(refused)}") from refused
+                raise gw_state._WriteRefused(f"Capture stopped after {confirmed} — {gw_lane._cut_short(refused)}") from refused
 
         step_link: Optional[gw_link.Link] = None     # the Link the last step was written through
 
@@ -11772,7 +11151,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # that class forbids. What holds for them all — on, idle, homed, no
         # compensation and nothing left in Z — is `probe`, on a current read at
         # each write (Codex R844 MT-I356).
-        goes_on = _gate_admit("probe", armed)
+        goes_on = gw_state._gate_admit("probe", armed)
 
         async def capture_step(line: str, wait: int, step_admit: Callable[[], Optional[str]] = goes_on,
                                began: Optional[Callable[[], None]] = None) -> int:
@@ -11857,22 +11236,22 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # remap stamps the provenance itself (kins 0 / A 0).
         _datum_before = _status_runtime_mod.assemble_twp_datum(gw_state._reader_get)
         _seq_before = gw_state._reader_get("twp_datum_seq")
-        rc = await capture_step("o<twp_touchoff> call [7] [0] [0] [0]", 30, began=_wcs_row_began(1))
+        rc = await capture_step("o<twp_touchoff> call [7] [0] [0] [0]", 30, began=gw_zeros._wcs_row_began(1))
         if gw_lane._cmd_rc_failed(rc):
             _trace.emit("twp.capture_failed", level="warn", rc=rc, step="M535 zero")
             return {"ok": False, "error": "Capture: the plane touch-off failed — see the error channel",
-                    **_wcs_record_note([1])}
+                    **gw_zeros._wcs_record_note([1])}
         if not _adopt_m535_datum(*await _settle_datum_after_m535(_datum_before, before_seq=_seq_before),
                                  whole=True, owner=step_link, step="twp.capture",
                                  file_at=await gw_state._beside(gw_state._status_runtime.var_file_time)):
             return {"ok": False, "error": CAPTURE_TXT_LINK_CHANGED}
         _trace.emit("twp.capture", level="info", tip=tip)
-        return {"ok": True, **_wcs_record_note([1])}
+        return {"ok": True, **gw_zeros._wcs_record_note([1])}
 
     if cmd == "set_wcs":
         require_armed(armed)
         require_no_eoffset()  # touch-off contamination guard (issue #19)
-        blocked = reject_if_auto_running()
+        blocked = gw_params.reject_if_auto_running()
         if blocked:
             return blocked
         target = msg.get("target")
@@ -11880,7 +11259,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             return {"ok": False, "error": f"Invalid WCS: {target}"}
         p = _G5X_MAP[target]
         parts = []
-        all_keys = list(_WCS_AXIS_KEYS) + ["r"]
+        all_keys = list(gw_zeros._WCS_AXIS_KEYS) + ["r"]
         for axis in all_keys:
             val = msg.get(axis)
             if val is not None:
@@ -11894,7 +11273,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # a rotation or a rotary letter alone leaves X/Y/Z and the angle they
         # were set at standing: their record stays the true one
         named = {k.upper() for k in ("x", "y", "z") if msg.get(k) is not None}
-        line, own = _wcs_row_line(line, p) if named else (line, None)
+        line, own = gw_zeros._wcs_row_line(line, p) if named else (line, None)
         why = mdi_line_refusal(line)          # before the mode switch (Codex R366 VM-I11)
         if why:
             return {"ok": False, "error": f"set_wcs: {why}"}
@@ -11902,27 +11281,27 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # write (require_no_eoffset above read the compensation once, on the
         # loop, before the queue); with it, on the same read, G59–G59.3
         # under an active plane, whatever name the request used (MT-I204)
-        row_admit = _wcs_write_admit(COMMAND_GATES[cmd], armed, [p])
+        row_admit = gw_zeros._wcs_write_admit(COMMAND_GATES[cmd], armed, [p])
         assert row_admit is not None       # a gate is given
         why = row_admit()
         if why:
             return {"ok": False, "error": why}
         await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=row_admit)
         owner = gw_link.link()                     # the Link the write and its read-back belong to (R520)
-        prior = (await _wcs_records_ready(owner, [p] if len(named) < 3 else [], row_admit) if named else None) or {}
+        prior = (await gw_zeros._wcs_records_ready(owner, [p] if len(named) < 3 else [], row_admit) if named else None) or {}
         ci = p - 1
         rc = await gw_lane._cmd_blocking(owner, gw_link.op(linuxcnc.command.mdi, line), wait=5, admit=row_admit, coord_own=own,
-                                 began=_wcs_row_began(p) if named else None)
+                                 began=gw_zeros._wcs_row_began(p) if named else None)
         if gw_lane._cmd_rc_failed(rc):
             # F-G5X (v2 §7, R518 MT-I57, R519 Rest B): an ERROR or an unknown
             # completion writes nothing into the cache and stamps nothing — and
             # claims no more than it knows: a timeout is no "not written"
             _trace.emit("wcs.set_failed", level="warn", rc=rc, line=line)
-            return {"ok": False, "error": _wcs_outcome_text("Work offset write", rc), **_wcs_record_note([p])}
-        why = await _wcs_read_back("set_wcs", [p], owner)
+            return {"ok": False, "error": gw_zeros._wcs_outcome_text("Work offset write", rc), **gw_zeros._wcs_record_note([p])}
+        why = await gw_zeros._wcs_read_back("set_wcs", [p], owner)
         if why:
-            return {"ok": False, "error": why, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note([p])}
-        lost = _wcs_link_lost(owner)       # no stamp for a Link that is gone (R520)
+            return {"ok": False, "error": why, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **gw_zeros._wcs_record_note([p])}
+        lost = gw_zeros._wcs_link_lost(owner)       # no stamp for a Link that is gone (R520)
         if lost:
             return lost
         # Stamp AFTER the cache update, and from the cache: a touch-off
@@ -11930,7 +11309,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         # values just written are not the offset's X/Y/Z. The stamp has
         # to carry the RESULTING triple or the staleness check compares
         # against something that was never the offset.
-        prov = {} if not named else await _stamp_wcs_provenance(
+        prov = {} if not named else await gw_zeros._stamp_wcs_provenance(
             [p], {p: [finite_float(gw_state._status_runtime.wcs_cache[ci].get(k, 0.0))
                       for k in ("x", "y", "z")]},
             named=named, prior_by_index=prior,
@@ -11940,10 +11319,10 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             # falsifies the stamp exactly as a pose change would (the
             # override feeds the mixed-angle decision too).
             pose_override=(0.0, 0.0), owner=owner)
-        lost = _wcs_link_lost(owner)       # the stamp catches its own errors (R520, as _g30_synch_read)
+        lost = gw_zeros._wcs_link_lost(owner)       # the stamp catches its own errors (R520, as _g30_synch_read)
         if lost:
             return lost
-        resp = {"ok": True, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **_wcs_record_note([p])}
+        resp = {"ok": True, "table": [row.copy() for row in gw_state._status_runtime.wcs_cache], **gw_zeros._wcs_record_note([p])}
         if prov.get(p) == "unknown":
             # Surface it: the operator mixed table poses in one fixture, so
             # no angle describes it — unknown until a Clear or a full touch-off
@@ -12024,7 +11403,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
         # Pause and the spindle stop ask a state, and the published one may be
         # of before the start they are to stop, or stand (Codex R817 Q2): the
         # controller is asked now, here and again in the write's thread
-        _deny = _controller_gate_refusal(COMMAND_GATES[cmd], armed)
+        _deny = gw_state._controller_gate_refusal(COMMAND_GATES[cmd], armed)
         if _deny is not None:
             _trace.emit("ws.command_denied", level="warn", cmd=cmd, reason=_deny)
             return {"ok": False, "error": _deny}
@@ -12035,7 +11414,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
         if _old is not None:
             return {"ok": False, "error": _old}
         # no stop's gate asks the machine's declaration: none reads it
-        _state = (gw_state._live_policy_state(armed, _NO_DECL_FACTS) if cmd in _WS_STOP_CMDS
+        _state = (gw_state._live_policy_state(armed, gw_state._NO_DECL_FACTS) if cmd in _WS_STOP_CMDS
                   else gw_state._live_policy_state(armed))
         _deny = check_command(cmd, _state)
         if _deny is not None:
@@ -12181,7 +11560,7 @@ def _reserved_fixture_heal_tick(st, polled_link: Optional[gw_link.Link] = None) 
         # TWP-08a: on a switchable machine without the TWP stack, a TCP
         # trunnion, G59–G59.3 are ordinary fixtures; this used to heal them)
         if idx in (6, 7, 8, 9) and not st.twp_active and twp:
-            name = _WCS_NAMES[idx - 1] if 0 < idx <= len(_WCS_NAMES) else f"G5x[{idx}]"
+            name = gw_zeros._WCS_NAMES[idx - 1] if 0 < idx <= len(gw_zeros._WCS_NAMES) else f"G5x[{idx}]"
             _reserved_heal_pending = idx
             _reserved_fixture_warning = (
                 f"{name} (a TWP scratch row) was active at the last shutdown — "
@@ -12280,7 +11659,7 @@ async def _reserved_fixture_heal(lk: Optional[gw_link.Link]) -> None:
                 _trace.emit("twp.reserved_fixture_heal_deferred", level="info",
                             index=_reserved_heal_pending, why=gw_link.LINK_CHANGED)
                 return
-            with gw_link._pinned_link(), gw_state._follow_up("reserved_fixture_heal", lk, _CALL_MDI_MODE, ("mdi", "G54")):
+            with gw_link._pinned_link(), gw_state._follow_up("reserved_fixture_heal", lk, gw_lane._CALL_MDI_MODE, ("mdi", "G54")):
                 verdict, why = _reserved_heal_check()
                 if verdict == "superseded":
                     # a lost owner defers and keeps the job (Codex R361 VM-I10,
@@ -12296,7 +11675,7 @@ async def _reserved_fixture_heal(lk: Optional[gw_link.Link]) -> None:
                     _trace.emit("twp.reserved_fixture_heal_deferred", level="info",
                                 index=_reserved_heal_pending, why=why)
                     return
-                if reject_if_auto_running():
+                if gw_params.reject_if_auto_running():
                     return
                 await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=_reserved_heal_admit)
                 rc = await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G54"), wait=5,
@@ -12345,386 +11724,42 @@ _trace.emit(
 
 
 
-_XYZ = frozenset(("X", "Y", "Z"))
 
 
-async def _stamp_wcs_provenance(indices, values_by_index,
-                                named: AbstractSet[str] = _XYZ, pose_override=None, owner: Optional[gw_link.Link] = None,
-                                prior_by_index: Optional[Mapping[int, Optional[Dict[str, float]]]] = None):
-    """Record the machine state each offset was established in (W1).
-
-    LinuxCNC records nothing about this, and on a rotary machine the same
-    three numbers mean different things depending on the table angle and
-    the active kinematics. Without it, "touch off with A at 0" can only be
-    a documented precondition; with it, a wrong touch-off is detectable.
-
-    Stamped only for machines that HAVE an A rotary — on a 3-axis mill
-    there is nothing that could go stale, and writing rows there would be
-    noise an operator has to wonder about.
-
-    `pose_override` = (kins, a): recorded IN PLACE of the live sample —
-    including as input to the mixed-angle decision. A TYPED fixture value is
-    a fixture-frame statement, not a measurement at the current pose, so
-    set_wcs passes (0.0, 0.0) (table frame by definition; 2026-08-31,
-    closing the decisions.md follow-up). Touch-offs keep the live sample:
-    they ARE measurements at the current pose.
-
-    The live pose is read from the JOINT, not from actual_position. Joints are
-    the physical invariant and kinematics are labelings: under TOOL/TCP
-    kins the world XYZ are relabeled, and while A happens to be passthrough
-    in this kins family, recording a labeled value as if it were physical
-    is exactly the class of mistake this whole feature exists to catch.
-
-    `values_by_index` maps fixture index -> the RESULTING [x, y, z] triple;
-    `prior_by_index` maps it to the record read for this write
-    (_wcs_records_ready), and `named` is which of X, Y and Z the write set. Together they feed wcs_stamp_decision: a PARTIAL write
-    merging into components established at a different table pose has no single
-    pose, so no stamp follows and the row stays "unknown", as its G10 wrote it
-    (_wcs_row_line).
-
-    Never raises into the caller: a failed stamp must not fail the
-    touch-off the operator actually asked for. It is traced, and the row
-    stays unknown.
-
-    `owner` — the Link the offset's write went through (default: the
-    command's Link now): every stamp MDI goes to it, and what a completed
-    MDI publishes into _session.prov is re-admitted under _link_lock against it
-    (_owned_store, Codex R521 MT-I63). A completion whose Link was revoked or
-    replaced publishes nothing and is "unconfirmed" — the MDI may have taken
-    effect on the old Link; the row is unknown until it is read again.
-
-    Returns {index: "stamped" | "unknown" | "failed" | "unconfirmed"} plus
-    the pose recorded, for the caller to surface in its response.
-    """
-    out = {}
-    try:
-        own = owner if owner is not None else gw_link.link()
-        if not gw_link._link_is_current(own):
-            _trace.emit("wcs.provenance_skipped", level="warn", reason="connection changed")
-            return out
-        own.stat.poll()
-        mask = int(getattr(gw_link._stat_now(), "axis_mask", 0))
-        if not (mask & (1 << 3)):
-            return out  # no A axis: nothing to record
-        if pose_override is not None:
-            kins_val, a_val = float(pose_override[0]), float(pose_override[1])
-            return await _stamp_wcs_rows(indices, values_by_index, named,
-                                         prior_by_index, a_val, kins_val, out, own)
-        # Joint index of A = configured axes below it (trivkins compaction,
-        # the same layout canonical_to_joint_order documents). NEVER a
-        # hardcoded 3: on XYZBC-style masks the slot moves. Gantry
-        # duplicate-joint configs are outside this mapping (and outside the
-        # proven envelope) — there joint_actual_position has more entries
-        # than axes and no per-axis compaction exists.
-        a_joint = bin(mask & 0b111).count("1")
-        joints = getattr(gw_link._stat_now(), "joint_actual_position", None)
-        if not joints or len(joints) <= a_joint:
-            _trace.emit("wcs.provenance_skipped", level="warn",
-                        reason="no joint position")
-            return out
-        a_val = float(joints[a_joint])
-        kins = gw_state._reader_get("kins_type")
-        # A machine with no switchable kins is always identity: a known 0,
-        # not a guess. A switchable machine whose reader snapshot is missing
-        # is genuinely unknown — record NOTHING rather than a plausible 0,
-        # so it reads as absent downstream instead of as a confident lie.
-        if kins is None:
-            if gw_facts._kins_is_switchable():
-                _trace.emit("wcs.provenance_skipped", level="warn",
-                            reason="kins_type unavailable from reader")
-                return out
-            kins_val = 0.0
-        else:
-            kins_val = float(kins)
-        return await _stamp_wcs_rows(indices, values_by_index, named,
-                                     prior_by_index, a_val, kins_val, out, own)
-    except Exception as exc:  # noqa: BLE001 - never break a touch-off
-        _trace.emit("wcs.provenance_stamp_failed", level="warn", error=repr(exc))
-    return out
 
 
-async def _stamp_wcs_rows(indices, values_by_index, named: AbstractSet[str],
-                          prior_by_index, a_val, kins_val, out, owner: gw_link.Link):
-    """The shared stamp row loop for _stamp_wcs_provenance — one
-    implementation for both pose sources (live sample vs pose_override),
-    so the mixed-angle decision can never diverge between them. Each MDI
-    goes to `owner`; its _session.prov publish is admitted against it AFTER
-    the MDI's wait (_owned_store — the lock is never held across the NML
-    wait; the entry is built before, the put only assigns)."""
-    try:
-        stamped_ok = []
-        for p in indices:
-            xyz = values_by_index.get(p)
-            if xyz is None:
-                continue
-            prior = (prior_by_index or {}).get(p)
-            # what the write left standing must still be what the record was
-            # read for: somebody may have written between (R768 MT-I246)
-            kept = {k: v for k, v in zip("xyz", xyz) if k.upper() not in named}
-            if wcs_stamp_decision(prior, kept, a_val, kins_val) != "stamp":
-                out[p] = "unknown"
-                _trace.emit("wcs.provenance_unknown", level="warn", index=p, current_a=a_val, current_kins=kins_val,
-                            prior_a=(prior or {}).get("a"))
-                continue
-            n = wcs_prov_params(p)
-            # in a block of its own, after the G10 answered DONE: in the G10's
-            # own block a G10 that failed while executing would leave it
-            # standing beside the old offset (wcs_unknown_words)
-            line = (f"#{n['kins']}={kins_val:.6f} #{n['a']}={a_val:.6f} "
-                    f"#{n['x']}={xyz[0]:.6f} #{n['y']}={xyz[1]:.6f} "
-                    f"#{n['z']}={xyz[2]:.6f} #{n['stamped']}={PROV_STAMPED:.6f}")
-            with gw_state._follow_up("wcs_stamp", owner, ("mdi", line)):
-                rc = await gw_lane._cmd_blocking(owner, gw_link.op(linuxcnc.command.mdi, line), wait=5,
-                                         coord_own=gw_coords._OwnParamWrite(line))
-            if gw_lane._cmd_rc_failed(rc):
-                # wait_complete said no (1) or timed out (-1): the record may
-                # not exist. No success trace, no cache update — the next
-                # decision must not believe a stamp that may not be there.
-                out[p] = "failed"
-                _trace.emit("wcs.provenance_stamp_failed", level="warn",
-                            index=p, rc=rc)
-                continue
-            entry = {"kins": kins_val, "a": a_val,
-                     "x": float(xyz[0]), "y": float(xyz[1]),
-                     "z": float(xyz[2])}
-
-            if not gw_link._owned_store("wcs_provenance", owner, functools.partial(gw_facts._session.prove, p, entry)):
-                # written on a Link that is gone: not the current provenance
-                out[p] = "unconfirmed"
-                _trace.emit("wcs.provenance_link_changed", level="warn", index=p, seq=owner.seq)
-                continue
-            out[p] = "stamped"
-            stamped_ok.append(p)
-        if stamped_ok:
-            _trace.emit("wcs.provenance_stamped", level="info",
-                        indices=stamped_ok, kins=kins_val, a=a_val)
-    except Exception as exc:  # noqa: BLE001 - never break a touch-off
-        _trace.emit("wcs.provenance_stamp_failed", level="warn", error=repr(exc))
-    return out
 
 
-#: a machine with an A axis whose parameter file cannot hold the records: no
-#: offset goes out that would be saved without its "angle unknown"
-WCS_RECORD_NO_ROWS = "Work offset records not readable — check the parameter file"
 #: → Zero and Capture: no word on the offset itself
 WCS_RECORD_UNREAD = "Work offset record not read — try again"
 
 
-#: fixture index -> its record as one parameter file showed it (wcs_record_of)
-_WcsRecords = Dict[int, Optional[Dict[str, float]]]
 
 
-def _records_an_angle() -> bool:
-    """Only a machine with an A axis has a table angle to record."""
-    return bool(int(getattr(gw_link._stat_now(), "axis_mask", 0) or 0) & (1 << 3))
 
 
-def _wcs_row_line(g10: str, p: int) -> Tuple[str, Optional[gw_coords._OwnParamWrite]]:
-    """The line that changes X, Y or Z of fixture `p`: on a machine with an A
-    axis "its angle is unknown" stands in the SAME block, so the interpreter
-    takes — and saves — the offset and that word together (3b-2 D, Codex
-    R766); the stamp follows once the line answered DONE."""
-    if not _records_an_angle():
-        return g10, None
-    line = f"{g10} {wcs_unknown_words(p)}"
-    return line, gw_coords._OwnParamWrite(line, g10)
 
 
-def _wcs_row_began(p: int) -> Callable[[], None]:
-    """The write to row `p` begins: what was proven of it counts no more."""
-    def began() -> None:
-        gw_facts._session.prove(p, None)
-    return began
 
 
-def _wcs_record_why(p: int, compare: bool = True) -> Optional[str]:
-    """Why the touch-off angle of fixture `p` is not known; None: it is.
-    `compare`: against the offset the controller shows for `p`, the ACTIVE
-    fixture — asked right after a _controller_read, of the same poll."""
-    if not _records_an_angle():
-        return None
-    rec = gw_facts._session.prov.get(p)
-    if rec is None:
-        return WCS_RECORD_UNKNOWN
-    if rec is WCS_REFUTED and compare:     # by the offset saved beside it, whatever STAT shows
-        return WCS_RECORD_REFUTED
-    if rec and compare:
-        off = _status_runtime_mod.to_float_list(gw_link.safe_get("g5x_offset", None))
-        if off is None or len(off) < 3:
-            return WCS_RECORD_UNKNOWN
-        if not wcs_record_fits(rec, dict(zip("xyz", off))):
-            return WCS_RECORD_REFUTED
-    return None
 
 
-def _wcs_angle_shown(p: int) -> bool:
-    """The status: is the touch-off angle of fixture `p` known? Not read yet,
-    unknown, or a stamp the row's own X/Y/Z refute: no."""
-    rec = gw_facts._session.prov.get(p)
-    return rec is not None and rec is not WCS_REFUTED and (not rec or wcs_record_fits(
-        rec, {k: finite_float(gw_state._status_runtime.wcs_cache[p - 1].get(k)) for k in ("x", "y", "z")}))
 
 
-def _wcs_record_note(rows: Sequence[int]) -> Dict[str, Any]:
-    """The reply's word on rows whose record is unknown (none: nothing)."""
-    left = [_WCS_NAMES[r - 1] for r in rows if gw_facts._session.prov.get(r) in (None, WCS_REFUTED)] if _records_an_angle() else []
-    return {"record": f"{', '.join(left)}: record not confirmed"} if left else {}
 
 
-async def _wcs_records_cleared(rows: Sequence[int], owner: gw_link.Link) -> None:
-    """Cleared rows are zeros set at the pose the table has now: stamped — as
-    the zeros that were written, so a foreign write since refutes it."""
-    await _stamp_wcs_provenance(rows, {p: [0.0, 0.0, 0.0] for p in rows}, owner=owner)
 
 
-async def _wcs_records_ready(owner: gw_link.Link, rows: Sequence[int],
-                             admit: Callable[[], Optional[str]]) -> Optional[_WcsRecords]:
-    """Before a write to a fixture's X/Y/Z, and before → Zero uses a record,
-    in MDI under _cmd_lock: the parameter file HAS the record rows — a missing
-    one is not saved, and reads 0 after the next start (Codex R766 MT766-01) —
-    or the command is refused; and the records of `rows` are read, whatever
-    was known of them. The records, for the decision that asked — or None:
-    they could not be read, and are unknown."""
-    if not _records_an_angle():
-        return {}
-    path = await gw_state._beside(gw_state._resolve_var_file_path)
-    if path and path not in gw_facts._session.prov_rows_ensured:
-        await _ensure_prov_var_rows(owner, admit)
-    if not path or path not in gw_facts._session.prov_rows_ensured:
-        raise gw_state._WriteRefused(WCS_RECORD_NO_ROWS)
-    got: Optional[_WcsRecords] = None
-    try:
-        got = await _wcs_records_read(owner, path, rows) if rows else {}
-        return got
-    finally:
-        if got is None:                # refused, cancelled: nothing older answers this question;
-            for r in rows:             # until then the page keeps what it showed
-                gw_facts._session.prove(r, None)
 
 
-async def _wcs_record_after_remap(owner: gw_link.Link) -> None:
-    """M535 with some of X, Y, Z ended: whether it recorded the row or left it
-    unknown is the remap's decision, on the interpreter's numbers of that
-    moment — read, never concluded from what was read before it (R768
-    MT-I247). Not read: unknown."""
-    path = await gw_state._beside(gw_state._resolve_var_file_path)
-    try:
-        with gw_state._follow_up("plane_record_back", owner, _CALL_SYNCH):
-            if path:
-                await _wcs_records_read(owner, path, [1])
-    except _NOT_WRITTEN as refused:
-        _trace.emit("wcs.records_unread", level="warn", rows=[1], why=str(refused))
 
 
-def _wcs_record_keys(rows: Iterable[int]) -> List[int]:
-    """The parameters wcs_record_of reads: the records, and the offsets of the
-    same file."""
-    return [n for r in rows for n in (*wcs_prov_params(r).values(), *(WCS_VAR_BASES[r - 1] + i for i in (1, 2, 3)))]
 
 
-def _wcs_records_adopt(owner: gw_link.Link, rows: Iterable[int],
-                       values: Mapping[str, Optional[float]]) -> Optional[_WcsRecords]:
-    """What a parameter file saved for this question says of `rows`: taken
-    over for the page, a row it does not know dropped, and handed back for the
-    decision — while `owner` is the Link; else None."""
-    got: _WcsRecords = {r: wcs_record_of(values, r) for r in rows}
-
-    def put() -> None:
-        for r, rec in got.items():
-            gw_facts._session.prove(r, rec)
-    return got if gw_link._owned_store("wcs_provenance", owner, put) else None
 
 
-async def _wcs_records_read(owner: gw_link.Link, path: str, rows: Sequence[int]) -> Optional[_WcsRecords]:
-    """The records of `rows` as the INTERPRETER holds them: a synch answered
-    DONE and a new inode — the file as it lay may be from before the last
-    change, and agree with itself (a gateway that started anew). A stop comes
-    in while the file is read; the next write asks for it. None: not read."""
-    keys = _wcs_record_keys(rows)
-    why: Optional[str] = None
-    values: Dict[str, Optional[float]] = {}
-    try:
-        async with gw_lane._file_turn(_get_var_file_lock()):       # after _cmd_lock, never the reverse
-            before, _ = await _var_file_thread(read_var_snapshot, path, keys)
-            rc, how = await _synch_interp_params()
-            if rc is None or gw_lane._cmd_rc_failed(rc):
-                why = f"no synch ({how})"
-            else:
-                after, values = await _var_file_thread(read_var_snapshot, path, keys)
-                if after == before:
-                    why = "parameters not saved"
-    except (OSError, ValueError) as e:
-        why = repr(e)
-    got = _wcs_records_adopt(owner, rows, values) if why is None else None
-    if got is None:
-        _trace.emit("wcs.records_unread", level="warn", rows=list(rows), why=why or "connection changed")
-        return None
-    _trace.emit("wcs.records_read", rows=list(rows), unknown=[r for r in rows if got[r] is None],
-                refuted=[r for r in rows if got[r] is WCS_REFUTED])
-    return got
 
 
-async def _ensure_prov_var_rows(owner: Optional[gw_link.Link] = None, admit: Optional[Callable[[], Optional[str]]] = None) -> None:
-    """Make the provenance parameter rows PERSIST.
-
-    LinuxCNC's parameter save keeps only rows already present in the var
-    file — an MDI `#5231=...` writes interp memory, but the value survives a
-    restart only if the row exists on disk. The shipped var templates carry
-    the rows; a var file from before this feature (or another config's) does
-    not. Memoized per Link and path (_session.prov_rows_ensured); without it no offset
-    goes out (_wcs_records_ready).
-
-    A fixture with NONE of its six rows was never recorded: appended as zeros
-    (0 in the stamped slot IS the documented absent value — no data is
-    invented), at connect or at the first use. One with SOME missing is a
-    damaged file: the interpreter read the gap as 0, so an old angle can pass
-    for a right one (Codex R766 MT766-01). It becomes unknown in the
-    INTERPRETER first, whose next save would undo a file healed alone — only
-    by a command (`owner`, its `admit`), holding _cmd_lock, in MDI. A file
-    that loses a row later, under a running gateway, is not noticed.
-    """
-    try:
-        if gw_link._stat_now() is None:
-            return
-        conn = owner if owner is not None else gw_link.link()
-        conn.stat.poll()
-        path = await gw_state._beside(gw_state._resolve_var_file_path)
-        if not _records_an_angle() or not path or path in gw_facts._session.prov_rows_ensured:
-            return
-        slots = {i: [str(n) for n in wcs_prov_params(i).values()] for i in range(1, 10)}
-        keys = {k for ks in slots.values() for k in ks}
-        async with gw_lane._file_turn(_get_var_file_lock()):
-            _ino, have = await _var_file_thread(read_var_snapshot, path, keys)
-            missing = {i: [k for k in ks if have[k] is None] for i, ks in slots.items()}
-            damaged = [i for i in slots if 0 < len(missing[i]) < 6]
-            put = {k: 0.0 for ks in missing.values() for k in ks}
-            for i in damaged:
-                if owner is None:
-                    _trace.emit("wcs.provenance_rows_damaged", level="warn", path=path, index=i, missing=missing[i])
-                    return                      # the first command that needs them heals them
-                line = wcs_unknown_words(i)
-                rc = await gw_lane._cmd_blocking(owner, gw_link.op(linuxcnc.command.mdi, line), wait=5, admit=admit,
-                                         coord_own=gw_coords._OwnParamWrite(line))
-                if gw_lane._cmd_rc_failed(rc):
-                    raise OSError(f"record rows of {_WCS_NAMES[i - 1]} not healed (rc {rc})")
-                n = wcs_prov_params(i)
-                put.update({str(n["stamped"]): PROV_STAMPED, str(n["kins"]): PROV_UNKNOWN_KINS})
-            if put:
-                await _var_file_thread(_var_file_write_began("var_file_rows"), path, put)
-                gw_state._status_runtime.mark_var_file_written(path, await _var_file_thread(gw_state._file_time, (path,)))
-                _ino, have = await _var_file_thread(read_var_snapshot, path, keys)
-        still = [k for k in keys if have[k] is None]
-        if still:
-            _trace.emit("wcs.provenance_seed_failed", level="warn", path=path, still_missing=len(still))
-            return
-        _trace.emit("wcs.provenance_rows_seeded" if put else "wcs.provenance_rows_ok", path=path, count=len(put),
-                    damaged=damaged)
-
-        gw_link._owned_store("wcs_record_rows", conn, lambda: gw_facts._session.rows_are_there(path))      # another controller read the file anew (R767 MT-I243)
-    except _NOT_WRITTEN:
-        raise
-    except Exception as exc:  # noqa: BLE001 - a failed check must be loud, not fatal
-        _trace.emit("wcs.provenance_seed_failed", level="warn", error=repr(exc))
 
 
 async def _settle_datum_after_m535(before, *, before_seq=None, timeout_s: float = 3.0,
@@ -12886,42 +11921,8 @@ async def _settle_kins_type(expect_raw: int, timeout_s: float = 1.0) -> Optional
         await asyncio.sleep(0.02)
 
 
-_G30_NO_STATUS = "Machine status not read — capture again"
 
 
-def _controller_capture_state(armed: bool):
-    """The G30 capture's admission at the TAKE-OVER, on a CURRENT controller
-    read — (state, None), or (None, why) when there is none (Codex R26/R27
-    OP-I02). The published snapshot lags up to a status cycle, and a frame
-    switch in that window would hand over a position in the wrong frame.
-
-    A read that did not happen is no read (the touch-off's decision reads
-    the same way since 3b-2, MT-I202: _controller_read). The STAT poll must succeed (a failed one leaves the LAST poll's
-    position and motion in the object); the kins frame is the reader pin
-    read NOW, and an absent value or a stale reader is unknown — the policy
-    then refuses on a switchable machine (_KINS_UNKNOWN) and needs no pin on
-    one whose DECLARATION cannot switch (semantic_kins: identity). The
-    interpreter state and the motion come from this poll; the rest of the
-    admission (estop, power, homed) from the snapshot — none of it changes
-    what the captured numbers mean."""
-    if gw_state._shared_status is None:
-        return None, _G30_NO_STATUS
-    base = gw_state._live_policy_state(armed)
-    try:
-        gw_link.link().stat.poll()
-    except Exception as e:  # noqa: BLE001 - no poll, no take-over
-        _trace.emit_exc("g30.capture_poll_failed", e)
-        return None, _G30_NO_STATUS
-    kins = gw_state._reader_fresh_get("kins_type")   # the live connection's (admission package stage 1)
-    interp = gw_link.safe_get("interp_state", None)
-    task_mode = gw_link.safe_get("task_mode", None)
-    return _dc_replace(
-        base,
-        kins_type=None if kins is None else int(round(float(kins))),
-        is_idle=base.is_idle if interp is None else interp == linuxcnc.INTERP_IDLE,
-        # the synch rule (button gates BG-13): the mode NOW
-        task_mode=base.task_mode if task_mode is None else task_mode,
-        motion_still=motion_still_of(gw_link.safe_get("inpos", None), gw_link.safe_get("current_vel", None))), None
 
 
 _FIXTURE_NOT_READ = "Active work offset not read — try again"
@@ -12935,36 +11936,10 @@ _PLANE_BASIS_CHANGED = "Plane changed — select again"
 
 
 
-def _controller_gate_refusal(gate: str, armed: bool) -> Optional[str]:
-    """`gate` judged on a CURRENT controller read (_controller_read) — its
-    reason, or None (button gates BG-04 / BG-31, Codex R216; the deciding
-    fields since admission package stage 1). Called before the queue (the
-    early reason) and as a write's `admit` inside its thread (Codex R217:
-    _gate_admit, _start_admit), where it polls STAT itself."""
-    if gate in _STOP_COMMAND_GATES:       # a stop reads no file (R750 MT-I210)
-        return gw_state._gate_on(gate, gw_state._controller_read(armed, _NO_DECL_FACTS, stop=True), armed)
-    return gw_state._gate_on(gate, gw_state._controller_read(armed), armed)
 
 
-def _gate_admit(gate: str, armed: bool) -> Callable[[], Optional[str]]:
-    """`gate` on a current controller read, as a write's `admit` (Codex
-    R217): called before the queue for the early reason and again INSIDE the
-    write's thread, where it polls STAT itself."""
-    return lambda: _controller_gate_refusal(gate, armed)
 
 
-def _gates_admit(gates: Tuple[str, ...], armed: bool) -> Callable[[], Optional[str]]:
-    """Several classes judged on ONE current controller read — the first
-    refusal, or None — as a write's `admit` like _gate_admit (3b-2 B: a
-    `FRAME machine` macro is `probe` AND `machineFrame`)."""
-    def admit() -> Optional[str]:
-        read = gw_state._controller_read(armed)
-        for gate in gates:
-            why = gw_state._gate_on(gate, read, armed)
-            if why:
-                return why
-        return None
-    return admit
 
 
 _CAPTURE_ROTATED = "G54 carries a G10 R rotation — clear it (G10 L2 P1 R0) before capturing"
@@ -12987,38 +11962,8 @@ def _capture_rotation_refusal(st: Any) -> Optional[str]:
     return _CAPTURE_ROTATED if abs(rot_f) > 1e-9 else None
 
 
-_RESERVED_PLANE_ACTIVE = "A tilted work plane is active — G59..G59.3 hold its frame. G69 first."
-_RESERVED_PLANE_UNKNOWN = "Plane state unknown — G59..G59.3 not written, try again"
 
 
-def _wcs_write_admit(gate: Optional[str], armed: bool,
-                     rows: Iterable[int]) -> Optional[Callable[[], Optional[str]]]:
-    """A G10 row write's admit on ONE current controller read (3b-2): on a
-    TWP config G59–G59.3 hold the active plane's frame — a write to one of
-    `rows` that is such a row is refused while the plane is active or its
-    state unknown, whatever name the request used (Codex R747 MT-I204: the
-    rule stood on the loop for the target "reserved" alone, the names G59…
-    reached P6 under an active plane); then `gate`, the handler's class (its
-    first write; None for a later row). None: nothing to admit."""
-    rows = tuple(rows)
-    guarded = gw_facts._twp_capable() and any(p in RESERVED_FIXTURES for p in rows)
-    if gate is None and not guarded:
-        return None
-
-    def admit() -> Optional[str]:
-        read = gw_state._controller_read(armed)
-        if read.state is None:
-            return read.why or gw_state._STATUS_NOT_READ
-        if guarded:
-            # the read's own reader snapshot: the policy state reads an
-            # unknown plane as off (twp_active False), this rule never does
-            active = None if read.hal is None else read.hal.get("twp_active")
-            if active is None:
-                return _RESERVED_PLANE_UNKNOWN
-            if bool(active):
-                return _RESERVED_PLANE_ACTIVE
-        return None if gate is None else gw_state._gate_on(gate, read, armed)
-    return admit
 
 
 
@@ -13405,7 +12350,7 @@ async def _manual_command(gate: str, armed: bool, *writes: Tuple[gw_link.CmdOp, 
             return {"ok": False, "error": JOG_STOP_BEFORE_HOMING}
         for command, wait in writes:
             await gw_lane._cmd_blocking(conn, command, wait=wait, admit=admit)
-    except _NOT_WRITTEN as refused:
+    except gw_lane._NOT_WRITTEN as refused:
         return {"ok": False, "error": str(refused)}
     except BaseException:       # cut off: it may have gone out
         if homing:
@@ -13418,15 +12363,8 @@ async def _manual_command(gate: str, armed: bool, *writes: Tuple[gw_link.CmdOp, 
 
 
 
-#: for a STOP's gate, which asks none of them (test_write_window holds it):
-#: the facts unread without a file read before the stop (Codex R750 MT-I210)
-_NO_DECL_FACTS: Dict[str, Any] = {
-    "kins_switchable": False, "kins_read": False, "twp_capable": False, "identity_first": False, "coord_without_homing": False,
-    "spindle_before_homing": False, "joint_jog_before_homing": False, "table_axes": frozenset()}
 
 
-#: the gates of the stops (always, abort, pause, spindleStop)
-_STOP_COMMAND_GATES = frozenset(COMMAND_GATES[c] for c in STOP_COMMANDS)
 #: the stops that ask a state (Pause: something runs; the spindle stop: machine
 #: on and idle): never the published one, always the controller's own
 _STOPS_JUDGED_NOW = frozenset(c for c in STOP_COMMANDS if COMMAND_GATES[c] not in STATELESS_GATES)
@@ -13515,44 +12453,6 @@ async def _viewer_init_for(client: Any, stl_base_url: str) -> Optional[Dict[str,
         await asyncio.sleep(0.005)
 
 
-def _build_wcs_rotation_patches() -> Dict[str, str]:
-    """Build {param_number: str(value)} rotation patches for the parse worker.
-
-    LinuxCNC writes the var file at shutdown and on every Interp::synch()
-    (a switch to MDI/AUTO, task_plan_synch — verified live 2026-09-28: a new
-    inode per synch), so between two synchs a G10 L2 leaves the disk copy
-    stale — for rotation AND for the axis offsets. Only rotation (base + 10)
-    is patched today.
-
-    UNITS, settled by experiment 2026-08-20 (the previous note here claimed the
-    var file held "interpreter-internal units" and that the runtime's wcs_cache therefore
-    mixed units — it does not, and that claim blocked patching axis offsets):
-    on a stock INCH sim (LINEAR_UNITS=inch), `G10 L2 P1 X2.5` persisted as
-    `#5221 = 2.500000` alongside `STAT.g5x_offset[0] = 2.5`; and with G21 in
-    force — PROGRAM units millimetres — `G10 L2 P2 X63.5` persisted as
-    `#5241 = 2.500000`. The var file stores MACHINE units, independent of
-    program units. So the runtime's wcs_cache is uniform (var-file seed and STAT agree) and
-    patching axis offsets is safe; see docs/decisions.md.
-    """
-    patches: Dict[str, str] = {}
-    if not gw_state._status_runtime.wcs_cache:
-        return patches
-    for i, base in enumerate(_WCS_BASES):
-        row = gw_state._status_runtime.wcs_cache[i]
-        if not row:
-            continue
-        # Axis offsets (base+1 .. base+9) and rotation (base+10). Both in
-        # MACHINE units on disk and in the runtime's wcs_cache — settled by experiment, see
-        # the docstring. Patching the axis offsets too means the parse sees the
-        # LIVE table, so a touch-off no longer leaves the preview parsed
-        # against a stale on-disk value until LinuxCNC's next shutdown.
-        for j, key in enumerate(_WCS_AXIS_KEYS):
-            val = row.get(key)
-            if isinstance(val, (int, float)):
-                patches[str(base + 1 + j)] = f"{float(val):.6f}"
-        if "r" in row:
-            patches[str(base + 10)] = f"{row['r']:.6f}"
-    return patches
 
 
 # ---- Lifespan shutdown registry ----
@@ -13633,7 +12533,7 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # the loop existed, so the reconnect-site registrations never fire for a
     # machine that was already up. Run the (memoized, connection-checked)
     # heal once here too.
-    gw_state.register_bg_task(asyncio.create_task(_ensure_prov_var_rows()))
+    gw_state.register_bg_task(asyncio.create_task(gw_zeros._ensure_prov_var_rows()))
     # Opt-in event-loop attribution (issue #35): with WEBUI_ASYNCIO_DEBUG=1 asyncio
     # logs "Executing <coro …> took N seconds" for any callback holding the loop
     # >50 ms (half the [HB-WAKE] threshold), naming the exact culprit behind a
@@ -14878,213 +13778,29 @@ async def _halshow_loop() -> None:
 # rename leaves the inode — and synch still answers RCS_DONE).
 
 
-async def _synch_interp_params() -> Tuple[Optional[int], str]:
-    """Make the interpreter write the parameter file from its own values
-    (Interp::synch → save_parameters), where LinuxCNC takes it: (rc, how) —
-    rc None when nothing was sent, `how` the command or why not. Caller
-    holds _cmd_lock.
-
-    Machine ON in AUTO — where every loaded program leaves the task —
-    refuses EMC_TASK_PLAN_SYNCH ("can't do that … in auto mode with the
-    interpreter idle", emctaskmain.cc, an operator error; measured live
-    2026-10-09). Nothing is sent there and the read is NOT confirmed: the
-    switch to AUTO also synchs, but task honours it with the interpreter
-    busy and aborts — a poll that saw it idle proves nothing about the
-    moment task takes the command (Codex R118 VP-I71: a start written in
-    between, or from another GUI, was aborted and the read then reported
-    confirmed). In MANUAL and MDI, and with the machine off, task takes
-    task_plan_synch; a start that lands first puts the task in AUTO, where
-    the synch is refused — no abort."""
-    gw_link.link().stat.poll()
-    if (gw_link.safe_get("task_state", None) == linuxcnc.STATE_ON
-            and gw_link.safe_get("task_mode", None) == linuxcnc.MODE_AUTO):
-        return None, "auto"
-    return await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.task_plan_synch), wait=5), "task_plan_synch"
 
 
-class _G30Unconfirmed(Exception):
-    """A G30 read or write whose outcome is not proven; the reply says so."""
 
 
-def _g30_letters() -> List[str]:
-    mask = int(getattr(gw_link._stat_now(), "axis_mask", 0) or 0)
-    return [AXIS_LETTERS[i] for i in range(9) if mask & (1 << i)]
 
 
-def _g30_ini():
-    ini_path = getattr(gw_link._stat_now(), "ini_filename", None)
-    return gw_facts._ini_open(ini_path) if ini_path else None
 
 
-def _g30_limits() -> Dict[str, tuple]:
-    """The axis windows G30 values are checked against (AXIS_<L>, else
-    JOINT_<n>; an absent bound is open — read_axis_limits)."""
-    ini = _g30_ini()
-    return read_axis_limits(ini.find, int(getattr(gw_link._stat_now(), "axis_mask", 0) or 0)) if ini else {}
 
 
-def _g30_wrapped() -> set:
-    """Rotary axes configured WRAPPED_ROTARY: G30.1 stores them in [0, 360)."""
-    ini = _g30_ini()
-    out = set()
-    for letter in _g30_letters():
-        if ini and letter in "ABC":
-            raw = ini.find(f"AXIS_{letter}", "WRAPPED_ROTARY")
-            if raw is not None and str(raw).strip() not in ("", "0"):
-                out.add(letter)
-    return out
 
 
-async def _g30_synch_read(path: str, keys: List[str]) -> Dict[str, float]:
-    """A synch (_synch_interp_params), then ONE snapshot of the fresh file.
-    Raises _G30Unconfirmed unless synch answered RCS_DONE AND the file's inode
-    changed AND every key holds a finite value. Caller holds _cmd_lock and
-    _var_file_lock."""
-    try:
-        ino0, _ = await _var_file_thread(read_var_snapshot, path, keys)
-    except OSError:
-        raise _G30Unconfirmed("G30 not confirmed — parameter file unreadable")
-    rc, how = await _synch_interp_params()
-    if rc != getattr(linuxcnc, "RCS_DONE", 1):
-        _trace.emit("g30.not_synched", level="warn", rc=rc, how=how)
-        if how == "auto":
-            raise _G30Unconfirmed("G30 not confirmed in AUTO — switch to MDI first")
-        raise _G30Unconfirmed("G30 not confirmed — LinuxCNC did not synch")
-    try:
-        ino1, values = await _var_file_thread(read_var_snapshot, path, keys)
-    except OSError:
-        raise _G30Unconfirmed("G30 not confirmed — parameter file unreadable")
-    if ino1 == ino0:
-        raise _G30Unconfirmed("G30 not confirmed — parameters not saved")
-    if any(v is None for v in values.values()):
-        raise _G30Unconfirmed("G30 not confirmed — values missing in the file")
-    if not gw_link._own_link_current():
-        # synched and read through a Link replaced meanwhile: no
-        # confirmation for this one (Fable's check of f4ba0f31 — the read-
-        # back's shape; read_g30 / set_g30 / capture_g30 confirm from here)
-        raise _G30Unconfirmed("G30 not confirmed — the connection changed, read again")
-    return values
 
 
-async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, Any]:
-    """read_g30 (a confirmed read), capture_g30 (+ the current machine
-    position), set_g30 {values, based_on} (a confirmed write). Every step
-    under _cmd_lock (the caller) and _var_file_lock; nothing claims a value
-    the fresh file did not show (Codex R21–R24)."""
-    path = await gw_state._beside(gw_state._resolve_var_file_path)
-    if not path:
-        return {"ok": False, "confirmed": False, "error": "No parameter file — G30 not confirmed"}
-    wrapped = await gw_state._beside(_g30_wrapped) if cmd == "capture_g30" else set()
-    gw_link.link().stat.poll()
-    letters = _g30_letters()
-    keys = {L: str(g30_param(L)) for L in letters}
-    values: Dict[str, float] = {}
-    open_axes: List[str] = []
-    based: Dict[str, float] = {}   # set_g30's basis (the other two never compare one)
-    if cmd == "set_g30":
-        values = {str(k).upper(): finite_float(v) for k, v in msg["values"].items()}
-        based = {str(k).upper(): finite_float(v) for k, v in (msg.get("based_on") or {}).items()}
-        limits = await gw_state._beside(_g30_limits)
-        why = g30_window_refusal(values, letters, limits)
-        if why:
-            return {"ok": False, "error": why}
-        if any(L not in based for L in values):
-            return {"ok": False, "error": "G30 draft has no basis — reload"}
-        # the line the write sends, judged before the synch (Codex R366 VM-I11:
-        # an axis without a declared window bounds no value)
-        why = mdi_line_refusal(" ".join(f"#{keys[L]}={v:.6f}" for L, v in values.items() if L in keys))
-        if why:
-            return {"ok": False, "error": f"set_g30: {why}"}
-        open_axes = [L for L in values if L not in limits]
-    async with gw_lane._file_turn(_get_var_file_lock()):
-        try:
-            stored = await _g30_synch_read(path, list(keys.values()))
-        except _G30Unconfirmed as e:
-            return {"ok": False, "confirmed": False, "error": str(e)}
-        by_letter = {L: stored[k] for L, k in keys.items()}
-        if cmd == "read_g30":
-            return {"ok": True, "confirmed": True, "values": by_letter}
-        if cmd == "capture_g30":
-            # Admitted at the request; the synch was awaited since, so the
-            # take-over re-checks on a CURRENT controller read (Codex
-            # R25–R27 OP-I02): a poll that succeeded, the kins frame from
-            # the reader pin read NOW (never the published snapshot a cycle
-            # behind, never an unread pin), and the machine STANDS (an idle
-            # interpreter alone is no standstill).
-            state, deny = _controller_capture_state(armed)
-            if deny is None and state is not None:   # (a state exactly when nothing is denied)
-                deny = check_command(cmd, state)
-            if deny is not None:
-                return {"ok": False, "confirmed": True, "values": by_letter, "error": deny}
-            still = motion_still_of(gw_link.safe_get("inpos", None), gw_link.safe_get("current_vel", None))
-            if still is not True:
-                return {"ok": False, "confirmed": True, "values": by_letter,
-                        "error": MACHINE_MOVING if still is False else MOTION_UNKNOWN}
-            pos = to_float_list(gw_link.safe_get("position", None))
-            if not pos or len(pos) < 9:
-                return {"ok": False, "confirmed": True, "values": by_letter,
-                        "error": "No machine position — nothing taken over"}
-            current = {L: wrap_rotary(pos[AXIS_LETTERS.index(L)]) if L in wrapped else pos[AXIS_LETTERS.index(L)]
-                       for L in letters}
-            return {"ok": True, "confirmed": True, "values": by_letter, "current": current,
-                    "units": gw_machine.get_machine_units()}
-        if any(abs(by_letter[L] - based[L]) > 1e-6 for L in values):
-            return {"ok": False, "confirmed": True, "values": by_letter,
-                    "error": "G30 changed meanwhile — reload"}
-        # 3b-2 B: the class (`g30Write`: the machine frame) on a current read
-        # after the synch was awaited, and again at the switch and the write
-        admit = _gate_admit(COMMAND_GATES[cmd], armed)
-        why = admit()
-        if why:
-            return {"ok": False, "confirmed": True, "values": by_letter, "error": why}
-        await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=admit)
-        conn = gw_link.link()
-        rc = await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, " ".join(f"#{keys[L]}={v:.6f}" for L, v in values.items())), wait=5,
-                                 admit=admit)
-        if gw_lane._cmd_rc_failed(rc):
-            return {"ok": False, "confirmed": False, "error": "LinuxCNC did not take the G30 values"}
-        try:
-            with gw_state._follow_up("g30_confirm", conn, _CALL_SYNCH):   # LinuxCNC took them: shown, whoever disarmed
-                after = await _g30_synch_read(path, list(keys.values()))
-        except _G30Unconfirmed as e:
-            return {"ok": False, "confirmed": False, "error": str(e)}
-        except _NOT_WRITTEN as refused:    # the values ARE in: only their proof did not go out (R701 MT-I149)
-            return {"ok": False, "confirmed": False, "error": f"G30 sent, not confirmed — {_cut_short(refused)}"}
-        after_l = {L: after[k] for L, k in keys.items()}
-        # %f: six decimals whatever the magnitude — equal to 1e-6.
-        wrong = [L for L, v in values.items() if abs(after_l[L] - v) > 1e-6]
-        if wrong:
-            return {"ok": False, "confirmed": False, "values": after_l,
-                    "error": f"G30 not confirmed — {', '.join(wrong)} read back differently"}
-        _trace.emit("g30.saved", values=after_l)
-        reply: Dict[str, Any] = {"ok": True, "confirmed": True, "values": after_l}
-        if open_axes:
-            reply["open_axes"] = open_axes
-        return reply
 
 
-def _read_g30_vars():
-    """The stored G30 position as of the last synch, for every configured
-    axis — a DISPLAY, no machine command: a missing row is None, never 0.0
-    (it used to be), and the file's time says how old it is."""
-    path = gw_state._resolve_var_file_path()
-    if not path:
-        return {"ok": False, "error": "No parameter file"}
-    letters = _g30_letters()
-    try:
-        _ino, vals = read_var_snapshot(path, [str(g30_param(L)) for L in letters])
-        mtime = os.stat(path).st_mtime
-    except OSError as e:
-        return {"ok": False, "error": str(e)}
-    return {"ok": True, "values": {L: vals[str(g30_param(L))] for L in letters},
-            "mtime_ms": int(mtime * 1000), "units": gw_machine.get_machine_units()}
 
 
 @app.get("/g30")
 async def get_g30():
     """The stored G30 position as of the last synch (display only)."""
     loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(None, _read_g30_vars)
+    return await loop.run_in_executor(None, gw_g30._read_g30_vars)
 
 
 def _retrieve_task_exc(t: asyncio.Task) -> None:
@@ -16832,7 +15548,7 @@ async def ws_endpoint(ws: WebSocket):
                             _c.vis_epoch = epoch
                             # the show boundary: polls begun so far are older
                             # than this show; only a later one qualifies
-                            _c.show_cycle = _poll_cycle
+                            _c.show_cycle = gw_state._poll_cycle
                     _trace.emit(
                         "ws.tab_visibility",
                         client_id=client_id, hidden=hidden, epoch=epoch,

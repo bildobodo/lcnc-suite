@@ -29,6 +29,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_settings  # noqa: E402
+import gw_params  # noqa: E402
 import jog_lease  # noqa: E402
 import soft_limit as sl  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -135,7 +136,7 @@ class TestARefusedStartEndsItsGesture(_Lease):
                 "Gamepad switched off" if f == "gamepad" else None)), True),
             "arm": (start, mock.patch.object(gateway, "check_command", return_value=None), False),
             "payload": ({**start, "vel": "fast"}, mock.patch.object(gateway, "check_command", return_value=None), True),
-            "AUTO": (start, mock.patch.object(gateway, "reject_if_auto_running", return_value={
+            "AUTO": (start, mock.patch.object(gw_params, "reject_if_auto_running", return_value={
                 "ok": False, "error": "Busy in AUTO"}), True),
             "channel": (start, mock.patch.object(self.cmd, "jog", raising, create=True), True),
             # refusals that are no reply: raised before the handler's own catch

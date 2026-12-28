@@ -821,7 +821,7 @@ class RunMacro(_Folder):
         with patch:
             r = self.send()
         self.assertEqual(count[0], 0, "refused before any write thread")
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("probe", True)})
         self.assertIsNotNone(r["error"])
         self.assertEqual(self.cmd.calls, [])
         self.assertEqual(gw_start._source_claims, [], "no start claim either")
@@ -833,7 +833,7 @@ class RunMacro(_Folder):
         self.comp = True
         self.jog = None
         r = self.send()
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("probe", True)})
         self.assertEqual(self.cmd.calls, [])
 
     def test_the_compensation_on_under_the_source_lock_takes_no_claim(self):
@@ -852,7 +852,7 @@ class RunMacro(_Folder):
         p.start()
         self.addCleanup(p.stop)
         r = self.send()
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("probe", True)})
         self.assertEqual(self.cmd.calls, [])
         self.assertEqual(gw_start._source_claims, [], "no start claim")
 
@@ -866,7 +866,7 @@ class RunMacro(_Folder):
         with patch:
             r = self.send()
         self.assertEqual(count[0], 1)
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("probe", True)})
         self.assertEqual(self.cmd.calls, [], "no switch, no call")
 
     def test_the_compensation_on_at_the_calls_own_admit(self):
@@ -875,7 +875,7 @@ class RunMacro(_Folder):
         with patch:
             r = self.send()
         self.assertEqual(count[0], 2)
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("probe", True)})
         self.assertEqual(self.cmd.calls, [("mode", linuxcnc.MODE_MDI)], "the switch went out, no call")
         gw_start._release_start_claims()
         self.assertEqual(gw_start._source_claims, [], "the claim of the call that never went is dropped")
@@ -899,7 +899,7 @@ class RunMacro(_Folder):
         with patch_:
             r = self.send()
         self.assertEqual(count[0], 0, "refused before any write thread")
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("probe", True)})
         self.assertEqual(self.cmd.calls, [], "neither the switch nor the flag line")
         self.assertTrue(gw_start._skip_flag_unknown, "the flag stays unknown")
 
@@ -910,7 +910,7 @@ class RunMacro(_Folder):
         with patch_:
             r = self.send()
         self.assertEqual(count[0], 1)
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("probe", True)})
         self.assertEqual(self.cmd.calls, [], "the guard's switch is refused in its own thread")
         self.assertTrue(gw_start._skip_flag_unknown)
 
@@ -921,7 +921,7 @@ class RunMacro(_Folder):
         with patch_:
             r = self.send()
         self.assertEqual(count[0], 2)
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("probe", True)},
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("probe", True)},
                          "the class's reason, not 'not cleared'")
         self.assertEqual(self.cmd.calls, [("mode", linuxcnc.MODE_MDI)], "the switch went out, the flag line did not")
         self.assertTrue(gw_start._skip_flag_unknown, "the flag stays unknown")
@@ -934,7 +934,7 @@ class RunMacro(_Folder):
         with patch_:
             r = self.send(name="park", args=[], revision=rev(PARK))
         self.assertEqual(count[0], 2)
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("machineFrame", True)})
         self.assertEqual(self.cmd.calls, [("mode", linuxcnc.MODE_MDI)])
         self.assertTrue(gw_start._skip_flag_unknown)
 
@@ -973,7 +973,7 @@ class RunMacro(_Folder):
         with patch:
             r = self.send(name="park", args=[], revision=rev(PARK))
         self.assertEqual(count[0], 0, "refused before any write thread")
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("machineFrame", True)})
         self.assertIsNotNone(r["error"])
         self.assertEqual(self.cmd.calls, [])
 
@@ -984,7 +984,7 @@ class RunMacro(_Folder):
         with patch:
             r = self.send(name="park", args=[], revision=rev(PARK))
         self.assertEqual(count[0], 1)
-        self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("machineFrame", True)})
+        self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("machineFrame", True)})
         self.assertEqual(self.cmd.calls, [])
 
     def test_another_revision_runs_nothing(self):

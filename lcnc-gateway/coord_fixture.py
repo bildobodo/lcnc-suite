@@ -30,6 +30,7 @@ import gw_link
 import gw_state
 import gw_instance
 import gw_coords
+import gw_zeros
 
 
 def _cfg(delivery: str, conn: Any) -> Dict[str, Any]:
@@ -54,7 +55,7 @@ def interim(testcase: unittest.TestCase) -> None:
 def path(testcase: unittest.TestCase, p: str, cap: str = cb.CAP_UNTRIED) -> Dict[str, Any]:
     """The bound instance's PATH from a start record of a real temp INI
     (its hash is checked before every read); the ledger fresh."""
-    saved = (gw_coords._coord_inst, gw_coords._coord_ledger, dict(gw_coords._coord_own), gateway._coord_last,
+    saved = (gw_coords._coord_inst, gw_coords._coord_ledger, dict(gw_coords._coord_own), gw_zeros._coord_last,
              dict(gw_coords._coord_obs))
     d = tempfile.mkdtemp(prefix="coordfx-")
     testcase.addCleanup(shutil.rmtree, d, ignore_errors=True)   # 51,000 of them had filled a tmpfs
@@ -75,7 +76,7 @@ def path(testcase: unittest.TestCase, p: str, cap: str = cb.CAP_UNTRIED) -> Dict
         gw_coords._coord_inst, gw_coords._coord_ledger = saved[0], saved[1]
         gw_coords._coord_own.clear()
         gw_coords._coord_own.update(saved[2])
-        gateway._coord_last = saved[3]
+        gw_zeros._coord_last = saved[3]
         gw_coords._coord_obs.update(saved[4])
         gw_coords._isr.save_capability = _real_save
     _real_save = gw_coords._isr.save_capability
@@ -204,7 +205,7 @@ async def serve(ctl: FakeController, stop: asyncio.Event, period: float = 0.003)
     """A status poller: each cycle numbers itself, drains the fake channel
     and runs the gateway's coordinate step — the ONE reader."""
     while not stop.is_set():
-        gateway._poll_cycle += 1
+        gw_state._poll_cycle += 1
         msgs = list(ctl.errors)
         del ctl.errors[:]
         ctl.forwarded.extend(gateway._coord_status_cycle(gw_link.current_link(), msgs, None))
@@ -228,6 +229,6 @@ def without_records(testcase: unittest.TestCase) -> None:
     with an A axis and no parameter file, which would refuse the write; and
     no proof behind it, whose synch is a read those tests count. The note's
     own guards are test_wcs_records_gateway.py."""
-    p = unittest.mock.patch.object(gateway, "_records_an_angle", lambda: False)
+    p = unittest.mock.patch.object(gw_zeros, "_records_an_angle", lambda: False)
     p.start()
     testcase.addCleanup(p.stop)

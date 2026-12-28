@@ -25,6 +25,7 @@ import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
+import gw_params  # noqa: E402
 import command_policy as cp  # noqa: E402
 from gateway_util import step_span_refusal, STEP_TRAVEL_UNKNOWN, axis_joint_rows, limit_span  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
@@ -730,7 +731,7 @@ class TestTheMdiLine(_Dispatch):
         the mode nor the first chunk, and books nothing."""
         books = []
         with unittest.mock.patch.object(gw_toolsetter, "_ts_book", lambda *a, **k: books.append((a, k))):
-            r = _run(gateway._apply_probe_vars_detail({"3014": 1.0, "3054": 1e300}, True))
+            r = _run(gw_params._apply_probe_vars_detail({"3014": 1.0, "3054": 1e300}, True))
         self.assertEqual((r["mdi_set"], r["applied_keys"]), (False, []))
         self.assertIn("bytes", r["refused"])
         self.assertEqual((self.cmd.calls, books), ([], []))

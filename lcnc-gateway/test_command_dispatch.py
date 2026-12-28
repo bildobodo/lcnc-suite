@@ -1022,7 +1022,7 @@ class TestHandlerExecution(unittest.TestCase):
                 with patch_:
                     r = self._send({"cmd": "mdi", "text": "G0 X1"})
                 self.assertEqual(count[0], 0, "refused before any write thread")
-                self.assertEqual(r, {"ok": False, "error": gateway._controller_gate_refusal("ready", True)})
+                self.assertEqual(r, {"ok": False, "error": gw_state._controller_gate_refusal("ready", True)})
                 self.assertEqual(self._writes(cmd), [])
 
     def test_an_mdi_line_unhomed_at_its_first_write_writes_nothing(self):
@@ -2136,7 +2136,7 @@ class TestHandlerExecution(unittest.TestCase):
         st.axis_mask, st.actual_position = 0b101111, (0, 0, 0, 10.0, 0, 0, 0, 0, 0)
         cmd = self._rcs()
         r, spawned = self._auto_run(pre_tool=5, probe_vars=vals)
-        self.assertEqual((r["ok"], r.get("error")), (False, gateway._controller_gate_refusal("toolMeasure", True)), r)
+        self.assertEqual((r["ok"], r.get("error")), (False, gw_state._controller_gate_refusal("toolMeasure", True)), r)
         self.assertIn("Rotary axes to 0", r["error"])
         self.assertEqual((self._mdis(cmd), spawned), ([], []))
         r, spawned = self._auto_run(safe_z=True)
@@ -3267,7 +3267,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         current().stat.homed = (1, 1, 0, 1, 1) + (0,) * 4
         # the switch's own reply is under test: the line's class on a current
         # read (3b-2 B) would refuse the unhomed machine before the switch
-        p = unittest.mock.patch.object(gateway, "_gate_admit", lambda gate, armed: (lambda: None))
+        p = unittest.mock.patch.object(gw_state, "_gate_admit", lambda gate, armed: (lambda: None))
         p.start()
         self.addCleanup(p.stop)
         r = self._send({"cmd": "mdi", "text": "G0 X1"})
