@@ -328,7 +328,7 @@ class TestTheInstallationsFacts(unittest.TestCase):
         st = current().stat
         st.ini_filename, st.kinematics_type = str(Path(case.prog).with_name("m.ini")), linuxcnc.KINEMATICS_IDENTITY
         with gateway._link_lock:
-            gateway._clear_session_caches()
+            gateway._link_changed()
         gateway._coord_cfg = None
 
     def counted(self, case, msgs):
@@ -399,7 +399,7 @@ class TestTheInstallationsFacts(unittest.TestCase):
                 case.enterContext(mock.patch.object(gateway, "_ini_file", self.Ini))
                 current().stat.ini_filename = ini
                 with gateway._link_lock:
-                    gateway._clear_session_caches()
+                    gateway._link_changed()
                 self.Ini.shut.clear()
                 reply = case.send({"cmd": cmd})
                 self.assertEqual(self.Ini.shut, [], reply)

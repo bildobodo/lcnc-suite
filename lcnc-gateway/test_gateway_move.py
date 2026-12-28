@@ -423,7 +423,9 @@ class TestASmallMove(unittest.TestCase):
 
 
 class TestTheGraph(unittest.TestCase):
-    MOST = {"ring_names": 24, "ring_lines": 389, "plain_rings": 3, "values_with_several_writers": 28,
+    #: by `global` alone the largest ring is run from line and the poller since
+    #: the connection tells who registered (_link_tells) instead of calling up
+    MOST = {"ring_names": 24, "ring_lines": 1585, "plain_rings": 3, "values_with_several_writers": 28,
             "whole_ring_names": 26, "whole_ring_lines": 1585, "values_with_several_changers": 33}
 
     def test_the_knot_only_becomes_smaller(self):

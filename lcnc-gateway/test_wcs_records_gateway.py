@@ -461,7 +461,7 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
         conn = current()
         link_fixture.publish(conn.stat, conn.cmd, link_fixture.source(conn.err))
         with gateway._link_lock:
-            gateway._clear_session_caches()
+            gateway._link_changed()
         self.assertEqual(self.shown(), (None, True))
 
     def test_a_link_replaced_while_it_is_read_adopts_nothing(self):
@@ -861,7 +861,7 @@ class TestTheRowsInTheFile(_Machine):
         conn = current()
         link_fixture.publish(conn.stat, conn.cmd, link_fixture.source(conn.err))
         with gateway._link_lock:
-            gateway._clear_session_caches()
+            gateway._link_changed()
         self.assertNotIn(self.var, gateway._session.prov_rows_ensured)
         _run(gateway._ensure_prov_var_rows())            # the connect's own look heals nothing
         self.refused = lambda line: line.startswith(STAMP)

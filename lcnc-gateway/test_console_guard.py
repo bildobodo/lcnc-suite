@@ -400,9 +400,9 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
     #: the calls a _link_lock body may make (each: reference assignments only;
     #: `_actions.apply` — the action observers' marks, P2b-3: in-memory under
     #: the ledger's own lock, which never calls out and never takes _link_lock)
-    ALLOWED = {"Link", "_session.keep", "_clear_session_caches", "_arm_shutdown_deadline", "store", "_actions.apply"}
-    #: what _clear_session_caches itself calls
-    CLEAR_CALLS = {"_session.clear", "_status_runtime.invalidate_var_file_path"}
+    ALLOWED = {"Link", "_link_changed", "first", "store", "_actions.apply"}
+    #: who is told of every change of the Link, in this order (_link_tells)
+    TOLD = ["_session.clear", "_forget_the_program_folder", "_status_runtime.invalidate_var_file_path"]
 
     def setUp(self):
         self.tree = gateway_source.tree()
@@ -415,10 +415,39 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
             calls = {ast.unparse(c.func) for b in w.body for c in ast.walk(b) if isinstance(c, ast.Call)}
             self.assertLessEqual(calls, self.ALLOWED, f"line {w.lineno}: a call under _link_lock")
 
-    def test_the_cache_clear_does_no_io(self):
-        fn = next(n for n in ast.walk(self.tree) if isinstance(n, ast.FunctionDef) and n.name == "_clear_session_caches")
-        calls = {ast.unparse(c.func) for c in ast.walk(fn) if isinstance(c, ast.Call)}
-        self.assertLessEqual(calls, self.CLEAR_CALLS, calls)
+    def _of(self, name, tree=None):
+        return next(n for n in ast.walk(tree or self.tree) if isinstance(n, ast.FunctionDef) and n.name == name)
+
+    def _calls(self, node):
+        return {ast.unparse(c.func) for c in ast.walk(node) if isinstance(c, ast.Call)}
+
+    def test_everyone_told_of_a_change_does_no_io(self):
+        """Each receiver by itself: it runs under the lock at every change of
+        the Link. Who is told, and in which order, is said in one place, above
+        the boot connect."""
+        self.assertEqual(self._calls(self._of("_link_changed")), {"step"})
+        told = [n for n in ast.walk(self.tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == "_link_tells"]
+        self.assertEqual([[ast.unparse(a) for a in n.args] for n in told], [self.TOLD])
+        boot = [n.lineno for n in self.tree.body for c in ast.walk(n) if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and isinstance(c, ast.Call) and ast.unparse(c.func) == "try_connect_lcnc"]
+        self.assertTrue(boot and told[0].lineno < min(boot), (told[0].lineno, boot))
+        self.assertEqual(self._calls(self._of("_forget_the_program_folder")), set())
+        # session_caches: test_the_caches_own_steps_are_in_memory
+        runtime = ast.parse((HERE / "status_runtime.py").read_text(), "status_runtime.py")
+        forget = self._of("invalidate_var_file_path", runtime)
+        # its one lock: test_every_body_under_the_rows_lock_is_in_memory
+        self.assertEqual((self._calls(forget), [ast.unparse(i.context_expr) for n in ast.walk(forget) if isinstance(n, ast.With)
+                                                for i in n.items]), (set(), ["self._var_lock"]))
+
+    def test_what_a_change_does_first_does_no_io(self):
+        """`first` runs under the lock too: the deadline at the instance's end
+        (_arm_shutdown_deadline: its own tests below), one cache of a new Link."""
+        firsts = {n.func.id: ast.unparse(n.args[-1]) for n in ast.walk(self.tree) if isinstance(n, ast.Call)
+                  and isinstance(n.func, ast.Name) and n.func.id in ("_publish_link", "_end_link")}
+        self.assertEqual(firsts, {"_publish_link": "_first_facts(stat)", "_end_link": "_arm_shutdown_deadline"})
+        kept = [n for n in ast.walk(self._of("_first_facts")) if isinstance(n, ast.Return)]
+        self.assertEqual([type(n.value) for n in kept], [ast.Lambda])
+        self.assertEqual(self._calls(kept[0]), {"_session.keep"})
 
     def test_every_store_passed_under_the_lock_only_assigns(self):
         stores = [n.args[2] for n in ast.walk(self.tree) if isinstance(n, ast.Call)

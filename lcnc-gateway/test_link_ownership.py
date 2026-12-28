@@ -1821,6 +1821,81 @@ class ConnectLifecycle(unittest.TestCase):
         self.assertIsNone(gateway._link)
 
 
+class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
+    """Published, revoked, its instance ended: the same step takes the Link and
+    all that was read through it (_link_tells), while _link_lock is held."""
+
+    def setUp(self):
+        restore_after(self)
+        for name in ("_instance_ended", "_shutdown_deadline", "_nc_files_dir", "_nc_files_ini", "_request_process_shutdown",
+                     "_hal_disconnect", "_arm_shutdown_deadline"):
+            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+        gateway._instance_ended = False
+        gateway._hal_disconnect = lambda: None
+        gateway._request_process_shutdown = lambda reason: None
+        gateway._arm_shutdown_deadline = lambda: True
+        self.ini = "/tmp/one-and-the-same.ini"
+        stat = _ModeStat(linuxcnc.MODE_MANUAL)
+        stat.ini_filename = self.ini
+        self.old = link_fixture.publish(stat)
+        self.fill()
+
+    def fill(self):
+        owner = gateway.current_link()
+        for name in gateway._session.ONE:
+            self.assertTrue(gateway._keep(name, owner, {"read through": "the old one"}), name)
+        gateway._session.keep_viewer_init("ini", {"x": 1})
+        gateway._session.prove(3, {"a": 0.0})
+        gateway._session.rows_are_there("row")
+        gateway._nc_files_dir = "/the/old/one"
+
+    def kept(self):
+        caches = gateway._session
+        out = {name: value for name in caches.__slots__ if (value := getattr(caches, name))}
+        return {**out, **({"folder": gateway._nc_files_dir} if gateway._nc_files_dir else {})}
+
+    def test_revoked_without_a_successor(self):
+        self.assertGreater(len(self.kept()), 5)
+        gateway._revoke_link("test")
+        self.assertIsNone(gateway._link)
+        self.assertEqual(self.kept(), {})
+        # … and what the old Link's reader still brings is nobody's
+        self.assertFalse(gateway._keep("ini_config", self.old, {"late": 1}))
+        self.assertEqual(self.kept(), {})
+
+    def test_another_link_of_the_same_ini_starts_with_its_own_joints_only(self):
+        with mock.patch.object(gateway, "_read_joint_map", lambda *_a: {"axes": "the new one's"}):
+            new = link_fixture.publish(self.old.status)
+        self.assertIs(gateway._link, new)
+        self.assertEqual(self.kept(), {"axis_joint_map": {"axes": "the new one's"}})
+        self.assertFalse(gateway._keep("ini_config", self.old, {"late": 1}))
+
+    def test_the_instance_ended(self):
+        order = []
+        gateway._arm_shutdown_deadline = lambda: order.append((gateway._link is self.old, bool(self.kept())))
+        gateway._on_instance_ended("test")
+        self.assertEqual(order, [(True, True)], "the deadline before anything else")
+        self.assertEqual((gateway._link, self.kept()), (None, {}))
+        self.assertIsNone(link_fixture.publish(self.old.status), "for good")
+        self.assertEqual((gateway._link, self.kept()), (None, {}), "a refused publish leaves nothing of its own")
+        gateway._on_instance_ended("again")
+        self.assertEqual(len(order), 1)
+
+    def test_told_in_one_step_with_the_change(self):
+        seen = []
+        with mock.patch.object(gateway, "_on_link_change", (lambda: seen.append((gateway._link_lock.locked(), gateway._link)),)):
+            new = link_fixture.publish(self.old.status)
+            gateway._revoke_link("test")
+            gateway._on_instance_ended("test")
+        self.assertEqual(seen, [(True, new), (True, None), (True, None)])
+
+    def test_who_is_told_is_fixed_before_the_first_connect(self):
+        with self.assertRaises(RuntimeError):
+            gateway._link_tells(lambda: None)
+        with mock.patch.object(gateway, "_on_link_change", ()), self.assertRaises(RuntimeError):
+            gateway._link_tells(lambda: None)       # a Link was published already
+
+
 class TheTestSessionHasNoHostConnection(unittest.TestCase):
     """CI on 999a8ca9: eight tests passed on the dev box because the gateway
     connected at import to the host's running sim (the fake binding, the
@@ -1865,18 +1940,18 @@ if __name__ == "__main__":
 
 
 def test_what_the_gateway_keeps_of_a_connection_is_put_back_after_each_test():
-    """What _clear_session_caches clears is what a test can leave to whichever
+    """What a change of the Link clears is what a test can leave to whichever
     file its process runs next (scripts/backend_pool.py shares the files out):
     conftest.py names every one of them."""
     import ast
 
     import conftest
     import session_caches
-    body = ast.parse(gateway_source.source_of("_clear_session_caches")).body[0]
+    assert gateway._on_link_change == (gateway._session.clear, gateway._forget_the_program_folder,
+                                       gateway._status_runtime.invalidate_var_file_path)
+    body = ast.parse(gateway_source.source_of("_forget_the_program_folder")).body[0]
     named = {name for node in ast.walk(body) if isinstance(node, ast.Global) for name in node.names}
-    emptied = {ast.unparse(node.func) for node in ast.walk(body) if isinstance(node, ast.Call)}
-    assert named <= set(conftest.KEPT_PER_LINK)
-    assert emptied == {"_session.clear", "_status_runtime.invalidate_var_file_path"}
+    assert named and named <= set(conftest.KEPT_PER_LINK)
     # … and of the caches all, whatever a later one is called
     caches = session_caches.SessionCaches()
     back = conftest._session_as_found(caches)

@@ -913,7 +913,7 @@ async def _in_write_status(conn: Optional[Link], fn: Callable[..., _T], *args: A
 
 _link: Optional[Link] = None
 #: What is kept of the published Link (session_caches.py). Made HERE, above the
-#: boot connect: _clear_session_caches clears it on every publish, the boot
+#: boot connect: _link_changed clears it on every publish, the boot
 #: publish included (58010ecb declared the viewer's 6000 lines further down,
 #: and the import-time connect failed with a NameError after publishing)
 _session = SessionCaches()
@@ -1247,27 +1247,49 @@ def _read_joint_map(ini_filename: Any, joints: Any, axis_mask: Any) -> Optional[
     return {"axes": rows, "reason": why, "table": table}
 
 
+#: What ends with a connection, told in this order in the SAME step as every
+#: change of the Link — published, revoked, its instance ended — under
+#: _link_lock: reference assignments only, no I/O and no other lock that is
+#: held across one (test_console_guard names each). Set once, by _link_tells,
+#: before the first connect.
+_on_link_change: Tuple[Callable[[], None], ...] = ()
+
+
+def _link_tells(*steps: Callable[[], None]) -> None:
+    """Who keeps something of a connection registers what forgets it. Once and
+    before the first connect: a Link published to nobody would leave the
+    caches of the one before it standing."""
+    global _on_link_change
+    if _on_link_change or _link_seq:
+        raise RuntimeError("the connection's receivers are set once, before the first connect")
+    _on_link_change = steps
+
+
+def _link_changed() -> None:
+    """The caller holds _link_lock and has just set `_link`."""
+    for step in _on_link_change:
+        step()
+
+
 def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, watch_status: linuxcnc.stat,
-                  file_status: linuxcnc.stat, cmd: linuxcnc.command, err: Any, pid: Optional[int]) -> Optional[Link]:
+                  file_status: linuxcnc.stat, cmd: linuxcnc.command, err: Any, pid: Optional[int],
+                  first: Callable[[], None]) -> Optional[Link]:
     """Publish a prepared, checked channel set as THE connection — one step.
     None, nothing published, once the bound instance ENDED: the end and the
     publish decide under the same lock (Codex R359 VM-I07 — a connect that
-    began before the end must not publish after it)."""
+    began before the end must not publish after it). `first`: what the new
+    Link starts with, read before this call and kept once the old one's facts
+    are gone (_first_facts)."""
     global _link, _link_seq
     new: Optional[Link] = None
-    # its axis→joint mapping, read before anyone can use it: a stop through
-    # this Link of a joint jog booked on a former one finds the joint in
-    # memory (Codex R751 MT-I212); unreadable: _joint_jog_facts asks again
-    joint_map = _read_joint_map(getattr(status, "ini_filename", None), getattr(status, "joints", None),
-                                getattr(status, "axis_mask", None))
     with _link_lock:
         if not _instance_ended:
             _link_seq += 1
             new = Link(status=status, write_status=write_status, watch_status=watch_status, file_status=file_status,
                        cmd=cmd, err=err, pid=pid, seq=_link_seq)
             _link = new
-            _clear_session_caches()
-            _session.keep("axis_joint_map", joint_map)
+            _link_changed()
+            first()
     if new is None:
         _trace.emit("lcnc.link_publish_refused", level="warn", reason="the bound instance ended", pid=pid)
         return None
@@ -1281,23 +1303,27 @@ def _revoke_link(reason: str) -> None:
     global _link
     with _link_lock:
         old, _link = _link, None
-        _clear_session_caches()
+        _link_changed()
     if old is not None:
         _trace.emit("lcnc.link_revoked", level="warn", seq=old.seq, reason=reason)
 
 
-def _clear_session_caches() -> None:
-    """The session caches read through a Link (INI config, payload bounds,
-    kins declaration, kins-mode commands, the homing / jog switches, the
-    viewer init, the parameter file's path, the proven offset records)
-    belong to it: cleared in the SAME step as every Link change — the caller
-    holds _link_lock — and filled only through _owned_store (Codex R360
-    VM-I08: an old reader published its result into the new Link's caches).
-    Reference assignments only, no I/O."""
-    global _nc_files_dir
-    _session.clear()
-    _nc_files_dir = None
-    _status_runtime.invalidate_var_file_path()
+def _end_link(first: Callable[[], Any]) -> bool:
+    """The bound instance ended: no Link from now on, for good. False: it had
+    ended already. The end and every publish decide under one lock (VM-I07);
+    `first` is the shutdown's hard deadline — no I/O, before anything that
+    could fail or block (VM-I14)."""
+    global _instance_ended, _link
+    with _link_lock:
+        if _instance_ended:
+            return False
+        _instance_ended = True
+        first()
+        old, _link = _link, None
+        _link_changed()
+    if old is not None:
+        _trace.emit("lcnc.link_revoked", level="warn", seq=old.seq, reason="the bound instance ended")
+    return True
 
 
 def _owned_store(what: str, owner: Optional[Link], store: Callable[[], None]) -> bool:
@@ -4454,16 +4480,8 @@ def _on_instance_ended(where: str) -> None:
     `_trace.console`. The 3a merge gate's install probe saw the old order
     break: the print came first, raised on the launcher's closed pipe, and
     the watch task died before the trace, the disconnect and the request."""
-    global _instance_ended, _link
-    with _link_lock:   # the end and every publish decide under one lock (VM-I07)
-        if _instance_ended:
-            return
-        _instance_ended = True
-        _arm_shutdown_deadline()      # no I/O: before anything that could fail or block (VM-I14)
-        old, _link = _link, None
-        _clear_session_caches()
-    if old is not None:
-        _trace.emit("lcnc.link_revoked", level="warn", seq=old.seq, reason="the bound instance ended")
+    if not _end_link(_arm_shutdown_deadline):
+        return
     inst_pid, inst_start = _bound_instance if _bound_instance is not None else (None, None)
     _trace.emit("session.instance_ended", level="error", where=where,
                 instance_pid=inst_pid, instance_start=inst_start)
@@ -4501,7 +4519,7 @@ def _try_connect_lcnc() -> bool:
     # The session caches (INI config, payload bounds #27, kins declaration,
     # the homing / jog switches, the parameter file's path P2.1) are cleared
     # by the publish or revoke itself, in the same step as the Link change
-    # (_clear_session_caches, Codex R360 VM-I08) — not here, where the old
+    # (_link_changed, Codex R360 VM-I08) — not here, where the old
     # Link was still published and a reader could refill them from it.
     if not _nml_connectable():
         # LinuxCNC's NML server is not reachable: the Link this attempt found
@@ -4544,7 +4562,8 @@ def _try_connect_lcnc() -> bool:
                         old=list(_bound_instance), new=list(inst) if inst else None)
             print(f"[SAFETY] re-binding to a new LinuxCNC instance {inst} (WEBUI_ALLOW_REBIND)", flush=True)
             _bound_instance = inst
-        if _publish_link(stat, write_status, watch_status, file_status, cmd, err, pid) is None:
+        if _publish_link(stat, write_status, watch_status, file_status, cmd, err, pid,
+                         _first_facts(stat)) is None:
             return False   # the bound instance ended meanwhile: nothing published
         _lcnc_pid = pid
         _ever_connected = True
@@ -4658,6 +4677,29 @@ _read_var_file = _status_runtime_mod.read_var_file
 _write_var_file_updates = _status_runtime_mod.write_var_file_updates
 _policy_state_from_payload = _status_runtime_mod.policy_state_from_payload
 
+
+def _forget_the_program_folder() -> None:
+    global _nc_files_dir
+    _nc_files_dir = None
+
+
+def _first_facts(status: Any) -> Callable[[], None]:
+    """What a new Link starts with: its axis→joint mapping, read before anyone
+    can use it — a stop through this Link of a joint jog booked on a former
+    one finds the joint in memory (Codex R751 MT-I212); unreadable:
+    _joint_jog_facts asks again."""
+    joint_map = _read_joint_map(getattr(status, "ini_filename", None), getattr(status, "joints", None),
+                                getattr(status, "axis_mask", None))
+    return lambda: _session.keep("axis_joint_map", joint_map)
+
+
+# What belongs to a Link: the session caches read through it (INI config,
+# payload bounds, kins declaration, kins-mode commands, the homing / jog
+# switches, the viewer init, the proven offset records), the program folder and
+# the parameter file's path. Forgotten with every change of the Link, and
+# filled only through _owned_store (Codex R360 VM-I08: an old reader published
+# its result into the new Link's caches).
+_link_tells(_session.clear, _forget_the_program_folder, _status_runtime.invalidate_var_file_path)
 
 # Best-effort connection at startup (gateway still runs if LinuxCNC isn't up yet)
 _trace.emit("boot.lcnc_connect_start")

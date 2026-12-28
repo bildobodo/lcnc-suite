@@ -34,7 +34,7 @@ def _host_nml_unreachable() -> bool:
     return False
 
 
-#: What the gateway keeps of ONE connection (_clear_session_caches) and the
+#: What the gateway keeps of ONE connection (_link_changed) and the
 #: time it stays quiet for: after a test they are what they were before it. A
 #: limit read under one test's machine refused the jogs of whichever file came
 #: next (test_compensation before test_jog_admission) — by the order alone.

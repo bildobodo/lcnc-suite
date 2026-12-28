@@ -423,7 +423,8 @@ def publish(stat: Any, cmd: Any = None, err: Any = None) -> Optional[gateway.Lin
     """The gateway's OWN publish (_publish_link: its traces, its cleared
     caches) of a Link over these fakes — the test restores (restore_after)."""
     cmd = cmd or linuxcnc.command()
-    return gateway._publish_link(*_channels(stat, cmd), cmd, err or linuxcnc.error_channel(), None)
+    return gateway._publish_link(*_channels(stat, cmd), cmd, err or linuxcnc.error_channel(), None,
+                                 gateway._first_facts(stat))
 
 
 @dataclass
