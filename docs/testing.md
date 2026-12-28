@@ -788,7 +788,9 @@ import name`: such a copy is what a test's replacement does not reach.
   names that hang together once every value lives with the functions that
   rebind it — and, the whole of it, with those that change what is in it
   (`x[k] = …`, `x.field = …`, `x.clear()`). `test_gateway_move.py` pins the numbers; they only become
-  smaller, and a smaller one is written down there.
+  smaller, and a smaller one is written down there. `across()` says which of
+  these groups reach over the border of a subject (`SUBJECTS`, or a part of
+  its own); the goal is none, today's are pinned as `ACROSS` (Codex R866).
 - **`scripts/gateway_move.py`** — `move <part.py> <name…>` moves, `proof
   <base>` compares before and after: no statement changed, the order at the
   import kept, no default taken from a value that changes later, and every

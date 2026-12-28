@@ -11,6 +11,8 @@ subroutines/        G-code subroutines shipped with the project
   surfacemap/       bundled from mhubig/surfacemap_usertab (GPL v3)
 ```
 
+The gateway is being taken apart (since 2026-12-28): a part is a file `lcnc-gateway/gw_*.py`, used as `gw_part.name`, never `from gw_part import`, and may use only the parts below it (`gateway_source.LAYERS`, bottom-up; a guard holds it). A name lives in ONE part, with the functions that rebind it. `gw_halview` (the diagnostics' HAL view), `gw_phase` (what the event loop is at), `gw_link` (the ONE connection, `link()`, `_link_lock`, `_cmd_lock`), `gw_facts` (what the INI and the machine say, the session caches), `gw_state` (how the machine stands: the published status, the reader's snapshot, the trip, the clients, the one order of arrivals `_arrivals`, and whether a write may go out — `_controller_read`, `_gate_on`, `_write_refusal`); `gateway.py` is the edge above them. Tools and guards: `docs/testing.md`, "Taking the gateway apart".
+
 Gateway connects to LinuxCNC via Python bindings (`linuxcnc.stat`, `linuxcnc.command`, `linuxcnc.error_channel`). WebUI connects to gateway via WebSocket at `/ws`.
 
 The bundled routines retract with `G53 G0 Z0` and assume **machine Z0 is the top of travel** (LinuxCNC's convention: `[AXIS_Z] MAX_LIMIT` at or just above 0 — true on every shipped config; the XYZAC example carried Z 100..500 until 2026-09-27 and was moved to −400..0 with the A/C intersection at machine Z −500, `xyzac-trt-kins.z-rot-point`). The suite's own retracts (→ Zero / → Home / → G30, run-from-line safe-Z) additionally never LOWER Z (`#<_abs_z>` guard); the upstream toolsetter/probe files keep the bare idiom, so a config whose Z0 is not the top must not run them (recorded 2026-09-05).

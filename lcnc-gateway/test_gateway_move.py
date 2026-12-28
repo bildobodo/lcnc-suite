@@ -548,6 +548,32 @@ class TestTheGraph(unittest.TestCase):
         now = gd.Deps().numbers()
         self.assertEqual({k: now[k] for k in self.MOST}, self.MOST)
 
+    #: what still reaches over a border; each goes with the part that parts it (the goal: none, Codex R866)
+    ACROSS = ["probing + the status cycle + work zeros", "run from line + the start",
+              "the command lane and the stops + the soft limits", "the command lane and the stops + the soft limits + work zeros",
+              "the instance + tools"]
+
+    def test_no_ring_reaches_over_the_border_of_a_subject(self):
+        """All rings and every value with its writers, in both counts: the
+        biggest alone would hide a small one beside it."""
+        self.assertEqual(gd.Deps().across(), self.ACROSS)
+
+    def test_what_reaches_over_a_border_is_found(self):
+        with mock.patch.object(gd, "SUBJECTS", {"tools": "_tool_*", "the start": "start _claim"}):
+            for body, says in (
+                    ("_tool_a = 0\ndef start():\n    global _tool_a\n    _tool_a = 1\n", ["the start + tools"]),     # one writer
+                    ("_tool_a = {}\ndef start(): _tool_a.clear()\n", ["the start + tools"]),                         # its inside
+                    ("def _tool_a(): start()\ndef start(): _tool_a()\n", ["the start + tools"]),                     # a ring without a value
+                    ("_claim = 0\ndef start():\n    global _claim\n    _claim = 1\n    _tool_a()\n"
+                     "def _tool_a(): other()\ndef other(): return 1\n", []),                                    # used, no ring
+                    ("_claim = 0\ndef start():\n    global _claim\n    _claim = _tool_a()\ndef _tool_a(): return _claim\n",
+                     ["the start + tools"]),                                                                         # over the value
+                    ("x = 0\ndef f():\n    global x\n    x = 1\n", ["f (no subject) + x (no subject)"])):
+                with self.subTest(body):
+                    self.assertEqual(gd.Deps(files(gateway=body)).across(), says)
+            low = files(gateway="import gw_low\ndef start(): gw_low.box.clear()\n", gw_low="box = {}\n")
+            self.assertEqual(gd.Deps(low).across(), ["gw_low.py + the start"])
+
     def test_a_value_is_changed_by_what_changes_its_inside(self):
         """Counted by `global` alone the knot looked untied (Fable's look at R2)."""
         d = gd.Deps(files(gateway='''

@@ -12,6 +12,9 @@ Two questions:
   for the values rebound, and with what is changed inside them too (`x[k] = …`,
   `x.field = …`, `x.clear()`) — the second is the whole of it.
 - `edges`: which part uses which.
+- `across`: no ring reaches from one subject into another — the goal of the
+  whole refactoring (Codex R866). `SUBJECTS` says what belongs together; a
+  part of its own is a subject.
 
 It sees names. A value changed under another name (`box = x; box[k] = …`), by
 a method of its own class, a function handed over as a value, and what a
@@ -23,6 +26,7 @@ from __future__ import annotations
 
 import ast
 import collections
+import fnmatch
 import importlib.util
 import json
 import sys
@@ -35,6 +39,41 @@ Graph = Dict[str, Set[str]]
 #: what changes a list, a dict, a set or a deque in place
 _CHANGES = {"add", "append", "appendleft", "clear", "difference_update", "discard", "extend", "insert", "pop", "popitem",
             "popleft", "remove", "reverse", "rotate", "setdefault", "sort", "update"}
+
+
+#: what the names still in gateway.py are about: `_scan_*` by how they begin,
+#: the others by name. Only a name that shares a value with a writer, or a
+#: ring, needs its place here (`subject` says which one has none).
+SUBJECTS: Dict[str, str] = {
+    "the command lane and the stops": "_cmd_blocking set_mode _send_jog_stop _begins _settling _settling_ends _cmds_machine_state "
+                                      "_estop_hold _estop_holds_hal _hal_connected _arm_lease_timer _on_lease_timer _mode_ignored_seq "
+                                      "_note_mode_ignored",
+    "the soft limits": "_sl_* _move_off _servo_hist _servo_latest",
+    "the instance": "_bound_* _ever_connected _get_lcnc_pid _lcnc_pid _on_instance_ended _try_connect_lcnc check_lcnc_instance "
+                    "_request_process_shutdown _shutdown_requested _arm_shutdown_deadline _shutdown_deadline",
+    "the status cycle": "_start_status_poller _status_watch_loop _status_watch_task _status_awaited _status_stands _watch_status "
+                        "_status_poller _cycle_fault _reconnect_fails _shared_timing _idle_rest _poll_rest _next_poll_cycle "
+                        "_poll_cycle _note_poll _poll_record",
+    "the clients": "ws_endpoint _next_client_id _fb_scale _spindle_load_pin _log_timing _timing_log_* _ensure_halshow_loop _halshow_* "
+                   "_cancel_bg_tasks _connection_ends _revoke _shutting_down lifespan _client_watch_* _start_client_watch _bg_tasks "
+                   "register_bg_task _fanout_* _quiet_envelope_state _quiet_unencodable_traced",
+    "the process": "_heartbeat_task _heartbeat_loop _hal_last_hb _lag_monitor_task _loop_tick_task _start_heartbeat _gc_* _read_rss_kb "
+                   "_rss_read_warned _last_proc_stat _proc_stat_delta _message_task _start_message_reader _reader_task "
+                   "_start_reader_recv_loop _estop_loop_* _devices_presence _note_device_presence",
+    "the machine's description": "_machine_cfg _machine_cfg_mtime get_machine_cfg _config_warning_* _load_machine_config "
+                                 "_units_fallback_* _set_units_fallback _viewer_config_warning build_viewer_init _camera_fps_*",
+    "work zeros": "_coord_* _take_coord_instance _reserved_*",
+    "files and macros": "_nc_files_* get_nc_files_dir _forget_the_program_folder _source_lock _get_source_lock _macro_* _macros_* "
+                        "_check_macro_folder _var_file_lock _get_var_file_lock",
+    "tools": "_tool_* get_tool_tbl_path _reload_tool_table _book_tool_* ",
+    "the toolsetter's values": "_ts_*",
+    "run from line": "_rfl_* _skip_flag_unknown _apply_probe_vars_detail",
+    "the start": "_start_guard _cmds_mdi_and_frames _claim_start _release_start_claims _source_claims _asks _void_start_asks "
+                 "_begin_run_basis _run_basis _run_seq _unverified_run_basis _load_proof_withdrawn _record_withdrawal",
+    "the preview": "_dd_* _drift_decision _preview_*",
+    "probing": "_scan_* _look_at_scan _map_session _surface_* _homing_sent _homings _was_homed _probe_turn* _cal_* _calibration_job "
+               "_get_cal_lock _comp_answer _comp_halt_on",
+}
 
 
 def _inside(node: ast.AST) -> Optional[ast.expr]:
@@ -176,6 +215,38 @@ class Deps:
         names = max(found, key=lambda m: (len(m), sorted(m)))
         return Ring(sorted(names), self.lines(names))
 
+    def together(self, by_what: Graph) -> List[List[str]]:
+        """All that cannot be parted: every value with its functions in
+        `by_what`, those of a ring as one."""
+        up = {n: n for n in self.at}
+
+        def find(n: str) -> str:
+            while up[n] != n:
+                n = up[n]
+            return n
+        for value, by in by_what.items():
+            for f in sorted(by):
+                up[find(f)] = find(value)
+        for ring in rings({u: {find(w) for n in self.at if find(n) == u for w in self.uses[n]} - {u} for u in {find(n) for n in self.at}}):
+            for u in ring[1:]:
+                up[u] = ring[0]
+        units: Dict[str, List[str]] = collections.defaultdict(list)
+        for n in sorted(self.at):
+            units[find(n)].append(n)
+        return sorted(m for m in units.values() if len(m) > 1)
+
+    def subject(self, name: str) -> str:
+        """Its part, in gateway.py its line of SUBJECTS ("" — it has none)."""
+        if self.part[name] != "gateway.py":
+            return self.part[name]
+        return next((s for s, words in SUBJECTS.items() for w in words.split() if fnmatch.fnmatchcase(name, w)), "")
+
+    def across(self) -> List[str]:
+        """What reaches over the border of a subject, in either count."""
+        out = {tuple(sorted({self.subject(n) or f"{n} (no subject)" for n in m}))
+               for by in (self.writers, self.changers) for m in self.together(by)}
+        return [" + ".join(s) for s in sorted(out) if len(s) > 1 or "(no subject)" in s[0]]
+
     def enough(self, size: int = 8) -> List[str]:
         """Values whose own operation leaves no ring above `size` names: one
         possible choice, taken by name where two are as good."""
@@ -219,6 +290,8 @@ def main() -> int:
     choice = d.enough()
     left = d.writers_ring(choice)
     print(f"{len(choice)} operations leave {len(left.names)} names, {left.lines} lines: {' '.join(choice)}")
+    for s in d.across():
+        print(f"ACROSS {s}")
     for a, to in d.edges().items():
         for b, names in to.items():
             print(f"{a} -> {b}: {len(names)}")
