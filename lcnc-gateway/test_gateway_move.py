@@ -254,6 +254,24 @@ class TestASmallMove(unittest.TestCase):
         self.finds("import re\nA = 2\nprint(1)\nB = A * 60\nC = re.compile('x')\nD = {}\n",
                    "print(1)\n----\nimport re\nA = 2\nB = A * 60\nC = re.compile('x')\nD = {}\n")
 
+    def test_a_name_left_behind_is_not_in_the_part(self):
+        """As one text both files find it (Fable's second look)."""
+        self.finds("import m\nopen = m.safe_open\ndef f(p):\n    return open(p)\n",
+                   "import m\nopen = m.safe_open\n----\ndef f(p):\n    return open(p)\n", "gw_core.py:2: `open` is not here")
+        self.finds("import json\ndef f():\n    return json\ndef g():\n    return json\n",
+                   "def g():\n    return json\n----\nimport json\ndef f():\n    return json\n", "gateway.py:3: `json` is not here")
+
+    def test_a_name_bound_twice_keeps_its_order(self):
+        for before, after in (
+                ("import m\nMODE = 'a'\nK = m.make(MODE)\nMODE = 'b'\n", "----\nimport m\nMODE = 'a'\nMODE = 'b'\nK = m.make(MODE)\n"),
+                ("LIMIT = 5\ndef f(n=LIMIT):\n    pass\nLIMIT = 9\n", "----\nLIMIT = 5\nLIMIT = 9\ndef f(n=LIMIT):\n    pass\n"),
+                ("import m\ndef f():\n    pass\nX = m.g(f)\ndef f():\n    return 1\n",
+                 "----\nimport m\ndef f():\n    pass\ndef f():\n    return 1\nX = m.g(f)\n"),
+                ("import m\nclass A(m.Reg):\n    k = 1\nN = m.count()\nclass B(m.Reg):\n    k = 2\n",
+                 "----\nimport m\nclass A(m.Reg):\n    k = 1\nclass B(m.Reg):\n    k = 2\nN = m.count()\n")):
+            with self.subTest(before):
+                self.finds(before, after, "import order:")
+
     def test_a_value_taken_at_the_import_is_named(self):
         before = files(gateway="now = 1\ndef tick():\n    global now\n    now = 2\ndef ask(x=now):\n    return x\n")
         after = files(gateway="import gw_core\ndef ask(x=gw_core.now):\n    return x\n",

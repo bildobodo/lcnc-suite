@@ -36,65 +36,6 @@ class Refused(Exception):
 
 # ---- whose name is it ---------------------------------------------------
 
-def _binds(scope: ast.AST) -> Tuple[Set[str], Set[str], List[ast.AST], List[ast.Name]]:
-    """(names bound in `scope`, declared global, scopes inside, names used)."""
-    own: Set[str] = set()
-    declared: Set[str] = set()
-    inner: List[ast.AST] = []
-    names: List[ast.Name] = []
-    a = getattr(scope, "args", None)
-    if isinstance(a, ast.arguments):
-        own |= {x.arg for x in (*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg) if x}
-    if isinstance(scope, (*_Fn, ast.ClassDef)):
-        todo: List[ast.AST] = list(scope.body)
-    elif isinstance(scope, ast.Lambda):
-        todo = [scope.body]
-    else:
-        todo = list(ast.iter_child_nodes(scope))
-    while todo:
-        n = todo.pop()
-        if isinstance(n, (*_Fn, ast.ClassDef, ast.Lambda)):
-            inner.append(n)
-            if not isinstance(n, ast.Lambda):
-                own.add(n.name)
-            out: List[ast.AST] = list(getattr(n, "decorator_list", []))
-            if isinstance(n, ast.ClassDef):
-                out += [*n.bases, *[k.value for k in n.keywords]]
-            else:
-                g = n.args
-                out += [*g.defaults, *[d for d in g.kw_defaults if d],
-                        *[x.annotation for x in (*g.posonlyargs, *g.args, *g.kwonlyargs, g.vararg, g.kwarg)
-                          if x and x.annotation], *([n.returns] if getattr(n, "returns", None) else [])]
-            todo += out
-        elif isinstance(n, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-            inner.append(n)
-        elif isinstance(n, ast.Global):
-            declared |= set(n.names)
-        elif isinstance(n, ast.Name):
-            names.append(n)
-            if isinstance(n.ctx, (ast.Store, ast.Del)):
-                own.add(n.id)
-        else:
-            if isinstance(n, (ast.Import, ast.ImportFrom)):
-                own |= {(x.asname or x.name).split(".")[0] for x in n.names}
-            if isinstance(n, ast.ExceptHandler) and n.name:
-                own.add(n.name)
-            todo += list(ast.iter_child_nodes(n))
-    return own - declared, declared, inner, names
-
-
-def of_the_module(tree: ast.AST) -> Iterator[ast.Name]:
-    """Every name under `tree` that means the module's own."""
-    def look(scope: ast.AST, hidden: Set[str], top: bool) -> Iterator[ast.Name]:
-        own, declared, inner, names = _binds(scope)
-        here = set() if top else (hidden - declared) | own
-        yield from (n for n in names if n.id not in here)
-        below = hidden if isinstance(scope, ast.ClassDef) else here     # a class body is no scope for its methods
-        for s in inner:
-            yield from look(s, below, False)
-    yield from look(tree, set(), True)
-
-
 # ---- the move -----------------------------------------------------------
 
 def _span(lines: List[str], stmt: ast.stmt) -> Tuple[int, int]:
@@ -108,7 +49,7 @@ def _span(lines: List[str], stmt: ast.stmt) -> Tuple[int, int]:
 def _qualified(text: str, tree: ast.AST, names: Set[str], part: str) -> str:
     lines = text.splitlines(keepends=True)
     at: Dict[int, Set[int]] = {}
-    for n in of_the_module(tree):
+    for n in gd._source().of_the_module(tree):
         if n.id in names:
             at.setdefault(n.lineno, set()).add(n.col_offset)
     for line, cols in at.items():
@@ -128,7 +69,7 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     if found != want:
         raise Refused(f"not defined in {frm}, or in one statement with another name: {sorted(found ^ want)}")
     here = {n for s in tree.body for n in gs.bound(s)}
-    needs = sorted({n.id for s in stmts for n in of_the_module(ast.Module(body=[s], type_ignores=[]))} & (here - want))
+    needs = sorted({n.id for s in stmts for n in gs.of_the_module(ast.Module(body=[s], type_ignores=[]))} & (here - want))
     if needs:
         raise Refused(f"needs what stays in {frm}: {', '.join(needs)}")
     for s in tree.body:
@@ -144,7 +85,7 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     rest = "".join(x for i, x in enumerate(lines) if i not in gone)
     rest = _qualified(rest, ast.parse(rest), want, part)
     # what the moved text takes from elsewhere
-    used = {n.id for n in of_the_module(ast.parse(moved))}
+    used = {n.id for n in gs.of_the_module(ast.parse(moved))}
     imports = [_only(s, used) for s in tree.body if isinstance(s, (ast.Import, ast.ImportFrom)) and set(gs.imported(s)) & used]
     old = files.get(to, "")
     head = "\n".join(i for i in imports if i not in old)
@@ -192,8 +133,10 @@ _MAKERS = {"set", "dict", "list", "tuple", "frozenset", "object", "int", "float"
 def _fixed(e: Optional[ast.expr], names: Set[str]) -> bool:
     """The same whenever it is worked out: constants, new containers of them,
     and `names` that are such constants themselves."""
-    if e is None or isinstance(e, (ast.Constant, ast.Lambda)):
+    if e is None or isinstance(e, ast.Constant):
         return True
+    if isinstance(e, ast.Lambda):
+        return all(_fixed(d, names) for d in [*e.args.defaults, *[d for d in e.args.kw_defaults if d]])
     if isinstance(e, ast.Name):
         return e.id in names
     if isinstance(e, ast.Call):
@@ -211,8 +154,12 @@ def _running(body: List[ast.stmt], gs) -> List[ast.stmt]:
     for s in body:
         if isinstance(s, (ast.Import, ast.ImportFrom)):
             continue
-        if isinstance(s, (*_Fn, ast.ClassDef)):
-            if s.decorator_list or isinstance(s, ast.ClassDef) and not all(
+        if any(times[n] > 1 for n in gs.bound(s)):
+            out.append(s)               # which of them a statement between meets is their order
+        elif isinstance(s, (*_Fn, ast.ClassDef)):
+            early = [x for f in ast.walk(s) if isinstance(f, _Fn) for x in [*f.args.defaults, *[d for d in f.args.kw_defaults if d]]]
+            if s.decorator_list or not all(_fixed(x, names) for x in early) or getattr(s, "bases", ()) or getattr(
+                    s, "keywords", ()) or isinstance(s, ast.ClassDef) and not all(
                     isinstance(x, (*_Fn, ast.Pass)) or _fixed(getattr(x, "value", s), names) for x in s.body):   # type: ignore[arg-type]
                 out.append(s)
         elif isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant):
@@ -229,6 +176,7 @@ def _running(body: List[ast.stmt], gs) -> List[ast.stmt]:
 def _imports(j, gs) -> List[Tuple[str, str]]:
     """[(name, what it means)] of every import from outside, each once, as they run."""
     out = [(k, v) for s in j.tree.body for k, v in gs.imported(s).items() if f"{v}.py" not in j.parts]
+    out += [(a.name, a.name) for s in j.tree.body if isinstance(s, ast.Import) for a in s.names if "." in a.name]
     return list(dict.fromkeys(out))
 
 

@@ -185,6 +185,65 @@ def bound(stmt: ast.stmt) -> List[str]:
     return out
 
 
+def _binds(scope: ast.AST) -> Tuple[Set[str], Set[str], List[ast.AST], List[ast.Name]]:
+    """(names bound in `scope`, declared global, scopes inside, names used)."""
+    own: Set[str] = set()
+    declared: Set[str] = set()
+    inner: List[ast.AST] = []
+    names: List[ast.Name] = []
+    a = getattr(scope, "args", None)
+    if isinstance(a, ast.arguments):
+        own |= {x.arg for x in (*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg) if x}
+    if isinstance(scope, (*_Fn, ast.ClassDef)):
+        todo: List[ast.AST] = list(scope.body)
+    elif isinstance(scope, ast.Lambda):
+        todo = [scope.body]
+    else:
+        todo = list(ast.iter_child_nodes(scope))
+    while todo:
+        n = todo.pop()
+        if isinstance(n, (*_Fn, ast.ClassDef, ast.Lambda)):
+            inner.append(n)
+            if not isinstance(n, ast.Lambda):
+                own.add(n.name)
+            out: List[ast.AST] = list(getattr(n, "decorator_list", []))
+            if isinstance(n, ast.ClassDef):
+                out += [*n.bases, *[k.value for k in n.keywords]]
+            else:
+                g = n.args
+                out += [*g.defaults, *[d for d in g.kw_defaults if d],
+                        *[x.annotation for x in (*g.posonlyargs, *g.args, *g.kwonlyargs, g.vararg, g.kwarg)
+                          if x and x.annotation], *([n.returns] if not isinstance(n, ast.Lambda) and n.returns else [])]
+            todo += out
+        elif isinstance(n, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            inner.append(n)
+        elif isinstance(n, ast.Global):
+            declared |= set(n.names)
+        elif isinstance(n, ast.Name):
+            names.append(n)
+            if isinstance(n.ctx, (ast.Store, ast.Del)):
+                own.add(n.id)
+        else:
+            if isinstance(n, (ast.Import, ast.ImportFrom)):
+                own |= {(x.asname or x.name).split(".")[0] for x in n.names}
+            if isinstance(n, ast.ExceptHandler) and n.name:
+                own.add(n.name)
+            todo += list(ast.iter_child_nodes(n))
+    return own - declared, declared, inner, names
+
+
+def of_the_module(tree: ast.AST) -> Iterator[ast.Name]:
+    """Every name under `tree` that means the module's own."""
+    def look(scope: ast.AST, hidden: Set[str], top: bool) -> Iterator[ast.Name]:
+        own, declared, inner, names = _binds(scope)
+        here = set() if top else (hidden - declared) | own
+        yield from (n for n in names if n.id not in here)
+        below = hidden if isinstance(scope, ast.ClassDef) else here     # a class body is no scope for its methods
+        for s in inner:
+            yield from look(s, below, False)
+    yield from look(tree, set(), True)
+
+
 class _Piece(NamedTuple):
     line: int       # its first line in the joined text
     part: str
@@ -259,6 +318,11 @@ class Joined:
         order = [*LAYERS, ROOT_PART]
         out += [f"{name}: not in LAYERS" for name in sorted(self.parts) if name not in order]
         out += [f"{name}: in LAYERS, but no such file" for name in LAYERS if name not in self.parts]
+        # each part finds its own names itself; as one text they look found
+        alien = {k for p in self.parts.values() for k in [*p.defs, *p.outside]}
+        for name, p in self.parts.items() if len(self.parts) > 1 else ():
+            has = {*p.defs, *p.outside, *[a.asname or a.name for s, _part in p.imports for a in getattr(s, "names", [])]}
+            out += [f"{name}:{n.lineno}: `{n.id}` is not here" for n in of_the_module(p.tree) if n.id in alien - has]
         rank = {name: i for i, name in enumerate(order)}
         for name, p in self.parts.items():
             for node, part in p.imports:

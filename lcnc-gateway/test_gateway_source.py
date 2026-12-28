@@ -95,7 +95,7 @@ class TestAPartMoved(unittest.TestCase):
     def test_a_value_left_behind_is_a_fault(self):
         with layers("gw_core.py"):
             faults = joined(gateway="import gw_core\nLIMIT2 = 1\n", gw_core="def set_it():\n    global LIMIT2\n    LIMIT2 = 2\n").faults()
-        self.assertEqual(faults, ["gw_core.py:2: `global LIMIT2`, whose value is not here"])
+        self.assertEqual(faults, ["gw_core.py:2: `global LIMIT2`, whose value is not here", "gw_core.py:3: `LIMIT2` is not here"])
 
     def test_a_route_stays_where_the_pages_tests_read_it(self):
         for line in ("from fastapi import APIRouter\nr = APIRouter()\n", "import fastapi\nr = fastapi.APIRouter()\n"):
