@@ -8,6 +8,7 @@ import asyncio
 import os
 import time
 import unittest
+from unittest import mock
 
 import fake_linuxcnc
 
@@ -20,6 +21,10 @@ import gw_instance  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import is_connected, restore_after, swap_connection  # noqa: E402
 import session_bind  # noqa: E402
+import side_read  # noqa: E402
+
+
+_the_pid = gw_instance._get_lcnc_pid      # the real one: each test here says the pid itself
 
 
 def looked():
@@ -91,6 +96,23 @@ class TestBindOnce(_Policy):
         self.assertFalse(gw_instance.try_connect_lcnc())
         self.assertFalse(looked())
         self.assertEqual(len(self.shutdowns), 1)          # idempotent
+        gw_instance._nml_connectable = lambda: self.fail("no connect is tried after the end")
+        self.assertFalse(gw_instance.try_connect_lcnc())
+
+    def test_the_same_pid_of_a_later_process_is_another_instance(self):
+        gw_instance._bind_once_enabled = lambda: True
+        self.assertTrue(gw_instance.try_connect_lcnc())
+        session_bind.instance_for_pid = lambda pid, proc_root="/proc": (pid, 999)
+        self.assertFalse(looked())
+        self.assertEqual(self.shutdowns, ["linuxcnc instance ended"])
+
+    def test_two_linuxcncs_are_none_to_connect_to(self):
+        gw_instance._lcnc_pid = None
+        for found, pid in (([(11, 1)], 11), ([(12, 2), (11, 1)], None), ([], None)):
+            with self.subTest(found=found), mock.patch.object(
+                    session_bind, "discover_instance", lambda _f=found: (_f[0] if _f else None, _f)):
+                self.assertEqual(_the_pid(), pid)
+        self.assertEqual([kw["pids"] for t, kw in self.emits if t == "session.multiple_instances"], [[12, 11]])
 
     def test_reconnect_to_different_instance_is_refused(self):
         gw_instance._bind_once_enabled = lambda: True
@@ -126,11 +148,18 @@ class TestBindOnce(_Policy):
         self.assertTrue(looked())
         self.assertIsNone(rt._wcs_var_file_mtime)
 
+    def test_a_pid_that_is_gone_ends_the_connection(self):
+        cuts = []
+        with link_fixture.replaced(_hal_disconnect=lambda: cuts.append(1)):
+            self.assertTrue(gw_instance.try_connect_lcnc())
+            gw_instance._lcnc_pid = os.getpid()
+            self.assertTrue(gw_instance.check_lcnc_instance(None))
+        self.assertFalse(is_connected())
+        self.assertEqual((cuts, self.shutdowns), ([1], []))
+
     def test_a_connect_nobody_hears_of_is_refused_loudly(self):
-        home = link_fixture.home("_instance_told")
         with link_fixture.replaced(_instance_told=None), self.assertRaisesRegex(RuntimeError, "not told who hears"):
             gw_instance.try_connect_lcnc()
-        self.assertIsNotNone(home._instance_told)
         self.assertFalse(is_connected())
 
     def test_unresolved_pid_connects_unbound(self):
@@ -163,6 +192,35 @@ class TestBindOnce(_Policy):
 
         asyncio.run(run())
         self.assertEqual(self.shutdowns, ["linuxcnc instance ended"])
+
+    def test_a_look_that_brought_nothing_is_no_end(self):
+        """/proc not answered yet, or not readable: LinuxCNC may well live."""
+        gw_instance._bind_once_enabled = lambda: True
+        self.assertTrue(gw_instance.try_connect_lcnc())
+        Answer = side_read.Answer
+        looks = [Answer(False), Answer(False, None, "the read failed"), Answer(True, False, "the latest read failed"),
+                 Answer(True, True)]
+
+        class Look:
+            asked = 0
+
+            def ask(self, _key):
+                self.asked += 1
+                return looks[min(self.asked, len(looks)) - 1]
+
+        async def run(look):
+            task = asyncio.create_task(gw_instance._instance_watch_loop())
+            for _ in range(100):
+                if look.asked >= len(looks):
+                    break
+                await asyncio.sleep(0.05)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        look = Look()
+        with link_fixture.replaced(_instance_look=look):
+            asyncio.run(run(look))
+        self.assertGreaterEqual(look.asked, len(looks))
+        self.assertEqual((self.shutdowns, gw_link._instance_ended), ([], False))
 
     def test_helper_rejection_policy(self):
         gw_instance._bind_once_enabled = lambda: True

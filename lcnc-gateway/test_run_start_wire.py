@@ -80,6 +80,16 @@ class TheDeclaredUnit(unittest.TestCase):
             self.assertEqual(out["linear_unit"], declared,
                              "the declared unit, None when unread — never a default mm")
 
+    def test_what_is_wrong_with_the_model_reaches_the_banner(self):
+        """Both words, joined; and gone again once nothing is wrong."""
+        for pivot, rotary, said in (("no pivot", "no rotary", "no pivot; no rotary"), ("no pivot", None, "no pivot"),
+                                    (None, "no rotary", "no rotary"), (None, None, "")):
+            gw_facts._session.viewer_init.clear()
+            with self.subTest(said), mock.patch.object(gw_machine, "kins_pivot_warning", lambda *_a, _p=pivot: _p), \
+                    mock.patch.object(gw_machine, "rotary_model_warning", lambda *_a, _r=rotary: _r):
+                gw_machine.build_viewer_init("/assets/")
+                self.assertEqual(gw_machine._viewer_config_warning, said)
+
 
 if __name__ == "__main__":
     unittest.main()
