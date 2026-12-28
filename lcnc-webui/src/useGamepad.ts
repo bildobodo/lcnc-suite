@@ -214,8 +214,9 @@ export function useGamepad(deps: {
   // A stick gesture keeps the maximum speed it started with (button gates
   // BG-05): the jog speed is a free preselection for the NEXT jog, and a
   // slider moved mid-gesture must not speed up a running one. Taken with the
-  // axis' first jog that is let through, held through a reversal, dropped back
-  // in the dead zone or on a stop.
+  // axis' first jog that is let through, held through a reversal that starts
+  // the other way in the same change, dropped back in the dead zone or on a
+  // stop — a reversal refused is one.
   const stickMaxVel: Record<number, number> = {};
   function gestureMaxVel(axis: number, deflection: number): number {
     if (deflection === 0) { delete stickMaxVel[axis]; return 0; }
@@ -271,7 +272,12 @@ export function useGamepad(deps: {
       if (prev !== 0 && Math.sign(vel) !== Math.sign(prev)) {
         stop.push(axis);                            // a reversal: its stop and its new jog, one change
         if (!startRefused(axis, vel)) change.push({ axis, vel });
-        else lastSentVel[axis] = 0;                 // closed: stopped, not restarted
+        else {
+          // closed: stopped, not restarted — the next start is a new jog and
+          // reads the speed shown then (Codex R880 MT-I404)
+          lastSentVel[axis] = 0;
+          delete stickMaxVel[axis];
+        }
         continue;
       }
       // a NEW start asks the one admission (an axis closed before homing, a

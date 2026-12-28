@@ -654,8 +654,9 @@ joint jog before homing in E.
   (`useMdiHistory` `canSend`): a refused Enter keeps the text, writes no
   history and says why at the line; its keyboard opens for every client. The
   analog stick keeps the speed it started with (`gestureMaxVel`, taken when
-  the axis leaves the dead zone, held through a reversal, dropped in the dead
-  zone or on a stop). The jog pad's centre Stop is a stop (`jogStop`, always)
+  the axis leaves the dead zone, held through a reversal that starts the other
+  way in the same change, dropped in the dead zone or on a stop — a refused
+  reversal is a stop, the next jog reads the speed shown then). The jog pad's centre Stop is a stop (`jogStop`, always)
   by pointer and by Enter / Space (keydown, repeats ignored; R213 BG-29).
 - *The file browser* (BG-02): no `setup` Gate around it; folders, `..` and
   Retry are reading; a FILE row carries the parent's `fileGate` (Program

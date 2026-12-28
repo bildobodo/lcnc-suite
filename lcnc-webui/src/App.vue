@@ -1466,6 +1466,7 @@ const preselect = usePreselections({
     jogVel: defaultJogVel.value, angularJogVel: defaultAngularJogVel.value, jogIncrement: 0, rpm: defaultSpindleSpeed.value,
   }),
   run: computed(() => viewerInit.value?.lcnc_run ?? null),
+  fresh: statusFresh,
 });
 const minSpindleSpeed = computed(() => {
   const v = ini.value.min_spindle_speed;

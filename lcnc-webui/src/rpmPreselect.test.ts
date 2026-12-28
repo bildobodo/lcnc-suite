@@ -124,7 +124,7 @@ describe("the preselections and the spindle field together (Codex R878 MT-I396)"
     const speed = ref<number | null>(null), spinning = ref(false), fresh = ref(false);
     const scope = effectScope();
     const s = scope.run(() => {
-      const kept = usePreselections({ before: { rpm: 1000 }, starts, run });
+      const kept = usePreselections({ before: { rpm: 1000 }, starts, run, fresh });
       return { kept, rpm: useRpmPreselect({ speed, spinning, fresh, field: kept.values.rpm, pending: kept.pending.rpm,
         choose: v => kept.choose("rpm", v), mirror: v => kept.mirror("rpm", v) }) };
     })!;
@@ -184,4 +184,52 @@ describe("the preselections and the spindle field together (Codex R878 MT-I396)"
       expect(a.now()).toEqual([1500, false]);
     });
   }
+
+  /** A page closed with 800 waiting in run 1:1, and the one loaded after it. */
+  async function reloaded() {
+    sessionStorage.clear();
+    const a = page();
+    await a.init("1:1"); await a.turns(1500);
+    a.set(800);
+    await nextTick();
+    a.close();
+    return page();
+  }
+  for (const [name, speeds, after] of [
+    ["and went on", [800, 1300], [1300, false]],
+    ["in reverse", [-800, -1300], [1300, false]],
+    ["and stands since", [800, 1300, 0], [1300, false]],
+    ["never", [810, 1300], [800, true]],
+  ] as [string, number[], [number, boolean]][]) {
+    it(`a kept value the machine reached before the run was named: ${name} (Codex R880 MT-I405)`, async () => {
+      for (const at of [speeds.length, 1, 0]) {        // the run is named last, between, first
+        const b = await reloaded();
+        for (const [i, v] of speeds.entries()) { if (i === at) await b.init("1:1"); await b.turns(v); }
+        if (at === speeds.length) await b.init("1:1");
+        expect(b.now(), `named after ${at}`).toEqual(after);
+        await b.turns(1400);
+        expect(b.now(), `named after ${at}, on`).toEqual(after[1] ? after : [1400, false]);
+        b.close();
+      }
+    });
+  }
+  it("what another connection reached before the run was named says nothing (Codex R880 MT-I405)", async () => {
+    const b = await reloaded();
+    await b.turns(800); await b.lost();
+    await b.turns(1300); await b.init("1:1");
+    expect(b.now()).toEqual([800, true]);
+  });
+  it("a value chosen on the new page is no reached one, and wins (Codex R880 MT-I405)", async () => {
+    const b = await reloaded();
+    await b.turns(1300);
+    b.set(800);
+    await nextTick();
+    await b.init("1:1");
+    expect(b.now()).toEqual([800, true]);
+    const c = await reloaded();
+    await c.turns(800); await c.turns(1300);
+    c.set(950);
+    await c.init("1:1");
+    expect(c.now()).toEqual([950, true]);
+  });
 });

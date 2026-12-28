@@ -43,6 +43,8 @@ export function usePreselections<K extends string>(opts: {
   starts: Readonly<Ref<Record<K, number> | null>>;
   /** The LinuxCNC run the page talks to; null while unknown. */
   run: Readonly<Ref<string | null>>;
+  /** The status is this connection's (`statusFresh`). */
+  fresh: Readonly<Ref<boolean>>;
 }): Preselections<K> {
   const keys = Object.keys(opts.before) as K[];
   const values = {} as Record<K, Ref<number>>;
@@ -51,6 +53,11 @@ export function usePreselections<K extends string>(opts: {
   const picked = new Set<K>();
   const own = new Set<K>();   // chosen by the operator on THIS page, whatever the machine wrote there since
   let of: string | null = null;   // the run the chosen values belong to
+  // What the machine wrote on this connection while its run had no name yet: a
+  // kept choice found among it was taken meanwhile, also when the machine has
+  // gone on since (Codex R880 MT-I405).
+  const reached = new Map<K, Set<number>>();
+  watch(opts.fresh, now => { if (!now) reached.clear(); });
 
   function keep() {
     if (of === null || opts.run.value !== of) return;
@@ -58,15 +65,22 @@ export function usePreselections<K extends string>(opts: {
     const open = [...picked].filter(k => pending[k].value);
     try { sessionStorage.setItem(PRESELECT_KEY, JSON.stringify({ run: of, values: kept, pending: open })); } catch { /* no storage: this page only */ }
   }
-  function mirror(k: K, v: number) {
+  function put(k: K, v: number) {
     values[k].value = v;
     if (picked.has(k)) return;
     picked.add(k);
     keep();
   }
+  function mirror(k: K, v: number) {
+    if (of === null) {
+      if (!reached.has(k)) reached.set(k, new Set());
+      reached.get(k)!.add(v);
+    }
+    put(k, v);
+  }
   function choose(k: K, v: number) {
     own.add(k);
-    mirror(k, v);
+    put(k, v);
   }
 
   watch([opts.run, opts.starts], ([run, starts]) => {
@@ -77,8 +91,9 @@ export function usePreselections<K extends string>(opts: {
       } else {
         const kept = readKept(run);
         for (const k of keys) {
-          const v = kept.values[k], open = kept.pending.includes(k);
+          const v = kept.values[k];
           if (typeof v !== "number" || !Number.isFinite(v) || v < 0) continue;
+          const open = kept.pending.includes(k) && !reached.get(k)?.has(v);
           // what the operator set on this page is newer, also once the machine
           // took it (Codex R879 MT-I402); the machine's own value, come before
           // the run was known, gives way to a choice it has not taken

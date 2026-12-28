@@ -1,5 +1,8 @@
 # LCNC Suite
 
+[![CI](https://github.com/bildobodo/lcnc-suite/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bildobodo/lcnc-suite/actions/workflows/ci.yml?query=branch%3Amain)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+
 > ⚠️ **Under active development.** The WebUI is a work in progress — expect rough edges, breaking changes, and incomplete features. Not yet recommended for production machining.
 
 A web interface for [LinuxCNC](https://linuxcnc.org): LinuxCNC and a small gateway run on the machine PC, and the

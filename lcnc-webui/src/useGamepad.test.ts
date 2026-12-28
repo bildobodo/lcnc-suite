@@ -218,6 +218,38 @@ describe("useGamepad before homing (button gates package E)", () => {
     p.stop();
   });
 
+  it("a refused reversal is a stop: the next jog reads the speed shown then (Codex R880 MT-I404)", () => {
+    for (const [first, shut, back] of [[1, ["0-"], 1], [-1, ["0+"], -1], [1, ["0-", "0+"], -1]] as [number, string[], number][]) {
+      const ways: string[] = [];
+      const { sent, jogVel, tick, pad: p } = setup(0, [], false, ways);
+      jogVel.value = 50;                     // a slider held at 3000 mm/min
+      stick[0] = first; tick();
+      expect(sent).toEqual([cont(0, first * 50)]);
+      jogVel.value = 5;                      // … let go: 300 is shown
+      ways.push(...shut);
+      stick[0] = -first; tick();
+      expect(sent.slice(1)).toEqual([expect.objectContaining({ cmd: "jog_change", stop: [0], axes: [] })]);
+      if (back !== first) { stick[0] = first; tick(); }   // refused that way too
+      ways.length = 0;
+      tick();
+      expect(sent.length, "held: still").toBe(2);
+      stick[0] = back; tick();               // no frame saw it at rest
+      expect(sent.slice(2)).toEqual([cont(0, back * 5)]);
+      p.stop();
+      stick[0] = 0;
+    }
+  });
+
+  it("a reversal let through keeps the gesture's speed (BG-05)", () => {
+    const { sent, jogVel, tick, pad: p } = setup(0, []);
+    jogVel.value = 50;
+    stick[0] = 1; tick();
+    jogVel.value = 5;
+    stick[0] = -1; tick();
+    expect(sent.slice(1)).toEqual([expect.objectContaining({ cmd: "jog_change", stop: [0], axes: [expect.objectContaining({ axis: 0, vel: -50 })] })]);
+    p.stop();
+  });
+
   it("an axis refused, its rest seen while jogging was closed, starts with the next deflection", () => {
     const closed = [0];
     const { sent, tick, pad: p } = setup(0, closed);

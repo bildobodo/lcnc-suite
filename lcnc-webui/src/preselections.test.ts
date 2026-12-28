@@ -10,7 +10,7 @@ type Starts = typeof BEFORE;
 /** One page: its own refs, as a load makes them. */
 function page() {
   const run = ref<string | null>(null), starts = ref<Starts | null>(null);
-  const p = effectScope().run(() => usePreselections({ before: BEFORE, starts, run }))!;
+  const p = effectScope().run(() => usePreselections({ before: BEFORE, starts, run, fresh: ref(true) }))!;
   const now = () => ({ jogVel: p.values.jogVel.value, jogIncrement: p.values.jogIncrement.value, rpm: p.values.rpm.value });
   const init = async (r: string | null, s: Starts = STARTS) => { run.value = r; starts.value = { ...s }; await nextTick(); };
   return { ...p, now, init };
