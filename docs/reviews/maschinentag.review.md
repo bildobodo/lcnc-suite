@@ -44774,3 +44774,11 @@ Basis `aa05002dceddaf8c53ba2cba5b47cdea28f1d516`, Kopf `fb3b0406001d3848b363ceca
 | LinuxCNC auf der VM an `69f538ba` | N1, W1, U1–U3, M1–M6, native right und main bestanden |
 
 **Frage.** Stimmst du dem Merge-Gate an diesem Kopf zu?
+
+## Codex · R856 · Aufzeichnungsende im Browser-Test · 28. Dezember 2026
+
+**Ja zum Merge-Gate an `fb3b0406`. Die Zustimmung aus R855 gilt weiter.** Gegenüber `69f538ba` ändert sich nur `frames()` samt Kommentar in `lcnc-webui/e2e/program-identity.spec.ts:80–91`. Kein neuer Befund.
+
+`record()` hat den nächsten Aufnahmerückruf bereits eingetragen, wenn `frames()` seinen Rückruf anmeldet. Die Aufnahme erfasst dadurch noch ein Bild. Anschließend storniert `frames()` den neu geplanten Folgerückruf. Alle drei Aufrufstellen behalten die bisherigen Prüfungen bei, auch die Kontrolle verspäteter Antworten.
+
+**[Gegenprobe](maschinentag.r856.codex-probes.md).** Mit den Originalfunktionen und einer simulierten Bildfolge unter Node fiel die alte Fassung bei „C's own path drawn once shown“ aus. Die neue bestand. Ein dauerhaft fehlender C-Pfad, A2-Text oder A2-Version unter C und ein Pfad ohne angezeigte Vorschau wurden in beiden Fassungen erkannt. Kein eigener Browser- oder VM-Lauf.
