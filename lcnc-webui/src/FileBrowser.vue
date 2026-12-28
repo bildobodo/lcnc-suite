@@ -81,6 +81,9 @@ function endSearch() {
   searching = null;
   waiting.value = false;
   found.value = null;
+  // what the search could not read is no longer asked for
+  error.value = "";
+  failedDirectory.value = null;
 }
 watch(looking, on => { if (on) void look(); else endSearch(); if (listRef.value) listRef.value.scrollTop = 0; });
 const matches = computed(() => matchingFiles(found.value?.entries ?? [], search.value));
