@@ -8945,6 +8945,12 @@ _rfl_current: Dict[str, Any] = {}
 _skip_flag_unknown = True
 
 
+def _skip_flag_is(unknown: bool) -> None:
+    """What the gateway knows of it from here on."""
+    global _skip_flag_unknown
+    _skip_flag_unknown = unknown
+
+
 def _skip_flag_cleared(vars_to_set: Dict[str, Any]) -> Dict[str, Any]:
     """The values of a routine the WebUI starts, with the one-shot skip flag
     #3116 cleared: a stale flag (a clear that could not run — E-Stop, a
@@ -9040,18 +9046,34 @@ def _rfl_finished(task: asyncio.Task) -> None:
             _rfl_phase("failed", False, f"{type(exc).__name__}: {exc}" if exc else "ended without a verdict")
 
 
+def _rfl_queued(attempt: Any) -> None:
+    """A sequence was accepted: its id and the page's attempt from here on."""
+    global _rfl_seq_counter, _rfl_current
+    _rfl_seq_counter += 1
+    _rfl_current = {"seq_id": _rfl_seq_counter, "attempt": attempt}
+    _rfl_phase("queued")
+
+
+def _rfl_begins(task: asyncio.Task) -> None:
+    """THE sequence from here on; its end gives the slot back."""
+    global _rfl_task
+    _rfl_task = task
+    task.add_done_callback(_rfl_finished)
+
+
+def _rfl_flag_clearing(task: asyncio.Task) -> None:
+    """The flag's clear after a sequence: busy until it is through."""
+    global _rfl_flag_task
+    _rfl_flag_task = task
+
+
 def _rfl_start(*args, start_ctx: Optional[gw_start._StartCtx] = None, **kwargs) -> asyncio.Task:
     """Queue the sequence as the background task that owns the latch — and
     its start proof (start message v3 §D.2). Its id is `_rfl_current
     ["seq_id"]`; every `rfl_status` names it and the page's attempt."""
-    global _rfl_task, _rfl_seq_counter, _rfl_current
-    _rfl_seq_counter += 1
-    _rfl_current = {"seq_id": _rfl_seq_counter,
-                    "attempt": start_ctx.attempt if start_ctx is not None else None}
-    _rfl_phase("queued")
+    _rfl_queued(start_ctx.attempt if start_ctx is not None else None)
     task = asyncio.create_task(_rfl_sequence(*args, start_ctx=start_ctx, **kwargs))
-    _rfl_task = task
-    task.add_done_callback(_rfl_finished)
+    _rfl_begins(task)
     register_bg_task(task)
     return task
 
@@ -9062,12 +9084,10 @@ def _rfl_clear_flag() -> None:
     tool. Loud when it fails — the operator is told, not only the trace. The
     gateway owes it (a follow-up of the line that began to set the flag): it
     goes out whoever disarmed meanwhile, on the sequence's own Link."""
-    global _rfl_flag_task
     pin = gw_link._command_link.get()
     lk = pin.link if pin is not None else gw_link._link
 
     async def clear():
-        global _skip_flag_unknown
         # After an abort the aborted move may still run: an MDI sent at once
         # was refused ("MDI command in progress", live R17 check). Wait until
         # the interpreter has been idle for a moment (the abort processed),
@@ -9112,14 +9132,14 @@ def _rfl_clear_flag() -> None:
             # the flag stays unknown and the next start clears it first
             ok, why = False, gw_link.LINK_CHANGED
         if ok:
-            _skip_flag_unknown = False
+            _skip_flag_is(unknown=False)
             _trace.emit("rfl.flag_cleared")
             return
         _trace.emit("rfl.flag_clear_failed", level="error", err=why)
         _rfl_phase("flag_clear_failed", False,
                    f"skip flag #3116 not cleared ({why}) — the next start clears it first")
 
-    _rfl_flag_task = register_bg_task(asyncio.create_task(clear()))
+    _rfl_flag_clearing(register_bg_task(asyncio.create_task(clear())))
 
 
 async def _rfl_program_changed(identity) -> Optional[str]:
@@ -9694,8 +9714,8 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             # set nothing, and nothing clears it.
             def flag_began() -> None:
                 nonlocal flag_armed
-                global _skip_flag_unknown
-                flag_armed = _skip_flag_unknown = True
+                flag_armed = True
+                _skip_flag_is(unknown=True)
             ok, why = await _rfl_mdi_step(f"#3116={pre_tool}", timeout_s=10.0, began=flag_began, admit=step_admit)
             if not ok:
                 _rfl_phase("flag_failed", False, why)
@@ -10096,7 +10116,6 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
     a cancel), `taken`. The mode switch is a write of its own and books no
     chunk. The probe booking follows them: a taken chunk its values
     (`job`), a chunk not written leaves what the machine holds."""
-    global _skip_flag_unknown
     states: List[Dict[str, Any]] = progress if progress is not None else []
     admit = admit or gw_lane._interp_idle_refusal
     vals = {str(k): canonical_param(finite_float(v)) for k, v in vars_to_set.items()}
@@ -10200,7 +10219,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
                 _trace.emit("probe.set_vars_file_failed", level="warn", msg=file_error)
         gw_lane._probe_book.persisted([int(k) for k in applied], persisted)
     if mdi_ok and vals.get("3116") == 0 and gw_link._own_link_current():
-        _skip_flag_unknown = False
+        _skip_flag_is(unknown=False)
     _trace.emit("probe.set_vars_result", mdi_set=mdi_ok, applied=sorted(applied), persisted=persisted,
                 file_error=file_error)
     return {"mdi_set": mdi_ok, "applied_keys": sorted(applied), "persisted": persisted, "file_error": file_error,
@@ -11514,7 +11533,6 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
     """_handle_command_impl's commands: MDI, macros, the kinematics frame, → Zero. The reply, or _UNHANDLED
     for a command that is not one of these (split for the type check: the
     one 1600-line function was too complex for pyright to analyze)."""
-    global _skip_flag_unknown
     if cmd == "mdi":
         require_armed(armed)
 
@@ -11556,7 +11574,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             reply.update(persisted=persisted, mdi_set=True)
         if "3116" in text:
             # The operator's own line names the flag: no longer known.
-            _skip_flag_unknown = True
+            _skip_flag_is(unknown=True)
         await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=admit)
         await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, text), wait=None,
                             admit=lambda: admit() or gw_lane._interp_idle_refusal())

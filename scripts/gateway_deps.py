@@ -68,7 +68,7 @@ SUBJECTS: Dict[str, str] = {
                         "_var_file_lock _get_var_file_lock",
     "tools": "_tool_* get_tool_tbl_path _forget_the_tool_table _reload_tool_table _book_tool_*",
     "the toolsetter's values": "_ts_*",
-    "run from line": "_rfl_* _skip_flag_unknown _apply_probe_vars_detail",
+    "run from line": "_rfl_* _skip_flag_* _apply_probe_vars_detail",
     "the start": "_start_guard _cmds_mdi_and_frames",
     "the preview": "_dd_* _drift_decision _preview_*",
     "probing": "_scan_* _look_at_scan _map_session _surface_* _homing_sent _homings _was_homed _cal_* _calibration_job "
