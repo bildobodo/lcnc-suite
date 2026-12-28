@@ -19,7 +19,8 @@ Two questions:
 
 It sees names. A value changed under another name (`box = x; box[k] = …`), by
 a method of its own class, a function handed over as a value, and what a
-string names it does not see. So a value wrapped in an object with methods
+string names it does not see; nor one that somebody else's function changes
+(`heapq.heappush(x, …)`), nor state kept on a class by its name. So a value wrapped in an object with methods
 (`_arrivals.estop_came()`) has no writers here: whose it is, its owner's file
 says; and a hook handed down (`_hal_bridge.tell(…)`) is a call upward this
 does not count.
@@ -69,7 +70,7 @@ SUBJECTS: Dict[str, str] = {
     "tools": "_tool_* get_tool_tbl_path _forget_the_tool_table _reload_tool_table _book_tool_*",
     "the toolsetter's values": "_ts_*",
     "run from line": "_rfl_* _skip_flag_unknown _apply_probe_vars_detail",
-    "the start": "_start_guard _cmds_mdi_and_frames _claim_start _release_start_claims _source_claims _asks _void_start_asks "
+    "the start": "_start_guard _cmds_mdi_and_frames _claim_start _keep_claims _release_start_claims _source_claims _asks _void_start_asks "
                  "_begin_run_basis _run_basis _run_seq _unverified_run_basis _load_proof_withdrawn _record_withdrawal",
     "the preview": "_dd_* _drift_decision _preview_*",
     "probing": "_scan_* _look_at_scan _map_session _surface_* _homing_sent _homings _was_homed _probe_turn* _cal_* _calibration_job "

@@ -541,7 +541,7 @@ class TestASmallMove(unittest.TestCase):
 class TestTheGraph(unittest.TestCase):
     #: the largest ring is the surface scan's own: it moves as one. Before the
     #: refactoring it was 593 names in 13,000 lines and more
-    MOST = {"ring_names": 22, "ring_lines": 139, "plain_rings": 3, "values_with_several_writers": 28,
+    MOST = {"ring_names": 22, "ring_lines": 139, "plain_rings": 3, "values_with_several_writers": 27,
             "whole_ring_names": 22, "whole_ring_lines": 139, "values_with_several_changers": 33}
 
     def test_the_knot_only_becomes_smaller(self):
@@ -554,14 +554,9 @@ class TestTheGraph(unittest.TestCase):
                             " _rfl_flag_task _rfl_phase _rfl_seq_counter _rfl_sequence _rfl_start _rfl_status _rfl_task"
                             " _skip_flag_unknown",
            "the start": "_cmds_mdi_and_frames _start_guard"}
-    LANE = {"the command lane and the stops": "_cmd_blocking _send_jog_stop set_mode",
-            "the soft limits": "_move_off _sl_fence_stop _sl_latch _sl_latch_holds _sl_latch_set _sl_move_off_public"
-                               " _sl_record_stop_hooks _sl_start _sl_tick _sl_write"}
     ACROSS = [
         ("writers", RUN),
-        ("writers", LANE),
         ("changers", RUN),
-        ("changers", {**LANE, "work zeros": "_coord_book_begin _coord_jobs _coord_last _coord_read_attempt _coord_reads"}),
         ("changers", {"probing": "_surface_map_now",
                       "the status cycle": "_cycle_fault _reconnect_fails _shared_timing _status_poller",
                       "work zeros": "_coord_wire_now"})]

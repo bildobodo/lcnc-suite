@@ -403,7 +403,8 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
     #: the calls a _link_lock body may make (each: reference assignments only;
     #: `_actions.apply` — the action observers' marks, P2b-3: in-memory under
     #: the ledger's own lock, which never calls out and never takes _link_lock)
-    ALLOWED = {"Link", "_link_changed", "first", "store", "_actions.apply"}
+    #: `_keep_claims` — the start claims that go on, one assignment
+    ALLOWED = {"Link", "_link_changed", "first", "store", "_actions.apply", "_keep_claims"}
     #: who is told of every change of the Link, in this order (_link_tells)
     TOLD = ["_session.clear", "_forget_the_program_folder", "_status_runtime.invalidate_var_file_path"]
 
@@ -417,6 +418,7 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
         for w in bodies:
             calls = {ast.unparse(c.func) for b in w.body for c in ast.walk(b) if isinstance(c, ast.Call)}
             self.assertLessEqual(calls, self.ALLOWED, f"line {w.lineno}: a call under _link_lock")
+        self.assertEqual(self._calls(self._of("_keep_claims")), set())
 
     def _of(self, name, tree=None):
         return next(n for n in ast.walk(tree or self.tree) if isinstance(n, ast.FunctionDef) and n.name == name)

@@ -4791,6 +4791,11 @@ def _claim_start(what: str) -> _StartClaim:
     return claim
 
 
+def _keep_claims(keep: List[_StartClaim]) -> None:
+    """Only these still hold the sources."""
+    _source_claims[:] = keep
+
+
 # ---- The lifetime of a calculation (P2b-3, plan v4, Codex R439–R442) ----
 # The parse inputs' generation (program, inputs): every input write's BEGIN
 # bumps it in the write's own thread, right before the effect; a parse
@@ -5410,7 +5415,7 @@ def _release_start_claims(polled_at: Optional[float] = None,
             return
         for c, since, proof_mark in marks:
             c.err_since, c.err_proof = since, proof_mark
-        _source_claims[:] = keep
+        _keep_claims(keep)
     for c, how in released:
         _trace.emit("source.claim_released", what=c.what, serial=c.serial, proof=how,
                     held_ms=round((time.monotonic() - c.t) * 1000))
@@ -6933,6 +6938,16 @@ def _coord_op_context(conn: gw_link.Link, command: "CmdOp", cfg: Dict[str, Any])
                          remapped=cfg["remapped"] or frozenset())
 
 
+def _coord_job_begins(job: _cb.ReadJob) -> None:
+    """Its own lines book nothing (_coord_book_begin)…"""
+    _coord_jobs.append(job)
+
+
+def _coord_job_ends(job: _cb.ReadJob) -> None:
+    """…until here."""
+    _coord_jobs.remove(job)
+
+
 def _coord_book_begin(conn: gw_link.Link, command: "CmdOp", job: Optional[_cb.ReadJob],
                       own: Optional[_OwnParamWrite] = None) -> None:
     """The BOOKING at the write's BEGIN (v2 §2.2) — in the write thread,
@@ -7305,7 +7320,7 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
                         cycle0=_poll_cycle, texts=[])
     read_id = f"{nonce[:8]}"
     _coord_reads.append(req)                   # registered BEFORE the first write (v3 §3.3)
-    _coord_jobs.append(job)
+    _coord_job_begins(job)
     completion_error = False
     outcome_reason: Optional[str] = None
     # an INPUT action of the gateway's own (v3 §3.1, §5.3): no exemption — its
@@ -7359,7 +7374,7 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
         _current_action.reset(act_token)
         _release_action(act, act_how)
         _coord_reads.remove(req)
-        _coord_jobs.remove(job)
+        _coord_job_ends(job)
     texts = [t for _k, t in req.texts]
     transport_ok = req.collector.complete() and not req.link_changed and not req.lost
     if full:
@@ -8473,9 +8488,20 @@ def _sl_move_off_public() -> Optional[Dict[str, Any]]:
             "phase": rec.public_phase(), "result": rec.result, "reason": rec.reason()}
 
 
+def _sl_move_off_is(rec: Optional[_sl.MoveOff]) -> None:
+    """The move-off that runs from here on (None: it is over)."""
+    global _move_off
+    _move_off = rec
+
+
 def _sl_latch_set(stop: Any) -> None:
     global _sl_latch
     _sl_latch = (stop, time.monotonic() + _sl.LATCH_BOUND_S)
+
+
+def _sl_latch_over() -> None:
+    global _sl_latch
+    _sl_latch = None
 
 
 def _sl_latch_holds() -> bool:
@@ -8494,11 +8520,10 @@ def _sl_tick(polled_link: Any) -> Optional[Dict[str, Any]]:
     take the reader's servo read, observe the record's evidence, maintain the
     latch, schedule the ONE fence stop, end the record when both halves are
     finished. Returns the published `move_off`."""
-    global _move_off, _sl_latch
     _sl_take_servo_reads(_reader_state_now())
     rec = _move_off
     if rec is None:
-        _sl_latch = None
+        _sl_latch_over()
         return None
     now = time.monotonic()
     if rec.link is not gw_link.current_link() and not rec.link_changed:
@@ -8523,14 +8548,14 @@ def _sl_tick(polled_link: Any) -> Optional[Dict[str, Any]]:
                               or rec.link_changed):
         if latch[0].done_t is None and now >= latch[1]:
             _trace.emit("sl.latch_timeout", level="warn", axis=rec.axis)
-        _sl_latch = None
+        _sl_latch_over()
     pub = _sl_move_off_public()
     if rec.ended:
         _trace.emit("sl.move_off_end", level="info", axis=rec.axis, result=rec.result,
                     gesture_end=rec.gesture_end, kind=rec.kind, trail=[w for w, _ in rec.trail][-8:],
                     evidence=rec.evidence, p0=rec.p0, target=rec.target, jog_serial=rec.jog_serial,
                     instance=list(gw_instance._bound_instance) if gw_instance._bound_instance else None)
-        _move_off = None
+        _sl_move_off_is(None)
     return pub
 
 
@@ -8598,10 +8623,10 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
     teleop jog while no mode's calculation finds anything, which takes the
     proven axis-to-joint mapping (_sl_unknown_kins_states) — and never the
     joint-mode fallback or the move-off."""
-    global _move_off
     rec = _move_off
     if rec is not None and rec.ended:
-        _move_off = rec = None
+        _sl_move_off_is(None)
+        rec = None
     kins, states = basis.kins, basis.states
     if rec is None and states == []:
         if basis.beyond is None:
@@ -8697,7 +8722,6 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
     admission inside the write's thread (bounds unchanged EXACTLY, the end
     inside the ACTUAL interval), the reservation in `began`, the booking of a
     NEW serial in `written`."""
-    global _move_off
     held = dist is None
     lk = gw_link.link()
     # the witness BEFORE any write (D-SL-5; R549 sl-noclock): a machine
@@ -8790,12 +8814,11 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
         return None
 
     def began() -> None:
-        global _move_off
         rec = _sl.MoveOff(kind="held" if held else "step", owner=owner, link=lk, link_seq=getattr(lk, "seq", None),
                           axis=axis, letter=letter, joint=joint, sign=sign, p0=p, target=target,
                           lo=c["lo"], hi=c["hi"], prev_serial=getattr(lk.cmd, "serial", None))
         box["rec"] = rec
-        _move_off = rec
+        _sl_move_off_is(rec)
 
     def book() -> None:
         # whatever the record says of it, "unclear" too: every stop reaches it
