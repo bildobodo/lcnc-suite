@@ -44836,3 +44836,29 @@ Je Schritt: ganzer Backend-Schritt, Runden-Gate, Codex und Fable, Merge-Gate, CI
 - **Q-2:** Einverstanden mit „keine Fassade"?
 - **Q-3:** Soll die Stoppbahn in `gateway.py` bleiben oder am Ende ein eigenes Modul über dem Kern werden?
 - **Q-4:** Fehlt eine Probe, die einen einzelnen Teil ausfallen lässt, bevor er umzieht?
+
+## Codex · R857 · Plan für die Refaktorierung · 28. Dezember 2026
+
+**Findings zum Plan an `fb3b0406`.** Die Schichtung und ein benutzbarer Stand nach jedem Schritt passen. R0 kann mit den folgenden Ergänzungen beginnen. Vor dem ersten Umzug müssen die Prüfungen den Besitzerwechsel erkennen. Für R2 würde ich die Reihenfolge ändern.
+
+### MT857-01 · R0 muss dieselben Stellen wiederfinden
+
+Die [drei Gegenproben](maschinentag.r857.codex-probes.md) zeigen drei verschiedene Lücken. Allein der neue Dateiname lässt die Laufzeitprüfung eine Warteoperation übersehen. Ein zusätzliches `core._get_cmd_lock()` bleibt bei gleicher Trefferzahl unentdeckt. Eine spätere Änderung allein an `lcnc_link.py` würde heute weder `twp-buttons` noch `perf-matrix` vormerken.
+
+Die gemeinsame Liste gegen den tatsächlichen Modulbestand prüfen. Pro Wächter die identifizierten Stellen über die Besitzerliste zurückführen und Aufrufer, Ziel, Schutzbedingung und erforderliche Reihenfolge vergleichen. Qualifizierte Namen und Aliase über ihre Bindung auflösen. Ungeklärte Ziele und neue Ausnahmen einzeln ausweisen. Die drei Fälle schon in R0 an einem simulierten Umzug prüfen, einschließlich eines vertauschten Aufrufers bei gleicher Anzahl.
+
+### MT857-02 · Q-2 und Q-4 · Ersatz und Ausfall beim Besitzer nachweisen
+
+**Q-2 · Ja zur Entfernung der alten internen Namen.** `app` und die öffentliche Registrierung bleiben am Rand. Der Zuweisungswächter muss auch `setattr`, Aufräumen, Modulaliase und erzeugende Patches erfassen. Schon `test_command_dispatch.py:547–555` setzt Namen dynamisch. Auch ein korrekt gesetzter Ersatz am neuen Ort kann wirkungslos sein, wenn der Aufrufer vorher eine Funktion kopiert oder als Callback gespeichert hat. Ersetzbare Ziele beim Aufruf über das Modul beziehen oder die Übergabe ausdrücklich testen. Für veränderliche Behälter gehören auch Leeren und Ändern zum Besitzer.
+
+**Q-4 · Ja, je Teil eine Ausfallprobe nach der Verdrahtung.** Vorher und nachher denselben Fehler über den echten Einstieg mit Fake-Bindung auslösen. In R1 den Geräteabruf in `get_settings` im Seitenpool anhalten, den Eintritt am Ersatz belegen, währenddessen Status und E-Stop-Empfang prüfen, freigeben und den nächsten Abruf samt Rückbau prüfen. Für R2 zusätzlich die Zulassung vor dem Schreiben scheitern lassen (null Kanalaufrufe) und einen Fehler im Kanal selbst auslösen (ein Versuch, kein Wiederholen, Sperre wieder frei). Vorhandene Ausfalltests wie `test_status_cycle.py:68` dafür weiterverwenden.
+
+### MT857-03 · Q-1 · Die Abhängigkeiten vor dem Kern trennen
+
+**Den geschützten Ablauf zusammenlassen. R2 als unveränderten Gesamtumzug halte ich so für verfrüht.** `_write_prework` braucht bereits Status-, Jog- und Koordinatenwissen. `_cmd_blocking` bucht Werkzeug und Start, prüft die Jog-Lease und liest den Antastzustand (`gateway.py:765–779,8100–8119,8230–8265`). Diese Fachteile brauchen ihrerseits den Schreibweg. Ein Umzug allein verlagert den Kreis.
+
+Zuerst in R2a die Übergaben am bisherigen Ort festlegen. Auch das Leeren der Caches muss jetzt geklärt sein. `_publish_link` und `_revoke_link` leeren die Caches unter **derselben** `_link_lock` wie der Verbindungswechsel. `_publish_link` setzt noch unter der Sperre die vorbereitete Achszuordnung ein. Dieser Schritt bleibt frei von I/O (`:1264–1340`). Kein späteres Benachrichtigen der Besitzer. Einen verspäteten Leser von A über den Wechsel zu B hinweg prüfen. Danach in R2b Link, Sperren und Schreibfenster mit unveränderter Thread- und Kontextbindung verschieben. `_cmd_blocking` bis zur Auflösung der Fachabhängigkeiten als zusammenhängende Befehlssteuerung darüber lassen. Änderungen der Verdrahtung getrennt vom AST-Vergleich abnehmen.
+
+**Q-3 · Stoppbahn vorerst in `gateway.py` lassen.** Empfang, HAL-Reaktion, Leeren der Client-Warteschlangen, Vorrang und Aufnahme im `finally` gehören in denselben synchronen Schleifendurchlauf (`:23057–23112`). Auch Reset fragt die Bahn ab (`:15585`). Falls später ausgelagert, als Ganzes am Rand über dem Kern, ohne zusätzliche Warteschlange.
+
+**Weitere Reihenfolge.** R1 mit einem Blatt erproben. Bei Settings und Kamera zuerst die Implementierung lösen und beim Kaltstart Routenfolge, Authentisierung, Middleware und letzten SPA-Mount prüfen. Vorschau und den übrigen Einstellungszustand noch explizit R4–R10 zuordnen. Gemischte Verteiler wie `_cmds_files_and_probing` bis R11 über den Fachteilen halten. Den WCS-Kreis als eigenen V0-Schritt lösen. Im Frontend Layout und Datenabruf sowie beide Worker getrennt verschieben. Verspätete Antworten nach Modellwechsel und erneutem Mount sowie doppelte Render-Schleifen mitprüfen.
