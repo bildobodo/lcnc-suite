@@ -159,7 +159,7 @@ class TestTheGuardsAfterAMove(_Moved):
         whole = decide("lcnc-gateway/gateway.py")
         self.assertTrue(whole.live)
         # session_caches: the facts the gateway kept itself (Codex R863 MT-I383)
-        for name in (CORE, "session_caches.py"):
+        for name in (CORE, "session_caches.py", "jog_book.py"):
             with self.subTest(name):
                 part = decide(f"lcnc-gateway/{name}")
                 self.assertEqual((part.live, part.backend, part.unmatched), (whole.live, whole.backend, False))
@@ -422,8 +422,8 @@ class TestASmallMove(unittest.TestCase):
 
 
 class TestTheGraph(unittest.TestCase):
-    MOST = {"ring_names": 50, "ring_lines": 2472, "plain_rings": 3, "values_with_several_writers": 31,
-            "whole_ring_names": 315, "whole_ring_lines": 10130, "values_with_several_changers": 42}
+    MOST = {"ring_names": 24, "ring_lines": 389, "plain_rings": 3, "values_with_several_writers": 28,
+            "whole_ring_names": 242, "whole_ring_lines": 7968, "values_with_several_changers": 34}
 
     def test_the_knot_only_becomes_smaller(self):
         now = gd.Deps().numbers()

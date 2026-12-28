@@ -775,7 +775,7 @@ class TestASequenceCutShort(_Right):
                                if self.writes() else None):
             r = self.act(msg)
         self.assertEqual(r, {"ok": False, "error": gateway.JOG_MODE_CHANGED})
-        self.assertEqual((self.writes(), gateway._active_jogs), ([(JC, 0, 0, 5.0), (JS, 0, 0)], {}))
+        self.assertEqual((self.writes(), gateway._jogs.rows), ([(JC, 0, 0, 5.0), (JS, 0, 0)], {}))
         # the binding's own error at the second
         self.cmd.calls.clear()
         real = self.cmd.jog
@@ -787,14 +787,14 @@ class TestASequenceCutShort(_Right):
         self.cmd.jog = jog
         self.assertIn("no channel", self.act(msg)["error"])
         # … and the second, whose write raised, may run (R703): it stops too
-        self.assertEqual((self.writes(), gateway._active_jogs), ([(JC, 0, 0, 5.0), (JS, 0, 0), (JS, 0, 1)], {}))
+        self.assertEqual((self.writes(), gateway._jogs.rows), ([(JC, 0, 0, 5.0), (JS, 0, 0), (JS, 0, 1)], {}))
         self.cmd.calls.clear()
         self.assertIn("no channel", self.act({"cmd": "jog_cont", "axis": 1, "vel": 5.0})["error"])
-        self.assertEqual((self.writes(), gateway._active_jogs), ([(JS, 0, 1)], {}))
+        self.assertEqual((self.writes(), gateway._jogs.rows), ([(JS, 0, 1)], {}))
         self.cmd.calls.clear()
         r = self.leased({**msg, "lease": 1})
         self.assertIn("no channel", r["error"])
-        self.assertEqual((self.writes(), gateway._active_jogs), ([(JC, 0, 0, 5.0), (JS, 0, 0), (JS, 0, 1)], {}))
+        self.assertEqual((self.writes(), gateway._jogs.rows), ([(JC, 0, 0, 5.0), (JS, 0, 0), (JS, 0, 1)], {}))
         self.cmd.jog = real
         # a status that cannot be read holds no stop back
         self.cmd.calls.clear()
@@ -820,20 +820,20 @@ class TestASequenceCutShort(_Right):
             return gateway.JOG_MODE_CHANGED
         with mock.patch.object(gateway, "_jog_basis_refusal", side_effect=runs):
             self.assertEqual(self.act(msg), {"ok": False, "error": gateway.JOG_MODE_CHANGED})
-        self.assertEqual((self.writes(), gateway._active_jogs), ([(JC, 0, 0, 5.0)], {}))
+        self.assertEqual((self.writes(), gateway._jogs.rows), ([(JC, 0, 0, 5.0)], {}))
         st.task_mode, st.interp_state = linuxcnc.MODE_MANUAL, linuxcnc.INTERP_IDLE
         # a booking that is not this command's is none to stop
         self.assertTrue(self.act({"cmd": "jog_cont", "axis": 0, "vel": 5.0})["ok"])
         self.cmd.calls.clear()
-        row = gateway._active_jogs[0]
+        row = gateway._jogs.rows[0]
         self.assertEqual(asyncio.run(gateway._stop_cut_start("jog_cont_multi", {0: tuple(list(row))}, RuntimeError())), [])
-        self.assertEqual((self.writes(), gateway._active_jogs[0] is row), ([], True))
+        self.assertEqual((self.writes(), gateway._jogs.rows[0] is row), ([], True))
         # another connection: its stop belongs to the former one — said, still booked
         self.cmd.calls.clear()
         new = []
         r = self.act(msg, after=first, change=lambda: new.append(_replace_link()))
         self.assertEqual(r, failed)
-        self.assertEqual((self.writes(), new[0].calls, sorted(gateway._active_jogs)), ([(JC, 0, 0, 5.0)], [], [0]))
+        self.assertEqual((self.writes(), new[0].calls, sorted(gateway._jogs.rows)), ([(JC, 0, 0, 5.0)], [], [0]))
 
     def test_an_axis_named_twice_in_a_step_is_counted(self):
         msg = {"cmd": "jog_incr_multi", "axes": [{"axis": 0, "vel": 5.0, "distance": d} for d in (1.0, 2.0)]}
@@ -853,7 +853,7 @@ class TestASequenceCutShort(_Right):
                 ((0, 1, 0), 1, "1 of 3 steps sent (X), 1 unclear"), ((0, 0), 0, "0 of 2 steps sent, 1 unclear")):
             with self.subTest(said=said):
                 self.cmd.calls.clear()
-                gateway._active_jogs.clear()
+                gateway._jogs.rows.clear()
                 went = []
 
                 def jog(*a):
@@ -870,13 +870,13 @@ class TestASequenceCutShort(_Right):
                 self.assertEqual(r, {"ok": False, "error": f"{said} — no channel"})
                 self.assertEqual(traced, [("jog.write_failed", axes[fails])])
                 # booked like one that went out: a disarm's stop reaches it
-                self.assertEqual(sorted(gateway._active_jogs), sorted(set(axes[:fails + 1])))
+                self.assertEqual(sorted(gateway._jogs.rows), sorted(set(axes[:fails + 1])))
 
     def test_a_raised_step_leaves_another_gestures_jog_to_its_lease(self):
         """Booked over it, the lease's expiry found the axis not its own."""
         self.enterContext(mock.patch.object(gateway, "step_span_refusal", lambda *_a: None))
         self.assertTrue(self.jog(1)["ok"])
-        row, real = gateway._active_jogs[0], self.cmd.jog
+        row, real = gateway._jogs.rows[0], self.cmd.jog
 
         def jog(*a):
             if a[0] == JI:
@@ -885,9 +885,9 @@ class TestASequenceCutShort(_Right):
         self.cmd.jog = jog
         r = self.act({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 1.0})
         self.assertEqual(r, {"ok": False, "error": "X step unclear — no channel"})
-        self.assertIs(gateway._active_jogs[0], row)
+        self.assertIs(gateway._jogs.rows[0], row)
         self.expire(1)
-        self.assertEqual((self.stops(), gateway._active_jogs), ([(JS, 0, 0)], {}))
+        self.assertEqual((self.stops(), gateway._jogs.rows), ([(JS, 0, 0)], {}))
 
     def test_a_raised_step_to_another_target_is_the_one_a_stop_names(self):
         """Codex R704 MT-I161: an older row there named the joint, the former
@@ -897,7 +897,7 @@ class TestASequenceCutShort(_Right):
         for older in ("the joint", "another axis", "another connection"):
             with self.subTest(older=older):
                 lk = gateway.link()
-                gateway._active_jogs[1] = {"the joint": (1, 1, None, 1, lk), "another axis": (0, 2, None, 1, lk),
+                gateway._jogs.rows[1] = {"the joint": (1, 1, None, 1, lk), "another axis": (0, 2, None, 1, lk),
                                            "another connection": (0, 1, None, 1, object())}[older]
                 self.cmd.calls.clear()
                 current().stat.axis_mask = 7
@@ -908,17 +908,17 @@ class TestASequenceCutShort(_Right):
                         raise linuxcnc.error("no channel")
                 with mock.patch.object(self.cmd, "jog", jog, create=True):
                     self.assertEqual(self.act(step), {"ok": False, "error": "Y step unclear — no channel"})
-                    self.assertEqual((gateway._active_jogs[1][:2], gateway._active_jogs[1][4]), ((0, 1), lk))
+                    self.assertEqual((gateway._jogs.rows[1][:2], gateway._jogs.rows[1][4]), ((0, 1), lk))
                     self.assertTrue(self.act({"cmd": "jog_stop", "axis": 1})["ok"])
                 self.assertEqual(self.writes(), [(JI, 0, 1, 5.0, 1.0), (JS, 0, 1)])
-                self.assertEqual(gateway._active_jogs, {})
+                self.assertEqual(gateway._jogs.rows, {})
 
     def test_a_jog_of_two_axes_starts_no_second_and_stops_the_first(self):
         r = self.act({"cmd": "jog_cont_multi", "axes": [{"axis": 0, "vel": 5.0}, {"axis": 1, "vel": 5.0}]},
                      at=lambda n, a: n == "jog" and a[0] == JC and a[2] == 1, in_the_thread=True)
         self.assertFalse(r["ok"], r)
         self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
-        self.assertEqual(gateway._active_jogs, {})
+        self.assertEqual(gateway._jogs.rows, {})
 
     def test_a_step_of_two_axes_says_which_one_went(self):
         """No lease ends a step: "try again" alone would send it twice."""
@@ -1599,7 +1599,7 @@ class TestATableThatHangs(_Tools):
         self.enterContext(mock.patch.object(gateway, "_jog_leases", gateway._LeaseTable()))
         self.enterContext(mock.patch.object(gateway, "_resume_holds", arming.ResumeHolds()))
         self.enterContext(mock.patch.object(gateway, "_shutting_down", False))
-        self.enterContext(mock.patch.dict(gateway._active_jogs, clear=True))
+        self.enterContext(mock.patch.dict(gateway._jogs.rows, clear=True))
 
     def jogs(self):
         return [a for n, a, _k in self.cmd.calls if n == "jog"]
@@ -1678,7 +1678,7 @@ class TestATableThatHangs(_Tools):
                     await how(edit)
                     await self.out((JS, 0, 0))
                 self.assertTrue(self.hanging(self.jogging, during)["ok"])
-                self.assertEqual((self.io.loads, gateway._active_jogs), (1, {}))
+                self.assertEqual((self.io.loads, gateway._jogs.rows), (1, {}))
 
     def test_a_disarms_stop_without_a_lease(self):
         """No lease's expiry beside it: the disarm's own stop comes in."""
@@ -1689,7 +1689,7 @@ class TestATableThatHangs(_Tools):
             gateway._revoke(self.writer, "disarm")
             await self.out((JS, 0, 0))
         self.assertTrue(self.hanging(before, during)["ok"])
-        self.assertEqual((self.io.loads, gateway._active_jogs), (1, {}))
+        self.assertEqual((self.io.loads, gateway._jogs.rows), (1, {}))
 
     def test_the_move_offs_fence_stop(self):
         """It comes in too. Its DONE is awaited for a moment, and meanwhile no
@@ -1701,7 +1701,7 @@ class TestATableThatHangs(_Tools):
         self.enterContext(mock.patch.object(gateway, "_sl_latch", None))
 
         async def before():
-            gateway._active_jogs[0] = (1, 0, None, next(gateway._jog_gen), lk)
+            gateway._jogs.rows[0] = (1, 0, None, next(gateway._jogs._generation), lk)
             self.cmd.jog(gateway.linuxcnc.JOG_INCREMENT, 1, 0, 1., .5)
 
         async def during(_edit):
@@ -1711,7 +1711,7 @@ class TestATableThatHangs(_Tools):
             self.assertEqual([gateway._arrivals.holds_back(r) for r in (older, gateway._receipt_right(self.writer))],
                              [True, False])
         r = self.hanging(before, during)
-        self.assertEqual((r["reload"], self.io.loads, gateway._active_jogs), ("reload not sent", 0, {}), r)
+        self.assertEqual((r["reload"], self.io.loads, gateway._jogs.rows), ("reload not sent", 0, {}), r)
         self.assertIn("T8 ", self.table.read_text())
 
     def test_a_change_of_direction_stops_at_once_and_starts_nothing(self):
@@ -1721,7 +1721,7 @@ class TestATableThatHangs(_Tools):
             self.assertEqual((r, self.jogs()[1:]), ({"ok": False, "error": gateway.STOP_CAME_FIRST}, [(JS, 0, 0)]))
         current().stat.axis_mask = 7
         self.assertTrue(self.hanging(self.jogging, during)["ok"])
-        self.assertEqual((self.jogs()[1:], gateway._active_jogs, self.io.loads), ([(JS, 0, 0)], {}, 1))
+        self.assertEqual((self.jogs()[1:], gateway._jogs.rows, self.io.loads), ([(JS, 0, 0)], {}, 1))
 
     def test_an_abort_that_takes_the_edit_away(self):
         """The edit's handler is cancelled, its section goes on: the abort
@@ -2074,26 +2074,26 @@ class TestAStopGoesToItsOwnLink(_Right):
                 msg = {"cmd": "jog_cont", "axis": 0, "vel": 5.0, **({"lease": 1} if leased else {})}
                 self.assertTrue(self.send_as(self.receive(msg) if leased else msg)["ok"])
                 self.disarm_with()
-                self.assertEqual((self.stops(), gateway._active_jogs), ([(JS, 0, 0)], {}))
+                self.assertEqual((self.stops(), gateway._jogs.rows), ([(JS, 0, 0)], {}))
 
     def test_on_a_changed_connection_nothing_is_stopped_there(self):
         self.assertTrue(self.jog(1)["ok"])
         self.disarm_with(_replace_link)
         self.assertEqual((self.stops(), self.b.calls), ([], []))
-        self.assertIn(0, gateway._active_jogs, "its stop did not go out: it stays booked")
+        self.assertIn(0, gateway._jogs.rows, "its stop did not go out: it stays booked")
 
     def test_a_jog_of_the_new_connection_is_not_the_old_ones_to_stop(self):
         """Another client jogs on the new Link while the old debt still waits."""
         def then():
             b = _replace_link()
-            gateway._active_jogs[0] = (*row[:-1], gateway.link()) if row[-1] is old else None
+            gateway._jogs.rows[0] = (*row[:-1], gateway.link()) if row[-1] is old else None
             return b
         old = gateway.link()
         self.assertTrue(self.send_as({"cmd": "jog_cont", "axis": 0, "vel": 5.0})["ok"])
-        row = gateway._active_jogs[0]
+        row = gateway._jogs.rows[0]
         self.assertIs(gateway._jog_row_link(row), old)
         self.disarm_with(then)
-        self.assertIs(gateway._jog_row_link(gateway._active_jogs[0]), gateway.link())
+        self.assertIs(gateway._jog_row_link(gateway._jogs.rows[0]), gateway.link())
         self.assertEqual((self.stops(), self.b.calls), ([], []))
 
     def test_a_jog_of_the_former_connection_is_said_whatever_the_machine_does(self):
@@ -2110,13 +2110,13 @@ class TestAStopGoesToItsOwnLink(_Right):
                     async with gateway._get_cmd_lock():
                         return await gateway._jog_stop_for_client(gateway.link())
                 self.assertEqual(asyncio.run(go()), [0])
-                self.assertEqual((self.stops(), b.calls, 0 in gateway._active_jogs), ([], [], True))
+                self.assertEqual((self.stops(), b.calls, 0 in gateway._jogs.rows), ([], [], True))
 
     def test_a_stop_bound_to_a_connection_writes_to_no_other(self):
         """_send_jog_stop's own check, whoever calls it: the Link named is the
         published one AND the booking's."""
         self.assertTrue(self.send_as({"cmd": "jog_cont", "axis": 0, "vel": 5.0})["ok"])
-        old, row = gateway.link(), gateway._active_jogs[0]
+        old, row = gateway.link(), gateway._jogs.rows[0]
 
         def stop(conn):
             async def go():
@@ -2130,16 +2130,16 @@ class TestAStopGoesToItsOwnLink(_Right):
         # booked on the former one, the stop bound to the new one
         self.assertEqual(stop(gateway.link()), gateway.JOG_STOP_LINK_CHANGED)
         # booked on the new one, the stop bound to the former
-        gateway._active_jogs[0] = (*row[:-1], gateway.link())
+        gateway._jogs.rows[0] = (*row[:-1], gateway.link())
         self.assertIn(stop(old), (gateway.JOG_STOP_LINK_CHANGED, gateway.LINK_CHANGED))
-        self.assertEqual((self.stops(), b.calls, 0 in gateway._active_jogs), ([], [], True))
+        self.assertEqual((self.stops(), b.calls, 0 in gateway._jogs.rows), ([], [], True))
 
     def test_changed_between_two_axes(self):
         for ax in (0, 1):
             self.assertTrue(self.jog(1, axis=ax)["ok"])
         self.disarm_with(between=lambda: setattr(self, "b", _replace_link()))
         self.assertEqual((self.stops(), self.b.calls), ([(JS, 0, 0)], []))
-        self.assertEqual(set(gateway._active_jogs), {1})
+        self.assertEqual(set(gateway._jogs.rows), {1})
 
     def test_the_reply_names_an_axis_that_was_not_stopped(self):
         self.assertTrue(self.jog(1)["ok"])
@@ -2159,7 +2159,7 @@ class TestAStopGoesToItsOwnLink(_Right):
         for auto in (False, True):
             with self.subTest(auto=auto):
                 self.notes.clear()
-                gateway._active_jogs.clear()
+                gateway._jogs.rows.clear()
                 self.writer.armed, self.writer.armed_link = True, gateway.link()
                 self.controller()
                 self.assertTrue(self.jog(7 + auto)["ok"])
@@ -2169,7 +2169,7 @@ class TestAStopGoesToItsOwnLink(_Right):
                 self.expire(7 + auto)
                 self.assertIsNone(self.lease(7 + auto), "settled: no later end says it again")
                 self.assertNotIn("jog", self.b.names())
-                self.assertIn(0, gateway._active_jogs)
+                self.assertIn(0, gateway._jogs.rows)
                 failed = [f["stop_failed"] for _ck, f in self.notes if f.get("stop_failed")]
                 self.assertEqual(failed, [[0]], "said once")
 
@@ -2203,7 +2203,7 @@ class TestTheMoveOffsStop(_SL):
     def test_a_replaced_connection_gets_nothing(self):
         b, = self.fence(True)
         self.assertEqual((self.stops(), b.calls), ([], []))
-        self.assertIn(0, gateway._active_jogs)
+        self.assertIn(0, gateway._jogs.rows)
 
 
 class TestAMoveOffThatMayRun(_SL):
@@ -2227,7 +2227,7 @@ class TestAMoveOffThatMayRun(_SL):
     def test_a_held_ones_refused_start_stops_it(self):
         with self.raising(JI):
             self.assertFalse(self.jog(1, axis=0, vel=5.0)["ok"])
-        self.assertEqual(([w[:3] for w in self.jog_writes()], gateway._active_jogs), ([(JI, 1, 0), (JS, 1, 0)], {}))
+        self.assertEqual(([w[:3] for w in self.jog_writes()], gateway._jogs.rows), ([(JI, 1, 0), (JS, 1, 0)], {}))
         self.assertEqual(gateway._move_off.phase, "unclear", "a stop is no proof of it: an Abort ends it")
 
     def test_a_steps_own_stop_reaches_it(self):
@@ -2239,15 +2239,15 @@ class TestAMoveOffThatMayRun(_SL):
     def test_without_a_new_serial_an_operators_stop_still_reaches_it(self):
         self.cmd.broken.add("jog")
         self.assertFalse(self.jog(1, axis=0, vel=5.0)["ok"])              # its own stop did not go out either
-        self.assertEqual((gateway._move_off.phase, gateway._active_jogs[0][:2]), ("unclear", (1, 0)))
+        self.assertEqual((gateway._move_off.phase, gateway._jogs.rows[0][:2]), ("unclear", (1, 0)))
         self.cmd.broken.clear()
         self.assertTrue(self.send_as({"cmd": "jog_stop", "axis": 0})["ok"])
-        self.assertEqual((len(self.stops()), gateway._active_jogs), (2, {}))
+        self.assertEqual((len(self.stops()), gateway._jogs.rows), (2, {}))
 
     def test_a_stop_that_failed_leaves_it_unclear(self):
         with self.raising(JI, JS):
             self.jog(1, axis=0, vel=5.0)
-        self.assertEqual((gateway._move_off.phase, 0 in gateway._active_jogs), ("unclear", True))
+        self.assertEqual((gateway._move_off.phase, 0 in gateway._jogs.rows), ("unclear", True))
         self.assertEqual(self.jog(2, axis=0, vel=5.0), {"ok": False, "error": gateway._sl.UNCLEAR})
 
 
@@ -2403,7 +2403,7 @@ class TestADisarmActsAtItsReceipt(_Wire):
                         self.until(ws, lambda: bool(self.tags("safety.explicit_disarmed")))
                     self.let.set()
                     end = time.monotonic() + 3
-                    while gateway._active_jogs and time.monotonic() < end:
+                    while gateway._jogs.rows and time.monotonic() < end:
                         time.sleep(0.02)
                     time.sleep(0.2)
                 self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
@@ -2445,7 +2445,7 @@ class TestAJogWhoseWriteMayHaveGoneOut(_Wire):
                 with self.subTest(msg=msg, raises=raises):
                     self.events.clear()
                     self.cmd.calls.clear()
-                    gateway._active_jogs.clear()
+                    gateway._jogs.rows.clear()
                     began, real = threading.Event(), self.cmd.jog
 
                     def jog(*a, raises=raises, began=began, real=real):
@@ -2463,11 +2463,11 @@ class TestAJogWhoseWriteMayHaveGoneOut(_Wire):
                             ws.send_json({"axis": 0, "vel": 5.0, **msg})
                             self.assertTrue(began.wait(2))
                         for _ in range(300):
-                            if (JS, 0, 0) in self.writes() and not gateway._active_jogs:
+                            if (JS, 0, 0) in self.writes() and not gateway._jogs.rows:
                                 break        # written AND booked, a moment later
                             time.sleep(0.01)
                     self.assertEqual([w[0] for w in self.writes()], [JI if "distance" in msg else JC, JS])
-                    self.assertEqual((len(self.tags("jog.write_failed")), gateway._active_jogs), (int(raises), {}))
+                    self.assertEqual((len(self.tags("jog.write_failed")), gateway._jogs.rows), (int(raises), {}))
 
 
 class TestBesideTheQueue(_Wire):

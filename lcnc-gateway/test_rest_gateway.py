@@ -142,7 +142,7 @@ class TestAGesture(fields._Base):
     def test_a_jog_still_moving_is_named(self):
         # the operator's own hand, not "busy" (twp_buttons_check: → Zero under a held jog)
         for jogs, why in (({}, MACHINE_BUSY), ({0: (1, 0, None, 1, None)}, JOG_MOVING)):
-            with self.subTest(why), mock.patch.object(gateway, "_active_jogs", jogs):
+            with self.subTest(why), mock.patch.object(gateway._jogs, "rows", jogs):
                 self.at({"inpos": False, "current_vel": 5.0}, MANUAL)
                 r = self._send({"cmd": "go_to_zero"}, kins_type=0, g5x_index=1, task_mode=MANUAL)
                 self.assertEqual((r["ok"], self.cmd.calls), (False, []))
@@ -846,7 +846,7 @@ class TestNotDue(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         with mock.patch.multiple(gateway, _ts_readback_tried=None, _ts_readback_task=None, _cmd_lock=None,
-                                 _active_jogs={}, toolsetter_basis_view=lambda b: {"state": "assumed"},
+                                 _jogs=gateway.JogBook(), toolsetter_basis_view=lambda b: {"state": "assumed"},
                                  _ts_attempt_key=lambda: (1, "p"), _rfl_busy=lambda: False):
             for name, change, _why in self.UNREST:
                 with self.subTest(name):

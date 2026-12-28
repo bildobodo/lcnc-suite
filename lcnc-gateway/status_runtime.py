@@ -1067,6 +1067,13 @@ class StatusRuntime:
                 self._var_epoch += 1        # what was asked before answers nothing any more
             self.wcs_cache[index].update(row)
 
+    def put_wcs_cells(self, cells: Iterable[Tuple[int, str, float]]) -> None:
+        """What a command read back of the rows it wrote: (index, field,
+        value), in place, each row object kept. No rule here: whether it is
+        taken over is asked before (the gateway's _owned_store)."""
+        for i, field, value in cells:
+            self.wcs_cache[i][field] = value
+
     def invalidate_wcs_mtime(self) -> None:
         """Force re-seed of the WCS cache from the var file on next poll."""
         with self._var_lock:

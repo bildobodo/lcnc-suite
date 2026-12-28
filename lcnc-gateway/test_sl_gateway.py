@@ -683,7 +683,7 @@ class TheLeaseIsTheLastTerm(_SL):
                 self.assertFalse(r["ok"], r)
                 self.assertEqual((at, self.calls()), ([], []))
                 self.assertIsNone(gateway._move_off, "nothing reserved")
-                self.assertEqual(gateway._active_jogs, {})
+                self.assertEqual(gateway._jogs.rows, {})
 
     def test_the_return_to_teleop(self):
         self.at(1.0, 0.0, -1.0)

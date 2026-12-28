@@ -286,9 +286,9 @@ class _Dispatch(unittest.TestCase):
         saved = gateway._session.machine_limits
         gateway._session.machine_limits = LIMITS
         self.addCleanup(lambda: setattr(gateway._session, "machine_limits", saved))
-        jogs = dict(gateway._active_jogs)
-        self.addCleanup(lambda: (gateway._active_jogs.clear(), gateway._active_jogs.update(jogs)))
-        gateway._active_jogs.clear()
+        jogs = dict(gateway._jogs.rows)
+        self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(jogs)))
+        gateway._jogs.rows.clear()
         claims = list(gateway._source_claims)
         self.addCleanup(lambda: gateway._source_claims.__setitem__(slice(None), claims))
         gateway._source_claims.clear()
@@ -300,7 +300,7 @@ class _Dispatch(unittest.TestCase):
         return _run(gateway.handle_command(msg, armed))
 
     def booked(self):
-        return (dict(gateway._active_jogs), list(gateway._source_claims))
+        return (dict(gateway._jogs.rows), list(gateway._source_claims))
 
 
 class TestRefusedBeforeAnyWrite(_Dispatch):
@@ -383,14 +383,14 @@ class TestStopsThroughTheDispatch(_Dispatch):
 
         async def stop(axis, conn=None):
             sent.append(axis)
-            gateway._active_jogs.pop(axis, None)
+            gateway._jogs.rows.pop(axis, None)
         with unittest.mock.patch.object(gateway, "_send_jog_stop", stop):
-            gateway._active_jogs.update({0: (0, 0), 2: (0, 2)})
+            gateway._jogs.rows.update({0: (0, 0), 2: (0, 2)})
             r = self.send({"cmd": "jog_stop"}, armed=False)
             self.assertTrue(r["ok"], r)
             self.assertEqual(sorted(sent), [0, 2])
             sent.clear()
-            gateway._active_jogs.update({1: (0, 1)})
+            gateway._jogs.rows.update({1: (0, 1)})
             r = self.send({"cmd": "jog_stop_multi", "axes": [1, None]}, armed=False)
             self.assertTrue(r["ok"], r)
             self.assertEqual(sent, [1])
@@ -400,13 +400,13 @@ class TestStopsThroughTheDispatch(_Dispatch):
 
         async def stop(axis, conn=None):
             sent.append(axis)
-            gateway._active_jogs.pop(axis, None)
+            gateway._jogs.rows.pop(axis, None)
         with unittest.mock.patch.object(gateway, "_send_jog_stop", stop):
-            gateway._active_jogs.update({0: (0, 0), 2: (0, 2)})
+            gateway._jogs.rows.update({0: (0, 0), 2: (0, 2)})
             r = self.send({"cmd": "jog_stop", "axis": 2}, armed=False)
             self.assertTrue(r["ok"], r)
             self.assertEqual(sent, [2])
-            self.assertIn(0, gateway._active_jogs)
+            self.assertIn(0, gateway._jogs.rows)
 
 
 class TestTheStepJogSpan(unittest.TestCase):

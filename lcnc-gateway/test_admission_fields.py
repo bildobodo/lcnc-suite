@@ -549,7 +549,7 @@ class TestAForeignOnOnAMachineThatTilts(_Base):
         current().stat.linear_units = 1.0
         for z, flat in ((0.0, True), (0.0001, True), (-0.4, False), (0.0011, False), (None, False), (float("nan"), False)):
             for msg, linear in (({"cmd": "mdi", "text": "G0 A1"}, False), *self.JOGS):
-                with self.subTest(z=z, msg=msg), mock.patch.object(gateway, "_active_jogs", {}):
+                with self.subTest(z=z, msg=msg), mock.patch.object(gateway._jogs, "rows", {}):
                     self.cmd.calls.clear()
                     self.reader.snapshot(kins_type=0, z_eoffset_enable=False, z_eoffset=z)
                     r = self._send(msg, kins_type=0, axis_mask=0b101111)

@@ -122,7 +122,7 @@ class TestTheMessages(unittest.TestCase):
         given_up = []
 
         async def read(_src, _drain):
-            gateway._err_unsecured.clear()
+            gateway._err_notes.failed.clear()
             return Batch([(11, "x")])
         with ws_worker._Harness(), ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"):
             self.assertTrue(ws_worker._until(lambda: gateway._published is not None))

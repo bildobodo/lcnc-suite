@@ -867,13 +867,13 @@ class AProbeThatStoppedTurned(_Base):
     def setUp(self):
         super().setUp()
         current().stat.rotation_xy, current().stat.g5x_offset, current().stat.g5x_index = 17.0, (5.0, 6.0, 7.0), 1
-        for name, value in (("_err_notices", gateway.collections.deque(maxlen=50)), ("_probe_turn", None)):
+        for name, value in (("_err_notes", gateway.MessageNotes()), ("_probe_turn", None)):
             p = patch.object(gateway, name, value)
             p.start()
             self.addCleanup(p.stop)
 
     def said(self):
-        return list(gateway._err_notices)
+        return list(gateway._err_notes.words)
 
     def probe(self, measures=False):
         S = current().stat
@@ -909,7 +909,7 @@ class AProbeThatStoppedTurned(_Base):
     def test_an_error_end_and_another_ui_s_stop_are_stops_too(self):
         for end in ({"state": RCS_ERROR}, {"echo_serial_number": -400}):   # (another writer counts for itself)
             current().stat.rotation_xy = 17.0
-            gateway._err_notices.clear()
+            gateway._err_notes.words.clear()
             self.probe()
             self.over(rotation_xy=0.0, **end)
             self.assertEqual(self.said(), [(13, self.TEXT)], end)
@@ -932,7 +932,7 @@ class AProbeThatStoppedTurned(_Base):
         for measures, xy, said in ((True, (5.5, 6.0, 7.0), 0), (True, (5.0, 6.5, 7.0), 0), (True, (5.0, 6.0, 1.0), 1),
                                    (False, (5.5, 6.5, 7.0), 1)):   # never its to set: cut before its very last line
             current().stat.rotation_xy, current().stat.g5x_offset = 17.0, (5.0, 6.0, 7.0)
-            gateway._err_notices.clear()
+            gateway._err_notes.words.clear()
             self.probe(measures)
             self.over(rotation_xy=0.0, g5x_offset=xy)
             self.assertEqual((len(self.said()), gateway._probe_turn), (said, None), (measures, xy))

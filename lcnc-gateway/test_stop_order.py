@@ -136,8 +136,8 @@ class TestTheOrderOfArrival(_Right):
         gateway._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **paused})
         controller_reads(current().stat, **paused)
         current().stat.axis_mask = 7
-        gateway._active_jogs.clear()
-        gateway._jog_stop_failed.clear()
+        gateway._jogs.rows.clear()
+        gateway._jogs.failed.clear()
         gateway._cmd_lock, gateway._jog_leases = None, gateway._LeaseTable()
         self.log = []
         gesture, done = self.client(), {}
@@ -147,7 +147,7 @@ class TestTheOrderOfArrival(_Right):
             if what == DISARM:
                 gateway._revoke(by, "disarm")
                 r = None
-                while gateway._active_jogs and 0 in gateway._active_jogs:
+                while gateway._jogs.rows and 0 in gateway._jogs.rows:
                     await asyncio.sleep(0.001)
             elif what == EXPIRY:
                 r = await gateway._expire_jog_lease(gateway._jog_leases.get((by.conn_key, 3)))
@@ -271,7 +271,7 @@ class TestPassedByAStop(_Right):
             await _settled()
             return first, reply
         gateway._cmd_lock, gateway._jog_leases = None, gateway._LeaseTable()
-        gateway._active_jogs.clear()
+        gateway._jogs.rows.clear()
         current().stat.axis_mask = 7
         return asyncio.run(go())
 
@@ -321,7 +321,7 @@ class TestPassedByAStop(_Right):
         _none, reply = self.passed(None, CHANGE, before=(LEASED, {**JOG_Y, "lease": 3}, other))
         self.assertEqual(reply, {"ok": False, "error": gateway.STOP_CAME_FIRST})
         self.assertEqual([a for _n, a, _k in self.cmd.calls], [(JS, 0, 0), (JS, 0, 1)])
-        self.assertEqual(sorted(gateway._active_jogs), [2])
+        self.assertEqual(sorted(gateway._jogs.rows), [2])
 
         async def again():
             gateway._write_right.set(gateway._receipt_right(self.writer))
@@ -344,7 +344,7 @@ class _Arrived(_Right):
     def run_in(self, order, *frames, **status):
         """The frames are received as listed and run in `order` (their places),
         from nothing booked; the replies by place."""
-        gateway._active_jogs.clear()
+        gateway._jogs.rows.clear()
         gateway._jog_leases, gateway._cmd_lock = gateway._LeaseTable(), None
         current().stat.axis_mask = 7
         self.cmd.calls.clear()
@@ -389,7 +389,7 @@ class TestTheQueueBehindAStop(_Arrived):
                 # in MDI: not even the switch to MANUAL goes out
                 controller_reads(current().stat, task_mode=linuxcnc.MODE_MDI)
                 self.assertEqual(self.after_the_stop(start, stop), {"ok": False, "error": gateway.STOP_CAME_FIRST})
-                self.assertEqual((self.cmd.calls, gateway._active_jogs), ([], {}))
+                self.assertEqual((self.cmd.calls, gateway._jogs.rows), ([], {}))
                 self.assertIsNone(gateway._jog_leases.get((self.ck, 3)), "its gesture is over")
 
     def test_every_axis_where_the_number_of_axes_is_not_read(self):
@@ -455,7 +455,7 @@ class TestTheQueueBehindAStopAtTheLimit(_Arrived, _SL):
                     late, _stop = self.run_in((1, 0), start, stop)
                     self.assertEqual(late, {"ok": False, "error": gateway.STOP_CAME_FIRST})
                     # no MANUAL, no joint mode, no step — and no record of one
-                    self.assertEqual((self.cmd.calls, gateway._move_off, gateway._active_jogs), ([], None, {}))
+                    self.assertEqual((self.cmd.calls, gateway._move_off, gateway._jogs.rows), ([], None, {}))
         self.controller()
         self.assertEqual(self.run_in((1, 0), LEASED, {"cmd": "jog_stop", "axis": 1})[0], {"ok": True})
         self.assertEqual([a[0] for a in self.jog_writes()], [JI], "another axis' stop")
@@ -533,7 +533,7 @@ class TestInTheQueue(_Wire):
         for stop in (STOP, {"cmd": "abort"}):
             with self.subTest(stop=stop["cmd"]):
                 self.cmd.calls.clear()
-                gateway._active_jogs.clear()
+                gateway._jogs.rows.clear()
                 older, newer, jogs = self.play(stop)
                 self.assertFalse(older["ok"])
                 if stop is STOP:
@@ -550,7 +550,7 @@ class TestInTheQueue(_Wire):
             with self.subTest(start=start, stop=stop["cmd"]):
                 with self.http() as http, self.page(http) as ws, http.websocket_connect("/ws") as other:
                     self.cmd.calls.clear()
-                    gateway._active_jogs.clear()
+                    gateway._jogs.rows.clear()
                     other.send_json({"cmd": "hello", "session": "stopping"})
                     with mock.patch.object(gateway._settings_store, "switching", True, create=True):
                         ws.send_json({**start, "req_id": "older"})
@@ -633,7 +633,7 @@ class TestInTheQueue(_Wire):
             with self.subTest(start=start), self.http() as http, self.page(http) as ws, \
                     http.websocket_connect("/ws") as other:
                 self.cmd.calls.clear()
-                gateway._active_jogs.clear()
+                gateway._jogs.rows.clear()
                 other.send_json({"cmd": "hello", "session": "stopping"})
                 held, free = threading.Event(), threading.Event()
 
@@ -747,7 +747,7 @@ class TestBesideSettingsWork(_Wire):
                 self.pump(ws, 0.1)
                 self.assertEqual((self.writes(), [a.what for a in gateway._actions._actions.values() if a.held]), (jogs, []))
             self.cmd.calls.clear()
-            gateway._active_jogs.clear()
+            gateway._jogs.rows.clear()
 
     def test_nor_any_other_stop_nor_what_switches_off(self):
         self.enterContext(mock.patch.object(gateway, "check_command", lambda *_a: None))
@@ -784,7 +784,7 @@ class TestBesideSettingsWork(_Wire):
                 self.assertTrue(self.answer(ws, "n4")[0]["ok"])
                 self.assertEqual(self.cmd.names(), ["jog"] * 3)
             self.cmd.calls.clear()
-            gateway._active_jogs.clear()
+            gateway._jogs.rows.clear()
 
     def test_one_the_full_queue_turns_away_ends_it_too(self):
         with self.busy(first=(JOG,)) as (ws, _other, c, _free):
@@ -896,7 +896,7 @@ class TestBesideSettingsWork(_Wire):
     def test_what_waits_for_none_of_them(self):
         """A stop, what switches off, an arm — and what came before them."""
         with self.busy() as (ws, _other, c, _free):
-            gateway._active_jogs[0] = (1, 0, None, next(gateway._jog_gen), gateway.current_link())
+            gateway._jogs.rows[0] = (1, 0, None, next(gateway._jogs._generation), gateway.current_link())
             for i, msg in enumerate((STOP, OFF, {"cmd": "flood_off"}, {"cmd": "arm", "armed": True})):
                 ws.send_json({**msg, "req_id": f"n{i}"})
                 self.assertTrue(self.answer(ws, f"n{i}")[0]["ok"])
@@ -919,7 +919,7 @@ class TestBesideSettingsWork(_Wire):
             for msg in (LEASED, STOP):
                 ws.send_json(msg)
             self.until(ws, lambda: c.cmd_queue.qsize() == 2)
-            gateway._active_jogs[0] = (1, 0, None, next(gateway._jog_gen), gateway.current_link())
+            gateway._jogs.rows[0] = (1, 0, None, next(gateway._jogs._generation), gateway.current_link())
             ws.send({"type": "websocket.disconnect", "code": 1001})
             self.until(other, lambda: c.ending is not None)
             self.assertEqual((c.armed, len(c.settings_work)), (False, 1), "no job was waited for")
@@ -1059,7 +1059,7 @@ class TestACallThatSentNothing(_Right):
         self.cmd.broken.clear()
         self.cmd.calls.clear()
         self.assertTrue(self.send(STOPS)["ok"])
-        return self.stops(), dict(gateway._active_jogs)
+        return self.stops(), dict(gateway._jogs.rows)
 
     def test_an_abort_stopped_nothing(self):
         self.assertTrue(self.jog(1, axis=0, vel=5.0)["ok"])
@@ -1080,11 +1080,11 @@ class TestACallThatSentNothing(_Right):
             return real(*args)
         with mock.patch.object(self.cmd, "jog", jog, create=True):
             self.assertFalse(self.send(STOPS)["ok"])
-        self.assertEqual((self.stops(), sorted(gateway._active_jogs)), ([(JS, 0, 0), (JS, 0, 1)], [0]))
+        self.assertEqual((self.stops(), sorted(gateway._jogs.rows)), ([(JS, 0, 0), (JS, 0, 1)], [0]))
         self.assertEqual(self.stopped(), ([(JS, 0, 0)], {}))
 
     def test_a_homing_waits_for_a_stop_that_went_out(self):
-        gateway._active_jogs[0] = (1, 0, None, next(gateway._jog_gen), gateway.current_link())
+        gateway._jogs.rows[0] = (1, 0, None, next(gateway._jogs._generation), gateway.current_link())
         self.cmd.broken.add("jog")
         r = self.send({"cmd": "home_all"}, controller={"homed": False, "motion_mode": linuxcnc.TRAJ_MODE_FREE},
                       homed=False)
@@ -1133,7 +1133,7 @@ class TestACallThatSentNothing(_Right):
             return real(*args)
         with mock.patch.object(self.cmd, "jog", jog, create=True):
             self.assertEqual(self.send(JOG), {"ok": False, "error": gateway.NOT_SENT})
-        self.assertEqual((self.stops(), gateway._active_jogs), ([(JS, 0, 0)], {}))
+        self.assertEqual((self.stops(), gateway._jogs.rows), ([(JS, 0, 0)], {}))
 
     def test_a_step_not_sent_is_not_called_unclear(self):
         """Nothing of it went out: asked again it is one step, not two."""
@@ -1148,7 +1148,7 @@ class TestACallThatSentNothing(_Right):
         for broken, said in ((0, gateway.NOT_SENT), (1, "X step sent, Y not — LinuxCNC did not take it")):
             with self.subTest(broken=broken), mock.patch.object(self.cmd, "jog", jog, create=True):
                 self.assertEqual(self.send(both), {"ok": False, "error": said})
-                self.assertIn(broken, gateway._active_jogs, "a stop still reaches it")
+                self.assertIn(broken, gateway._jogs.rows, "a stop still reaches it")
 
     def test_without_a_number_nothing_is_concluded(self):
         self.cmd.serial = None
@@ -1166,7 +1166,7 @@ class TestEveryStopHasItsThread(_Right):
         gateway._shared_status = _payload(**{"inpos": True, "current_vel": 0.0, **over})
         controller_reads(current().stat, **over)
         gateway._cmd_lock, gateway._jog_leases = None, gateway._LeaseTable()
-        gateway._active_jogs.clear()
+        gateway._jogs.rows.clear()
         free = threading.Event()
 
         async def go():
@@ -1195,7 +1195,7 @@ class TestEveryStopHasItsThread(_Right):
 
         async def disarm():
             gateway._revoke(self.writer, "disarm")
-            while gateway._active_jogs:
+            while gateway._jogs.rows:
                 await asyncio.sleep(0.001)
         commands = {"jog_stop": dict(axis=0), "jog_stop_multi": dict(axes=[0]), "jog_change": dict(stop=[0], axes=[], lease=3),
                     "jog_lease_end": dict(lease=3), "abort": {}, "estop": {}, "spindle_stop": {}, "cycle_pause": {}}
@@ -1298,7 +1298,7 @@ class TestEveryStopHasItsThread(_Right):
                     mock.patch.object(gateway.linuxcnc, "ini", Ini):
                 gateway._shared_status = _payload(inpos=True, current_vel=0.0)
                 gateway._cmd_lock, gateway._jog_leases = None, gateway._LeaseTable()
-                gateway._active_jogs.clear()
+                gateway._jogs.rows.clear()
                 self.cmd.calls.clear()
 
                 def send(msg):
@@ -1320,7 +1320,7 @@ class TestEveryStopHasItsThread(_Right):
                 self.assertEqual(jogs[1:], [(JC, 0, 1, 7.0)] if name == "the speed is known" else [])
                 unread = {"ok": False, "error": command_policy.SPEED_LIMIT_UNREAD}
                 self.assertEqual(r, unread if name in ("mixed", "expired") else {"ok": True})
-                self.assertEqual(sorted(gateway._active_jogs), [1] if name == "the speed is known" else [])
+                self.assertEqual(sorted(gateway._jogs.rows), [1] if name == "the speed is known" else [])
 
     def test_a_start_whose_speed_bound_is_not_read(self):
         """Codex R751 MT-I214: with an INI that cannot be opened the jog went
@@ -1349,7 +1349,7 @@ class TestEveryStopHasItsThread(_Right):
                         mock.patch.object(gateway.linuxcnc, "ini", Ini):
                     gateway._shared_status = _payload(inpos=True, current_vel=0.0)
                     gateway._cmd_lock = None
-                    gateway._active_jogs.clear()
+                    gateway._jogs.rows.clear()
                     self.cmd.calls.clear()
                     r = asyncio.run(gateway.handle_command(msg, True, self.ck))
                     got = [a[1 if n == "spindle" else 3] for n, a, _k in self.cmd.calls if n in ("jog", "spindle")]
@@ -1398,7 +1398,7 @@ class TestEveryStopHasItsThread(_Right):
                         mock.patch.object(gateway.linuxcnc, "ini", Ini):
                     gateway._shared_status = _payload(inpos=True, current_vel=0.0)
                     gateway._cmd_lock = None
-                    gateway._active_jogs.clear()
+                    gateway._jogs.rows.clear()
                     self.cmd.calls.clear()
                     r = asyncio.run(gateway.handle_command(msg, True, self.ck))
                     got = [a[1 if n == "spindle" else 3] for n, a, _k in self.cmd.calls if n in ("jog", "spindle")]
@@ -1541,7 +1541,7 @@ class TestTheMarksOfAStop(_Arrived):
         self.assertEqual((began["ok"], off["ok"], change), (True, True, {"ok": False, "error": gateway.OFF_CAME_FIRST}))
         self.assertEqual([(n, a[0]) for n, a, _k in self.cmd.calls],
                          [("jog", JC), ("state", linuxcnc.STATE_OFF), ("jog", JS)])
-        self.assertEqual((gateway._active_jogs, gateway._jog_leases.get((self.ck, 3))), ({}, None))
+        self.assertEqual((gateway._jogs.rows, gateway._jog_leases.get((self.ck, 3))), ({}, None))
 
     def test_a_refused_stop_counts_a_refused_off_does_not(self):
         """Who pressed Stop meant to stop: the program that owns the spindle

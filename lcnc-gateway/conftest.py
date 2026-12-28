@@ -155,7 +155,7 @@ def _no_host_nml_and_the_connection_as_found(request):
         kins_read = gw._kins_are_read
         gw._kins_are_read = lambda: True
         # a consumer failure a test caused never reaches another test's settle (MT-I67)
-        gw._err_unsecured.clear()
+        gw._err_notes.failed.clear()
         # an ON one test sent is no ON of the next, nor is a scan it let end
         gw._comp_open = gw._comp_owed = None
         gw._scan_looks, gw._scan_owed, gw._scan_waits = False, None, None
@@ -198,7 +198,7 @@ def _no_host_nml_and_the_connection_as_found(request):
         left, gw._unacked_trip = gw._unacked_trip, trip_before
         raise AssertionError(f"the test left a safety trip behind: {trip_before!r} -> {left!r}")
     if gw is not None:
-        gw._err_unsecured.clear()
+        gw._err_notes.failed.clear()
     # what decides a write is one poll of the write's own channel (Codex R695
     # MT-I145): the shared one may change between two fields
     assert shared is None, shared

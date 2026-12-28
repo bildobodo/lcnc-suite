@@ -1,7 +1,6 @@
 """The gateway's part of the surface map (stage 1): when the scan's file is
 looked at, what the operator hears, what the frame says, and what the switch
 ON asks for."""
-import collections
 import os
 import tempfile
 import types
@@ -31,7 +30,7 @@ class ScanCycles(unittest.IsolatedAsyncioTestCase):
                             ("_stat_now", lambda: types.SimpleNamespace(ini_filename=os.path.join(d.name, "m.ini"))),
                             ("safe_get", lambda k, default=None: 1.0 if k == "linear_units" else default),
                             ("_surface_scan_ended", lambda: self.reloads.append(1)),
-                            ("_err_notices", collections.deque())):
+                            ("_err_notes", gateway.MessageNotes())):
             p = patch.object(gateway, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -47,8 +46,8 @@ class ScanCycles(unittest.IsolatedAsyncioTestCase):
             await t
 
     def said(self):
-        got = list(gateway._err_notices)
-        gateway._err_notices.clear()
+        got = list(gateway._err_notes.words)
+        gateway._err_notes.words.clear()
         return got
 
 

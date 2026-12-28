@@ -104,9 +104,9 @@ class TestWriteAdmission(unittest.TestCase):
 
     def test_a_jog_stop_passes_whoever_asks(self):
         conn = self.install(_Source(ec.WRITES_PAUSED))
-        jogs = dict(gateway._active_jogs)
-        self.addCleanup(lambda: (gateway._active_jogs.clear(), gateway._active_jogs.update(jogs)))
-        gateway._active_jogs[0] = (0, 0, None, 1, gateway.link())
+        jogs = dict(gateway._jogs.rows)
+        self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(jogs)))
+        gateway._jogs.rows[0] = (0, 0, None, 1, gateway.link())
         _run(gateway._send_jog_stop(0))
         self.assertEqual(conn.cmd.serial, 1)
 
@@ -137,9 +137,9 @@ class TestLossConsequences(unittest.TestCase):
         cal = mock.Mock()
         ledger = mock.Mock()
         ledger.book.return_value = 7
-        notices = gateway._err_notices.copy()
-        self.addCleanup(lambda: (gateway._err_notices.clear(), gateway._err_notices.extend(notices)))
-        gateway._err_notices.clear()
+        notices = gateway._err_notes.words.copy()
+        self.addCleanup(lambda: (gateway._err_notes.words.clear(), gateway._err_notes.words.extend(notices)))
+        gateway._err_notes.words.clear()
         with mock.patch.object(gateway, "_cal_drains", [drain_req]), \
                 mock.patch.object(gateway, "_coord_drains", [coord_drain]), \
                 mock.patch.object(gateway, "_coord_reads", [read]), \
@@ -152,7 +152,7 @@ class TestLossConsequences(unittest.TestCase):
         self.assertTrue(read.lost)
         cal.note_messages_lost.assert_called_once()
         self.assertEqual(ledger.book.call_args.args[0], gateway._cb.ALL)
-        self.assertEqual(list(gateway._err_notices), [], "the words are the episode's (on_notice), not the act's")
+        self.assertEqual(list(gateway._err_notes.words), [], "the words are the episode's (on_notice), not the act's")
 
     def test_a_failing_step_never_spares_the_others(self):
         """Codex R536 MT-I68: the ALL booking fails — the drains, the reads
@@ -305,11 +305,11 @@ class TestLossConsequences(unittest.TestCase):
         self.assertIsNone(r.src.owed)
 
     def test_an_episode_notice_reaches_the_message_center(self):
-        notices = gateway._err_notices.copy()
-        self.addCleanup(lambda: (gateway._err_notices.clear(), gateway._err_notices.extend(notices)))
-        gateway._err_notices.clear()
+        notices = gateway._err_notes.words.copy()
+        self.addCleanup(lambda: (gateway._err_notes.words.clear(), gateway._err_notes.words.extend(notices)))
+        gateway._err_notes.words.clear()
         gateway._err_on_notice("Messages lost (45 in 17–137) in all")
-        self.assertEqual(list(gateway._err_notices), [(11, "Message reader: Messages lost (45 in 17–137) in all")])
+        self.assertEqual(list(gateway._err_notes.words), [(11, "Message reader: Messages lost (45 in 17–137) in all")])
 
 
 class TestEveryConsumerMustComplete(unittest.TestCase):
@@ -342,7 +342,7 @@ class TestEveryConsumerMustComplete(unittest.TestCase):
         self.assertIn(consumer, proof)
         self.assertTrue(any(w.startswith(ec.UNSECURED) for w in r.losses), r.losses)
         self.assertFalse(r.src.released, "a new boundary before the next release")
-        self.assertEqual(gateway._err_unsecured, [], "read once by the settle")
+        self.assertEqual(gateway._err_notes.failed, [], "read once by the settle")
 
     def coord(self, link, batch, **patches):
         with mock.patch.object(gateway, "_coord_observe", patches.get("observe", mock.Mock())), \

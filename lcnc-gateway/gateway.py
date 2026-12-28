@@ -47,7 +47,9 @@ _trace.install_crash_hooks("gateway")
 
 import session_bind as _session_bind
 import side_read                      # stage 3 (G2): what the status cycle needs from a file
+from err_notes import MessageNotes
 from session_caches import SessionCaches
+from jog_book import JogBook, JogOwner, row_link as _jog_row_link, row_owner as _jog_row_owner
 from side_read import SideRead
 import err_client as _errc            # F-FLOOD: the message reader's stream (the gateway reads no NML errors)
 import coord_basis as _cb             # F-G5X step 1: the coordinate basis (pure)
@@ -1801,14 +1803,19 @@ _cycle_phase: str = "start"        # the status cycle's own, whatever else set o
 _phase_started_at: float = 0.0
 
 
+def _set_cycle_phase(name: str) -> None:
+    global _cycle_phase
+    _cycle_phase = name
+
+
 def _set_phase(name: str) -> None:
     """Append a phase marker to the ring and update the current pointer.
     Cheap: append + 2 globals + monotonic()."""
-    global _current_phase, _phase_started_at, _phase_ring_idx, _cycle_phase
+    global _current_phase, _phase_started_at, _phase_ring_idx
     now = time.monotonic()
     _current_phase = name
     if name.startswith("status_poller."):
-        _cycle_phase = name[len("status_poller."):]
+        _set_cycle_phase(name[len("status_poller."):])
     _phase_started_at = now
     if len(_phase_ring) < _PHASE_RING_LEN:
         _phase_ring.append((now, name))
@@ -2380,57 +2387,17 @@ _WATCH_WITHOUT_A_PAGE_S = 0.1
 # when multiple clients are connected.
 
 _shared_status: Optional["StatusPayload"] = None
-# Wire axis indices with a jog the GATEWAY started and has not stopped. A
-# jog_stop for an axis not in here is a no-op (traced): it used to force
-# MODE_MANUAL, and a stop arriving in the ~30 ms before STAT showed a fresh
-# MDI executing aborted that MDI (the operator's finger leaving the A button
-# a beat after pressing → Zero — 2026-09-04/05, seen racing at poll
-# granularity even with the interp-busy guard). A successful switch to MDI /
-# AUTO clears it: task refuses those while a jog is active, so success means
-# none is. Jogs started by other UIs (halui, axis) are not in here — the
-# gateway never stops what it did not start; the HAL chain owns motion safety.
-# Each wire axis maps to the (joint_flag, CMD.jog index) its jog was STARTED
-# with (button gates package E): the stop addresses exactly that jog, never a
-# target recomputed from a motion mode or map read later.
-# Since P1b (the jog lease, 2026-11-21) a row is (joint_flag, CMD.jog index,
-# owner, generation): `owner` the lease the jog was written under —
-# (conn_key, lease id), None for a jog without one (a script) — and
-# `generation` a number drawn for each write. A lease's stop (its expiry,
-# its end, a change) stops only an axis whose row still carries that lease;
-# the operator's own stops (jog_stop, the pad's Stop, a disarm) stop the axis
-# whoever wrote it. Rows of two elements (older test bookings) have no owner.
-JogOwner = Tuple[Tuple[str, int], int]
-_active_jogs: Dict[int, Tuple[Any, ...]] = {}
+# The jogs the GATEWAY started and has not stopped (jog_book.py). A jog_stop for
+# an axis not in here is a no-op (traced): it used to force MODE_MANUAL, and a
+# stop arriving in the ~30 ms before STAT showed a fresh MDI executing aborted
+# that MDI (the operator's finger leaving the A button a beat after pressing
+# → Zero — 2026-09-04/05, seen racing at poll granularity even with the
+# interp-busy guard). A successful switch to MDI / AUTO clears it: task refuses
+# those while a jog is active, so success means none is.
+_jogs = JogBook()
 #: the jog leases of every connection (jog_lease.py) — the event loop
 #: mutates them; a write thread reads one lease (is_live)
 _jog_leases = _LeaseTable()
-#: one generation per jog write (next() is atomic in CPython)
-_jog_gen = itertools.count(1)
-
-
-def _jog_row_owner(row: Optional[Tuple[Any, ...]]) -> Optional[JogOwner]:
-    """The (lease key, generation) a booked jog was written under, or None
-    (no lease, or an older two-element row)."""
-    if row is None or len(row) < 4 or row[2] is None:
-        return None
-    return (row[2], row[3])
-
-
-#: a booking whose lease stop FAILED and was said (Codex R429 MT-I14 / MT-I08
-#: rest): axis → the (lease key, generation) of exactly that booking. It
-#: lives as long as that booking: a lease-bound stop (an end, an expiry, a
-#: change's stop half — even after the lease was forgotten) never tries it
-#: again; a new write of the axis (a new generation), an operator's stop
-#: that reaches it, or a mode switch that clears the bookings ends it.
-_jog_stop_failed: Dict[int, JogOwner] = {}
-
-
-def _jog_row_link(row: Optional[Tuple[Any, ...]]) -> Any:
-    """The controller Link a booked jog was WRITTEN through (Codex R427
-    MT-I09: a lease's stop is bound to it), or None (an older row)."""
-    if row is None or len(row) < 5:
-        return None
-    return row[4]
 
 # ---- Program-elapsed timer (server-authoritative) ----
 # Tracked across status polls so every connected client (including ones that
@@ -2449,7 +2416,10 @@ _shared_timing: dict = {}  # poll_ms, errors_ms, parse_ms, poller_ts
 # None until the first tick. (`_shared_status` stays for the handlers: the
 # same tick's status, set in the same step.)
 _published: Optional["_ws_fanout_mod.StatusPublication"] = None
-_tool_table_version: int = int(time.time())  # bumped at a gateway table write job's end (LinuxCNC shows it), by the file watch and the metadata refresh; per-client trackers in status_loop send a `tool_table_changed` ping so other clients refetch
+#: bumped at a gateway table write job's end (LinuxCNC shows it), by the file
+#: watch and the metadata refresh; per-client trackers in status_loop send a
+#: `tool_table_changed` ping so other clients refetch
+_tool_table_version: int = int(time.time())
 
 # Halshow live loop — pushes value deltas to clients viewing the Settings → Halshow tab.
 # Topology (pin/signal/param structure, links) is built once via halcmd subprocess on subscribe;
@@ -2728,8 +2698,7 @@ def _take_messages(raw_errs: Any) -> Tuple[List[Any], Dict[str, float]]:
                     kind=kind, text=str(text)[:240])
     # the message source's own notices (a loss, a dead reader):
     # the message center only, never a consumer's input
-    while _err_notices:
-        errs.append(_err_notices.popleft())
+    errs.extend(_err_notes.take_words())
     return errs, probe_updates
 
 
@@ -2937,18 +2906,18 @@ async def _look_at_scan(lk: Link, folder: str, idle: bool) -> None:
             _scan_there = got.scan_id
         if got.made:
             _trace.emit("surface.map_made", points=got.made, scan=got.scan_id)
-            _err_notices.append((_PROBE_TURN_KIND, f"Surface scan complete — {got.made} points"))
+            _err_notes.message(f"Surface scan complete — {got.made} points")
             _surface_scan_ended()
         elif got.why:
             _trace.emit("surface.scan_refused", level="warn", why=got.why, scan=got.scan_id, found=got.found)
             if not silent:
-                _err_notices.append((_ERR_NOTICE_KIND, got.why))
+                _err_notes.error(got.why)
     except Exception as e:  # noqa: BLE001 - named; the map stands as it was
         _scan_there = _surface_map.ANY_SCAN     # its rest is over: a later look no longer knows whose it was
         _trace.emit_exc("surface.scan_look_failed", e)
         _scan_run_took(_surface_map.Taken(_surface_map.ANY_SCAN, why="Surface scan not read — map unchanged"), look)
         if not silent:
-            _err_notices.append((_ERR_NOTICE_KIND, "Surface scan not read — map unchanged"))
+            _err_notes.error("Surface scan not read — map unchanged")
     finally:
         _scan_looks = False
 
@@ -3122,7 +3091,7 @@ def _comp_open_step() -> None:
     on, _comp_open = _comp_open % 2 == 1, None
     if on and not snap.get("comp_map_on"):
         _trace.emit("comp.on_refused", level="warn")
-        _err_notices.append((_ERR_NOTICE_KIND, _COMP_NOT_ON))
+        _err_notes.error(_COMP_NOT_ON)
 
 
 def _surface_map_refusal(want: int, asked: bool) -> Optional[str]:
@@ -3647,7 +3616,7 @@ async def _status_poller():
     synchronously. We do the same, yielding to the event loop between
     blocking sections so heartbeats and sends can proceed.
     """
-    global _errors_total, _reconnect_fails, _shared_timing, _cycle_fault, _cycle_phase
+    global _errors_total, _reconnect_fails, _shared_timing, _cycle_fault
     loop = asyncio.get_event_loop()
     _poll_fails = 0
     _looked: Any = None         # the last answer on LinuxCNC's process taken over
@@ -3665,7 +3634,7 @@ async def _status_poller():
     while True:
         try:
             _cycle_start = time.monotonic()
-            _cycle_phase = "connection"      # what fails before the poll is no word about the last one
+            _set_cycle_phase("connection")      # what fails before the poll is no word about the last one
 
             if not _clients:
                 _set_phase("status_poller.idle_wait")
@@ -3802,7 +3771,7 @@ async def _status_poller():
                 errs, probe_updates = errs + _errs, {**probe_updates, **_updates}
             except Exception as e:  # noqa: BLE001 - named; the settle below gives the batch up, unproven
                 _PARTS.failed("messages", e)
-                _err_unsecured.append("message center")
+                _err_notes.consumer_failed("message center")
             # F-FLOOD: every consumer of this cycle took its messages — the
             # processed watermark moves, and only NOW is a drain's proof
             # decided: the calibration's run step and the waiting drains
@@ -3949,7 +3918,7 @@ async def _status_poller():
             if _open_batch is not None:
                 _err_abandon(*_open_batch, f"status cycle failed: {type(e).__name__}")
                 _open_batch = None
-            _err_unsecured.clear()           # that abandon covers them
+            _err_notes.new_cycle()           # that abandon covers them
             # Only a poll LinuxCNC did not answer speaks against the
             # connection. Any other fault is this gateway's: it is named, the
             # connection — and every stop on it — stays, and what the clients
@@ -4148,22 +4117,16 @@ _cmd_abort_sign: contextvars.ContextVar[Optional[threading.Event]] = contextvars
 #: and for every stop (_send_jog_stop).
 _write_lease: contextvars.ContextVar[Optional[Tuple[str, int]]] = contextvars.ContextVar(
     "write_lease", default=None)
-#: the message source's own notices for the message center (a loss, a dead
-#: reader) — the next status cycle forwards them, never as a consumer's input
-_err_notices: "collections.deque[Tuple[int, str]]" = collections.deque(maxlen=50)
-_ERR_NOTICE_KIND = 11        # EMC_OPERATOR_ERROR: the error tier
-#: the status cycle's message consumers that FAILED since its read (Codex
-#: R536 MT-I67): a consumer that failed never counts as processed — the
-#: cycle's settle names its messages unsecured (abandon: a loss act, a new
-#: boundary) and proves nothing. Cleared at the read, read at the settle.
-_err_unsecured: List[str] = []
+#: the gateway's own words for the message center, and the consumers of this
+#: cycle's messages that failed (err_notes.py)
+_err_notes = MessageNotes()
 
 
 def _err_consumer_failed(consumer: str, tag: str, e: BaseException) -> None:
     """A message consumer of the status cycle failed: said, and its
     messages unsecured at the cycle's settle (MT-I67)."""
     _trace.emit_exc(tag, e)
-    _err_unsecured.append(consumer)
+    _err_notes.consumer_failed(consumer)
 
 
 def _err_admission(conn: Optional[Link]) -> Optional[str]:
@@ -4183,7 +4146,7 @@ def _err_admission(conn: Optional[Link]) -> Optional[str]:
 async def _err_read(src: Any, drain: bool) -> Any:
     """This cycle's messages from the Link's message source (a drain: its
     barrier sent now, after the cycle's poll, and awaited — bounded)."""
-    _err_unsecured.clear()            # a new cycle: its consumers' failures from here
+    _err_notes.new_cycle()            # its consumers' failures from here
     read = getattr(src, "read", None)
     if read is None:
         return _errc.Batch([], why="no message source")
@@ -4200,8 +4163,7 @@ def _err_settle(src: Any, batch: Any) -> Optional[str]:
     consumer COMPLETED: one that failed leaves the cycle's messages
     unsecured (Codex R536 MT-I67) — abandoned (a loss act: every proof in
     flight fails, a new boundary before the next release), never processed."""
-    failed = sorted(set(_err_unsecured))
-    _err_unsecured.clear()
+    failed = _err_notes.failures()
     if failed:
         why = f"{' and '.join(failed)} failed"
         _trace.emit("errsrc.consumer_failed", level="error", consumers=failed,
@@ -4234,7 +4196,7 @@ def _err_on_notice(text: str) -> None:
     """The message center's entry for a loss EPISODE (the source coalesces:
     the first act at once, one summary at the episode's end — operator
     principle "fewer messages", coordinator 2026-11-30)."""
-    _err_notices.append((_ERR_NOTICE_KIND, f"Message reader: {text}"))
+    _err_notes.error(f"Message reader: {text}")
 
 
 def _err_on_loss(why: str) -> None:
@@ -5108,6 +5070,18 @@ _tool_tbl_ini: Optional[str] = None
 _tool_meta_version = 0
 
 
+def _tool_table_changed() -> None:
+    """Every client reads the table again."""
+    global _tool_table_version
+    _tool_table_version += 1
+
+
+def _tool_library_changed() -> None:
+    """What was built from the tool library is built anew."""
+    global _tool_meta_version
+    _tool_meta_version += 1
+
+
 def get_tool_tbl_path() -> Optional[str]:
     """Resolve the tool table file path from the LinuxCNC INI.
 
@@ -5478,7 +5452,6 @@ async def _confirm_tool_write(job: _ToolWriteJob) -> None:
     already), another controller, a failure or a cancel — bumps the version
     once while it is the newest job: every client reads the table again (the
     ping claims no state)."""
-    global _tool_table_version
     t0 = time.monotonic()
     proof: Optional[Dict[str, Any]] = None
     try:
@@ -5518,7 +5491,7 @@ async def _confirm_tool_write(job: _ToolWriteJob) -> None:
         if job.outcome is None:
             job.outcome = "cancelled"
         if job.outcome != "superseded" and job.seq == _tool_write_seq:
-            _tool_table_version += 1
+            _tool_table_changed()
         if job.outcome == "confirmed":
             _trace.emit("tools.reload_confirmed", seq=job.seq, ms=round((time.monotonic() - t0) * 1000))
 
@@ -5839,7 +5812,6 @@ async def _observe_tool_load(job: _ToolWriteJob) -> None:
     sends nothing and never raises. Its end bumps the table version once
     while it is the newest job: every client reads again, and what the read
     shows is the truth — this says what was seen, no more."""
-    global _tool_table_version
     load = job.load
     assert load is not None
     t0 = time.monotonic()
@@ -5873,7 +5845,7 @@ async def _observe_tool_load(job: _ToolWriteJob) -> None:
             load.values, load.why = "not shown", load.why or "unknown"
         job.outcome = load.values
         if load.why != "superseded" and job.seq == _tool_write_seq:
-            _tool_table_version += 1
+            _tool_table_changed()
         ms = round((time.monotonic() - t0) * 1000)
         if load.values == "shown":
             _trace.emit("tools.load_values_shown", seq=job.seq, ms=ms)
@@ -5918,7 +5890,6 @@ def _tool_table_watch_step(sig: Optional[Tuple[str, str, int, int, int]]) -> boo
     """One watch reading: True when it is a change the clients must read.
     The first reading (and the first after another path or instance) sets the
     baseline and is a change only when there was another one before."""
-    global _tool_table_version
     if sig is None:
         if not _tool_table_watch["failed"]:
             _tool_table_watch["failed"] = True
@@ -5930,7 +5901,7 @@ def _tool_table_watch_step(sig: Optional[Tuple[str, str, int, int, int]]) -> boo
     if old is None or old == sig:
         return False
     _trace.emit("tools.table_file_changed", same_table=old[:2] == sig[:2], ino=sig[2], size=sig[4])
-    _tool_table_version += 1
+    _tool_table_changed()
     return True
 
 
@@ -6242,7 +6213,7 @@ def _features_change_refusal(conn_key, old: Dict[str, bool], new: Dict[str, bool
         return why
     if _get_cmd_lock().locked():
         return "A command is running — try again"
-    if _active_jogs:
+    if _jogs.rows:
         return "A jog is active — release it"
     still = motion_still_of(safe_get("inpos", None), safe_get("current_vel", None))
     if still is None:
@@ -6967,7 +6938,6 @@ class _ProbeTurn:
 
 _probe_turn: Optional[_ProbeTurn] = None
 _probe_turn_lock = threading.Lock()    # the poller's and the write threads': nothing waits under it
-_PROBE_TURN_KIND = 13                  # OPERATOR_DISPLAY: a message, no error
 
 
 def _fixture_xy(stat: Any) -> Optional[Tuple[float, float]]:
@@ -7008,8 +6978,8 @@ def _probe_turn_tick(seen: Optional["Link"], began: Optional[float] = None) -> N
     if said is None:
         return
     p, now, sure = said
-    _err_notices.append((_PROBE_TURN_KIND, f"{'Probe stopped' if sure else 'After the probe'}: rotation now {now:.3f}°, "
-                                           f"was {p.rotation:.3f}° — check it and the work zero"))
+    _err_notes.message(f"{'Probe stopped' if sure else 'After the probe'}: rotation now {now:.3f}°, "
+                       f"was {p.rotation:.3f}° — check it and the work zero")
     _trace.emit("probe.stopped_turned", level="warn", before=p.rotation, after=now, sure=sure)
 
 
@@ -7821,7 +7791,7 @@ def _still_refusal(stat: Any) -> Optional[str]:
         return MOTION_UNKNOWN
     if not still:
         # the operator's own hand first: a jog this gateway started
-        return JOG_MOVING if _active_jogs else MACHINE_BUSY
+        return JOG_MOVING if _jogs.rows else MACHINE_BUSY
     try:
         homing = _status_runtime_mod.homing_active_of(getattr(stat, "joint", None), getattr(stat, "joints", None))
     except (TypeError, ValueError, AttributeError) as e:
@@ -8355,8 +8325,7 @@ async def set_mode(mode: TaskMode, force: bool = False,
     if read("task_mode") == mode and not force:
         still_owned()
         if mode in (linuxcnc.MODE_MDI, linuxcnc.MODE_AUTO):
-            _active_jogs.clear()   # task cannot be in MDI/AUTO with a jog active
-            _jog_stop_failed.clear()
+            _jogs.none_runs()   # task cannot be in MDI/AUTO with a jog active
         return
     def _admit_switch() -> Optional[str]:
         # the caller's class first: its reason is the more specific one
@@ -8384,7 +8353,7 @@ async def set_mode(mode: TaskMode, force: bool = False,
         homed_flags = read("homed")
         joints = read("joints")
         homed = (all(homed_flags[:joints]) if homed_flags is not None and isinstance(joints, int) else None)
-        jogging = bool(_active_jogs)
+        jogging = bool(_jogs.rows)
         _trace.emit("task.mode_switch_ignored", level="warn", mode=mode, actual=actual,
                     jogging=jogging, task_state=task_state, homed=homed)
         raise ValueError(mode_switch_ignored_message(
@@ -8393,8 +8362,7 @@ async def set_mode(mode: TaskMode, force: bool = False,
             machine_on=None if task_state is None else task_state == linuxcnc.STATE_ON,
             homed=homed, coordinated=mode in (linuxcnc.MODE_MDI, linuxcnc.MODE_AUTO)))
     if mode in (linuxcnc.MODE_MDI, linuxcnc.MODE_AUTO):
-        _active_jogs.clear()   # the switch took (or is unverifiable): no jog is active
-        _jog_stop_failed.clear()
+        _jogs.none_runs()   # the switch took (or is unverifiable): no jog is active
 
 
 # ============================================================================
@@ -9605,8 +9573,7 @@ async def _wcs_read_back_rows(what: str, rows: Sequence[int], owner: Link) -> Op
              for field, value in fields.items()]
 
     def adopt() -> None:
-        for i, field, value in cells:
-            _wcs_cache[i][field] = value
+        _status_runtime.put_wcs_cells(cells)
     if not _owned_store("wcs_read_back", owner, adopt):
         _trace.emit("wcs.read_back_link_changed", level="warn", what=what, source=source, seq=owner.seq)
         return WCS_TXT_LINK_CHANGED
@@ -9758,14 +9725,14 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None, conn: Opti
     write refuses once that Link is no longer the published one. The
     operator's own stop acts on the Link there is, and on a jog of a former
     one where that jog's address is found again (_jog_found_again)."""
-    row = _active_jogs[axis]
+    row = _jogs.rows[axis]
     jf, arg = row[0], row[1]
     lk = conn if conn is not None else link()
     over: Optional[str] = None
 
     def admit() -> Optional[str]:
         nonlocal over
-        now = _active_jogs.get(axis)
+        now = _jogs.rows.get(axis)
         if owner is not None and _jog_row_owner(now) != owner:
             return JOG_STOP_NOT_OWNED
         automatic = owner is not None or conn is not None
@@ -9788,8 +9755,7 @@ async def _send_jog_stop(axis: int, owner: Optional[JogOwner] = None, conn: Opti
     finally:
         _write_lease.reset(lease_tok)
         _stop_write.reset(stop_tok)
-    _active_jogs.pop(axis, None)
-    _jog_stop_failed.pop(axis, None)
+    _jogs.ended(axis)
 
 
 async def _send_jog_stops(axes: Iterable[int], failure: str, conn: Optional[Link] = None) -> List[int]:
@@ -10331,7 +10297,7 @@ async def _sl_fence_stop(rec: _sl.MoveOff) -> None:
     still unmoved — a stop, always safe, whose own exact DONE decides
     "not run" or "stopped". A failure leaves the record's stop debt."""
     async with _stop_turn():
-        if _move_off is not rec or rec.finished or rec.axis not in _active_jogs:
+        if _move_off is not rec or rec.finished or rec.axis not in _jogs.rows:
             return
         try:
             # on the Link the move-off was written through: a replacement is
@@ -10591,8 +10557,7 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
 
     def book() -> None:
         # whatever the record says of it, "unclear" too: every stop reaches it
-        _active_jogs[axis] = (1, joint, lease_key if held else None, next(_jog_gen), lk)
-        _jog_stop_failed.pop(axis, None)
+        _jogs.book(axis, 1, joint, lease_key if held else None, lk)
 
     def written() -> None:
         box["rec"].written(getattr(lk.cmd, "serial", None), time.monotonic())
@@ -10777,16 +10742,15 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
             lk = link()   # the write's Link — booked with it (MT-I09)
 
             def book(axis=axis, jf=jf, arg=arg, lk=lk, dist=dist, sent=True):
-                there = _active_jogs.get(axis)
+                there = _jogs.rows.get(axis)
                 if (dist is not None and not sent and there is not None
                         and there[:2] == (jf, arg) and _jog_row_link(there) is lk):
                     return      # the same joint or axis on the same Link: that jog's stop ends this step too
-                _active_jogs[axis] = (jf, arg, lease_key if dist is None else None, next(_jog_gen), lk)
-                _jog_stop_failed.pop(axis, None)   # a new generation: its own stop is owed
+                row = _jogs.book(axis, jf, arg, lease_key if dist is None else None, lk)
                 if jf:
                     started.add(arg)
                 if dist is None and lease_key is None:
-                    unleased[axis] = _active_jogs[axis]
+                    unleased[axis] = row
                 elif dist is not None and sent:
                     steps_sent.append(axis)
 
@@ -10853,7 +10817,7 @@ async def _stop_cut_start(cmd: str, begun: Dict[int, Tuple[Any, ...]], cut: Exce
     stopped: List[int] = []
     failed: List[int] = []
     for ax, row in begun.items():
-        if _active_jogs.get(ax) is not row:
+        if _jogs.rows.get(ax) is not row:
             continue
         out = await _send_jog_stops([ax], "jog.refused_start_stop_failed", conn=_jog_row_link(row))
         (failed if out else stopped).append(ax)
@@ -11061,33 +11025,24 @@ async def _jog_stop_for_client(lk: Optional[Link]) -> List[int]:
     acceptable because simultaneous multi-client jogging is rare and stopping
     is the safe default.
     """
-    if not _active_jogs:
+    if not _jogs.rows:
         # The gateway started no jog that is still running: nothing to stop,
         # and a forced MANUAL here is what aborted a fresh MDI on a disarm
         # (2026-09-03 follow-up, closed by construction).
         _trace.emit("jog.stop_for_client_noop", level="info")
         return []
     if lk is None or not _link_is_current(lk):
-        _trace.emit("jog.stop_for_client_link_changed", level="error", axes=sorted(_active_jogs))
-        return sorted(_active_jogs)
-    failed = sorted(ax for ax, row in _active_jogs.items() if _jog_row_link(row) is not lk)
+        _trace.emit("jog.stop_for_client_link_changed", level="error", axes=sorted(_jogs.rows))
+        return sorted(_jogs.rows)
+    failed = sorted(ax for ax, row in _jogs.rows.items() if _jog_row_link(row) is not lk)
     if failed:
         _trace.emit("jog.stop_for_client_link_changed", level="error", axes=failed)
-    own = sorted(ax for ax in _active_jogs if ax not in failed)
+    own = sorted(ax for ax in _jogs.rows if ax not in failed)
     # Homed or not: a jog the gateway started is stopped (button gates BG-07 —
     # a joint jog before homing must stop on a disarm like any other), each
     # as it was started and without a mode switch (_send_jog_stop). A failed
     # stop keeps its jog booked and says so; the others are still stopped.
     return sorted(failed + await _send_jog_stops(own, "jog.stop_for_client_failed", conn=lk))
-
-
-def _lease_axes(lease_key: Tuple[str, int]) -> Tuple[List[int], List[int]]:
-    """The axes a lease OWNS (the booking carries it), and those of them whose
-    failed stop was already said for exactly that booking (_stop_failure_said):
-    what is in the first and not in the second is still owed."""
-    owned = sorted(ax for ax, row in _active_jogs.items()
-                   if (_jog_row_owner(row) or (None, 0))[0] == lease_key)
-    return owned, [ax for ax in owned if _jog_stop_failed.get(ax) == _jog_row_owner(_active_jogs.get(ax))]
 
 
 async def _stop_owned_axes(lease_key: Tuple[str, int],
@@ -11107,7 +11062,7 @@ async def _stop_owned_axes(lease_key: Tuple[str, int],
     whose stop under this lease already failed and was reported (the reply,
     the expiry notice) are not tried again by the lease — `reported`; the
     booking stays, an operator stop still reaches them."""
-    owned, said = _lease_axes(lease_key)
+    owned, said = _jogs.of_lease(lease_key)
     named = owned if axes is None else sorted(set(axes))
     out: Dict[str, List[int]] = {"stopped": [], "failed": [], "not_owned": [], "reported": []}
     out["not_owned"] = [ax for ax in named if ax not in owned]
@@ -11115,7 +11070,7 @@ async def _stop_owned_axes(lease_key: Tuple[str, int],
     todo = [ax for ax in named if ax in owned and ax not in said]
     if out["not_owned"]:
         _trace.emit("jog.lease_stop_not_owned", level="info", lease=lease_key[1], axes=out["not_owned"],
-                    owners={ax: (_jog_row_owner(_active_jogs.get(ax)) or (None, None))[0] is not None
+                    owners={ax: (_jog_row_owner(_jogs.rows.get(ax)) or (None, None))[0] is not None
                             for ax in out["not_owned"]})
     if not todo:
         return out
@@ -11124,7 +11079,7 @@ async def _stop_owned_axes(lease_key: Tuple[str, int],
         _trace.emit("jog.lease_stop_no_link", level="error", lease=lease_key[1], axes=todo)
         _stop_failure_said(lease_key, todo)
         return out
-    for ax in [a for a in todo if _jog_row_link(_active_jogs.get(a)) is not current_link()]:
+    for ax in [a for a in todo if _jog_row_link(_jogs.rows.get(a)) is not current_link()]:
         # written through another Link (MT-I09): its indices are not applied
         # here; the booking stays, the stop is said to have failed. FIRST —
         # an AUTO running on the Link there is now says nothing about a jog of
@@ -11133,7 +11088,7 @@ async def _stop_owned_axes(lease_key: Tuple[str, int],
         out["failed"].append(ax)
         todo.remove(ax)
     for ax in todo:
-        row = _active_jogs.get(ax)
+        row = _jogs.rows.get(ax)
         owner = _jog_row_owner(row)
         if owner is None or owner[0] != lease_key:
             out["not_owned"].append(ax)
@@ -11164,9 +11119,7 @@ def _stop_failure_said(lease_key: Tuple[str, int], axes: List[int]) -> None:
     if not axes:
         return
     for ax in axes:
-        owner = _jog_row_owner(_active_jogs.get(ax))
-        if owner is not None:
-            _jog_stop_failed[ax] = owner
+        _jogs.stop_failed(ax)
     lease = _jog_leases.get(lease_key)
     if lease is not None and lease.state == "live":
         _jog_leases.end(lease_key, by="stop_failed")
@@ -11291,7 +11244,7 @@ async def _expire_jog_lease(lease: "_jog_lease_mod.Lease") -> None:
             with _pinned_link():
                 result = await _stop_owned_axes(key)
         except Exception as e:  # noqa: BLE001 - the expiry must report, never vanish
-            owned, said = _lease_axes(key)
+            owned, said = _jogs.of_lease(key)
             owed = [ax for ax in owned if ax not in said]
             _trace.emit_exc("jog.lease_stop_not_tried", e, level="error", lease=key[1], axes=owed)
             _stop_failure_said(key, owed)
@@ -11410,7 +11363,7 @@ def _settle_leases_ended_by(whys: Tuple[str, ...], conn_key: Optional[str] = Non
     disconnect's jog stop done. `only_unowned`: settle only a lease no booked
     jog still names — a jog stop that failed keeps its booking, and the
     lease's own expiry stops it at the deadline (and says so)."""
-    owners = {o[0] for o in (_jog_row_owner(r) for r in _active_jogs.values()) if o is not None}
+    owners = _jogs.leases()
     for lz in _jog_leases.unsettled(whys, conn_key):
         if only_unowned and lz.key in owners:
             continue
@@ -11840,12 +11793,11 @@ async def _persist_tool_edit(tbl_path: str, tools: list, conn_key, update_librar
     written: List[_ToolWriteJob] = []
 
     async def section():
-        global _tool_meta_version
         data, library = await _in_write_status(owner.link, _write_tool_table_admitted, tbl_path, tools, conn_key,
                                                check, owner, update_library, files=True)
         written.append(await _finish_tool_write(data, library, owner))
         if meta_dirty:
-            _tool_meta_version += 1
+            _tool_library_changed()
     try:
         await _section(section())
     except asyncio.CancelledError:
@@ -12250,7 +12202,7 @@ async def _settle_disarm(client_id: Optional[int], client: "ClientState", why: s
             failed = await _jog_stop_for_client(lk)
             _settle_leases_ended_by((why,), client.conn_key, only_unowned=True)
     except Exception as e:  # noqa: BLE001 - the debt ends with its word, never silently
-        failed = sorted(_active_jogs)
+        failed = sorted(_jogs.rows)
         _trace.emit("safety.disarm_jog_stop_failed", level="error", client_id=client_id, why=why,
                     exc=type(e).__name__, err=str(e))
     finally:
@@ -14050,7 +14002,7 @@ def _ts_read_back_due(st) -> bool:
         return False
     if _due_refusal(current_link(), still=True) is not None:
         return False           # not begun at an error: due again once the controller rests
-    return not (_get_cmd_lock().locked() or _rfl_busy() or _active_jogs or st.current_vel)
+    return not (_get_cmd_lock().locked() or _rfl_busy() or _jogs.rows or st.current_vel)
 
 
 def _ts_poll(st) -> Optional[str]:
@@ -15687,8 +15639,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         # it ends every jog, whatever connection started it (taskintf.cc
         # emcMotionAbort: each joint's jog, then command.c EMCMOT_ABORT the
         # planners of the mode motion is in): nothing is booked any more
-        _active_jogs.clear()
-        _jog_stop_failed.clear()
+        _jogs.none_runs()
         _settle_leases_ended_by(("abort",))   # written: the jogs stop with it (MT-I08)
         _actions.end_all("aborted")   # task flushed its queues: no proof follows (P2b-3)
         _trace_ended_actions()
@@ -16551,8 +16502,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         elif conn_key:
             # widened: every lease of the connection — the listed ones and
             # any a booking still names (a forgotten lease whose stop failed)
-            owners = {o[0] for o in (_jog_row_owner(r) for r in _active_jogs.values())
-                      if o is not None and o[0][0] == conn_key}
+            owners = {key for key in _jogs.leases() if key[0] == conn_key}
             keys = sorted({lz.key for lz in _jog_leases.leases_of(conn_key)} | owners)
         else:
             keys = []
@@ -16579,7 +16529,7 @@ async def _cmds_motion_and_overrides(cmd: str, msg: Dict[str, Any], armed: bool,
         # 2 / Issue E1. No mode switch (package E); a jog the controller
         # shows to be over gets none (_jog_over).
         axes: List[int] = msg["axes"]
-        active = [a for a in axes if a in _active_jogs]
+        active = [a for a in axes if a in _jogs.rows]
         if not active:
             # Nothing the gateway started is moving on these axes: a late
             # release. No mode switch — that is what aborted a fresh MDI.
@@ -17515,12 +17465,11 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
             raise
         _p_after = finite_int(getattr(st, "g5x_index", p))
         off = list(getattr(st, "g5x_offset", None) or [])
-        cells = ([(k, finite_float(off[i])) for i, k in enumerate(_WCS_AXIS_KEYS) if i < len(off)]
+        cells = ([(ci, k, finite_float(off[i])) for i, k in enumerate(_WCS_AXIS_KEYS) if i < len(off)]
                  if _p_after == p and len(off) >= 3 else [])
 
         def adopt_row() -> None:
-            for k, v in cells:
-                _wcs_cache[ci][k] = v
+            _status_runtime.put_wcs_cells(cells)
         # the row IS written, and what was read belongs to the Link it was
         # written through: one replaced since takes nothing over and is said
         # as that — never "try again" (R701 MT-I149), and no success whatever
@@ -18026,7 +17975,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
         msg, _fault, _stop_all = widen_stop(cmd, msg, _stop_limits())
         if _fault:
             _trace.emit("ws.payload_stop_widened", level="warn", cmd=cmd, reason=_fault, stop_all=_stop_all,
-                        booked=sorted(_active_jogs))
+                        booked=sorted(_jogs.rows))
         if cmd == "jog_stop" or cmd == "jog_stop_multi":
             # its targets, ONCE (Codex R711 MT711-01): the jogs they hold back
             # (every axis, not only the booked ones) before those it stops
@@ -18034,7 +17983,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
                 finite_int(a, lo=0) for a in (msg["axes"] if cmd == "jog_stop_multi" else [msg["axis"]])}
             _arrivals.jogs_stopped(named, _place_in_line())
             cmd, msg = "jog_stop_multi", {"cmd": "jog_stop_multi",
-                                          "axes": sorted(_active_jogs if named is None else named)}
+                                          "axes": sorted(_jogs.rows if named is None else named)}
         if _fault and cmd == "jog_change":
             # a faulted change ENDS its lease (P1b): the axes it owns stop,
             # nothing starts — an id that does not read ends every lease of
@@ -19978,7 +19927,7 @@ async def _manual_command(gate: str, armed: bool, *writes: Tuple[CmdOp, Optional
     conn = link()
     try:
         await set_mode(linuxcnc.MODE_MANUAL, admit=admit, conn=conn)
-        if homing and await _send_jog_stops(sorted(_active_jogs), "jog.stop_before_homing_failed"):
+        if homing and await _send_jog_stops(sorted(_jogs.rows), "jog.stop_before_homing_failed"):
             return {"ok": False, "error": JOG_STOP_BEFORE_HOMING}
         for command, wait in writes:
             await _cmd_blocking(conn, command, wait=wait, admit=admit)
@@ -21633,15 +21582,14 @@ async def _save_refreshed_metadata(plan: dict, conn_key=None) -> None:
     # A disconnected HTTP request must not release _cmd_lock while its executor
     # write is still running. Finish that write and publish its version first.
     async def persist():
-        global _tool_table_version, _tool_meta_version
         def _save():
             why = _write_admission_refusal(conn_key, tool_table=True)
             if why:
                 raise HTTPException(status_code=409, detail=why)
             save_tool_library(plan["library"], ini_key=plan["ini_key"])
         await _in_write_status(_link, _save, files=True)
-        _tool_table_version += 1
-        _tool_meta_version += 1
+        _tool_table_changed()
+        _tool_library_changed()
 
     # to its end through a second cancel too (button gates BG-22)
     await _section(persist())

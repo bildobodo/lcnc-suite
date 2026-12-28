@@ -51,7 +51,7 @@ class TestAStartIsNoStop(_Lease):
             r = self.change(1, [0], [{"axis": 0, "vel": -5.0}])
         self.assertFalse(r["ok"], r)
         self.assertEqual(self.calls(), [("jog", (JS, 0, 0))], "the stop went out, nothing else did")
-        self.assertEqual(gateway._active_jogs, {})
+        self.assertEqual(gateway._jogs.rows, {})
         return r
 
     def test_a_silent_message_reader_holds_the_start_half(self):
@@ -157,7 +157,7 @@ class TestARefusedStartEndsItsGesture(_Lease):
         r = self.jog(1, axis=1, armed=False)
         self.assertFalse(r["ok"])
         self.assertEqual(self.writes(), [(JC, 0, 0, 5.0), (JS, 0, 0)])
-        self.assertEqual((gateway._active_jogs, self.lease(1)), ({}, None), "stopped and settled")
+        self.assertEqual((gateway._jogs.rows, self.lease(1)), ({}, None), "stopped and settled")
         self.assertEqual(self.end(1), {"ok": True}, "the page's own end finds nothing left")
         self.assertEqual(len(self.stops()), 1)
         self.assertTrue(self.jog(2, axis=1)["ok"], "the next gesture starts")
@@ -214,7 +214,7 @@ class TestARefusedStartEndsItsGesture(_Lease):
         self.jog(1, axis=0)
         with mock.patch.object(gateway, "check_command", side_effect=KeyError("x")), self.assertRaises(KeyError):
             self.jog(1, axis=1)
-        self.assertEqual((self.stops(), gateway._active_jogs, self.lease(1)), ([(JS, 0, 0)], {}, None))
+        self.assertEqual((self.stops(), gateway._jogs.rows, self.lease(1)), ([(JS, 0, 0)], {}, None))
         # … but a stop that failed is the answer that counts
         self.jog(2, axis=0)
         self.broken_stops()
@@ -227,7 +227,7 @@ class TestARefusedStartEndsItsGesture(_Lease):
         with mock.patch.object(current().stat, "poll", side_effect=linuxcnc.error("no status")):
             r = self.jog(1, axis=1, armed=False)
         self.assertEqual(r, {"ok": False, "error": NOT_ARMED})
-        self.assertEqual((self.stops(), gateway._active_jogs, self.lease(1)), ([(JS, 0, 0)], {}, None))
+        self.assertEqual((self.stops(), gateway._jogs.rows, self.lease(1)), ([(JS, 0, 0)], {}, None))
 
     def test_an_end_that_fails_itself_leaves_the_reason_and_owes_the_stop(self):
         self.jog(1, axis=0)
@@ -238,7 +238,7 @@ class TestARefusedStartEndsItsGesture(_Lease):
         self.assertEqual((self.stops(), self.owner(0), lease.state, lease.ended_by), ([], (self.ck, 1), "ended", "refused"))
         # listed, not settled: its timer runs this at the deadline
         _run(gateway._expire_jog_lease(lease))
-        self.assertEqual((self.stops(), gateway._active_jogs), ([(JS, 0, 0)], {}))
+        self.assertEqual((self.stops(), gateway._jogs.rows), ([(JS, 0, 0)], {}))
 
     def test_a_cancel_leaves_the_stop_to_the_path_that_cancelled(self):
         """A preempted or disconnected start: the cancel is no refusal — the
@@ -376,7 +376,7 @@ class _Switchable(_SL):
     def fresh(self):
         """Nothing written, booked or under a lease yet."""
         self.cmd.calls.clear()
-        gateway._active_jogs.clear()
+        gateway._jogs.rows.clear()
         gateway._jog_leases = jog_lease.LeaseTable()
 
     def both(self, change=lambda: None, at=1):
@@ -424,7 +424,7 @@ class TestTheChoiceHoldsAtEveryWrite(_Switchable):
         self.assertEqual(r, {"ok": False, "error": reason})
         starts = [(JC, jf, 0, 5.0)][:at - 1]
         self.assertEqual(self.writes(), starts + [(JS, jf, 0)] * len(starts), "what had started stops with it")
-        self.assertEqual(gateway._active_jogs, {})
+        self.assertEqual(gateway._jogs.rows, {})
 
     def changes(self, cases, jf, at):
         for name, (change, reason) in cases.items():

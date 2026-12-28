@@ -137,11 +137,11 @@ class EntryPathsWithoutConnection(unittest.TestCase):
 
     def test_the_disconnect_jog_stop_does_nothing_without_a_connection(self):
         disconnect(self)
-        saved = dict(gateway._active_jogs)
-        gateway._active_jogs[0] = (0, 0)
-        self.addCleanup(lambda: (gateway._active_jogs.clear(), gateway._active_jogs.update(saved)))
+        saved = dict(gateway._jogs.rows)
+        gateway._jogs.rows[0] = (0, 0)
+        self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(saved)))
         asyncio.run(gateway._jog_stop_for_client(gateway.current_link()))   # no exception, nothing sent
-        self.assertEqual(gateway._active_jogs, {0: (0, 0)})
+        self.assertEqual(gateway._jogs.rows, {0: (0, 0)})
 
     def test_a_write_whose_connection_is_gone_before_the_thread_is_refused(self):
         events: list = []
@@ -858,9 +858,9 @@ class SetModeReadsItsOwnLink(unittest.TestCase):
 
     def setUp(self):
         self.events = []
-        saved = dict(gateway._active_jogs)
-        self.addCleanup(lambda: (gateway._active_jogs.clear(), gateway._active_jogs.update(saved)))
-        gateway._active_jogs.clear()
+        saved = dict(gateway._jogs.rows)
+        self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(saved)))
+        gateway._jogs.rows.clear()
 
     def run_set_mode(self):
         async def go():
@@ -888,13 +888,13 @@ class SetModeReadsItsOwnLink(unittest.TestCase):
     def test_a_replacement_before_the_early_return_books_nothing(self):
         stat = _ModeStat(linuxcnc.MODE_MDI)       # already in MDI: the early return
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
-        gateway._active_jogs[0] = (0, 0)
+        gateway._jogs.rows[0] = (0, 0)
         # the new Link shows MDI too: before VM-I05 its status confirmed the
         # early return for the OLD Link and cleared that Link's jogs
         stat.on_poll = lambda: swap_connection(FakeConnection(stat=_ModeStat(linuxcnc.MODE_MDI)))
         with self.assertRaises(PermissionError):
             self.run_set_mode()
-        self.assertEqual(gateway._active_jogs, {0: (0, 0)}, "a replaced Link must not clear this one's jogs")
+        self.assertEqual(gateway._jogs.rows, {0: (0, 0)}, "a replaced Link must not clear this one's jogs")
 
     def test_the_switch_on_an_unchanged_link_goes_through(self):
         stat = _ModeStat(linuxcnc.MODE_MANUAL)

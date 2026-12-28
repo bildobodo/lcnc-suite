@@ -2,7 +2,6 @@
 inventory's F-COMP S3): only a message written in full is ok — nothing written
 says so, an unclear send is never ok — and a request names its value: no
 default stands in for a missing switch or method."""
-import collections
 import itertools
 import threading
 import unittest
@@ -38,7 +37,7 @@ class TestCompensationDelivery(base._Handlers):
         self.sent, self.open_at, self.refusals, self.pin_vars = [], [], [], True
         for name, value in (("_comp_open", None), ("_comp_owed", None), ("_comp_since", 0.0), ("_comp_count", itertools.count(10)),
                             ("_hal_pin_vars", lambda: self.pin_vars),
-                            ("_reader_fresh_snapshot", lambda: self.snap), ("_err_notices", collections.deque()),
+                            ("_reader_fresh_snapshot", lambda: self.snap), ("_err_notes", gateway.MessageNotes()),
                             ("check_command", lambda *_a: None), ("_surface_map_refusal", self._refusal)):
             p = unittest.mock.patch.object(gateway, name, value)
             p.start()
@@ -74,7 +73,7 @@ class TestCompensationDelivery(base._Handlers):
         self.assertEqual(self._set(ON_CMD, True), ({"ok": True}, [on(21)]))
         self.assertEqual((self.open_at, gateway._comp_open), ([21], 21), "open before its write, until its answer")
         gateway._comp_open_step()
-        self.assertEqual((gateway._comp_open, list(gateway._err_notices)), (None, []))
+        self.assertEqual((gateway._comp_open, list(gateway._err_notes.words)), (None, []))
 
     def test_no_on_goes_out_on_top_of_one_on_its_way(self):
         """Nor of an OFF. What the machine says now is of before it; an OFF by

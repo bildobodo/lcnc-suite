@@ -440,7 +440,7 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
             # adopt_wcs_row: its own lock, under which nothing else is called
             for put in [f for f in ast.walk(self.tree) if isinstance(f, ast.FunctionDef) and f.name == arg.id]:
                 calls = {ast.unparse(c.func) for c in ast.walk(put) if isinstance(c, ast.Call)}
-                self.assertLessEqual(calls, ours | {"got.items", "_status_runtime.adopt_wcs_row"}, (put.lineno, calls))
+                self.assertLessEqual(calls, ours | {"got.items", "_status_runtime.adopt_wcs_row", "_status_runtime.put_wcs_cells"}, (put.lineno, calls))
         self.assertIn("_owned_store", funcs)
 
     def test_the_caches_own_steps_are_in_memory(self):
@@ -453,6 +453,11 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
         self.assertEqual(calls, {
             "frozenset", "sorted", "set", "setattr", "len", "next", "iter", "AttributeError", "self.clear", "self.viewer_init.clear",
             "self.viewer_init.pop", "self.prov.clear", "self.prov.pop", "self.prov_rows_ensured.clear", "self.prov_rows_ensured.add"})
+
+    def test_the_rows_read_back_are_only_assigned(self):
+        tree = ast.parse((HERE / "status_runtime.py").read_text(), "status_runtime.py")
+        put = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "put_wcs_cells")
+        self.assertFalse([n for n in ast.walk(put) if isinstance(n, (ast.Call, ast.With))])
 
     def test_what_a_poll_keeps_only_assigns(self):
         """gateway._store_polled runs it under the lock too."""

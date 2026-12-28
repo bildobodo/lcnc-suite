@@ -3218,10 +3218,10 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         # answers DONE; task stays MANUAL. The MDI must NOT be issued and the
         # reply must carry the reason (it used to be ok:true + "Must be in MDI
         # mode" in the trace, → Zero pressed while the A jog was held).
-        gateway._active_jogs.clear()
+        gateway._jogs.rows.clear()
         r = self._send({"cmd": "jog_cont", "axis": 3, "vel": 2.0})   # a jog the gateway started
         self.assertTrue(r["ok"], r)
-        self.assertIn(3, gateway._active_jogs)
+        self.assertIn(3, gateway._jogs.rows)
         current().stat.task_mode = linuxcnc.MODE_MANUAL   # the fake never changes it
         r = self._send({"cmd": "mdi", "text": "G0 X1"})
         self.assertFalse(r["ok"])
@@ -3232,7 +3232,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         # Codex R62: restoring the XYZAC sim, an UNHOMED machine's ignored
         # switch to AUTO said "a jog is still active — release the jog". The
         # reply names what is seen: here the unhomed joints, no jog.
-        gateway._active_jogs.clear()
+        gateway._jogs.rows.clear()
         current().stat.task_mode = linuxcnc.MODE_MANUAL
         current().stat.joints = 5                      # setUp's STAT is this test's own
         current().stat.homed = (1, 1, 0, 1, 1) + (0,) * 4
@@ -3251,7 +3251,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
     def test_jog_stop_without_an_active_jog_is_a_noop(self):
         # A late release with nothing the gateway started still moving: no
         # mode switch (that aborted a fresh MDI), no CMD.jog.
-        gateway._active_jogs.clear()
+        gateway._jogs.rows.clear()
         current().stat.task_mode = linuxcnc.MODE_MANUAL
         r = self._send({"cmd": "jog_stop", "axis": 3})
         self.assertTrue(r["ok"])
@@ -3262,11 +3262,11 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self.assertIsNone(self.cmd.args_of("jog"))
 
     def test_mdi_clears_active_jogs_so_a_late_stop_cannot_abort_it(self):
-        gateway._active_jogs.clear()
+        gateway._jogs.rows.clear()
         self._send({"cmd": "jog_cont", "axis": 3, "vel": 2.0})
-        self.assertIn(3, gateway._active_jogs)
+        self.assertIn(3, gateway._jogs.rows)
         self._send({"cmd": "mdi", "text": "G0 X1"})       # a switch to MDI means no jog is active
-        self.assertEqual(gateway._active_jogs, {})
+        self.assertEqual(gateway._jogs.rows, {})
         self.cmd.calls.clear()
         r = self._send({"cmd": "jog_stop", "axis": 3})
         self.assertTrue(r["ok"])
@@ -3274,7 +3274,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self.assertIsNone(self.cmd.args_of("jog"))
 
     def test_jog_stop_still_stops_a_real_jog_in_manual(self):
-        gateway._active_jogs.clear()
+        gateway._jogs.rows.clear()
         self._send({"cmd": "jog_cont", "axis": 3, "vel": 1.0})
         self.cmd.calls.clear()
         current().stat.task_mode = linuxcnc.MODE_MANUAL

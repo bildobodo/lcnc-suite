@@ -985,7 +985,7 @@ class TestAStoppedAngleProbe(_Base):
 
     def setUp(self):
         super().setUp()
-        for name, value in (("_err_notices", gateway.collections.deque(maxlen=50)), ("_probe_turn", None)):
+        for name, value in (("_err_notes", gateway.MessageNotes()), ("_probe_turn", None)):
             p = unittest.mock.patch.object(gateway, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -1024,7 +1024,7 @@ class TestAStoppedAngleProbe(_Base):
             r = await gateway.handle_command(self.JOBS[job]["job"], True, self.key)
             self.assertTrue(r["ok"], r)
             self.poll(interp_state=2, state=2, rotation_xy=0.0)
-            self.assertEqual(len(gateway._err_notices), 0, "it runs")
+            self.assertEqual(len(gateway._err_notes.words), 0, "it runs")
             with unittest.mock.patch.object(self.cmd, "abort", through), unittest.mock.patch.object(self.cmd, "state", through):
                 if stop:
                     r = await gateway.handle_command({"cmd": stop}, True, self.key)
@@ -1041,7 +1041,7 @@ class TestAStoppedAngleProbe(_Base):
             for _ in range(3):
                 self.poll(**{**self.IDLE, **(end or {})})
         asyncio.run(go())
-        return [t for _k, t in gateway._err_notices]
+        return [t for _k, t in gateway._err_notes.words]
 
     TEXT = ["Probe stopped: rotation now 0.000°, was 17.000° — check it and the work zero"]
 
@@ -1050,7 +1050,7 @@ class TestAStoppedAngleProbe(_Base):
             for early in (False, True):
                 with self.subTest(stop=stop, early=early):
                     self.stat.rotation_xy = 17.0
-                    gateway._err_notices.clear()
+                    gateway._err_notes.words.clear()
                     self.assertEqual(self.case(stop, early), self.TEXT)
 
     def test_an_off_that_ends_in_an_error(self):
@@ -1079,7 +1079,7 @@ class TestAStoppedAngleProbe(_Base):
                 ("through, then the rotation cleared", None, "angle_measure", ("G10 L2 P1 R0", back, {"rotation_xy": 0.0}), [])):
             with self.subTest(what):
                 self.stat.rotation_xy, self.stat.g5x_offset, self.stat.g5x_index = 17.0, (5.0, 6.0, 7.0), 1
-                gateway._err_notices.clear()
+                gateway._err_notes.words.clear()
                 self.assertEqual(self.case(stop, job=job, then=then), said)
                 self.assertIsNone(gateway._probe_turn)
 
@@ -1110,7 +1110,7 @@ class TestAStoppedAngleProbe(_Base):
         except linuxcnc.error:
             pass
         self.poll(**self.IDLE)
-        self.assertEqual((list(gateway._err_notices), gateway._probe_turn), ([], None))
+        self.assertEqual((list(gateway._err_notes.words), gateway._probe_turn), ([], None))
 
     def test_the_poller_asks_after_every_poll(self):
         text = gateway_source.text()
@@ -1127,7 +1127,7 @@ class TestAStoppedAngleProbe(_Base):
         r = asyncio.run(gateway.handle_command({"cmd": "machine_off"}, False, self.key))
         self.assertFalse(r["ok"], r)
         self.poll(**self.IDLE, rotation_xy=17.0)
-        self.assertEqual((list(gateway._err_notices), gateway._probe_turn), ([], None))
+        self.assertEqual((list(gateway._err_notes.words), gateway._probe_turn), ([], None))
 
 
 class TestTheUnits(_Base):
