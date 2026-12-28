@@ -250,8 +250,8 @@ const stoodFor = (page: Page) => page.evaluate(() => (window as unknown as { __s
 
 test("a moving axis on a live display: held for six seconds, nothing ends it", async ({ page }, info) => {
   // Values that stop coming for half a second end the jog, rightly (the CI's
-  // did, 2026-12-28), and so does a page that stands as a whole (once 572 ms
-  // in a merge gate, 2026-12-28): such a round had no live display and is held
+  // did, 2026-12-28), and so does a page that stands as a whole (X stood 572 ms
+  // once in a merge gate, why is not known): such a round had no live display and is held
   // again. A display that stands while the page's own tick runs fails at once,
   // a page that stands in every round at the third — and every round sends one
   // start and one end, nothing else.
@@ -269,7 +269,7 @@ test("a moving axis on a live display: held for six seconds, nothing ends it", a
     const sent = await names(), still = await stoodFor(page);
     await page.mouse.up(); await ended();
     if (fed > 250 || still.page > 250) {
-      info.annotations.push({ type: "round without a live display", description: `${round}: no value for ${fed} ms, the page stood ${Math.round(still.page)} ms, X ${Math.round(still.x)} ms` });
+      info.annotations.push({ type: "round without a live display", description: `${round}: no value for ${fed} ms, longest gap of the page's tick ${Math.round(still.page)} ms, X ${Math.round(still.x)} ms` });
       expect(round, "three rounds, none with values that kept coming to a page that ran").toBeLessThan(3);
       continue;
     }
