@@ -1936,7 +1936,7 @@ function setAngularJogVel(v: number) { preselect.choose("angularJogVel", v); }
 // — its MAGNITUDE (reverse is negative in LinuxCNC, F4) — unless the operator
 // holds a value the controller has not taken (BG-27). rpmPreselect.ts.
 const { commandedRpm, set: setRpmPreselect } = useRpmPreselect({
-  speed: spindleSpeed, spinning: isSpinning, field: rpmInput, pending: preselect.pending.rpm,
+  speed: spindleSpeed, spinning: isSpinning, fresh: statusFresh, field: rpmInput, pending: preselect.pending.rpm,
   choose: v => preselect.choose("rpm", v), mirror: v => preselect.mirror("rpm", v),
 });
 

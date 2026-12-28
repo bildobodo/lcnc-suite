@@ -213,14 +213,28 @@ export function useGamepad(deps: {
 
   // A stick gesture keeps the maximum speed it started with (button gates
   // BG-05): the jog speed is a free preselection for the NEXT jog, and a
-  // slider moved mid-gesture must not speed up a running one. Taken when the
-  // axis leaves the dead zone, held through a reversal, dropped back in the
-  // dead zone or on a stop.
+  // slider moved mid-gesture must not speed up a running one. Taken with the
+  // axis' first jog that is let through, held through a reversal, dropped back
+  // in the dead zone or on a stop.
   const stickMaxVel: Record<number, number> = {};
   function gestureMaxVel(axis: number, deflection: number): number {
     if (deflection === 0) { delete stickMaxVel[axis]; return 0; }
-    stickMaxVel[axis] ??= deps.jogVel.value;
-    return stickMaxVel[axis];
+    return stickMaxVel[axis] ?? deps.jogVel.value;
+  }
+  // An axis whose start was refused (a limit, an axis closed before homing)
+  // starts nothing THAT way until its deflection was back at rest: the refusal
+  // ending under a stick still held is no press of the operator's (Codex R879
+  // MT-I401 — it started late, at a speed no longer shown). Over to the other
+  // side is a new deflection, also when no frame saw it at rest — away from a
+  // limit is the way that is open. The stick's other axis goes on.
+  const refused = new Map<number, number>();   // axis → the direction refused last
+  function startRefused(axis: number, vel: number): boolean {
+    const dir = Math.sign(vel);
+    if (refused.get(axis) === dir) return true;
+    refused.delete(axis);
+    if (!deps.jogAxisRefusal(axis, dir)) return false;
+    refused.set(axis, dir);
+    return true;
   }
 
   /**
@@ -256,7 +270,7 @@ export function useGamepad(deps: {
       // new jog asks the one admission
       if (prev !== 0 && Math.sign(vel) !== Math.sign(prev)) {
         stop.push(axis);                            // a reversal: its stop and its new jog, one change
-        if (!deps.jogAxisRefusal(axis, Math.sign(vel))) change.push({ axis, vel });
+        if (!startRefused(axis, vel)) change.push({ axis, vel });
         else lastSentVel[axis] = 0;                 // closed: stopped, not restarted
         continue;
       }
@@ -264,7 +278,8 @@ export function useGamepad(deps: {
       // soft-limit state, a living move-off); a running gesture's speed
       // update is the gateway's to absorb
       if (prev === 0) {
-        if (deps.jogAxisRefusal(axis, Math.sign(vel))) continue;
+        if (startRefused(axis, vel)) continue;
+        stickMaxVel[axis] ??= deps.jogVel.value;
         conts.push({ axis, vel });
         continue;
       }
@@ -436,6 +451,8 @@ export function useGamepad(deps: {
     noteJogReading(cfg, gp.id);
     noteRest(sticks.left, inRest(logical.sticks.lx) && inRest(logical.sticks.ly), !canJog);
     noteRest(sticks.right, inRest(logical.sticks.rz), !canJog);
+    for (const [letter, v] of [["X", logical.sticks.lx], ["Y", logical.sticks.ly], ["Z", logical.sticks.rz]] as const)
+      if (inRest(v)) refused.delete(deps.axes.value.indexOf(letter));
 
     if (awaitRest) {
       const dz = cfg.deadZone;

@@ -5,7 +5,7 @@
 import "./testGlobals";
 import { describe, it, expect } from "vitest";
 import { effectScope, nextTick, ref } from "vue";
-import { usePreselections } from "./preselections";
+import { PRESELECT_KEY, usePreselections } from "./preselections";
 import { useRpmPreselect } from "./rpmPreselect";
 
 function setup(start = 1000) {
@@ -14,7 +14,7 @@ function setup(start = 1000) {
   const field = ref(start);
   const pending = ref(false);
   let mirrors = 0;
-  const p = { ...useRpmPreselect({ speed, spinning, field, pending, choose: v => { field.value = v; },
+  const p = { ...useRpmPreselect({ speed, spinning, fresh: ref(true), field, pending, choose: v => { field.value = v; },
     mirror: v => { field.value = v; mirrors++; } }), pending };
   return { speed, spinning, field, p, writes: () => mirrors };
 }
@@ -121,17 +121,19 @@ describe("the preselections and the spindle field together (Codex R878 MT-I396)"
   const STARTS = { rpm: 2400 };
   function page() {
     const run = ref<string | null>(null), starts = ref<typeof STARTS | null>(null);
-    const speed = ref<number | null>(null), spinning = ref(false);
+    const speed = ref<number | null>(null), spinning = ref(false), fresh = ref(false);
     const scope = effectScope();
     const s = scope.run(() => {
       const kept = usePreselections({ before: { rpm: 1000 }, starts, run });
-      return { kept, rpm: useRpmPreselect({ speed, spinning, field: kept.values.rpm, pending: kept.pending.rpm,
+      return { kept, rpm: useRpmPreselect({ speed, spinning, fresh, field: kept.values.rpm, pending: kept.pending.rpm,
         choose: v => kept.choose("rpm", v), mirror: v => kept.mirror("rpm", v) }) };
     })!;
     const init = async (r: string) => { run.value = r; starts.value = { ...STARTS }; await nextTick(); };
-    const turns = async (v: number) => { speed.value = v; spinning.value = v !== 0; await nextTick(); };
+    const turns = async (v: number) => { speed.value = v; spinning.value = v !== 0; fresh.value = true; await nextTick(); };
+    /** The connection closes: the last status stays readable, it is no longer the machine's. */
+    const lost = async () => { fresh.value = false; await nextTick(); };
     const now = () => [s.kept.values.rpm.value, s.kept.pending.rpm.value];
-    return { init, turns, now, set: s.rpm.set, close: () => scope.stop() };
+    return { init, turns, lost, now, set: s.rpm.set, close: () => scope.stop() };
   }
   for (const order of ["run first", "status first"]) {
     it(`a value prepared while the spindle turns survives the reload (${order})`, async () => {
@@ -155,9 +157,31 @@ describe("the preselections and the spindle field together (Codex R878 MT-I396)"
       await a.init("1:1"); await a.turns(1500);
       a.set(800);
       await nextTick();
-      if (order === "run first") { await a.turns(0); await a.init("2:2"); expect(a.now()).toEqual([2400, false]); await a.turns(1600); }
+      await a.lost();
+      if (order === "run first") { await a.init("2:2"); expect(a.now()).toEqual([2400, false]); await a.turns(1600); }
       else { await a.turns(1600); await a.init("2:2"); }
       expect(a.now()).toEqual([1600, false]);
+    });
+    it(`the old run's speed never becomes the new run's preselection (${order}, Codex R879 MT-I403)`, async () => {
+      for (const drafted of [false, true]) {
+        sessionStorage.clear();
+        const a = page();
+        await a.init("1:1"); await a.turns(1500);
+        if (drafted) a.set(800);
+        await a.lost();
+        if (order === "run first") { await a.init("2:2"); await a.turns(0); } else { await a.turns(0); await a.init("2:2"); }
+        expect(a.now()).toEqual([2400, false]);
+        expect(sessionStorage.getItem(PRESELECT_KEY)).not.toContain("1500");
+      }
+    });
+    it(`a value entered while the connection is closed stays to be taken (${order})`, async () => {
+      sessionStorage.clear();
+      const a = page();
+      await a.init("1:1"); await a.turns(1500); await a.lost();
+      a.set(1500);
+      expect(a.now()).toEqual([1500, true]);
+      if (order === "run first") { await a.init("1:1"); await a.turns(1500); } else { await a.turns(1500); await a.init("1:1"); }
+      expect(a.now()).toEqual([1500, false]);
     });
   }
 });

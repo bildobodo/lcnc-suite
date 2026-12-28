@@ -21,7 +21,9 @@
 // The rule holds whatever changed: turning and nothing pending, the field shows
 // the commanded speed — also when a restart of LinuxCNC took the pending value
 // away or put a start value into the field AFTER the status had come (Codex
-// R878 MT-I396). `pending` belongs to the preselection (preselections.ts keeps
+// R878 MT-I396). It asks only a status of THIS connection: the last one of a
+// closed connection stays readable, and its speed is no longer the machine's
+// (R879 MT-I403). `pending` belongs to the preselection (preselections.ts keeps
 // it over a reload and ends it with the run).
 import { computed, watch, type ComputedRef, type Ref } from "vue";
 
@@ -37,6 +39,8 @@ export function useRpmPreselect(opts: {
   speed: Ref<number | null>;
   /** The spindle turns (from its direction, not its speed). */
   spinning: Ref<boolean>;
+  /** The status is this connection's (`statusFresh`). */
+  fresh: Readonly<Ref<boolean>>;
   /** The field's value. */
   field: Readonly<Ref<number>>;
   /** The field holds a value the controller has not taken. */
@@ -46,13 +50,14 @@ export function useRpmPreselect(opts: {
   /** The machine's commanded speed goes into the field. */
   mirror: (v: number) => void;
 }): RpmPreselect {
-  const { speed, spinning, field, pending, choose, mirror } = opts;
+  const { speed, spinning, fresh, field, pending, choose, mirror } = opts;
   const commandedRpm = computed(() => speed.value == null ? null : Math.abs(speed.value));
   function set(v: number) {
     choose(v);
-    pending.value = !(spinning.value && v === commandedRpm.value);
+    pending.value = !(fresh.value && spinning.value && v === commandedRpm.value);
   }
-  watch([commandedRpm, spinning, field, pending], ([v, on]) => {
+  watch([commandedRpm, spinning, fresh, field, pending], ([v, on, now]) => {
+    if (!now) return;
     // standing (or a zero speed) leaves the last value as the staging value
     if (!on || v == null || v === 0) return;
     if (v === field.value) pending.value = false;

@@ -39,7 +39,8 @@ const DPAD_UP = 12, DPAD_RIGHT = 15, LB = 4;
 
 const jogOpen = ref(true);
 const overlay = ref(false);   // a settings dialog is open
-function setup(step: number, closed: number[] = [], deadMan = false) {
+/** `closed`: axes no jog starts on; `closedWays`: one direction of an axis ("0+"). */
+function setup(step: number, closed: number[] = [], deadMan = false, closedWays: string[] = []) {
   const sent: WsCommand[] = [];
   const jogIncrement = ref(step);
   const jogVel = ref(10);
@@ -52,7 +53,7 @@ function setup(step: number, closed: number[] = [], deadMan = false) {
     jogVel, angularJogVel: ref(5), jogIncrement,
     permissions: computed(() => ({ jog: jogOpen.value, run: true, zero: true, override: true, abort: true, pause: false, resume: false, spindleStop: true })),
     send: (c) => { sent.push(c); }, fire: () => {}, requestStart: () => {},
-    startContext: computed(() => ({ activeFile: null, editing: false, loading: false, runLine: null })), jogAxisRefusal: (a) => closed.includes(a) ? "Gantry axis — jog it after Home All" : null, config,
+    startContext: computed(() => ({ activeFile: null, editing: false, loading: false, runLine: null })), jogAxisRefusal: (a, dir) => closed.includes(a) || closedWays.includes(`${a}${dir > 0 ? "+" : "-"}`) ? "Gantry axis — jog it after Home All" : null, config,
     axes: computed(() => ["X", "Y", "Z"]), gated: overlay,
   });
   pad_.start();
@@ -161,6 +162,72 @@ describe("useGamepad before homing (button gates package E)", () => {
     expect(sent).toEqual([cont(1, 10)]);
     pressed[DPAD_UP] = false; tick();
     expect(sent.slice(1)).toEqual([endOf(sent[0])]);
+  });
+
+  it("an axis refused under a held stick starts only from its own rest, at the speed shown then; the other axis goes on (Codex R879 MT-I401)", () => {
+    const closed = [0];
+    const { sent, jogVel, tick, pad: p } = setup(0, closed);
+    jogVel.value = 50;                       // a slider held at 3000 mm/min …
+    stick[0] = 1; tick();
+    expect(sent).toEqual([]);
+    jogVel.value = 5;                        // … and let go: 300 is shown
+    closed.length = 0;                       // the limit is free again
+    tick(); tick();
+    expect(sent, "the stick was not moved").toEqual([]);
+    stick[1] = -1; tick();                   // Y joins from its rest
+    expect(sent).toEqual([cont(1, 5)]);
+    tick();
+    expect(sent.length).toBe(1);
+    stick[0] = 0; tick();
+    stick[0] = 1; tick();
+    expect(sent.slice(1)).toEqual([cont(0, 5)]);
+    p.stop();
+  });
+
+  it("a reversal into a closed direction stops and starts nothing when it opens under the stick (Codex R879 MT-I401)", () => {
+    const closed: number[] = [];
+    const { sent, tick, pad: p } = setup(0, closed);
+    stick[0] = 1; tick();
+    expect(sent).toEqual([cont(0, 10)]);
+    closed.push(0);
+    stick[0] = -1; tick();
+    expect(sent.slice(1)).toEqual([expect.objectContaining({ cmd: "jog_change", stop: [0], axes: [] })]);
+    closed.length = 0;
+    tick(); tick();
+    expect(sent.length).toBe(2);
+    stick[0] = 0; tick();
+    stick[0] = -1; tick();
+    expect(sent[sent.length - 1]).toEqual(cont(0, -10));
+    p.stop();
+  });
+
+  it("refused one way, over to the other in one frame: that way is asked for itself (Fable, Codex R879 MT-I401)", () => {
+    const ways = ["0+"];
+    const { sent, tick, pad: p } = setup(0, [], false, ways);
+    stick[0] = 1; tick();                    // X past its max: only X- is open
+    expect(sent).toEqual([]);
+    stick[0] = -1; tick();
+    expect(sent, "away from the limit").toEqual([cont(0, -10)]);
+    stick[0] = 1; tick();                    // back: stopped, nothing new
+    expect(sent.slice(1)).toEqual([expect.objectContaining({ cmd: "jog_change", stop: [0], axes: [] })]);
+    stick[0] = -1; tick();
+    expect(sent[2]).toEqual(cont(0, -10));
+    ways.length = 0;                         // free again: the next way over asks anew
+    stick[0] = 1; tick();
+    expect(sent.slice(3)).toEqual([expect.objectContaining({ cmd: "jog_change", stop: [0], axes: [expect.objectContaining({ axis: 0, vel: 10 })] })]);
+    p.stop();
+  });
+
+  it("an axis refused, its rest seen while jogging was closed, starts with the next deflection", () => {
+    const closed = [0];
+    const { sent, tick, pad: p } = setup(0, closed);
+    stick[0] = 1; tick();
+    jogOpen.value = false; closed.length = 0; tick();
+    stick[0] = 0; tick();
+    jogOpen.value = true;
+    stick[0] = 1; tick();
+    expect(sent).toEqual([cont(0, 10)]);
+    p.stop();
   });
 });
 

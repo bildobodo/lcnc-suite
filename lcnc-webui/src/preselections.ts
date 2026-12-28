@@ -48,20 +48,25 @@ export function usePreselections<K extends string>(opts: {
   const values = {} as Record<K, Ref<number>>;
   const pending = {} as Record<K, Ref<boolean>>;
   for (const k of keys) { values[k] = ref<number>(opts.before[k]); pending[k] = ref(false); }
-  const picked = new Map<K, "operator" | "machine">();
+  const picked = new Set<K>();
+  const own = new Set<K>();   // chosen by the operator on THIS page, whatever the machine wrote there since
   let of: string | null = null;   // the run the chosen values belong to
 
   function keep() {
     if (of === null || opts.run.value !== of) return;
-    const kept = Object.fromEntries([...picked.keys()].map(k => [k, values[k].value]));
-    const open = [...picked.keys()].filter(k => pending[k].value);
+    const kept = Object.fromEntries([...picked].map(k => [k, values[k].value]));
+    const open = [...picked].filter(k => pending[k].value);
     try { sessionStorage.setItem(PRESELECT_KEY, JSON.stringify({ run: of, values: kept, pending: open })); } catch { /* no storage: this page only */ }
   }
-  function write(k: K, v: number, by: "operator" | "machine") {
+  function mirror(k: K, v: number) {
     values[k].value = v;
-    if (picked.get(k) === by) return;
-    picked.set(k, by);
+    if (picked.has(k)) return;
+    picked.add(k);
     keep();
+  }
+  function choose(k: K, v: number) {
+    own.add(k);
+    mirror(k, v);
   }
 
   watch([opts.run, opts.starts], ([run, starts]) => {
@@ -74,12 +79,13 @@ export function usePreselections<K extends string>(opts: {
         for (const k of keys) {
           const v = kept.values[k], open = kept.pending.includes(k);
           if (typeof v !== "number" || !Number.isFinite(v) || v < 0) continue;
-          // what was set on this page is newer; the machine's own value, come
-          // before the run was known, gives way to a choice it has not taken
-          if (picked.has(k) && !(open && picked.get(k) === "machine")) continue;
+          // what the operator set on this page is newer, also once the machine
+          // took it (Codex R879 MT-I402); the machine's own value, come before
+          // the run was known, gives way to a choice it has not taken
+          if (own.has(k) || (picked.has(k) && !open)) continue;
           values[k].value = v;
           pending[k].value = open;
-          picked.set(k, "operator");
+          picked.add(k);
         }
       }
       of = run;
@@ -89,5 +95,5 @@ export function usePreselections<K extends string>(opts: {
   }, { immediate: true });
   watch([...keys.map(k => values[k]), ...keys.map(k => pending[k])], keep);
 
-  return { values, pending, choose: (k, v) => write(k, v, "operator"), mirror: (k, v) => write(k, v, "machine") };
+  return { values, pending, choose, mirror };
 }

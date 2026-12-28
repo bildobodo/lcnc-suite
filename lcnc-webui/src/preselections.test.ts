@@ -141,6 +141,17 @@ describe("the preselections behave like the overrides (operator 2026-12-28)", ()
     d.choose("rpm", 1200);
     await d.init("7:100");
     expect(d.now().rpm).toBe(1200);
+    // … and once the machine took it, and went on (Codex R879 MT-I402)
+    for (const then of [[1200], [1200, 1300]]) {
+      a.choose("rpm", a.now().rpm === 811 ? 810 : 811);
+      await nextTick();
+      const f = page();
+      f.mirror("rpm", 1500);
+      f.choose("rpm", 1200);
+      for (const v of then) f.mirror("rpm", v);
+      await f.init("7:100");
+      expect([f.now().rpm, f.pending.rpm.value]).toEqual([then[then.length - 1], false]);
+    }
     // taken by the controller: kept as taken
     a.choose("rpm", 900);
     a.pending.rpm.value = true;
