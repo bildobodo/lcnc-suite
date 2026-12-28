@@ -24,6 +24,8 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
 from gateway_util import read_var_snapshot, g30_window_refusal  # noqa: E402
 
@@ -149,7 +151,7 @@ class _G30Case(unittest.TestCase):
                             ("_g30_limits", lambda: {"X": (-250.0, 250.0), "Y": (-70.0, 70.0),
                                                      "Z": (-400.0, 0.0), "A": (-100.0, 50.0)}),
                             ("_g30_wrapped", lambda: {"C"})):
-            p = unittest.mock.patch.object(gateway, name, value)
+            p = unittest.mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
 
@@ -410,7 +412,7 @@ class TestG30Read(_G30Case):
     def test_a_fixed_kinematics_needs_no_frame_pin(self):
         # A machine whose DECLARATION cannot switch has no kins pin at all:
         # its frame is identity by construction, a successful poll suffices.
-        with unittest.mock.patch.object(gateway, "_kins_is_switchable", lambda: False), \
+        with unittest.mock.patch.object(gw_facts, "_kins_is_switchable", lambda: False), \
              unittest.mock.patch.object(gateway, "_reader_is_stale", lambda: True), \
              unittest.mock.patch.object(gateway, "_reader_get", lambda name: None):
             r = self.send({"cmd": "capture_g30"})
@@ -425,7 +427,7 @@ class TestG30Read(_G30Case):
         for name, value in (("_kins_is_switchable", lambda: True), ("_identity_first", lambda: True),
                             ("_twp_capable", lambda: False), ("_reader_get", lambda name: pin.get(name)),
                             ("_reader_is_stale", stale)):
-            stack.enter_context(unittest.mock.patch.object(gateway, name, value))
+            stack.enter_context(unittest.mock.patch.object(link_fixture.home(name), name, value))
         # the live connection's "now" (admission stage 1: the capture reads its
         # frame through reader_current) — the same pins, stale past stale_sec
         stack.enter_context(unittest.mock.patch.object(
@@ -531,7 +533,7 @@ class TestG30Exclusive(_G30Case):
         entered, release = threading.Event(), threading.Event()
         self.task.block = ("synch", entered, release)
         current().stat.axis_mask = XYZAC      # A present: the seed runs
-        gateway._session.prov_rows_ensured.discard(self.path)
+        gw_facts._session.prov_rows_ensured.discard(self.path)
 
         async def scenario():
             from test_command_dispatch import _payload

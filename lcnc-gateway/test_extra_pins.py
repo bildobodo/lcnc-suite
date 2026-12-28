@@ -20,6 +20,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
+import gw_facts  # noqa: E402
 
 
 class _StubBridge:
@@ -38,16 +39,16 @@ class TestExtraPinsKinsGating(unittest.TestCase):
             pushed[req] = kwargs
             return {"ok": True}
 
-        orig = (gateway._parse_kins_decl, gateway._hal_bridge,
+        orig = (gw_facts._parse_kins_decl, gateway._hal_bridge,
                 gateway._reader_request, gateway.load_settings)
-        gateway._parse_kins_decl = lambda: kins_decl
+        gw_facts._parse_kins_decl = lambda: kins_decl
         gateway._hal_bridge = _StubBridge()
         gateway._reader_request = fake_request
         gateway.load_settings = lambda: {}
         try:
             asyncio.run(gateway._reader_configure_extra_pins())
         finally:
-            (gateway._parse_kins_decl, gateway._hal_bridge,
+            (gw_facts._parse_kins_decl, gateway._hal_bridge,
              gateway._reader_request, gateway.load_settings) = orig
         self.assertIn("set_extra_pins", pushed)
         self.last_pushed = pushed
@@ -137,12 +138,12 @@ class TestExtraPinsKinsGating(unittest.TestCase):
              "identity_first": False, "params": {}},
         ):
             pins = self._configured_pins(decl)
-            orig = gateway._parse_kins_decl
-            gateway._parse_kins_decl = lambda d=decl: d
+            orig = gw_facts._parse_kins_decl
+            gw_facts._parse_kins_decl = lambda d=decl: d
             try:
-                capable = gateway._twp_capable()
+                capable = gw_facts._twp_capable()
             finally:
-                gateway._parse_kins_decl = orig
+                gw_facts._parse_kins_decl = orig
             self.assertEqual(capable, "twp_pose_a" in pins, decl)
 
     # ── Plane pose staleness (table-aware wave) ────────────────────────────

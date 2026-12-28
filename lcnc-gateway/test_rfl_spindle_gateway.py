@@ -20,6 +20,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import command_lock  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import gateway_source  # noqa: E402
 import rfl_spindle  # noqa: E402
 import test_start_coord as start  # noqa: E402
@@ -39,7 +40,7 @@ RUNS = ({"enabled": True, "direction": 1, "speed": 1000.0},)
 
 
 # the product's own admission of a start; the fixture below replaces it
-START_ADMISSION = {name: getattr(gateway, name) for name in ("_start_admit", "_program_start_refusal")}
+START_ADMISSION = {name: getattr(link_fixture.home(name), name) for name in ("_start_admit", "_program_start_refusal")}
 
 
 class _Spin(start._StartCoord):
@@ -1147,9 +1148,11 @@ class TestTheMachineAtEachStep(_Spin):
         self.changes_after, self.change = None, {}
         self.at_entry = {}                  # what else is so once the entry line went out
         self.at_measure = {}                # … once the measurement did
-        p = mock.patch.multiple(gateway, **START_ADMISSION, _kins_is_switchable=lambda: False,
-                                _kins_are_read=lambda: True, _declared_linear_unit=lambda: "mm",
-                                _rfl_wait_interp_idle=lambda t: asyncio.sleep(0, (True, "")))
+        p = mock.patch.multiple(gateway, **START_ADMISSION, _rfl_wait_interp_idle=lambda t: asyncio.sleep(0, (True, "")))
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.multiple(gw_facts, _kins_is_switchable=lambda: False, _kins_are_read=lambda: True,
+                                _declared_linear_unit=lambda: "mm")
         p.start()
         self.addCleanup(p.stop)
         real_mdi, real_spindle = self.cmd.mdi, self.cmd.spindle

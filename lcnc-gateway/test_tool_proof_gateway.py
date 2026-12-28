@@ -22,6 +22,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -78,7 +79,7 @@ class _Tools(_Admission):
         stat = current().stat
         stat.ini_filename = INI
         self.addCleanup(lambda: setattr(stat, "ini_filename", ""))
-        self.store = ToolLibraryStore(self.dir / "tool_library.json", gateway._current_ini_path)
+        self.store = ToolLibraryStore(self.dir / "tool_library.json", gw_facts._current_ini_path)
         self.store.save(json.loads(json.dumps(LIBRARY)))
         nonrandom(self)
         current().stat.tool_in_spindle = 0
@@ -545,7 +546,7 @@ class TestTheWaitIsNotInAStopsWay(_Tools):
             self.io.show()
             r = await req
             return lock_free, victims, stop_reply, stop_s, waiting, r
-        with patch.object(gateway, "get_ini_config", lambda: {"linear_units": "mm"}):
+        with patch.object(gw_facts, "get_ini_config", lambda: {"linear_units": "mm"}):
             lock_free, victims, stop_reply, stop_s, waiting, r = asyncio.run(run())
         self.assertTrue(lock_free, "the import's wait holds no _cmd_lock")
         self.assertEqual(victims, 0, "the REST import is no WS command: _preempt_inflight does not reach it …")

@@ -119,13 +119,13 @@ def _no_host_nml_and_the_connection_as_found(request):
     itself. A start's claim on the program source ends only on a status that
     proves the command done; a test that starts something ends without one, so
     the claims after a test are the ones before it."""
-    gw = sys.modules.get("gateway")
+    gw, known = sys.modules.get("gateway"), sys.modules.get("gw_facts")
     saved_probe = before = source_before = trip_before = None
     read_ini = stop_limits = status_basis = None
     claims_before: list = []
     kept = {} if gw is None else {name: getattr(gw, name) for name in KEPT_PER_LINK}
-    session = None if gw is None else _session_as_found(gw._session)
-    if gw is not None:
+    session = None if known is None else _session_as_found(known._session)
+    if gw is not None and known is not None:
         saved_probe = gw._nml_connectable
         gw._nml_connectable = _host_nml_unreachable
         core = sys.modules["gw_link"]
@@ -139,8 +139,8 @@ def _no_host_nml_and_the_connection_as_found(request):
         import link_fixture
         source_before = gw._message_source
         gw._message_source = link_fixture.source()
-        read_ini = gw._read_ini_config
-        gw._read_ini_config = link_fixture.speeds_unbounded(read_ini)
+        read_ini = known._read_ini_config
+        known._read_ini_config = link_fixture.speeds_unbounded(read_ini)
         stop_limits = gw._stop_limits
         gw._stop_limits = link_fixture.stop_limits_unbounded(stop_limits)
         status_basis = gw._status_basis
@@ -153,8 +153,8 @@ def _no_host_nml_and_the_connection_as_found(request):
         # … the kinematics' declaration among them: unread it closes what asks
         # for a machine that cannot tilt (test_admission_fields
         # TestTheDeclarationIsRead reads for real)
-        kins_read = gw._kins_are_read
-        gw._kins_are_read = lambda: True
+        kins_read = known._kins_are_read
+        known._kins_are_read = lambda: True
         # a consumer failure a test caused never reaches another test's settle (MT-I67)
         gw._err_notes.failed.clear()
         # an ON one test sent is no ON of the next, nor is a scan it let end
@@ -164,13 +164,13 @@ def _no_host_nml_and_the_connection_as_found(request):
         link_fixture.AGED_WAITS.clear()
         link_fixture.RESTS = getattr(request.module, "CONTROLLER_RESTS", False) is True
     yield
-    if gw is not None:
+    if gw is not None and known is not None:
         gw._nml_connectable = saved_probe
-        gw._read_ini_config = read_ini
+        known._read_ini_config = read_ini
         gw._stop_limits = stop_limits
         gw._status_basis = status_basis
         gw._facts_in_memory = facts
-        gw._kins_are_read = kins_read
+        known._kins_are_read = kins_read
         for name, was in kept.items():
             setattr(gw, name, was)
         session()

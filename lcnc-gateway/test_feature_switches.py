@@ -20,6 +20,7 @@ from pathlib import Path
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 from link_fixture import current  # noqa: E402
 import features  # noqa: E402
 from linuxcnc import INTERP_READING  # noqa: E402
@@ -30,7 +31,7 @@ CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the c
 
 ALL_ON = {f: True for f in features.FEATURES}
 #: the real declared-unit read (the jobs' setUp patches it to "mm")
-REAL_DECLARED_UNIT = gateway._declared_linear_unit
+REAL_DECLARED_UNIT = gw_facts._declared_linear_unit
 
 
 def off(*names):
@@ -213,7 +214,7 @@ class TestEachSwitch(_Store, unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         # the form's unit and the interpreter's program unit (P5-1 c): both mm
-        p = unittest.mock.patch.object(gateway, "_declared_linear_unit", lambda *_a: "mm")
+        p = unittest.mock.patch.object(gw_facts, "_declared_linear_unit", lambda *_a: "mm")
         p.start()
         self.addCleanup(p.stop)
         current().stat.program_units = 2
@@ -381,8 +382,8 @@ class TestTheJobs(_Store, unittest.TestCase):
                     st.task_mode = gateway.linuxcnc.MODE_MANUAL
                     st.interp_state = gateway.linuxcnc.INTERP_IDLE
                     box.update(change=change, changed=False)
-                    with unittest.mock.patch.object(gateway, "_declared_linear_unit", REAL_DECLARED_UNIT), \
-                            unittest.mock.patch.object(gateway, "_linear_units_word",
+                    with unittest.mock.patch.object(gw_facts, "_declared_linear_unit", REAL_DECLARED_UNIT), \
+                            unittest.mock.patch.object(gw_facts, "_linear_units_word",
                                                        lambda path: Ini(path).find("TRAJ", "LINEAR_UNITS")), \
                             unittest.mock.patch.object(gateway.linuxcnc, "ini", Ini):
                         # the booking's facts read already, as after any write:

@@ -22,6 +22,7 @@ linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 from link_fixture import connect_fake, current, writes_no_toolsetter_value  # noqa: E402
 from command_policy import COMMAND_GATES  # noqa: E402
 from test_button_gates import _Handlers, _payload, _run, closing_at_thread_read, controller_reads  # noqa: E402
@@ -351,7 +352,7 @@ class TestModePerTargetHandler(_Writer):
         self.assertNotIn("mode", self.cmd.names())
 
     def test_mdi_unhomed_where_the_machine_declares_coord(self):
-        with mock.patch.object(gateway, "_coord_without_homing", lambda: True):
+        with mock.patch.object(gw_facts, "_coord_without_homing", lambda: True):
             self.send({"cmd": "set_mode", "mode": linuxcnc.MODE_AUTO}, homed=False, inpos=True, current_vel=0.0)
         self.assertEqual(self.cmd.args_of("mode"), (linuxcnc.MODE_AUTO,))
 
@@ -404,13 +405,13 @@ class TestSpindleBeforeHomingHandler(_Writer):
         self.assertEqual(r, {"ok": False, "error": "Not homed — press Home All"})
 
     def test_unhomed_with_the_switch_in_manual_runs(self):
-        with mock.patch.object(gateway, "_spindle_before_homing", lambda: True):
+        with mock.patch.object(gw_facts, "_spindle_before_homing", lambda: True):
             r = self.send({"cmd": "spindle_forward", "speed": 1000}, homed=False)
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.cmd.args_of("spindle"), (linuxcnc.SPINDLE_FORWARD, 1000.0))
 
     def test_unhomed_with_the_switch_in_mdi_is_refused(self):
-        with mock.patch.object(gateway, "_spindle_before_homing", lambda: True):
+        with mock.patch.object(gw_facts, "_spindle_before_homing", lambda: True):
             r = self.send({"cmd": "spindle_forward", "speed": 1000}, homed=False, task_mode=linuxcnc.MODE_MDI)
         self.assertEqual(r, {"ok": False, "error": UNHOMED_SPINDLE_MANUAL})
 
@@ -489,14 +490,14 @@ class TestManualSpindleOnTheCurrentRead(_Writer):
     def test_an_mdi_started_since_the_snapshot(self):
         self.takes_the_mode()
         for homed in (True, False):
-            with self.subTest(homed=homed), mock.patch.object(gateway, "_spindle_before_homing", lambda: True):
+            with self.subTest(homed=homed), mock.patch.object(gw_facts, "_spindle_before_homing", lambda: True):
                 for cmd, sent in self.each({"homed": homed, "task_mode": linuxcnc.MODE_MDI,
                                             "interp_state": linuxcnc.INTERP_READING}, homed=homed):
                     self.assertEqual(sent, [], cmd)
 
     def test_the_exception_finds_manual_never_makes_it(self):
         self.takes_the_mode()
-        with mock.patch.object(gateway, "_spindle_before_homing", lambda: True):
+        with mock.patch.object(gw_facts, "_spindle_before_homing", lambda: True):
             for cmd, sent in self.each({"homed": False, "task_mode": linuxcnc.MODE_MDI}, homed=False):
                 self.assertEqual(sent, [], cmd)
             r = self.send(self.CMDS[0], controller={"homed": False, "task_mode": linuxcnc.MODE_MDI}, homed=False)
@@ -549,7 +550,7 @@ def _identity_home_axes(case):
     """Home / Unhome per axis (package 3a F-HOME.S2b): axis i = joint i,
     every joint its own home sequence — the shipped 3-axis profile."""
     rows = [{"letter": L, "joint": j, "reason": None} for j, L in enumerate("XYZ")]
-    for patch in (unittest.mock.patch.object(gateway, "_axis_joint_map", lambda: {"axes": rows, "reason": None}),
+    for patch in (unittest.mock.patch.object(gw_facts, "_axis_joint_map", lambda: {"axes": rows, "reason": None}),
                   unittest.mock.patch.object(gateway, "_home_sequences", lambda hal=None: [1, 1, 0])):
         patch.start()
         case.addCleanup(patch.stop)
@@ -831,9 +832,9 @@ class TestIniFacts(unittest.TestCase):
     """The two INI facts: exactly "1" switches on; anything else is off."""
 
     def setUp(self):
-        saved = (gateway._session.spindle_before_homing, gateway._session.coord_without_homing)
-        self.addCleanup(lambda: (setattr(gateway._session, "spindle_before_homing", saved[0]),
-                                 setattr(gateway._session, "coord_without_homing", saved[1])))
+        saved = (gw_facts._session.spindle_before_homing, gw_facts._session.coord_without_homing)
+        self.addCleanup(lambda: (setattr(gw_facts._session, "spindle_before_homing", saved[0]),
+                                 setattr(gw_facts._session, "coord_without_homing", saved[1])))
         connect_fake(self)
         current().stat.ini_filename = "/x/machine.ini"
         p = mock.patch.object(gateway.linuxcnc, "ini", _Ini)
@@ -842,8 +843,8 @@ class TestIniFacts(unittest.TestCase):
 
     def _spindle(self, raw):
         _Ini.values = {} if raw is None else {("DISPLAY", "WEBUI_SPINDLE_BEFORE_HOMING"): raw}
-        gateway._session.spindle_before_homing = None
-        return gateway._spindle_before_homing()
+        gw_facts._session.spindle_before_homing = None
+        return gw_facts._spindle_before_homing()
 
     def test_spindle_switch(self):
         self.assertTrue(self._spindle("1"))
@@ -860,8 +861,8 @@ class TestIniFacts(unittest.TestCase):
     def _coord(self, kins_type, nfh):
         _Ini.values = {} if nfh is None else {("TRAJ", "NO_FORCE_HOMING"): nfh}
         current().stat.kinematics_type = kins_type
-        gateway._session.coord_without_homing = None
-        return gateway._coord_without_homing()
+        gw_facts._session.coord_without_homing = None
+        return gw_facts._coord_without_homing()
 
     def test_coord_without_homing(self):
         self.assertTrue(self._coord(linuxcnc.KINEMATICS_IDENTITY, "1"))

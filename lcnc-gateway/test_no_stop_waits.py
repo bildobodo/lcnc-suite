@@ -18,6 +18,8 @@ from link_fixture import current, publish
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
+import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import test_cal_gateway as cal  # noqa: E402
 import test_g30  # noqa: E402
@@ -33,7 +35,7 @@ CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the c
 STARTS = {"mdi", "auto", "program_open", "load_tool_table", "reset_interpreter", "mode", "task_plan_synch", "jog", "spindle"}
 
 
-REAL_INI_OPEN = gateway._ini_open
+REAL_INI_OPEN = gw_facts._ini_open
 
 
 class _Ask(starts.StartAskBase):
@@ -325,7 +327,7 @@ class TestTheInstallationsFacts(unittest.TestCase):
             return []
 
     def cold(self, case):
-        case.enterContext(mock.patch.object(gateway, "_ini_open", self.Ini))
+        case.enterContext(mock.patch.object(gw_facts, "_ini_open", self.Ini))
         st = current().stat
         st.ini_filename, st.kinematics_type = str(Path(case.prog).with_name("m.ini")), linuxcnc.KINEMATICS_IDENTITY
         with gw_link._link_lock:
@@ -364,8 +366,8 @@ class TestTheInstallationsFacts(unittest.TestCase):
                     {"cmd": "set_params", "sets": {"probe": values}}, {"cmd": "cal_reset"},
                     {"cmd": "probe_run", "routine": cal.ROUTINE, "vars": cal.CAL}):
             with self.subTest(msg), made(_Cal) as case:
-                case.enterContext(mock.patch.object(gateway, "_declared_linear_unit", cal.DECLARED))
-                case.enterContext(mock.patch.object(gateway, "_read_linear_unit", cal.READ_UNIT))
+                case.enterContext(mock.patch.object(gw_facts, "_declared_linear_unit", cal.DECLARED))
+                case.enterContext(mock.patch.object(gw_facts, "_read_linear_unit", cal.READ_UNIT))
                 case.prog = case.stat.ini_filename
                 self.cold(case)
                 case.stat.ini_filename = case.prog
@@ -426,18 +428,18 @@ class TestTheInstallationsFacts(unittest.TestCase):
             opened.clear()
             return n
         with made(_Ask) as case:
-            real = gateway._ini_open
+            real = gw_facts._ini_open
             self.cold(case)
-            case.enterContext(mock.patch.object(gateway, "_ini_open", real))
+            case.enterContext(mock.patch.object(gw_facts, "_ini_open", real))
             case.enterContext(mock.patch.object(gw_link, "_ini_file", file))
             case.enterContext(mock.patch.object(gateway, "_ts_basis", {3009: {"value": 2.0, "origin": "read"}}))
             msg = {"cmd": "mdi", "text": "G0 X1"}
             self.counted(case, [msg])
             first = asked()
-            self.assertEqual(gateway._command_inis, {}, "nothing of it outlives the command")
+            self.assertEqual(gw_facts._command_inis, {}, "nothing of it outlives the command")
             self.counted(case, [msg])
             self.assertEqual(asked(), first, "asked anew")
-            self.assertIsNone(gateway._servo_period())       # nobody's turn: the file is asked
+            self.assertIsNone(gw_facts._servo_period())       # nobody's turn: the file is asked
             self.assertEqual(asked(), 1)
             broken[0] = False
             (reply,), _reads = self.counted(case, [msg])
@@ -488,7 +490,7 @@ class TestAnErrandsTurn(unittest.TestCase):
                 raise OSError("not readable")
         with made(_Ask) as case:
             self.cold(case)
-            case.enterContext(mock.patch.object(gateway, "_ini_open", REAL_INI_OPEN))
+            case.enterContext(mock.patch.object(gw_facts, "_ini_open", REAL_INI_OPEN))
             case.enterContext(mock.patch.object(gw_link, "_ini_file", Unread))
             case.enterContext(mock.patch.object(gateway, "_rfl_wait_interp_idle", mock.AsyncMock(return_value=(True, ""))))
             Unread.shut.clear()
@@ -500,7 +502,7 @@ class TestAnErrandsTurn(unittest.TestCase):
                         n = len(asked)
                         await gateway._rfl_mdi_step(text, 1.0)
                         self.assertGreater(len(asked), n, "the next turn asks the file anew")
-                        self.assertEqual(gateway._command_inis, {})
+                        self.assertEqual(gw_facts._command_inis, {})
             asyncio.run(steps())
             self.assertEqual((Unread.shut, case.writes().count("mdi")), ([], 2))
 
@@ -553,7 +555,7 @@ class TestAfterANewConnection(unittest.TestCase):
                 publish(current().stat, case.cmd)
                 self.assertIsNone(gateway._nc_files_dir, "the case")
                 case.writer.armed_link = gw_link.link()
-                case.enterContext(mock.patch.object(gateway, "_ini_open", Ini))
+                case.enterContext(mock.patch.object(gw_facts, "_ini_open", Ini))
                 case.enterContext(mock.patch.dict(os.environ, {"LCNC_INI_FILE": current().stat.ini_filename}))
                 case.enterContext(mock.patch.object(gateway, "_atomic_stream_upload", return_value=3))
                 case.enterContext(mock.patch.object(CommandLock, "lent", lambda lock, r=real, n=lent: (n.append(1), r(lock))[1]))
@@ -573,10 +575,10 @@ class TestAfterANewConnection(unittest.TestCase):
             gone = gw_link.link()
             current().stat.ini_filename = "/m.ini"
             publish(current().stat, case.cmd)
-            case.enterContext(mock.patch.object(gateway, "_ini_open", TestTheInstallationsFacts.Ini))
+            case.enterContext(mock.patch.object(gw_facts, "_ini_open", TestTheInstallationsFacts.Ini))
             kept = gateway._coord_config(gw_link.link())
             self.assertEqual((kept["unit_mm"], gateway._coord_cfg is kept), (1.0, True), "the case")
-            with mock.patch.object(gateway, "_ini_open", side_effect=AssertionError("opened")):
+            with mock.patch.object(gw_facts, "_ini_open", side_effect=AssertionError("opened")):
                 self.assertEqual(gateway._coord_config(gone), gateway._coord_config_unread(gone.seq))
             self.assertIs(gateway._coord_cfg, kept)
 
@@ -598,7 +600,7 @@ class TestAfterANewConnection(unittest.TestCase):
             stat.joints = 3
             for name, value in (("_parse_kins_decl", declared), ("_twp_capable", lambda: False), ("_reader_request", request),
                                 ("_hal_bridge", mock.Mock(reader_connected=True)), ("load_settings", dict)):
-                case.enterContext(mock.patch.object(gateway, name, value))
+                case.enterContext(mock.patch.object(link_fixture.home(name), name, value))
             asyncio.run(gateway._reader_configure_extra_pins())
         self.assertEqual((threads, pushed["set_servo_read"]), ([False, False], {"joints": 5}))
         self.assertIn("kins_type", pushed["set_extra_pins"]["pins"])

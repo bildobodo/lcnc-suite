@@ -17,6 +17,8 @@ import fake_linuxcnc  # noqa: E402
 linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
+import link_fixture  # noqa: E402
 import gateway_util  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from reader_fixture import ReaderStandIn  # noqa: E402
@@ -57,9 +59,9 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
             "_rfl_status": gateway._rfl_status,
             "_skip_flag_unknown": getattr(gateway, "_skip_flag_unknown", None),
             "_start_admit": gateway._start_admit,
-            "_declared_linear_unit": gateway._declared_linear_unit,
+            "_declared_linear_unit": gw_facts._declared_linear_unit,
         }
-        gateway._declared_linear_unit = lambda: "mm"
+        gw_facts._declared_linear_unit = lambda: "mm"
         gw_link._cmd_lock = None  # fresh lock per asyncio loop (test pattern)
         gateway._rfl_task = gateway._rfl_flag_task = None
         gateway._rfl_status = None
@@ -106,7 +108,7 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
 
     def tearDown(self):
         for k, v in self._orig.items():
-            setattr(gateway, k, v)
+            setattr(link_fixture.home(k), k, v)
         gw_link._cmd_lock = None
 
 
@@ -517,7 +519,7 @@ class TestRflSequenceEntry(_SeqHarness):
         MT-I342): asked for before anything moves — before the tool's
         measurement and the retract too, not only before the entry move."""
         current().stat.position = (12.5, -3.0, -10.0)                  # below the top: the retract would move
-        gateway._declared_linear_unit = lambda: None
+        gw_facts._declared_linear_unit = lambda: None
         await gateway._rfl_sequence(50, pre_tool=5, safe_z=True, spindle_dir=None, spindle_speed=0,
                                     entry={"x": 12.5, "y": -3.0, "wcs": None, "units": None})
         self.assertEqual((self.mdi_calls, self.auto_run_calls), ([], []))
@@ -525,7 +527,7 @@ class TestRflSequenceEntry(_SeqHarness):
                          ("positioning_failed", "Machine unit not read — set [TRAJ] LINEAR_UNITS"))
 
     async def test_a_start_with_no_entry_move_needs_no_unit(self):
-        gateway._declared_linear_unit = lambda: self.fail("asked for a unit nothing is judged in")
+        gw_facts._declared_linear_unit = lambda: self.fail("asked for a unit nothing is judged in")
         for entry in (None, {"x": None, "y": None, "wcs": None, "units": None}):
             with self.subTest(entry=entry):
                 self.auto_run_calls.clear()

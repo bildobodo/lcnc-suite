@@ -430,6 +430,8 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
         self.assertEqual(self._calls(self._of("_link_changed")), {"step"})
         told = [n for n in ast.walk(self.tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == "_link_tells"]
         self.assertEqual([[ast.unparse(a) for a in n.args] for n in told], [self.TOLD])
+        self.assertEqual({n.name for n in ast.walk(self.tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                          and any(isinstance(x, ast.Global) and "_on_link_change" in x.names for x in ast.walk(n))}, {"_link_tells"})
         boot = [n.lineno for n in self.tree.body for c in ast.walk(n) if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
                 and isinstance(c, ast.Call) and ast.unparse(c.func) == "try_connect_lcnc"]
         self.assertTrue(boot and told[0].lineno < min(boot), (told[0].lineno, boot))
@@ -444,9 +446,9 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
     def test_what_a_change_does_first_does_no_io(self):
         """`first` runs under the lock too: the deadline at the instance's end
         (_arm_shutdown_deadline: its own tests below), one cache of a new Link."""
-        firsts = {n.func.id: ast.unparse(n.args[-1]) for n in ast.walk(self.tree) if isinstance(n, ast.Call)
-                  and isinstance(n.func, ast.Name) and n.func.id in ("_publish_link", "_end_link")}
-        self.assertEqual(firsts, {"_publish_link": "_first_facts(stat)", "_end_link": "_arm_shutdown_deadline"})
+        firsts = sorted((n.func.id, ast.unparse(n.args[-1])) for n in ast.walk(self.tree) if isinstance(n, ast.Call)
+                        and isinstance(n.func, ast.Name) and n.func.id in ("_publish_link", "_end_link"))
+        self.assertEqual(firsts, [("_end_link", "_arm_shutdown_deadline"), ("_publish_link", "_first_facts(stat)")])
         kept = [n for n in ast.walk(self._of("_first_facts")) if isinstance(n, ast.Return)]
         self.assertEqual([type(n.value) for n in kept], [ast.Lambda])
         self.assertEqual(self._calls(kept[0]), {"_session.keep"})

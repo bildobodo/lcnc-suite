@@ -28,6 +28,8 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
+import link_fixture  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -64,7 +66,7 @@ class _Commit(_Owner):
         super().setUp()
         self.others = []            # the command channels of every connection published meanwhile
         self.link0 = gw_link._link
-        for p in (patch.object(gateway, "get_ini_config", lambda: {"linear_units": "mm"}),
+        for p in (patch.object(gw_facts, "get_ini_config", lambda: {"linear_units": "mm"}),
                   patch.object(gateway._trace, "emit_exc", lambda ev, *a, **k: self.events.append((ev, k)))):
             p.start()
             self.addCleanup(p.stop)
@@ -139,7 +141,7 @@ def _held_poll(test, nth, admit="_write_admission_refusal"):
     """(reached, release, admissions, the patches): the STAT poll of the
     `nth` admission is held in the write's thread."""
     stat = current().stat
-    real_admit, real_poll = getattr(gateway, admit), stat.poll
+    real_admit, real_poll = getattr(link_fixture.home(admit), admit), stat.poll
     phase, admissions = threading.local(), []
     reached, release = threading.Event(), threading.Event()
 
@@ -157,7 +159,7 @@ def _held_poll(test, nth, admit="_write_admission_refusal"):
             return real_admit(*a, **kw)
         finally:
             phase.held = False
-    return reached, release, admissions, (patch.object(gateway, admit, admission), patch.object(stat, "poll", poll))
+    return reached, release, admissions, (patch.object(link_fixture.home(admit), admit, admission), patch.object(stat, "poll", poll))
 
 
 class TestMTI35TheWriterAfterTheAdmissionsReads(_Commit):
@@ -273,7 +275,7 @@ class TestMTI35ProgramsAndMacros(_Folder):
         self.prog.write_text("G0 X0\n")
         self.writer = next(c for c in gateway._clients.values() if c.conn_key == self.conn_key)
         for name, val in (("_source_lock", None), ("_rfl_task", None), ("_rfl_flag_task", None)):
-            p = patch.object(gateway, name, val)
+            p = patch.object(link_fixture.home(name), name, val)
             p.start()
             self.addCleanup(p.stop)
         p = patch.object(gateway._status_runtime, "_changing", False)
@@ -360,7 +362,7 @@ class TestMTI35ProgramsAndMacros(_Folder):
     def lost_after(self, reader, name):
         """The job's answer with the writer disarmed by the LAST `reader` of
         its commit (a rename reads two files); the disk unchanged, put back."""
-        before, real, calls = self.disk(), getattr(gateway, reader), []
+        before, real, calls = self.disk(), getattr(link_fixture.home(reader), reader), []
 
         def read(*a, **k):
             got = real(*a, **k)
@@ -368,7 +370,7 @@ class TestMTI35ProgramsAndMacros(_Folder):
             if len(calls) == (2 if name == "rename" else 1):
                 self.writer.armed = False
             return got
-        with patch.object(gateway, reader, read):
+        with patch.object(link_fixture.home(reader), reader, read):
             r = self.run_job(name)
         after = self.disk()
         self.put_back(before)

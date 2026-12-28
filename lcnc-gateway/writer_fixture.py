@@ -13,6 +13,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 import gateway
 import gw_link
+import link_fixture
 from tool_io_fixture import READER_AT_REST, publish_reader
 from ws_fanout import ClientState
 
@@ -69,7 +70,7 @@ def armed_writer(testcase, *, tool_change=False) -> str:
         publish_reader(testcase, gateway, {**(state[0] if state else {}), **read})
         for name, value in (("_reader_is_stale", lambda: False),
                             ("_reader_get", lambda f: read[f] if f in read else inner(f))):
-            p = mock.patch.object(gateway, name, value)
+            p = mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             testcase.addCleanup(p.stop)
     return client.conn_key

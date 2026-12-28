@@ -22,6 +22,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from unittest.mock import patch  # noqa: E402
@@ -418,7 +419,7 @@ class TestStandstillAtTheSend(_Guard):
         for what, make in self.WRITES.items():
             with self.subTest(what):
                 self.fresh()
-                gateway.get_machine_limits()      # its cache filled: the polls below are the write's
+                gw_facts.get_machine_limits()      # its cache filled: the polls below are the write's
                 stat, polls = self.conn.stat, []
                 # the import asks the admission once, an edit twice (a delete
                 # and a renumber read the spindle's tool before); the INI its

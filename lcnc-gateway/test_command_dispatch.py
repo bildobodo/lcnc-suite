@@ -25,6 +25,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402  (import after the fake is installed)
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_fixture  # noqa: E402
 from link_fixture import (  # noqa: E402
@@ -298,9 +299,9 @@ class TestHandlerExecution(unittest.TestCase):
         # Payload bounds are cached per session (get_machine_limits); a test
         # that widens axis_mask must not meet an earlier test's XYZ counts
         # (the jog tests failed whenever another test of this class ran first).
-        limits = gateway._session.machine_limits
-        gateway._session.machine_limits = None
-        self.addCleanup(lambda: setattr(gateway._session, "machine_limits", limits))
+        limits = gw_facts._session.machine_limits
+        gw_facts._session.machine_limits = None
+        self.addCleanup(lambda: setattr(gw_facts._session, "machine_limits", limits))
         saved = (getattr(gateway, "_skip_flag_unknown", None), gateway._rfl_task, gateway._rfl_flag_task)
         self.addCleanup(lambda: setattr(gateway, "_skip_flag_unknown", saved[0]))
         self.addCleanup(lambda: setattr(gateway, "_rfl_task", saved[1]))
@@ -390,9 +391,9 @@ class TestHandlerExecution(unittest.TestCase):
         current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
         joint_outside(current().stat, 2)
         takes_teleop(self.cmd)
-        sw = gateway._kins_is_switchable
-        gateway._kins_is_switchable = lambda: True
-        self.addCleanup(lambda: setattr(gateway, "_kins_is_switchable", sw))
+        sw = gw_facts._kins_is_switchable
+        gw_facts._kins_is_switchable = lambda: True
+        self.addCleanup(lambda: setattr(gw_facts, "_kins_is_switchable", sw))
         publish_reader(self, gateway, {"kins_type": 0.0, "z_eoffset_enable": False})
         gateway._shared_status = _payload(joints_beyond_limit=["Z"], kins_type=0.0, reader_fresh=True)
         r = _run(gateway.handle_command({"cmd": "jog_cont", "axis": 2, "vel": -5.0}, True))
@@ -437,9 +438,9 @@ class TestHandlerExecution(unittest.TestCase):
         current().stat.joints, current().stat.homed = 5, (1,) * 5 + (0,) * 4
         joint_outside(current().stat, 4)
         takes_teleop(self.cmd)
-        sw = gateway._kins_is_switchable
-        gateway._kins_is_switchable = lambda: True
-        self.addCleanup(lambda: setattr(gateway, "_kins_is_switchable", sw))
+        sw = gw_facts._kins_is_switchable
+        gw_facts._kins_is_switchable = lambda: True
+        self.addCleanup(lambda: setattr(gw_facts, "_kins_is_switchable", sw))
         publish_reader(self, gateway, {"kins_type": 0.0, "z_eoffset_enable": False})
         r = self._send({"cmd": "jog_cont", "axis": 4, "vel": 2.0})
         self.assertTrue(r["ok"], r)
@@ -508,7 +509,7 @@ class TestHandlerExecution(unittest.TestCase):
         homed = st.homed
         self.addCleanup(setattr, st, "homed", homed)
         st.ini_filename = "/x/machine.ini"
-        self.addCleanup(setattr, gateway._session, "kins_decl", gateway._session.kins_decl)
+        self.addCleanup(setattr, gw_facts._session, "kins_decl", gw_facts._session.kins_decl)
         box = {"changed": False}
 
         class Ini:
@@ -530,7 +531,7 @@ class TestHandlerExecution(unittest.TestCase):
             with self.subTest(change=change):
                 cmd.calls.clear()
                 st.homed = homed
-                gateway._session.kins_decl = None
+                gw_facts._session.kins_decl = None
                 box.update(change=change, changed=False)
                 with unittest.mock.patch.object(linuxcnc, "ini", Ini):
                     r = self._send({"cmd": "mdi", "text": "G0 X1"})
@@ -596,8 +597,8 @@ class TestHandlerExecution(unittest.TestCase):
 
             def findall(self, _section, _key):
                 return []
-        facts = {"declaration": gateway._decl_facts, "mapping": gateway._axis_joint_map,
-                 "servo period": gateway._servo_period,
+        facts = {"declaration": gw_facts._decl_facts, "mapping": gw_facts._axis_joint_map,
+                 "servo period": gw_facts._servo_period,
                  "coordinates": lambda: gateway._coord_config(gw_link.link())}
         for way in ("nml", "hal"):
             for name, read in facts.items():
@@ -636,8 +637,8 @@ class TestHandlerExecution(unittest.TestCase):
         # from the Link's shared status. Asked cold in an open window (an INI
         # nobody could read before), the window's image is still to come
         current().stat.ini_filename = "/x/machine.ini"
-        facts = {"declaration": gateway._decl_facts, "mapping": gateway._axis_joint_map,
-                 "servo period": gateway._servo_period,
+        facts = {"declaration": gw_facts._decl_facts, "mapping": gw_facts._axis_joint_map,
+                 "servo period": gw_facts._servo_period,
                  "coordinates": lambda: gateway._coord_config(gw_link.link())}
 
         class Ini:
@@ -804,16 +805,16 @@ class TestHandlerExecution(unittest.TestCase):
             for name, msg in self._starts():
                 with self.subTest(slot=slot, start=name):
                     cmd = self._rcs()
-                    setattr(gateway, slot, _Pending())
+                    setattr(link_fixture.home(slot), slot, _Pending())
                     r = self._send(msg)
-                    setattr(gateway, slot, None)
+                    setattr(link_fixture.home(slot), slot, None)
                     self.assertEqual(r, {"ok": False, "error": reason})
                     self.assertEqual(self._started(cmd), [], "nothing sent")
             with self.subTest(slot=slot, start="auto_run without a pre-measurement"):
                 cmd = self._rcs()
-                setattr(gateway, slot, _Pending())
+                setattr(link_fixture.home(slot), slot, _Pending())
                 r, spawned = self._auto_run()
-                setattr(gateway, slot, None)
+                setattr(link_fixture.home(slot), slot, None)
                 self.assertEqual(r, {"ok": False, "error": reason})
                 self.assertEqual((self._started(cmd), spawned), ([], []))
 
@@ -2175,7 +2176,7 @@ class TestHandlerExecution(unittest.TestCase):
         current().stat.interp_state = linuxcnc.INTERP_IDLE
         running = SimpleNamespace(done=lambda: False)   # a sequence task still running
         for slot, says in (("_rfl_task", "starting"), ("_rfl_flag_task", "ending")):
-            with self.subTest(slot=slot), unittest.mock.patch.object(gateway, slot, running), \
+            with self.subTest(slot=slot), unittest.mock.patch.object(link_fixture.home(slot), slot, running), \
                     unittest.mock.patch.object(gateway, "get_nc_files_dir", return_value=str(Path(self.prog).parent)):
                 for msg in ({"cmd": "load_file", "path": self.prog}, {"cmd": "unload_file"}):
                     r = self._send(msg)
@@ -2231,7 +2232,7 @@ class TestHandlerExecution(unittest.TestCase):
     def test_home_reaches_cmd_home_with_joint(self):
         # per AXIS since package 3a (F-HOME.S2b): the gateway names the joint
         rows = [{"letter": L, "joint": j, "reason": None} for j, L in enumerate("XYZ")]
-        with unittest.mock.patch.object(gateway, "_axis_joint_map", lambda: {"axes": rows, "reason": None}), \
+        with unittest.mock.patch.object(gw_facts, "_axis_joint_map", lambda: {"axes": rows, "reason": None}), \
                 unittest.mock.patch.object(gateway, "_home_sequences", lambda hal=None: [1, 1, 0]):
             r = self._send({"cmd": "home", "axis": 2})
         self.assertTrue(r["ok"], r)
@@ -2711,11 +2712,11 @@ class TestPayloadBoundsReachCmd(unittest.TestCase):
         # task mode stays UNREAD as before — set_mode then sends every switch
         # and cannot verify it, which the tests below count on.
         controller_reads(current().stat, task_mode=None)
-        self._saved_limits = gateway._session.machine_limits
-        gateway._session.machine_limits = self.LIMITS
+        self._saved_limits = gw_facts._session.machine_limits
+        gw_facts._session.machine_limits = self.LIMITS
 
     def tearDown(self):
-        gateway._session.machine_limits = self._saved_limits
+        gw_facts._session.machine_limits = self._saved_limits
 
     def _send(self, msg):
         gateway._shared_status = _payload()   # ready -> passes policy
@@ -2815,19 +2816,19 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         current().stat.inpos, current().stat.current_vel = True, 0.0
         # the payload bounds are cached per session (get_machine_limits): a
         # previous test's XYZ counts would refuse axis 3/4 ("above maximum 2")
-        self._limits = gateway._session.machine_limits
-        gateway._session.machine_limits = None
-        self.addCleanup(lambda: setattr(gateway._session, "machine_limits", self._limits))
+        self._limits = gw_facts._session.machine_limits
+        gw_facts._session.machine_limits = None
+        self.addCleanup(lambda: setattr(gw_facts._session, "machine_limits", self._limits))
         self.cmd = _RemapCmd(self)
         use(self, cmd=self.cmd)
-        self._switchable = gateway._kins_is_switchable
-        self._capable = gateway._twp_capable
+        self._switchable = gw_facts._kins_is_switchable
+        self._capable = gw_facts._twp_capable
         self._reader_get = gateway._reader_get
         self._reader_is_stale = gateway._reader_is_stale
-        self._identity_first = gateway._identity_first
-        self._kins_cmd_cache = gateway._session.kins_mode_commands
-        self._prov = dict(gateway._session.prov)
-        gateway._session.prov.clear()
+        self._identity_first = gw_facts._identity_first
+        self._kins_cmd_cache = gw_facts._session.kins_mode_commands
+        self._prov = dict(gw_facts._session.prov)
+        gw_facts._session.prov.clear()
         self._skip_flag = gateway._skip_flag_unknown
         gateway._skip_flag_unknown = False   # these starts are about the mode, not the flag
         # A fresh, empty reader by default (the eoffset pin read off): a stale
@@ -2841,14 +2842,14 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
 
     def tearDown(self):
         gateway._skip_flag_unknown = self._skip_flag
-        gateway._kins_is_switchable = self._switchable
-        gateway._twp_capable = self._capable
+        gw_facts._kins_is_switchable = self._switchable
+        gw_facts._twp_capable = self._capable
         gateway._reader_get = self._reader_get
         gateway._reader_is_stale = self._reader_is_stale
-        gateway._identity_first = self._identity_first
-        gateway._session.kins_mode_commands = self._kins_cmd_cache
-        gateway._session.prov.clear()
-        gateway._session.prov.update(self._prov)
+        gw_facts._identity_first = self._identity_first
+        gw_facts._session.kins_mode_commands = self._kins_cmd_cache
+        gw_facts._session.prov.clear()
+        gw_facts._session.prov.update(self._prov)
 
     def _reader(self, **pins):
         """Scripted HAL-reader snapshot — the controller's own answer, as
@@ -2890,10 +2891,10 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         return self._shipped_cmds(".")
 
     def _kins_config(self, cmds, *, twp, identity_first=False):
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: twp
-        gateway._identity_first = lambda: identity_first
-        gateway._session.kins_mode_commands = dict(cmds)
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: twp
+        gw_facts._identity_first = lambda: identity_first
+        gw_facts._session.kins_mode_commands = dict(cmds)
 
     def _send(self, msg, **state):
         gateway._shared_status = _payload(**state)
@@ -2931,7 +2932,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         """What the machine's own remap does after an M-code that selects a
         switchkins type: the reader's pin follows (the handler reads it back,
         _settle_kins_type) — unless the test scripted the pin itself."""
-        raw = {v: k for k, v in (gateway._session.kins_mode_commands or {}).items()}.get(line)
+        raw = {v: k for k, v in (gw_facts._session.kins_mode_commands or {}).items()}.get(line)
         if raw is not None and "kins_type" not in self._explicit:
             self._held["kins_type"] = raw
 
@@ -2943,9 +2944,9 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
                    rotary_abc=[0.0, 0.0, 0.0])
 
     def test_machine_frame_calls_the_subroutine_at_the_stamp_angle(self):
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True   # the TWP stack (trsrn)
-        gateway._session.prov[1] = {"kins": 0.0, "a": 20.0, "x": 0.0, "y": 0.0, "z": 0.0}
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True   # the TWP stack (trsrn)
+        gw_facts._session.prov[1] = {"kins": 0.0, "a": 20.0, "x": 0.0, "y": 0.0, "z": 0.0}
         r = self._send({"cmd": "go_to_zero"}, kins_type=0, twp_active=False, g5x_index=1)
         self.assertTrue(r["ok"], r)
         self.assertEqual(self._mdi_lines(), ["O<go_to_zero> CALL [20.0000]"])
@@ -2953,8 +2954,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
     def test_plane_frame_dispatches_the_twp_goto_zero_sub(self):
         # TWP-01: one o-call with the clearance in machine units and the
         # units flag — the sub owns G90/G21 under M73, never bare G0 lines.
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True   # the TWP stack (trsrn)
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True   # the TWP stack (trsrn)
         r = self._send({"cmd": "go_to_zero"}, kins_type=2, twp_active=True, g5x_index=6,
                        work_pos=[1.0, 2.0, -5.0], **self.ALIGNED)
         self.assertTrue(r["ok"], r)
@@ -2963,8 +2964,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
     def test_plane_frame_does_not_need_work_pos(self):
         # The live plane Z is read inside the interpreter now; a payload
         # without work_pos is not a refusal.
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True   # the TWP stack (trsrn)
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True   # the TWP stack (trsrn)
         r = self._send({"cmd": "go_to_zero"}, kins_type=2, twp_active=True, g5x_index=6,
                        **self.ALIGNED)
         self.assertTrue(r["ok"], r)
@@ -2973,8 +2974,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
     def test_plane_frame_go_zero_refused_when_the_head_moved(self):
         # TWP-04: a B move after the orient — the frozen frame's Z is no
         # longer the tool axis, so the retract promise cannot be kept.
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True   # the TWP stack (trsrn)
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True   # the TWP stack (trsrn)
         r = self._send({"cmd": "go_to_zero"}, kins_type=2, twp_active=True, g5x_index=6,
                        **{**self.ALIGNED, "rotary_abc": [0.0, 5.0, 0.0]})
         self.assertFalse(r["ok"]); self.assertIn("Orient", r["error"])
@@ -3050,8 +3051,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self.assertEqual((r["mode"], r["kins_type"]), (0, 0))
 
     def test_set_kins_mode_2_refused_when_stale(self):
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True   # the TWP stack (trsrn)
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True   # the TWP stack (trsrn)
         # C moved since the orient
         r = self._send({"cmd": "set_kins_mode", "mode": 2}, kins_type=0, g5x_index=1,
                        **{**self.ALIGNED, "rotary_abc": [0.0, 0.0, 3.0]})
@@ -3070,8 +3071,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self.assertFalse(r["ok"])
 
     def test_tcp_is_refused_with_its_reason(self):
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True   # the TWP stack (trsrn)
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True   # the TWP stack (trsrn)
         r = self._send({"cmd": "go_to_zero"}, kins_type=1, twp_active=False, g5x_index=1)
         self.assertFalse(r["ok"])
         self.assertEqual(r["error"], "Machine frame and Plane only")
@@ -3079,8 +3080,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
     def test_touchoff_refuses_when_expect_disagrees_with_live_state(self):
         # U-03: the keypad was opened under Plane · G59; by confirm time the
         # machine is Machine · G54 — the value must not land there.
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True   # the TWP stack (trsrn)
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True   # the TWP stack (trsrn)
         current().stat.g5x_index = 1
         r = self._send({"cmd": "touchoff", "axes": {"X": 1.5}, "expect": {"kins_type": 2, "g5x_index": 6}},
                        kins_type=0, g5x_index=1)
@@ -3098,8 +3099,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self.assertEqual(self._mdi_lines(), ["G10 L20 P1 X1.500000"])
 
     def test_touchoff_without_expect_is_unchanged(self):
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True   # the TWP stack (trsrn)
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True   # the TWP stack (trsrn)
         current().stat.g5x_index = 1
         r = self._send({"cmd": "touchoff", "axes": {"X": 1.5}}, kins_type=0, g5x_index=1)
         self.assertTrue(r["ok"], r)
@@ -3108,8 +3109,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         """R-02 (implementation review 2026-09-15): the published snapshot and
         the keypad both say G54 while STAT has already reached G55. Checking
         the snapshot alone accepted it and the P0 write landed on G55."""
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True
         current().stat.g5x_index = 2                      # controller: G55
         r = self._send({"cmd": "touchoff", "axes": {"X": 1.5},
                         "expect": {"kins_type": 0, "g5x_index": 1}},
@@ -3122,8 +3123,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
     def test_touchoff_refuses_when_the_controller_kins_moved_past_the_snapshot(self):
         """The same window on the kinematics half: the reader pin is read at
         the write boundary, not as published."""
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True
         current().stat.g5x_index = 1
         self._reader(kins_type=1.0)                     # controller: TCP
         r = self._send({"cmd": "touchoff", "axes": {"X": 1.5},
@@ -3138,8 +3139,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         the stale snapshot must still be the route the controller is in: the
         plain G10 of a Machine-frame touch-off is not what a Plane-frame
         machine needs."""
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True
         current().stat.g5x_index = 6
         self._reader(kins_type=2.0)                     # controller: Plane
         r = self._send({"cmd": "touchoff", "axes": {"X": 1.5}},
@@ -3151,8 +3152,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         """The write is `G10 L20 P<n>`, never P0: a fixture change after the
         check can no longer redirect the datum (G10 L20 computes the offset
         for the NAMED system — interp_convert.cc convert_setup)."""
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True
         current().stat.g5x_index = 3
         self._reader(z_eoffset=0.0)   # a Z touch-off adds the comp offset back
         r = self._send({"cmd": "touchoff", "axes": {"Z": -4.25},
@@ -3163,8 +3164,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self.assertEqual(self._mdi_lines(), ["G10 L20 P3 Z-4.250000"])
 
     def test_the_offsets_read_back_are_the_touched_rows(self):
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True
         rows = [row.copy() for row in gateway._wcs_cache]
 
         def restore():
@@ -3185,8 +3186,8 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
     def test_touchoff_does_not_adopt_a_readback_from_a_different_row(self):
         """If the active fixture changed across the write, STAT.g5x_offset
         describes a different row — the cache must not take it."""
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True
         current().stat.g5x_index = 1
         before = [row.copy() for row in gateway._wcs_cache]
 
@@ -3214,7 +3215,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
     def test_touchoff_g59_on_plain_mill_dispatches_g10_l20(self):
         # TWP-08a: a trivkins mill sitting in G59 touches off with a plain
         # G10 L20 — the reserved-row refusal is a TWP-machine rule only.
-        gateway._kins_is_switchable = lambda: False
+        gw_facts._kins_is_switchable = lambda: False
         current().stat.g5x_index = 6
         r = self._send({"cmd": "touchoff", "axes": {"X": 1.5}}, g5x_index=6)
         self.assertTrue(r["ok"], r)

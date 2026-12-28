@@ -29,6 +29,7 @@ import arming  # noqa: E402
 import command_policy  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
 from link_fixture import shown_now  # noqa: E402
@@ -395,7 +396,7 @@ class TestTheQueueBehindAStop(_Arrived):
 
     def test_every_axis_where_the_number_of_axes_is_not_read(self):
         """An axis no machine has names nothing: the stop is for every one."""
-        self.enterContext(mock.patch.object(gateway._session, "machine_limits", gateway.MachineLimits()))
+        self.enterContext(mock.patch.object(gw_facts._session, "machine_limits", gateway.MachineLimits()))
         for stop in ({"cmd": "jog_stop", "axis": 9}, {"cmd": "jog_stop_multi", "axes": [0] * 10}):
             for axis in (0, 8):
                 start = {"cmd": "jog_cont", "axis": axis, "vel": 5.0}
@@ -489,7 +490,7 @@ class TestTheQueueBehindAStopBeforeHoming(_Arrived):
         rows, _why = joint_jog_map(list("XYZ"), 3, list("XYZ"), [20.0] * 3)
         facts = {"enabled": True, "fraction": 0.1, "reason": None,
                  "axes": [dict(r, joint_span=1000.0, axis_span=1000.0) for r in rows]}
-        self.enterContext(mock.patch.object(gateway, "_joint_jog_facts", lambda: facts))
+        self.enterContext(mock.patch.object(gw_facts, "_joint_jog_facts", lambda: facts))
         controller_reads(current().stat, homed=False, motion_mode=linuxcnc.TRAJ_MODE_FREE)
         for start in (LEASED, {"cmd": "jog_incr", "axis": 0, "vel": 1.0, "distance": 1.0}):
             with self.subTest(start=start):
@@ -1269,7 +1270,7 @@ class TestEveryStopHasItsThread(_Right):
                     self.assertEqual(len(got), 1, got)
 
     def test_the_facts_named_are_the_facts_read(self):
-        self.assertEqual(set(gateway._NO_DECL_FACTS), set(gateway._decl_facts()))
+        self.assertEqual(set(gateway._NO_DECL_FACTS), set(gw_facts._decl_facts()))
 
     def test_a_change_stops_before_anything_reads_the_ini(self):
         """Codex R751 MT-I213: with the limits not in memory a change of axis
@@ -1355,7 +1356,7 @@ class TestEveryStopHasItsThread(_Right):
                     r = asyncio.run(gateway.handle_command(msg, True, self.ck))
                     got = [a[1 if n == "spindle" else 3] for n, a, _k in self.cmd.calls if n in ("jog", "spindle")]
                     self.assertEqual(got, [] if sent is None else [FWD["speed"] if msg is FWD else sent])
-                    self.assertEqual(gateway._session.machine_limits is None, error is not None)
+                    self.assertEqual(gw_facts._session.machine_limits is None, error is not None)
                     self.assertEqual(r.get("error"), command_policy.SPEED_LIMIT_UNREAD if sent is None else None)
 
     def test_a_speed_bound_the_ini_does_not_answer_with_a_usable_number(self):
@@ -1678,7 +1679,7 @@ class TestTwoPagesAtTheLock(_Wire):
         pressed before the Off does not go out into the machine just switched
         on."""
         rows = [{"letter": k, "joint": j, "axis_span": 100.0, "joint_span": 100.0} for j, k in enumerate("XYZ")]
-        self.enterContext(mock.patch.object(gateway, "_axis_joint_map", return_value={"axes": rows}))
+        self.enterContext(mock.patch.object(gw_facts, "_axis_joint_map", return_value={"axes": rows}))
         self.enterContext(mock.patch.object(self.bridge, "reader_current", lambda: self.bridge._reader_state))
 
         def follow(name, args):

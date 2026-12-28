@@ -131,7 +131,7 @@ class _Lease(_Writer):
         written when the end was decided."""
         gateway._shared_status = _payload(inpos=True, current_vel=0.0)
         gw_link._cmd_lock = None
-        real, blocking, at = getattr(gateway, name), gateway._cmd_blocking, []
+        real, blocking, at = getattr(link_fixture.home(name), name), gateway._cmd_blocking, []
         this = contextvars.ContextVar("this write", default=False)
 
         async def marked(conn, command, *a, **kw):
@@ -154,7 +154,7 @@ class _Lease(_Writer):
                     loop.call_soon_threadsafe(end)
                     self.assertTrue(decided.wait(2))
                 return real(*a, **kw)
-            with mock.patch.object(gateway, name, read), mock.patch.object(gateway, "_cmd_blocking", marked):
+            with mock.patch.object(link_fixture.home(name), name, read), mock.patch.object(gateway, "_cmd_blocking", marked):
                 reply = await gateway.handle_command(msg, True, self.ck)
             self.assertTrue(decided.is_set(), f"{name} was not read in {write}")
             return reply
@@ -992,7 +992,7 @@ class TestTheReceiptAnchor(_Ws):
         # … and every frame may be sent quietly, one a second
         for name, v in (("_ADAPTIVE_POLL_ENABLED", True), ("_IDLE_POLL_HZ", 1),
                         ("_poll_is_active", lambda st, stale: False), ("_QUIET_PERIOD", 1.0)):
-            self.enterContext(mock.patch.object(gateway, name, v))
+            self.enterContext(mock.patch.object(link_fixture.home(name), name, v))
         self.enterContext(mock.patch.object(gateway._ws_fanout_mod, "QUIET_HOLD_S", 0.1))
         self.enterContext(mock.patch.object(gateway._status_runtime_mod, "quiet_reason",
                                             lambda st, stale, ref, tol, queued: (None, ref)))

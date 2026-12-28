@@ -22,6 +22,7 @@ import side_read  # noqa: E402
 import bulk_pipeline  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import gateway_source  # noqa: E402
 import status_runtime  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
@@ -75,7 +76,7 @@ class TestAPartThatFails(unittest.TestCase):
             self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
             owner = gw_link.current_link()
             for name, fn, broken in PARTS:
-                with self.subTest(part=name, by=fn), _traced() as said, patch.object(gateway, fn, broken), \
+                with self.subTest(part=name, by=fn), _traced() as said, patch.object(link_fixture.home(fn), fn, broken), \
                         patch.object(gateway, "_ADAPTIVE_POLL_ENABLED", True):
                     ws.send_json({"cmd": "heartbeat"})      # (a page that says nothing is closed)
                     at = gateway._published.gen
@@ -318,7 +319,7 @@ class TestThePollItself(unittest.TestCase):
                 raise Ended
             with _traced() as said:
                 with patch.object(gateway, "_sl_tick", end):
-                    self.assertTrue(ws_worker._until(lambda: gateway._status_poller_task.done()))
+                    self.assertTrue(ws_worker._until(lambda: gw_facts._status_poller_task.done()))
                 at = gateway._published.gen
                 self.assertTrue(ws_worker._until(lambda: gateway._published.gen > at))
                 self.assertIn("poller.ended", [t for t, _k in said])

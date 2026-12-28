@@ -12,6 +12,8 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
+import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import coord_fixture  # noqa: E402
 from coord_fixture import FakeController, with_poller  # noqa: E402
@@ -501,9 +503,9 @@ class TestStart(_Base):
 
 def _touchoff_setup(self):
     if True:
-        saved = (gateway._kins_is_switchable, gateway._shared_status)
-        gateway._kins_is_switchable = lambda: False
-        self.addCleanup(lambda: (setattr(gateway, "_kins_is_switchable", saved[0]),
+        saved = (gw_facts._kins_is_switchable, gateway._shared_status)
+        gw_facts._kins_is_switchable = lambda: False
+        self.addCleanup(lambda: (setattr(gw_facts, "_kins_is_switchable", saved[0]),
                                  setattr(gateway, "_shared_status", saved[1])))
         st = self.ctl.conn.stat
         st.estop, st.enabled, st.joints, st.homed = False, True, 3, (1, 1, 1) + (0,) * 6
@@ -1011,7 +1013,7 @@ class TestR518NamedRows(_Base):
     def _lose_link_after(self, name, change):
         """gateway.<name> runs for real, then the Link is revoked / replaced
         before it returns (the read finished; its Link did not)."""
-        real = getattr(gateway, name)
+        real = getattr(link_fixture.home(name), name)
         calls = []
 
         def lose():
@@ -1031,8 +1033,8 @@ class TestR518NamedRows(_Base):
                 calls.append(out)
                 lose()
                 return out
-        setattr(gateway, name, wrapped)
-        self.addCleanup(setattr, gateway, name, real)
+        setattr(link_fixture.home(name), name, wrapped)
+        self.addCleanup(setattr, link_fixture.home(name), name, real)
         return calls
 
     def _send_any(self, msg):
@@ -1181,17 +1183,17 @@ class TestR521RealStamp(_Base):
         _touchoff_setup(self)
         coord_fixture.without_records(self)
         import copy
-        wcs, prov = copy.deepcopy(gateway._wcs_cache), copy.deepcopy(gateway._session.prov)
+        wcs, prov = copy.deepcopy(gateway._wcs_cache), copy.deepcopy(gw_facts._session.prov)
 
         def restore():
             for i, r in enumerate(wcs):
                 gateway._wcs_cache[i] = r
-            gateway._session.prov.clear()
-            gateway._session.prov.update(prov)
+            gw_facts._session.prov.clear()
+            gw_facts._session.prov.update(prov)
         self.addCleanup(restore)
         gateway._wcs_cache[0]["x"] = 3.0
-        gateway._session.prov.clear()
-        gateway._session.prov[1] = dict(self.BEFORE)
+        gw_facts._session.prov.clear()
+        gw_facts._session.prov[1] = dict(self.BEFORE)
         self.newer = None
         st = self.ctl.conn.stat
         st.axis_mask = 0b1111                    # X Y Z A: the stamp branch is active
@@ -1216,7 +1218,7 @@ class TestR521RealStamp(_Base):
                     swap_connection(FakeConnection())
                 if change == "newer":            # the new Link's session stamped meanwhile
                     self.newer = dict(self.NEWER)
-                    gateway._session.prov[1] = self.newer
+                    gw_facts._session.prov[1] = self.newer
             return rc
         self.ctl.conn.cmd.wait_complete = wait
         with um.patch.object(gateway._trace, "emit", wraps=gateway._trace.emit) as emit:
@@ -1234,8 +1236,8 @@ class TestR521RealStamp(_Base):
         if change == "none":
             self.assertTrue(r["ok"], r)
             self.assertIn("wcs.provenance_stamped", seen)
-            self.assertEqual(gateway._session.prov[1]["x"], value)
-            self.assertEqual(gateway._session.prov[1]["a"], 0.0)
+            self.assertEqual(gw_facts._session.prov[1]["x"], value)
+            self.assertEqual(gw_facts._session.prov[1]["a"], 0.0)
         else:
             self.assertFalse(r["ok"], r)
             self.assertEqual(r["error"], gateway.WCS_TXT_LINK_CHANGED)
@@ -1245,10 +1247,10 @@ class TestR521RealStamp(_Base):
 
     def _lost_link_entry(self):
         if self.newer is not None:
-            self.assertIs(gateway._session.prov.get(1), self.newer, "a newer entry is neither overwritten nor removed")
+            self.assertIs(gw_facts._session.prov.get(1), self.newer, "a newer entry is neither overwritten nor removed")
             self.assertEqual(self.newer, self.NEWER)
         else:
-            self.assertNotIn(1, gateway._session.prov, "a gone Link publishes no provenance; the replaced entry is "
+            self.assertNotIn(1, gw_facts._session.prov, "a gone Link publishes no provenance; the replaced entry is "
                                                      "dropped (the MDI may have taken effect)")
 
     def test_set_stamp_control(self):
@@ -1284,7 +1286,7 @@ class TestR521RealStamp(_Base):
             r = TestR518NamedRows._send(self, {"cmd": "set_wcs", "target": "G54", "x": 7})
         self.assertTrue(r["ok"], r)
         self.assertEqual(r.get("provenance"), {"index": 1, "action": "unknown"})
-        self.assertNotIn(1, gateway._session.prov)
+        self.assertNotIn(1, gw_facts._session.prov)
         self.assertIn("wcs.provenance_unknown", [c.args[0] for c in emit.call_args_list])
         self.assertFalse([c for c in self.ctl.calls if c[0] == "mdi" and c[1][0].startswith("#")])
 
@@ -1301,13 +1303,13 @@ class TestF1OwnParamWrites(_Base):
         _touchoff_setup(self)
         coord_fixture.without_records(self)
         import copy
-        wcs, prov = copy.deepcopy(gateway._wcs_cache), copy.deepcopy(gateway._session.prov)
+        wcs, prov = copy.deepcopy(gateway._wcs_cache), copy.deepcopy(gw_facts._session.prov)
 
         def restore():
             for i, r in enumerate(wcs):
                 gateway._wcs_cache[i] = r
-            gateway._session.prov.clear()
-            gateway._session.prov.update(prov)
+            gw_facts._session.prov.clear()
+            gw_facts._session.prov.update(prov)
         self.addCleanup(restore)
 
     def _a_machine(self):
@@ -1344,7 +1346,7 @@ class TestF1OwnParamWrites(_Base):
         self.assertTrue(r["ok"], r)
         stamp = f"#{gateway.wcs_prov_params(1)['kins']}="
         self.assertTrue(any(c[0] == "mdi" and c[1][0].startswith(stamp) for c in self.ctl.calls), "the real stamp ran")
-        self.assertEqual(gateway._session.prov[1]["x"], 7.0)
+        self.assertEqual(gw_facts._session.prov[1]["x"], 7.0)
         self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
         self.assertIsNone(gateway.coordinate_basis_reason(cb.need_display()))
         self.assertEqual(booked[-1].get("op"), "mode", "the last booking is the read's own switch, not the stamp")

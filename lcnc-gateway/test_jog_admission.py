@@ -25,6 +25,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import jog_lease  # noqa: E402
 import soft_limit as sl  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -48,7 +49,7 @@ class TestAStartIsNoStop(_Lease):
         self.cmd.calls.clear()
 
     def reversed_with(self, name, value):
-        with mock.patch.object(gateway, name, return_value=value):
+        with mock.patch.object(link_fixture.home(name), name, return_value=value):
             r = self.change(1, [0], [{"axis": 0, "vel": -5.0}])
         self.assertFalse(r["ok"], r)
         self.assertEqual(self.calls(), [("jog", (JS, 0, 0))], "the stop went out, nothing else did")
@@ -63,7 +64,7 @@ class TestAStartIsNoStop(_Lease):
 
     def test_both_leave_every_stop_open(self):
         for name, value in (("_err_admission", "reader not ready"), ("_sl_latch_holds", True)):
-            with self.subTest(name), mock.patch.object(gateway, name, return_value=value):
+            with self.subTest(name), mock.patch.object(link_fixture.home(name), name, return_value=value):
                 self.assertEqual(self.send_as({"cmd": "jog_stop", "axis": 0}), {"ok": True})
                 self.assertEqual(self.calls(), [("jog", (JS, 0, 0))])
             self.jog(2)
@@ -353,7 +354,7 @@ class _Switchable(_SL):
     def setUp(self):
         super().setUp()
         for name, value in (("_kins_is_switchable", True), ("_twp_capable", self.TWP), ("_identity_first", True)):
-            p = mock.patch.object(gateway, name, lambda value=value: value)
+            p = mock.patch.object(link_fixture.home(name), name, lambda value=value: value)
             p.start()
             self.addCleanup(p.stop)
         self.kins_raw = 1.0
@@ -529,7 +530,7 @@ class TestTheChoiceHoldsAtEveryWrite(_Switchable):
                 for j, L in enumerate("XYZ")]
         facts = {"enabled": True, "fraction": 1.0, "axes": rows, "reason": None}
         before = self.published(homed=False)
-        with mock.patch.object(gateway, "_joint_jog_facts", lambda: facts):
+        with mock.patch.object(gw_facts, "_joint_jog_facts", lambda: facts):
             for motion, starts in (("free", [(JC, 1, 0, 5.0)]), ("teleop", [])):
                 with self.subTest(motion):
                     self.cmd.calls.clear()
@@ -600,7 +601,7 @@ class TestUnknownKinematics(_Switchable):
             self.assertIsNone(gateway._sl_status_now(None)[0], "no axis named: unknown, never none")
 
     def test_a_declared_identity_machine_needs_no_reader(self):
-        with mock.patch.object(gateway, "_kins_is_switchable", lambda: False):
+        with mock.patch.object(gw_facts, "_kins_is_switchable", lambda: False):
             self.assertTrue(self.one()["ok"])
         self.assertEqual(self.calls(), [("jog", (JC, 0, 0, 5.0))])
 
@@ -785,7 +786,7 @@ class TestAnIniThatDoesNotOpen(_SL):
     def trial(self, change, error):
         """The interpreter begins to read at the first open `change` its
         image ("before"), or at the first one after it."""
-        gateway.get_machine_limits()        # a jog asks for its speed limit first: read, as by a client's connect
+        gw_facts.get_machine_limits()        # a jog asks for its speed limit first: read, as by a client's connect
         st, opened = link_fixture.raw_status(current().stat), {"before": 0, "after": 0}
         self.addCleanup(setattr, st, "interp_state", st.interp_state)
 

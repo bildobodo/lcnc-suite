@@ -22,6 +22,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import settings_store  # noqa: E402
@@ -396,8 +397,10 @@ class TestRunFromLineSequence(_StartCoord):
         async def applied(*a, **k):
             return None, True
         p = um.patch.multiple(gateway, _rfl_wait_interp_idle=idle, _toolsetter_basis=lambda: basis,
-                              _declared_linear_unit=lambda: "mm",     # the harness has no INI
                               _apply_probe_vars=applied, _basis_refusal=lambda b: None)
+        p.start()
+        self.addCleanup(p.stop)
+        p = um.patch.object(gw_facts, "_declared_linear_unit", lambda: "mm")     # the harness has no INI
         p.start()
         self.addCleanup(p.stop)
         saved = (gateway._rfl_task, gateway._rfl_status, dict(gateway._rfl_current), gateway._rfl_flag_task)
@@ -565,7 +568,7 @@ class TestTheBasisReadComesBeforeTheImage(_StartCoord):
     the fake's source."""
 
     def setUp(self):
-        self.gates = {k: getattr(gateway, k) for k in (
+        self.gates = {k: getattr(link_fixture.home(k), k) for k in (
             "_start_guard", "_start_admit", "_program_start_refusal", "_toolsetter_sync",
             "_toolsetter_basis", "_basis_admit")}
         super().setUp()
@@ -579,7 +582,7 @@ class TestTheBasisReadComesBeforeTheImage(_StartCoord):
         st.joint = tuple({"homing": 0} for _ in range(9))
         log = []
         with tempfile.TemporaryDirectory() as d:
-            store = settings_store.SettingsStore(Path(d) / "settings.json", gateway._current_ini_path)
+            store = settings_store.SettingsStore(Path(d) / "settings.json", gw_facts._current_ini_path)
             store.save_section("toolsetter", {}, base_rev=0)
             read = store.load_section
 
@@ -628,7 +631,7 @@ class TestAnIniThatDoesNotOpenBeforeAStart(_StartCoord):
     the prework could not read stays unread for this write (_WriteIni)."""
 
     def setUp(self):
-        self.gates = {k: getattr(gateway, k) for k in (
+        self.gates = {k: getattr(link_fixture.home(k), k) for k in (
             "_start_guard", "_start_admit", "_program_start_refusal", "_toolsetter_sync",
             "_toolsetter_basis", "_basis_admit")}
         super().setUp()
@@ -667,7 +670,7 @@ class TestAnIniThatDoesNotOpenBeforeAStart(_StartCoord):
         facts = (("kins_decl", "coord_without_homing", "spindle_before_homing",
                                "joint_jog", "axis_joint_map", "_servo_period_cache", "_coord_cfg"))
         with um.patch.multiple(gateway, **self.gates), \
-                um.patch.object(gateway._session, "machine_limits", gateway.MachineLimits()), link_fixture.unread(facts), \
+                um.patch.object(gw_facts._session, "machine_limits", gateway.MachineLimits()), link_fixture.unread(facts), \
                 um.patch.object(linuxcnc, "ini", Ini):
             reply = self.send(self.start(action))
         self.assertTrue(opened["before"], f"the case did not happen: {reply}")

@@ -43,6 +43,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import link_fixture  # noqa: E402
 import ws_fanout  # noqa: E402
 from settings_reconcile import settings_reconcile  # noqa: E402
 from settings_store import SettingsStore, token_hash  # noqa: E402
@@ -377,7 +378,7 @@ class _RouteCase(unittest.TestCase):
         (event=False: its 50 ms 'no first event yet' branch)."""
         for name, val in (("_start_status_poller", lambda: None), ("_published", None),
                           ("_status_event", asyncio.Event() if event else None)):
-            p = unittest.mock.patch.object(gateway, name, val)
+            p = unittest.mock.patch.object(link_fixture.home(name), name, val)
             p.start()
             self.addCleanup(p.stop)
 

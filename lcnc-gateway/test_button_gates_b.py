@@ -20,6 +20,7 @@ from unittest import mock
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
 import settings_store  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
@@ -277,7 +278,7 @@ class TestToolTableWriters(_Admission):
         self.writes = []
         for name, fn in (("write_tool_table", lambda *a: self.writes.append("tbl")),
                          ("save_tool_library", lambda *a, **k: self.writes.append("lib"))):
-            p = mock.patch.object(gateway, name, fn)
+            p = mock.patch.object(link_fixture.home(name), name, fn)
             p.start()
             self.addCleanup(p.stop)
 

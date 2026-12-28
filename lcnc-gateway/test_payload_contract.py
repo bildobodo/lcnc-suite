@@ -20,6 +20,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import command_policy as cp  # noqa: E402
 from gateway_util import step_span_refusal, STEP_TRAVEL_UNKNOWN, axis_joint_rows, limit_span  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
@@ -284,9 +285,9 @@ class _Dispatch(unittest.TestCase):
         self.cmd = _RecordingCmd()
         connect_fake(self, cmd=self.cmd)
         controller_reads(current().stat, task_mode=None)
-        saved = gateway._session.machine_limits
-        gateway._session.machine_limits = LIMITS
-        self.addCleanup(lambda: setattr(gateway._session, "machine_limits", saved))
+        saved = gw_facts._session.machine_limits
+        gw_facts._session.machine_limits = LIMITS
+        self.addCleanup(lambda: setattr(gw_facts._session, "machine_limits", saved))
         jogs = dict(gateway._jogs.rows)
         self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(jogs)))
         gateway._jogs.rows.clear()
@@ -574,7 +575,7 @@ class TestTheStepJogThroughTheDispatch(_Dispatch):
         super().setUp()
         st = current().stat
         st.joints, st.axis_mask, st.homed = 3, 0b111, (1, 1, 1, 0, 0, 0, 0, 0, 0)
-        patch = unittest.mock.patch.object(gateway, "_axis_joint_map", lambda: {"axes": self.ROWS, "reason": None})
+        patch = unittest.mock.patch.object(gw_facts, "_axis_joint_map", lambda: {"axes": self.ROWS, "reason": None})
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -593,7 +594,7 @@ class TestTheStepJogThroughTheDispatch(_Dispatch):
         # (plan v2 §1.1; a proven identity machine takes the move-off, and a
         # published beyond alone opens no FREE there, Codex R545 MT-I72):
         # here a switchable machine in TCP
-        p = unittest.mock.patch.object(gateway, "_kins_is_switchable", lambda: True)
+        p = unittest.mock.patch.object(gw_facts, "_kins_is_switchable", lambda: True)
         p.start()
         self.addCleanup(p.stop)
         tcp = {"kins_type": 0.0, "reader_fresh": True}

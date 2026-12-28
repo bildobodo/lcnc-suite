@@ -254,7 +254,7 @@ class TestTheScanIsLookedAt(ScanCycles):
         with patch.dict(gateway._surface_map_now, v={"id": 3, "earlier": False}):
             self.assertIsNone(gateway._surface_map_refusal(3, False))
             for name, value in (("_scan_looks", True), ("_scan_owed", "s"), ("_scan_waits", ("1-1", ""))):
-                with patch.object(gateway, name, value):
+                with patch.object(link_fixture.home(name), name, value):
                     self.assertEqual(gateway._surface_map_refusal(3, False), "Surface scan being read — try again")
 
     async def test_the_map_switched_on_is_the_one_the_operator_saw(self):

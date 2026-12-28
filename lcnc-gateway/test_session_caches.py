@@ -5,8 +5,8 @@ import unittest
 import fake_linuxcnc
 fake_linuxcnc.install()
 
-import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 import linuxcnc  # noqa: E402
@@ -53,11 +53,11 @@ class TestTheCaches(unittest.TestCase):
 
 class TestTheyAreTheLinks(unittest.TestCase):
     def full(self):
-        for name in gateway._session.ONE:
-            gateway._session.keep(name, {"old": name})
-        gateway._session.keep_viewer_init(("k",), {"old": 1})
-        gateway._session.prove(1, {"a": 1.0})
-        gateway._session.rows_are_there("/old.var")
+        for name in gw_facts._session.ONE:
+            gw_facts._session.keep(name, {"old": name})
+        gw_facts._session.keep_viewer_init(("k",), {"old": 1})
+        gw_facts._session.prove(1, {"a": 1.0})
+        gw_facts._session.rows_are_there("/old.var")
 
     def test_what_an_old_link_read_is_kept_by_nobody(self):
         """A → B with the same INI: the late reader of A stores nothing."""
@@ -65,32 +65,32 @@ class TestTheyAreTheLinks(unittest.TestCase):
         old = gw_link.current_link()
         link_fixture.publish(linuxcnc.stat())
         self.assertIsNot(gw_link.current_link(), old)
-        for name in gateway._session.ONE:
-            was = getattr(gateway._session, name)
-            self.assertFalse(gateway._keep(name, old, {"old": name}))
-            self.assertIs(getattr(gateway._session, name), was)
-            self.assertTrue(gateway._keep(name, gw_link.current_link(), {"new": name}))
-            self.assertEqual(getattr(gateway._session, name), {"new": name})
-        self.assertFalse(gateway._keep("ini_config", None, {}))
+        for name in gw_facts._session.ONE:
+            was = getattr(gw_facts._session, name)
+            self.assertFalse(gw_facts._keep(name, old, {"old": name}))
+            self.assertIs(getattr(gw_facts._session, name), was)
+            self.assertTrue(gw_facts._keep(name, gw_link.current_link(), {"new": name}))
+            self.assertEqual(getattr(gw_facts._session, name), {"new": name})
+        self.assertFalse(gw_facts._keep("ini_config", None, {}))
 
     def test_each_is_kept_somewhere(self):
         """A getter that dropped its `_keep` would read the file each time."""
         kept = {n.args[0].value for n in ast.walk(gateway_source.tree()) if isinstance(n, ast.Call)
                 and isinstance(n.func, ast.Name) and n.func.id == "_keep"}
-        self.assertEqual(kept, gateway._session.ONE)
+        self.assertEqual(kept, gw_facts._session.ONE)
 
     def test_each_end_of_a_link_empties_them(self):
         link_fixture.connect_fake(self)
         self.full()
         gw_link._revoke_link("test")
-        self.assertEqual({getattr(gateway._session, name) for name in gateway._session.ONE}, {None})
-        self.assertEqual((gateway._session.viewer_init, gateway._session.prov, gateway._session.prov_rows_ensured), ({}, {}, set()))
+        self.assertEqual({getattr(gw_facts._session, name) for name in gw_facts._session.ONE}, {None})
+        self.assertEqual((gw_facts._session.viewer_init, gw_facts._session.prov, gw_facts._session.prov_rows_ensured), ({}, {}, set()))
         self.full()
         link_fixture.publish(linuxcnc.stat())
-        left = {name for name in gateway._session.ONE if getattr(gateway._session, name) is not None}
+        left = {name for name in gw_facts._session.ONE if getattr(gw_facts._session, name) is not None}
         self.assertLessEqual(left, {"axis_joint_map"}, "the new Link's own mapping, read before anyone can use it")
-        self.assertNotEqual(gateway._session.axis_joint_map, {"old": "axis_joint_map"})
-        self.assertEqual((gateway._session.viewer_init, gateway._session.prov, gateway._session.prov_rows_ensured), ({}, {}, set()))
+        self.assertNotEqual(gw_facts._session.axis_joint_map, {"old": "axis_joint_map"})
+        self.assertEqual((gw_facts._session.viewer_init, gw_facts._session.prov, gw_facts._session.prov_rows_ensured), ({}, {}, set()))
 
 
 if __name__ == "__main__":

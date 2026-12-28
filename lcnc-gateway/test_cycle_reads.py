@@ -24,6 +24,8 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
+import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import settings_store  # noqa: E402
 import side_read  # noqa: E402
@@ -51,7 +53,7 @@ def tripwire(loop=False):
     def note(what, path):
         if str(path).startswith("/proc/"):      # the kernel's memory, no disk
             return
-        if not gateway._in_status_cycle() and not (loop and _on_the_loop()):
+        if not gw_facts._in_status_cycle() and not (loop and _on_the_loop()):
             return
         where, frame = [], sys._getframe(2)
         while frame is not None and len(where) < 9:
@@ -273,7 +275,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             for obj, name, value in ((b, "surface_initialized", False), (b, "grid_initialized", False), (b, "caches_ini", None),
                                      (gateway, "_cal_migrated", {}), (gateway, "_macro_seen", (-1, None)),
                                      (gateway, "build_viewer_init", lambda *_a, **_k: {}),
-                                     (gateway, "_link_facts", side_read.SideRead("link facts", gateway._read_link_facts)),
+                                     (gw_facts, "_link_facts", side_read.SideRead("link facts", gw_facts._read_link_facts)),
                                      (builtins, "open", held(real[0])), (os, "stat", held(real[1])), (linuxcnc, "ini", held(real[2]))):
                 put.enter_context(patch.object(obj, name, value))
             surface, grid, before = b.surface_version, b.grid_version, gateway._published
@@ -440,7 +442,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         path = Path(d) / "settings.json"
-        store = settings_store.SettingsStore(path, gateway._current_ini_path)
+        store = settings_store.SettingsStore(path, gw_facts._current_ini_path)
         real, writes = settings_store.atomic_write_bytes, []
 
         def disk(name, data):
@@ -457,7 +459,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         with a_loaded_machine(), patch.object(gateway, "_settings_store", store), \
                 ws_worker.TestClient(gateway.app) as client:
             store.save_device(settings_store.token_hash(token), "test", None)
-            store.migrate_calibration("mm", lambda: None, ini=gateway._current_ini_path())
+            store.migrate_calibration("mm", lambda: None, ini=gw_facts._current_ini_path())
             with client.websocket_connect("/ws") as ws, ThreadPoolExecutor(1) as saver:
                 ws.send_json({"cmd": "hello", "session": "s", "device_token": token, "resume_armed": False})
                 ws.send_json({"cmd": "tab_visibility", "hidden": False, "epoch": 1})
@@ -549,7 +551,7 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
         real = gateway._poll_and_serialize
         for name, planted, trips in (("_poll_and_serialize", lambda: (reads(), real())[1], True),
                                      ("_rfl_spindle_tick", reads, True), ("_surface_step", beside, False)):
-            with self.subTest(at=name), a_loaded_machine(), patch.object(gateway, name, planted), \
+            with self.subTest(at=name), a_loaded_machine(), patch.object(link_fixture.home(name), name, planted), \
                     ws_worker.TestClient(gateway.app) as client, tripwire() as seen, client.websocket_connect("/ws"):
                 self.assertTrue(ws_worker._until(lambda: gateway._published is not None))
                 at = gateway._published.gen
@@ -571,12 +573,12 @@ class TestTheUnitTheOffsetIsJudgedBy(unittest.TestCase):
                 raise OSError("gone")
             return find(ini, section, option, *a)
         with a_loaded_machine(), patch.object(gateway, "_cal_record", return_value=rec), patch.object(
-                gateway, "_link_facts", side_read.SideRead("link facts", gateway._read_link_facts, 2.0, lambda: now[0])):
+                gw_facts, "_link_facts", side_read.SideRead("link facts", gw_facts._read_link_facts, 2.0, lambda: now[0])):
             seq = gw_link.current_link().seq
 
             def state():
-                gateway._link_facts.ask(seq)
-                self.assertTrue(ws_worker._until(lambda: not gateway._link_facts._out))
+                gw_facts._link_facts.ask(seq)
+                self.assertTrue(ws_worker._until(lambda: not gw_facts._link_facts._out))
                 wire = gateway._probe_state_for(page)
                 return wire and wire["probe_calibration"]["state"]
             with patch.object(_Ini, "find", broken):
@@ -596,13 +598,13 @@ class TestWhatAnAnswerIsBoundTo(unittest.TestCase):
     before the event it is asked about is none."""
 
     def setUp(self):
-        p = patch.object(gateway, "_in_status_cycle", lambda: True)
+        p = patch.object(gw_facts, "_in_status_cycle", lambda: True)
         p.start()
         self.addCleanup(p.stop)
 
     def fresh(self, name):
-        side = getattr(gateway, name)
-        p = patch.object(gateway, name, side_read.SideRead(side.name, side._read, side._refresh_s))
+        side = getattr(link_fixture.home(name), name)
+        p = patch.object(link_fixture.home(name), name, side_read.SideRead(side.name, side._read, side._refresh_s))
         p.start()
         self.addCleanup(p.stop)
 
@@ -657,7 +659,7 @@ class TestWhatAnAnswerIsBoundTo(unittest.TestCase):
                 def ask(_seq):
                     return side_read.Answer(read[0])
             with patch.object(gateway, "_cal_migrate_once", migrates), patch.object(gateway, "_cal_migrating", None), \
-                    patch.object(gateway, "_cal_migration_due", lambda: True), patch.object(gateway, "_link_facts", Facts):
+                    patch.object(gateway, "_cal_migration_due", lambda: True), patch.object(gw_facts, "_link_facts", Facts):
                 async def cycles():
                     for _ in range(3):
                         gateway._cal_migrate_step(SimpleNamespace(seq=1))

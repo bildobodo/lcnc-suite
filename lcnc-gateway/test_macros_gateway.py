@@ -21,6 +21,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
@@ -945,7 +946,7 @@ class RunMacro(_Folder):
         # config with identity first); the reader says which mode is in
         for name, value in (("_kins_is_switchable", lambda: True), ("_twp_capable", lambda: False),
                             ("_identity_first", lambda: True)):
-            p = patch.object(gateway, name, value)
+            p = patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
         self.kins = 0

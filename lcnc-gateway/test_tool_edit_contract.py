@@ -27,6 +27,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 from link_fixture import current, using  # noqa: E402
 from test_button_gates import _payload  # noqa: E402
 from test_button_gates_b import _Admission  # noqa: E402
@@ -87,7 +88,7 @@ class _ToolEdit(_Admission):
         stat = current().stat
         stat.ini_filename = "/cfg/machine.ini"
         self.addCleanup(lambda: setattr(stat, "ini_filename", ""))
-        self.store = ToolLibraryStore(self.dir / "tool_library.json", gateway._current_ini_path)
+        self.store = ToolLibraryStore(self.dir / "tool_library.json", gw_facts._current_ini_path)
         self.store.save(json.loads(json.dumps(LIBRARY)))
         nonrandom(self)
 

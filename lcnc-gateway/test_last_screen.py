@@ -23,6 +23,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import ws_fanout  # noqa: E402
 from gateway_util import HeartbeatLife  # noqa: E402
@@ -142,7 +143,7 @@ class _Screens(unittest.TestCase):
                             # the trips these screens cause stay here: told, banner and bundle
                             ("_unacked_trip", None), ("_last_fault_latched", None),
                             ("_trip_baseline_seen", False), ("_snapshot_trip", lambda _ts: None)):
-            p = unittest.mock.patch.object(gateway, name, value)
+            p = unittest.mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
         self.srv = _Server()

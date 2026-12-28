@@ -16,6 +16,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import arming  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import link_fixture  # noqa: E402
 from gateway_util import HeartbeatLife  # noqa: E402
 from test_button_gates import _payload  # noqa: E402
 from test_stop_lane import _Lane  # noqa: E402
@@ -44,7 +45,7 @@ class _Estop(_Lane):
             return {"ok": True, "confirmed": True}
         for name, value in (("_hal_send", self.hal), ("_estop_hold", False), ("_unacked_trip", None), ("_hb_life", life),
                             ("_arrivals", arming.Arrivals()), ("_estop_reset_outcome", confirmed)):
-            self.enterContext(mock.patch.object(gateway, name, value))
+            self.enterContext(mock.patch.object(link_fixture.home(name), name, value))
 
     def hal(self, frame):
         self.seen.append(PULSE if "trip_reset" in frame else UP if frame["connected"] else DOWN)

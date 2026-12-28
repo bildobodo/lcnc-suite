@@ -24,6 +24,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import gateway_util  # noqa: E402
 import status_runtime  # noqa: E402
 import coord_fixture  # noqa: E402
@@ -38,7 +39,7 @@ import test_cal_gateway as cal  # noqa: E402
 import test_start_ask_gateway as ask  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 
-KINS_ARE_READ = gateway._kins_are_read      # the product's: conftest stands one in for every test
+KINS_ARE_READ = gw_facts._kins_are_read      # the product's: conftest stands one in for every test
 
 CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
@@ -76,17 +77,18 @@ class _Base(unittest.TestCase):
         st.g5x_index = 1
         st.rotation_xy = 0.0
         st.actual_position = (0.0,) * 9
-        self._limits = gateway._session.machine_limits
-        gateway._session.machine_limits = None
-        self.addCleanup(lambda: setattr(gateway._session, "machine_limits", self._limits))
+        self._limits = gw_facts._session.machine_limits
+        gw_facts._session.machine_limits = None
+        self.addCleanup(lambda: setattr(gw_facts._session, "machine_limits", self._limits))
         self.cmd = _RecordingCmd()
         use(self, cmd=self.cmd)
-        for name in ("_kins_is_switchable", "_twp_capable", "_identity_first", "kins_mode_commands",
+        for name in ("_kins_is_switchable", "_twp_capable", "_identity_first",
                      "_skip_flag_unknown", "_tool_change_confirmed", "_run_basis"):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
-        prov = dict(gateway._session.prov)
-        gateway._session.prov.clear()
-        self.addCleanup(lambda: (gateway._session.prov.clear(), gateway._session.prov.update(prov)))
+        self.addCleanup(setattr, gw_facts._session, "kins_mode_commands", gw_facts._session.kins_mode_commands)
+        prov = dict(gw_facts._session.prov)
+        gw_facts._session.prov.clear()
+        self.addCleanup(lambda: (gw_facts._session.prov.clear(), gw_facts._session.prov.update(prov)))
         gateway._skip_flag_unknown = False
         self.reader = ReaderStandIn(self, gateway, COMP_OFF)
         # a complete scan's map is there (test_surface_gateway.py: without)
@@ -123,7 +125,7 @@ class _Base(unittest.TestCase):
             self.reader.compensation(req)
             return True
         for name, there in (("_hal_write", fake), ("_hal_pin_vars", lambda: True)):    # its INI was read
-            p = mock.patch.object(gateway, name, there)
+            p = mock.patch.object(link_fixture.home(name), name, there)
             p.start()
             self.addCleanup(p.stop)
         return calls
@@ -146,11 +148,11 @@ class _Base(unittest.TestCase):
         return count
 
     def _switchable(self, *, twp, identity_first=False, cmds=None):
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: twp
-        gateway._identity_first = lambda: identity_first
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: twp
+        gw_facts._identity_first = lambda: identity_first
         if cmds is not None:
-            gateway._session.kins_mode_commands = dict(cmds)
+            gw_facts._session.kins_mode_commands = dict(cmds)
 
 
 # ---------------------------------------------------------------------------
@@ -357,7 +359,7 @@ class TestControllerRead(_Base):
             first = len(opened)
             for _ in range(2):
                 self.assertIsNotNone(gateway._controller_read(True).state)
-            self.assertIsNone(gateway._parse_kins_decl())
+            self.assertIsNone(gw_facts._parse_kins_decl())
         self.assertEqual(len(opened), first, "a read INI without a declaration was opened again")
 
 
@@ -369,8 +371,8 @@ class TestGoToZero(_Base):
     def setUp(self):
         super().setUp()
         self._switchable(twp=True)
-        gateway._session.prov[1] = {"kins": 0.0, "a": 10.0, "x": 0.0, "y": 0.0, "z": 0.0}
-        gateway._session.prov[2] = {"kins": 0.0, "a": 20.0, "x": 0.0, "y": 0.0, "z": 0.0}
+        gw_facts._session.prov[1] = {"kins": 0.0, "a": 10.0, "x": 0.0, "y": 0.0, "z": 0.0}
+        gw_facts._session.prov[2] = {"kins": 0.0, "a": 20.0, "x": 0.0, "y": 0.0, "z": 0.0}
         self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
         current().stat.task_mode = linuxcnc.MODE_MDI
 
@@ -400,7 +402,7 @@ class TestGoToZero(_Base):
 
     def test_the_same_fixture_with_another_stamp(self):
         # the index stands, the plan does not: a touch-off at 30 deg since
-        self._change_at_read(2, lambda: gateway._session.prov.__setitem__(
+        self._change_at_read(2, lambda: gw_facts._session.prov.__setitem__(
             1, {"kins": 0.0, "a": 30.0, "x": 0.0, "y": 0.0, "z": 0.0}))
         r = self._zero()
         self.assertEqual(r, {"ok": False, "error": gateway._ZERO_BASIS_CHANGED})
@@ -411,9 +413,9 @@ class TestGoToZero(_Base):
         X0 Y0 (MT-I141)."""
         st = current().stat
         st.axis_mask, st.joints, st.homed = 0b111, 3, (1, 1, 1) + (0,) * 6
-        gateway._kins_is_switchable = lambda: False
-        gateway._twp_capable = lambda: False
-        gateway._session.prov.clear()
+        gw_facts._kins_is_switchable = lambda: False
+        gw_facts._twp_capable = lambda: False
+        gw_facts._session.prov.clear()
         self._mode_follows()
         st.task_mode, st.g5x_index, st.g5x_offset = mode, 1, (0.0,) * 9
 
@@ -562,7 +564,7 @@ class TestAForeignOnOnAMachineThatTilts(_Base):
     def test_no_axis_moves_in_a_frame_nobody_read(self):
         """The kinematics' declaration unread, and the pin says 0: which frame
         0 is, nobody knows (MT-I351). An off goes out all the same."""
-        with mock.patch.object(gateway, "_kins_are_read", lambda: False), mock.patch.object(gateway, "_kins_is_switchable", lambda: False):
+        with mock.patch.object(gw_facts, "_kins_are_read", lambda: False), mock.patch.object(gw_facts, "_kins_is_switchable", lambda: False):
             for kins in (0, 1, None):
                 self.reader.snapshot(kins_type=kins, z_eoffset_enable=True, z_eoffset=-0.4)
                 for axis in (0, 2, 3):
@@ -610,11 +612,11 @@ class TestAForeignOnOnAMachineThatTilts(_Base):
 
 
 class TestTheDeclarationIsRead(unittest.TestCase):
-    """gateway._kins_are_read, as the product has it: unread is not "none"."""
+    """gw_facts._kins_are_read, as the product has it: unread is not "none"."""
 
     def test_it(self):
-        for held, want in ((None, False), (gateway._NO_KINS_DECL, True), ({"type": "trivkins"}, True)):
-            with mock.patch.object(gateway._session, "kins_decl", held), mock.patch.object(gateway, "_link_const", lambda *_a: None):
+        for held, want in ((None, False), (gw_facts._NO_KINS_DECL, True), ({"type": "trivkins"}, True)):
+            with mock.patch.object(gw_facts._session, "kins_decl", held), mock.patch.object(gw_facts, "_link_const", lambda *_a: None):
                 self.assertIs(KINS_ARE_READ(), want)
 
     def test_a_read_that_comes_between_the_two_questions_opens_nothing(self):
@@ -627,9 +629,9 @@ class TestTheDeclarationIsRead(unittest.TestCase):
                 was = bool(read)
                 read.append(1)
                 return answer(was)
-            with (self.subTest(switches), mock.patch.object(gateway, "_kins_are_read", lambda: asked(lambda was: was)),
-                  mock.patch.object(gateway, "_kins_is_switchable", lambda: asked(lambda was: was and switches))):
-                f = gateway._decl_facts()
+            with (self.subTest(switches), mock.patch.object(gw_facts, "_kins_are_read", lambda: asked(lambda was: was)),
+                  mock.patch.object(gw_facts, "_kins_is_switchable", lambda: asked(lambda was: was and switches))):
+                f = gw_facts._decl_facts()
                 self.assertTrue(gateway._status_runtime_mod.can_tilt(0b111, f["kins_switchable"], f["kins_read"]))
 
     def test_the_status_says_it_by_the_gateways_own_facts(self):
@@ -637,8 +639,8 @@ class TestTheDeclarationIsRead(unittest.TestCase):
         from test_status_runtime import TestPollStatus
         for mask, read, switches, tilts in ((0b111, True, False, False), (0b111, False, False, True),
                                             (0b111, True, True, True), (0b1111, True, False, True)):
-            with (self.subTest(mask=mask, read=read, switches=switches), mock.patch.object(gateway, "_kins_are_read", lambda: read),
-                  mock.patch.object(gateway, "_kins_is_switchable", lambda: switches)):
+            with (self.subTest(mask=mask, read=read, switches=switches), mock.patch.object(gw_facts, "_kins_are_read", lambda: read),
+                  mock.patch.object(gw_facts, "_kins_is_switchable", lambda: switches)):
                 st = TestPollStatus()._stat()
                 st.axis_mask = mask
                 own = gateway._status_runtime
@@ -667,7 +669,7 @@ class TestCompensation(_Base):
         st = current().stat
         st.axis_mask, st.joints, st.homed = 0b111, 3, (1, 1, 1) + (0,) * 6
         for name in ("_kins_is_switchable", "_twp_capable"):
-            p = mock.patch.object(gateway, name, lambda: False)
+            p = mock.patch.object(link_fixture.home(name), name, lambda: False)
             p.start()
             self.addCleanup(p.stop)
 
@@ -687,7 +689,7 @@ class TestCompensation(_Base):
                 self.three_axes()
                 if "rotary" in what:
                     current().stat.axis_mask = 0b1111
-                with mock.patch.object(gateway, *(fact or ("_kins_is_switchable", lambda: False))):
+                with mock.patch.object(gw_facts, *(fact or ("_kins_is_switchable", lambda: False))):
                     calls.clear()
                     self.assertEqual(self._send(self.ON, rotary_at_zero=True, **snapshot), {"ok": False, "error": gateway.THREE_AXIS_ONLY})
                     self.assertEqual(calls, [])
@@ -713,8 +715,8 @@ class TestCompensation(_Base):
         R827 MT-I322)."""
         as_read = gateway._hal_pin_vars
         calls = self._hal_calls()
-        with mock.patch.object(gateway, "_hal_pin_vars", as_read), mock.patch.object(gateway._session, "ini_config", None), \
-                mock.patch.object(gateway, "_ini_open", side_effect=OSError("unreadable")), \
+        with mock.patch.object(gateway, "_hal_pin_vars", as_read), mock.patch.object(gw_facts._session, "ini_config", None), \
+                mock.patch.object(gw_facts, "_ini_open", side_effect=OSError("unreadable")), \
                 mock.patch.object(current().stat, "ini_filename", "/missing/this.ini", create=True):
             self.assertEqual(self._send(self.ON), {"ok": False, "error": gateway._COMP_INI_UNREAD})
             self.assertEqual(calls, [])
@@ -725,10 +727,10 @@ class TestCompensation(_Base):
         """Off the loop: a poll there could land between two reads of
         somebody's one image. Its path is a constant of the connection."""
         owner, polls = gw_link.current_link(), []
-        with mock.patch.object(gateway, "_link_const", lambda o, name: "/missing/this.ini" if o is owner and name == "ini_filename" else None), \
-                mock.patch.object(gateway, "_ini_open", side_effect=OSError("unreadable")) as opened, \
+        with mock.patch.object(gw_facts, "_link_const", lambda o, name: "/missing/this.ini" if o is owner and name == "ini_filename" else None), \
+                mock.patch.object(gw_facts, "_ini_open", side_effect=OSError("unreadable")) as opened, \
                 mock.patch.object(link_fixture.raw_status(current().stat), "poll", lambda: polls.append(1)):
-            self.assertEqual(gateway._read_ini_config(owner), ({}, False))
+            self.assertEqual(gw_facts._read_ini_config(owner), ({}, False))
         self.assertEqual((opened.call_args[0], polls), (("/missing/this.ini",), []))
 
     def test_off_stays_unchecked(self):
@@ -795,7 +797,7 @@ class TestCompensation(_Base):
         raw = link_fixture.raw_status(current().stat)
         enabled, homed = raw.enabled, raw.homed
         raw.ini_filename = "/x/machine.ini"
-        self.addCleanup(setattr, gateway._session, "kins_decl", gateway._session.kins_decl)
+        self.addCleanup(setattr, gw_facts._session, "kins_decl", gw_facts._session.kins_decl)
         calls = self._hal_calls()
         box = {"change": None, "changed": False}
 
@@ -820,7 +822,7 @@ class TestCompensation(_Base):
             with self.subTest(what):
                 calls.clear()
                 raw.enabled, raw.homed = enabled, homed
-                gateway._session.kins_decl = None
+                gw_facts._session.kins_decl = None
                 gateway._comp_open = gateway._comp_owed = None
                 self.reader.snapshot(**COMP_OFF)
                 box.update(change=change, changed=False)
@@ -994,7 +996,7 @@ class TestDisconnectSign(unittest.TestCase):
         step) runs; `act(client)` ends the connection or the gateway."""
         entered, release, ended = threading.Event(), threading.Event(), threading.Event()
         observed, sent = [], []
-        real, call = getattr(gateway, name), gateway._admitted_hal_call
+        real, call = getattr(link_fixture.home(name), name), gateway._admitted_hal_call
 
         def held():
             entered.set()
@@ -1015,7 +1017,7 @@ class TestDisconnectSign(unittest.TestCase):
         async def handler(msg, armed, conn_key=None):
             await gateway._admitted_hal_write({"x": 1}, held)
             return {"ok": True}
-        with ws_worker._Harness() as h, mock.patch.object(gateway, name, freed), \
+        with ws_worker._Harness() as h, mock.patch.object(link_fixture.home(name), name, freed), \
                 mock.patch.object(gateway, "_admitted_hal_call", call_to_end), \
                 mock.patch.object(gateway, "_hal_write", lambda req: (sent.append(dict(req)), True)[1]):
             gateway.handle_command = handler
@@ -1497,7 +1499,7 @@ class TestStepAndResume(_Base):
         st.task_mode, st.interp_state, st.paused = linuxcnc.MODE_MANUAL, linuxcnc.INTERP_IDLE, False
         for name, value in (("_start_entry", None), ("_start_guard", None), ("_toolsetter_sync", (None, {})),
                             ("_coord_start_read", None)):
-            p = mock.patch.object(gateway, name, mock.AsyncMock(return_value=value))
+            p = mock.patch.object(link_fixture.home(name), name, mock.AsyncMock(return_value=value))
             p.start()
             self.addCleanup(p.stop)
         # no start question here (test_start_ask_gateway's): the step's own writes
@@ -1830,7 +1832,7 @@ class TestHomeAndHeal(_Base):
     def setUp(self):
         super().setUp()
         rows = [{"letter": letter, "joint": j, "reason": None} for j, letter in enumerate("XYZAC")]
-        p = mock.patch.object(gateway, "_axis_joint_map", lambda: {"axes": rows, "reason": None})
+        p = mock.patch.object(gw_facts, "_axis_joint_map", lambda: {"axes": rows, "reason": None})
         p.start()
         self.addCleanup(p.stop)
 
@@ -1865,7 +1867,7 @@ class TestHomeAndHeal(_Base):
         current().stat.g5x_index = 7
         self.reader.snapshot(twp_active=0, z_eoffset_enable=False)
         gateway._shared_status = _payload()
-        with mock.patch.object(gateway, "_twp_capability", lambda: True):
+        with mock.patch.object(gw_facts, "_twp_capability", lambda: True):
             self.assertEqual(gateway._reserved_heal_check(), (None, ""))
             current().stat.homed = (0,) * 9
             self.assertEqual(gateway._reserved_heal_check(),
@@ -1882,8 +1884,8 @@ class TestNoNewRefusalOnThreeAxes(_Base):
         st = current().stat
         st.axis_mask = 0b111
         st.joints, st.homed = 3, (1, 1, 1) + (0,) * 6
-        gateway._kins_is_switchable = lambda: False
-        gateway._twp_capable = lambda: False
+        gw_facts._kins_is_switchable = lambda: False
+        gw_facts._twp_capable = lambda: False
 
     def test_g59_rows_without_the_plane_stack_are_written(self):
         # no plane pin on a machine without the TWP stack: G59–G59.3 are

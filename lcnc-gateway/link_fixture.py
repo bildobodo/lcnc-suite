@@ -61,6 +61,7 @@ import linuxcnc
 import err_client
 import gateway
 import gw_link
+import gw_facts
 import gateway_source
 from jog_lease import Shown
 from lcnc_iface import OPTIONAL_STAT_FIELDS, STAT_FIELDS
@@ -113,7 +114,7 @@ def raw_channel(err: Any) -> Any:
 SHARED_READS: list[str] = []
 #: the same in every channel: the mmap, and the constants of the instance
 #: (the gateway reads those from the shared status on purpose, R749)
-_SAME_IN_EVERY_CHANNEL = {"tool_table", *gateway._INSTANCE_CONSTANTS}
+_SAME_IN_EVERY_CHANNEL = {"tool_table", *gw_facts._INSTANCE_CONSTANTS}
 #: worker threads that may read the shared status while a command runs
 _MAY_READ_SHARED = {
     "poll_status",           # the poller: it is the poller's status
@@ -285,11 +286,17 @@ def _at_rest(raw: Any, cmd: Any, name: str) -> Any:
 
 
 def home(name: str) -> Any:
-    """What holds a fact of the Link: the session caches, the part of the
-    gateway that has the Link itself, or the gateway."""
-    if name in gateway._session.__slots__:
-        return gateway._session
-    return gateway if name in vars(gateway) else gw_link
+    """What holds a name of the gateway: the session caches, else the part it
+    lives in (gateway_source.LAYERS) — a move takes no test with it that asks
+    here."""
+    parts = [sys.modules[part[:-3]] for part in gateway_source.LAYERS]
+    if name in gw_facts._session.__slots__:
+        assert not any(name in vars(held) for held in (gateway, *parts)), f"{name}: the cache or the function? Name it yourself"
+        return gw_facts._session
+    for held in parts:
+        if name in vars(held) and name not in vars(gateway):
+            return held
+    return gateway
 
 
 @contextlib.contextmanager
@@ -370,7 +377,7 @@ class OwnChannel:
 
 
 def speeds_unbounded(read: Any) -> Any:
-    """`gateway._read_ini_config` for a test whose fake NAMES no INI (the
+    """`gw_facts._read_ini_config` for a test whose fake NAMES no INI (the
     fake's empty status; a machine always names its own): that machine
     declares no speed bound, so its starts are judged by what the test is
     about. A test that names an INI gets the product's own read, one that
@@ -378,7 +385,7 @@ def speeds_unbounded(read: Any) -> Any:
     in place itself are its own."""
     def read_or_none_named(owner: Any) -> tuple[dict, bool]:
         config, was_read = read(owner)
-        if owner is not None and not was_read and not gateway._link_const(owner, "ini_filename"):
+        if owner is not None and not was_read and not gw_facts._link_const(owner, "ini_filename"):
             config = {**dict.fromkeys(gateway.SPEED_LIMITS), **config}
         return config, was_read
     return read_or_none_named
@@ -389,7 +396,7 @@ def stop_limits_unbounded(limits: Any) -> Any:
     a fake that names no INI a `jog_change` starts its axes unbounded."""
     def read_or_none_named() -> Any:
         got, owner = limits(), gw_link.current_link()
-        named = owner is not None and gateway._link_const(owner, "ini_filename")
+        named = owner is not None and gw_facts._link_const(owner, "ini_filename")
         return got if named else replace(got, unread=frozenset())
     return read_or_none_named
 
@@ -428,7 +435,7 @@ def publish(stat: Any, cmd: Any = None, err: Any = None) -> Optional[gw_link.Lin
     caches) of a Link over these fakes — the test restores (restore_after)."""
     cmd = cmd or linuxcnc.command()
     return gw_link._publish_link(*_channels(stat, cmd), cmd, err or linuxcnc.error_channel(), None,
-                                 gateway._first_facts(stat))
+                                 gw_facts._first_facts(stat))
 
 
 @dataclass

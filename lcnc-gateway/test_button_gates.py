@@ -22,6 +22,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
 from command_policy import (  # noqa: E402
@@ -351,18 +352,18 @@ class _Handlers(unittest.TestCase):
         # (admission package stage 1)
         publish_reader(self, gateway, {"z_eoffset_enable": False})
         saved = dict(shared=gateway._shared_status, reader_get=gateway._reader_get,
-                     stale=gateway._reader_is_stale, switchable=gateway._kins_is_switchable,
-                     capable=gateway._twp_capable, jogs=dict(gateway._jogs.rows),
+                     stale=gateway._reader_is_stale, switchable=gw_facts._kins_is_switchable,
+                     capable=gw_facts._twp_capable, jogs=dict(gateway._jogs.rows),
                      skip=gateway._skip_flag_unknown)
-        gateway._kins_is_switchable = lambda: False
+        gw_facts._kins_is_switchable = lambda: False
         gateway._skip_flag_unknown = False
 
         def restore():
             gateway._shared_status = saved["shared"]
             gateway._reader_get = saved["reader_get"]
             gateway._reader_is_stale = saved["stale"]
-            gateway._kins_is_switchable = saved["switchable"]
-            gateway._twp_capable = saved["capable"]
+            gw_facts._kins_is_switchable = saved["switchable"]
+            gw_facts._twp_capable = saved["capable"]
             gateway._jogs.rows.clear()
             gateway._jogs.rows.update(saved["jogs"])
             gateway._skip_flag_unknown = saved["skip"]
@@ -438,8 +439,8 @@ class TestStepHandlerChecksTheStartRule(_Handlers):
     def _strand_now(self):
         # the controller's current answer agrees with the broadcast (the
         # start re-reads it — TestStartChecksTheControllerNow)
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True
         publish_reader(self, gateway, {"kins_type": 2.0, "twp_active": 0, "z_eoffset_enable": False})
 
     def test_auto_step_from_idle_refused_on_a_stranded_plane(self):
@@ -536,8 +537,8 @@ class TestStartChecksTheControllerNow(_Handlers):
     freshness when it was built. The source changes AFTER the broadcast."""
 
     def run_case(self, cmd, stale, current_kins, **snapshot):
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True
         publish_reader(self, gateway, {"kins_type": current_kins, "twp_active": False, "twp_defined": False, "z_eoffset_enable": False},
                        stale=stale)
 
@@ -581,8 +582,8 @@ class TestStartChecksTheControllerNow(_Handlers):
     def test_one_snapshot_decides(self):
         """Codex R483 H1: a snapshot published between the two reads — neither
         of the two may start, the kins of one with the plane of the other may."""
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True
         gateway._shared_status = _payload(kins_type=2.0, twp_active=True, g5x_index=6, reader_fresh=True)
         current().stat.g5x_index = 6
         bridge, plane = gateway._hal_bridge, {"kins_type": 2.0, "twp_active": True, "twp_defined": True}
@@ -646,8 +647,8 @@ class TestStartAfterPreparation(_Handlers):
     def setUp(self):
         super().setUp()
         self.now = {'kins_type': 0.0, 'twp_active': False, 'z_eoffset_enable': False}
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True
         publish_reader(self, gateway, self.now)
         current().stat.g5x_index = 1
 
@@ -821,8 +822,8 @@ class TestStartWriteQueue(_Handlers):
         gateway._shared_status = _payload(kins_type=0.0, twp_active=False,
                                                g5x_index=1, reader_fresh=True)
         self.now = {'kins_type': 0.0, 'twp_active': False, 'z_eoffset_enable': False}
-        gateway._kins_is_switchable = lambda: True
-        gateway._twp_capable = lambda: True
+        gw_facts._kins_is_switchable = lambda: True
+        gw_facts._twp_capable = lambda: True
         publish_reader(self, gateway, self.now)
 
     def exercise(self, command, change):

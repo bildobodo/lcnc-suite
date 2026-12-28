@@ -28,6 +28,7 @@ linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import current, without_connection  # noqa: E402
 from command_policy import NOT_ARMED, STATE_UNKNOWN  # noqa: E402
 from settings_store import SettingsStore, token_hash  # noqa: E402
@@ -56,7 +57,7 @@ class TestMacroWritesRunTheSourceWriteRule(_Folder):
     def setUp(self):
         super().setUp()
         for name, val in (("_source_lock", None), ("_rfl_task", None), ("_rfl_flag_task", None)):
-            p = patch.object(gateway, name, val)
+            p = patch.object(link_fixture.home(name), name, val)
             p.start()
             self.addCleanup(p.stop)
         p = patch.object(gateway._status_runtime, "_changing", False)

@@ -27,6 +27,7 @@ fake_linuxcnc.install()
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import gateway_source  # noqa: E402
 import linuxcnc  # noqa: E402
 import link_fixture  # noqa: E402
@@ -349,7 +350,7 @@ class TheWritersOwnStatus(unittest.TestCase):
 
         def twice(_st):
             for _ in range(2):
-                ini = gateway._ini_open("/x/machine.ini")
+                ini = gw_facts._ini_open("/x/machine.ini")
                 self.assertEqual(ini.find("S", "GOOD"), "good")
                 with self.assertRaises(linuxcnc.error):
                     ini.find("S", "BAD")
@@ -365,8 +366,8 @@ class TheWritersOwnStatus(unittest.TestCase):
                 self.write(job)
                 self.assertEqual(asked, want)
             asked.clear()
-            gateway._ini_open("/x/machine.ini")
-            gateway._ini_open("/x/machine.ini")
+            gw_facts._ini_open("/x/machine.ini")
+            gw_facts._ini_open("/x/machine.ini")
             self.assertEqual(asked, ["open", "open"])
 
     def test_the_ini_facts_do_not_hang_on_a_writes_poll(self):
@@ -922,8 +923,8 @@ class MultiStepCommandsKeepTheirLink(unittest.TestCase):
     def setUp(self):
         self.events = []
         for name, value in (("_start_guard", None), ("reject_if_auto_running", None)):
-            orig = getattr(gateway, name)
-            self.addCleanup(setattr, gateway, name, orig)
+            orig = getattr(link_fixture.home(name), name)
+            self.addCleanup(setattr, link_fixture.home(name), name, orig)
 
         async def no_guard(armed, **_k):
             return None
@@ -990,7 +991,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         self.events = []
         for name in ("reject_if_auto_running", "_reserved_heal_pending", "_reserved_fixture_warning",
                      "_reserved_heal_inflight", "_reserved_heal_last_try"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
         gateway.reject_if_auto_running = lambda: None
         gateway._reserved_heal_pending = 7
         gateway._reserved_heal_inflight = False
@@ -1007,7 +1008,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
                             ("_twp_capability", lambda: True)):
             # create=True: the red check runs these against the product
             # before _twp_capability existed
-            p = mock.patch.object(gateway, name, value, create=True)
+            p = mock.patch.object(link_fixture.home(name), name, value, create=True)
             p.start()
             self.addCleanup(p.stop)
 
@@ -1174,7 +1175,7 @@ class CompletionsKeepTheirLink(unittest.TestCase):
         gw_link._cmd_lock = None
         for name, value in (("_resolve_var_file_path", lambda: self.var),
                             ("_ts_book", lambda values, origin: self.booked.append((origin, values)))):
-            p = mock.patch.object(gateway, name, value)
+            p = mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
         self.cmd = _Synch(self.var, 2.0, self.events)
@@ -1234,7 +1235,7 @@ class TheSkipFlagClearOnAReplacedLink(unittest.TestCase):
 
     def setUp(self):
         for name in ("_skip_flag_unknown", "_rfl_flag_task"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
         gateway._skip_flag_unknown = True
         stat = _ModeStat(linuxcnc.MODE_MDI)
         stat.task_state = linuxcnc.STATE_ON
@@ -1321,9 +1322,9 @@ class TheViewerInitCacheIsTheLinks(unittest.TestCase):
     its cache entries belong to the Link read through (VM-I08)."""
 
     def setUp(self):
-        saved = dict(gateway._session.viewer_init)
-        self.addCleanup(lambda: (gateway._session.viewer_init.clear(), gateway._session.viewer_init.update(saved)))
-        gateway._session.viewer_init.clear()
+        saved = dict(gw_facts._session.viewer_init)
+        self.addCleanup(lambda: (gw_facts._session.viewer_init.clear(), gw_facts._session.viewer_init.update(saved)))
+        gw_facts._session.viewer_init.clear()
 
     def test_an_old_build_never_publishes_for_the_new_link(self):
         connect_fake(self)
@@ -1336,14 +1337,14 @@ class TheViewerInitCacheIsTheLinks(unittest.TestCase):
         with mock.patch.object(gateway, "get_machine_cfg", cfg_then_reconnect):
             mine = gateway.build_viewer_init("/assets/")
         self.assertIsInstance(mine, dict)                  # its own answer
-        self.assertEqual(gateway._session.viewer_init, {}, "an old build published for the new Link")
+        self.assertEqual(gw_facts._session.viewer_init, {}, "an old build published for the new Link")
 
     def test_a_link_change_clears_it_and_a_current_build_stores(self):
         connect_fake(self)
         gateway.build_viewer_init("/assets/")
-        self.assertEqual(len(gateway._session.viewer_init), 1)
+        self.assertEqual(len(gw_facts._session.viewer_init), 1)
         link_fixture.publish(linuxcnc.stat())
-        self.assertEqual(gateway._session.viewer_init, {}, "a Link change left the old Link's entries")
+        self.assertEqual(gw_facts._session.viewer_init, {}, "a Link change left the old Link's entries")
 
 
 class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
@@ -1383,8 +1384,8 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         if parse is None:
             def parse():
                 return (self.TWP if capable else self.TCP) if decl else None
-        with mock.patch.object(gateway, "_kins_is_switchable", lambda: True), \
-                mock.patch.object(gateway, "_parse_kins_decl", parse):
+        with mock.patch.object(gw_facts, "_kins_is_switchable", lambda: True), \
+                mock.patch.object(gw_facts, "_parse_kins_decl", parse):
             gateway._reserved_fixture_heal_tick(st)
 
     def test_a_boot_read_that_loses_its_link_decides_nothing(self):
@@ -1421,7 +1422,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         def replaced_then_read_tcp():
             swap_connection(FakeConnection(stat=stat))
             return False                       # the new Link's declaration: a TCP trunnion
-        with mock.patch.object(gateway, "_twp_capability", replaced_then_read_tcp, create=True):
+        with mock.patch.object(gw_facts, "_twp_capability", replaced_then_read_tcp, create=True):
             asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [])
         self.assertEqual(gateway._reserved_heal_pending, 7, "a pinned-out heal dropped its job")
@@ -1432,7 +1433,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         polled = gw_link._link
         swap_connection(FakeConnection())      # replaced after the poll that made `st`
         st = types.SimpleNamespace(g5x_index=7, twp_active=False, permissions={})
-        with mock.patch.object(gateway, "_parse_kins_decl", lambda: self.TWP):
+        with mock.patch.object(gw_facts, "_parse_kins_decl", lambda: self.TWP):
             gateway._reserved_fixture_heal_tick(st, polled)
         self.assertFalse(gateway._reserved_heal_checked, "a replaced Link's snapshot spent the one-shot")
         self.assertIsNone(gateway._reserved_heal_pending)
@@ -1456,7 +1457,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         gateway._reserved_fixture_warning = "G59.1 active at the last shutdown"
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
-        with mock.patch.object(gateway, "_parse_kins_decl", lambda: None):
+        with mock.patch.object(gw_facts, "_parse_kins_decl", lambda: None):
             asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [])
         self.assertEqual(gateway._reserved_heal_pending, 7, "an unknown declaration dropped the heal")
@@ -1485,7 +1486,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         gateway._reserved_heal_pending = 7
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
-        with mock.patch.object(gateway, "_twp_capability", lambda: False, create=True):
+        with mock.patch.object(gw_facts, "_twp_capability", lambda: False, create=True):
             asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [])
         self.assertIsNone(gateway._reserved_heal_pending)
@@ -1494,7 +1495,7 @@ class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
         gateway._reserved_heal_pending = 7
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
-        with mock.patch.object(gateway, "_twp_capability", lambda: True, create=True), \
+        with mock.patch.object(gw_facts, "_twp_capability", lambda: True, create=True), \
                 mock.patch.object(gateway, "_reader_fresh_get", lambda f: None):
             asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [])
@@ -1536,7 +1537,7 @@ class AnAbortDuringTheHeal(unittest.TestCase):
         self.events = []
         for name in ("reject_if_auto_running", "_reserved_heal_pending", "_reserved_fixture_warning",
                      "_reserved_heal_inflight", "_reserved_heal_last_try", "_reserved_heal_task"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
         gateway.reject_if_auto_running = lambda: None
         gateway._reserved_heal_pending = 7
         gateway._reserved_heal_inflight = False
@@ -1553,7 +1554,7 @@ class AnAbortDuringTheHeal(unittest.TestCase):
                             ("_twp_capability", lambda: True)):
             # create=True: the red check runs these against the product
             # before _twp_capability existed
-            p = mock.patch.object(gateway, name, value, create=True)
+            p = mock.patch.object(link_fixture.home(name), name, value, create=True)
             p.start()
             self.addCleanup(p.stop)
 
@@ -1624,9 +1625,9 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
         for name in ("machine_limits", "ini_config", "joint_jog", "kins_decl", "_nc_files_dir",
                      "coord_without_homing", "spindle_before_homing"):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
-        gateway._session.machine_limits = None
-        gateway._session.joint_jog = None
-        gateway._session.ini_config = {"linear_units": "mm"}    # the INI read; the status is the question
+        gw_facts._session.machine_limits = None
+        gw_facts._session.joint_jog = None
+        gw_facts._session.ini_config = {"linear_units": "mm"}    # the INI read; the status is the question
 
     def reconnect(self, stat):
         """A reconnect through the real publish (it clears the caches in the
@@ -1638,21 +1639,21 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
         old_stat.axis_mask, old_stat.joints = 0b11111, 5
         new_stat.axis_mask, new_stat.joints = 0b111, 3
         connect_fake(self, stat=old_stat)
-        gateway._session.ini_config = {"max_jog_velocity": 2.0}          # the old Link's INI
+        gw_facts._session.ini_config = {"max_jog_velocity": 2.0}          # the old Link's INI
 
         def reconnect_and_a_new_reader():
             self.reconnect(new_stat)
-            gateway._session.ini_config = {"max_jog_velocity": 100.0}    # a reader of the new Link has its INI
+            gw_facts._session.ini_config = {"max_jog_velocity": 100.0}    # a reader of the new Link has its INI
         old_stat.on_poll = reconnect_and_a_new_reader
-        mine = gateway.get_machine_limits()                      # the old call: its own bounds
+        mine = gw_facts.get_machine_limits()                      # the old call: its own bounds
         self.assertEqual((mine.n_axes, mine.max_jog_velocity), (5, 2.0))
-        self.assertIsNone(gateway._session.machine_limits, "the old call's bounds published for the new Link")
-        now = gateway.get_machine_limits()
+        self.assertIsNone(gw_facts._session.machine_limits, "the old call's bounds published for the new Link")
+        now = gw_facts.get_machine_limits()
         self.assertEqual((now.n_axes, now.n_joints, now.max_jog_velocity), (3, 3, 100.0))
 
     def test_an_old_ini_read_never_publishes_its_kins_mode_commands_for_the_new_link(self):
-        self.addCleanup(setattr, gateway._session, "kins_mode_commands", gateway._session.kins_mode_commands)
-        gateway._session.kins_mode_commands = None
+        self.addCleanup(setattr, gw_facts._session, "kins_mode_commands", gw_facts._session.kins_mode_commands)
+        gw_facts._session.kins_mode_commands = None
         conn = connect_fake(self)
         conn.stat.ini_filename = "/old.ini"
         new_stat = linuxcnc.stat()
@@ -1671,11 +1672,11 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
             def findall(self, section, key):
                 return []
         with mock.patch.object(gateway.linuxcnc, "ini", _Ini, create=True), \
-                mock.patch.object(gateway, "kins_mode_commands", lambda remaps, source: {0: "M428"}), \
+                mock.patch.object(gw_facts, "kins_mode_commands", lambda remaps, source: {0: "M428"}), \
                 mock.patch.object(gateway._trace, "emit", lambda name, **kw: traced.append((name, kw))):
-            mine = gateway._kins_mode_commands()
+            mine = gw_facts._kins_mode_commands()
         self.assertEqual(mine, {0: "M428"})               # the old read's own answer
-        self.assertIsNone(gateway._session.kins_mode_commands, "the old INI's commands published for the new Link")
+        self.assertIsNone(gw_facts._session.kins_mode_commands, "the old INI's commands published for the new Link")
         self.assertIn(("lcnc.cache_store_refused", "kins_mode_commands"),
                       [(n, kw.get("cache")) for n, kw in traced], "a refused store is said")
 
@@ -1698,24 +1699,24 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
             def find(self, section, key):
                 return self.values.get((section, key))
         with mock.patch.object(gateway.linuxcnc, "ini", _Ini, create=True):
-            mine = gateway._joint_jog_facts()
+            mine = gw_facts._joint_jog_facts()
             self.assertTrue(mine["enabled"])               # the old read's own answer
-            self.assertIsNone(gateway._session.joint_jog, "the old INI's facts published for the new Link")
-            now = gateway._joint_jog_facts()
+            self.assertIsNone(gw_facts._session.joint_jog, "the old INI's facts published for the new Link")
+            now = gw_facts._joint_jog_facts()
         self.assertFalse(now["enabled"], "the new INI switches the jog before homing off")
-        self.assertIs(gateway._session.joint_jog, now)
+        self.assertIs(gw_facts._session.joint_jog, now)
 
     def test_the_payload_bounds_are_not_cached_by_a_pinned_out_caller(self):
         conn = connect_fake(self)
         conn.stat.axis_mask, conn.stat.joints = 7, 3
         with gw_link._pinned_link():
             swap_connection(FakeConnection(stat=conn.stat))   # the reconnect ...
-            gateway._session.machine_limits = None                    # ... cleared the cache
-            mine = gateway.get_machine_limits()
+            gw_facts._session.machine_limits = None                    # ... cleared the cache
+            mine = gw_facts.get_machine_limits()
         self.assertIsNone(mine.n_axes)
-        self.assertIsNone(gateway._session.machine_limits, "fallback bounds cached for the new Link")
-        self.assertEqual(gateway.get_machine_limits().n_axes, 3)   # read on the new Link: cached
-        self.assertIsNotNone(gateway._session.machine_limits)
+        self.assertIsNone(gw_facts._session.machine_limits, "fallback bounds cached for the new Link")
+        self.assertEqual(gw_facts.get_machine_limits().n_axes, 3)   # read on the new Link: cached
+        self.assertIsNotNone(gw_facts._session.machine_limits)
 
     def test_the_joint_jog_facts_read_one_status(self):
         conn = connect_fake(self)
@@ -1731,7 +1732,7 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
             def find(self, section, key):
                 return values.get((section, key))
         with gw_link._pinned_link(), mock.patch.object(gateway.linuxcnc, "ini", _Ini, create=True):
-            facts = gateway._joint_jog_facts()
+            facts = gw_facts._joint_jog_facts()
         self.assertTrue(facts["enabled"], facts)
         self.assertEqual([(r["letter"], r["joint"]) for r in facts["axes"]], [("X", 0), ("Y", 1), ("Z", 2)])
 
@@ -1771,8 +1772,8 @@ class TheBootConnectAtImport(unittest.TestCase):
                 "    def findall(self, *a): return []\n"
                 "linuxcnc.ini = Ini\n"
                 "linuxcnc.stat.ini_filename, linuxcnc.stat.axis_mask, linuxcnc.stat.joints = '/x/m.ini', 7, 3\n"
-                "import gateway\nimport gw_link\n"
-                "print('MAP', [r['joint'] for r in (gateway._session.axis_joint_map or {'axes': []})['axes']])\n"
+                "import gateway\nimport gw_facts\nimport gw_link\n"
+                "print('MAP', [r['joint'] for r in (gw_facts._session.axis_joint_map or {'axes': []})['axes']])\n"
                 "print('BOOT', gw_link._link is not None, gateway._lcnc_pid == os.getpid(), gateway._ever_connected)\n")
             env = dict(os.environ, PYTHONPATH=os.pathsep.join([stub, here]),
                        LCNC_LOG_DIR=os.path.join(tmp, "logs"), LCNC_NO_BINDING="1")
@@ -1831,6 +1832,7 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
         for name in ("_instance_ended", "_shutdown_deadline", "_nc_files_dir", "_nc_files_ini", "_request_process_shutdown",
                      "_hal_disconnect", "_arm_shutdown_deadline"):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
+        self.addCleanup(gateway._status_runtime.invalidate_var_file_path)
         gw_link._instance_ended = False
         gateway._hal_disconnect = lambda: None
         gateway._request_process_shutdown = lambda reason: None
@@ -1843,17 +1845,19 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
 
     def fill(self):
         owner = gw_link.current_link()
-        for name in gateway._session.ONE:
-            self.assertTrue(gateway._keep(name, owner, {"read through": "the old one"}), name)
-        gateway._session.keep_viewer_init("ini", {"x": 1})
-        gateway._session.prove(3, {"a": 0.0})
-        gateway._session.rows_are_there("row")
+        for name in gw_facts._session.ONE:
+            self.assertTrue(gw_facts._keep(name, owner, {"read through": "the old one"}), name)
+        gw_facts._session.keep_viewer_init("ini", {"x": 1})
+        gw_facts._session.prove(3, {"a": 0.0})
+        gw_facts._session.rows_are_there("row")
         gateway._nc_files_dir = "/the/old/one"
+        gateway._status_runtime._var_file_path_cache = (self.ini, "/the/old/one.var")
 
     def kept(self):
-        caches = gateway._session
+        caches = gw_facts._session
         out = {name: value for name in caches.__slots__ if (value := getattr(caches, name))}
-        return {**out, **({"folder": gateway._nc_files_dir} if gateway._nc_files_dir else {})}
+        paths = {"folder": gateway._nc_files_dir, "parameter file": gateway._status_runtime._var_file_path_cache[1]}
+        return {**out, **{name: path for name, path in paths.items() if path}}
 
     def test_revoked_without_a_successor(self):
         self.assertGreater(len(self.kept()), 5)
@@ -1861,15 +1865,15 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
         self.assertIsNone(gw_link._link)
         self.assertEqual(self.kept(), {})
         # … and what the old Link's reader still brings is nobody's
-        self.assertFalse(gateway._keep("ini_config", self.old, {"late": 1}))
+        self.assertFalse(gw_facts._keep("ini_config", self.old, {"late": 1}))
         self.assertEqual(self.kept(), {})
 
     def test_another_link_of_the_same_ini_starts_with_its_own_joints_only(self):
-        with mock.patch.object(gateway, "_read_joint_map", lambda *_a: {"axes": "the new one's"}):
+        with mock.patch.object(gw_facts, "_read_joint_map", lambda *_a: {"axes": "the new one's"}):
             new = link_fixture.publish(self.old.status)
         self.assertIs(gw_link._link, new)
         self.assertEqual(self.kept(), {"axis_joint_map": {"axes": "the new one's"}})
-        self.assertFalse(gateway._keep("ini_config", self.old, {"late": 1}))
+        self.assertFalse(gw_facts._keep("ini_config", self.old, {"late": 1}))
 
     def test_the_instance_ended(self):
         order = []
@@ -1948,7 +1952,7 @@ def test_what_the_gateway_keeps_of_a_connection_is_put_back_after_each_test():
 
     import conftest
     import session_caches
-    assert gw_link._on_link_change == (gateway._session.clear, gateway._forget_the_program_folder,
+    assert gw_link._on_link_change == (gw_facts._session.clear, gateway._forget_the_program_folder,
                                        gateway._status_runtime.invalidate_var_file_path)
     body = ast.parse(gateway_source.source_of("_forget_the_program_folder")).body[0]
     named = {name for node in ast.walk(body) if isinstance(node, ast.Global) for name in node.names}

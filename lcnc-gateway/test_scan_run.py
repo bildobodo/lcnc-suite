@@ -11,6 +11,8 @@ import pytest
 from fastapi import HTTPException
 
 import gateway
+import gw_facts
+import link_fixture
 import gateway_source
 import scan_run as sr
 import surface_map as sm
@@ -165,7 +167,7 @@ class TestInTheGateway(ScanCycles):
         for name, value in (("_scan_run", None), ("_scan_took", None), ("_scan_run_count", 0), ("_scan_look_count", 0), ("_scan_looks_before", 0),
                             ("safe_get", lambda k, default=None: self.ctl.get(k, default)),
                             ("_cmd_serial", lambda cmd: cmd.serial)):
-            p = patch.object(gateway, name, value)
+            p = patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
 
@@ -376,7 +378,7 @@ class TestInTheGateway(ScanCycles):
         — while the reader still holds the look before (Codex R830 MT-I333)."""
         now = [100.0]
         side = gateway.SideRead("scan points", lambda k: sr.read_file(k[0]), refresh_s=0.4, clock=lambda: now[0])
-        with patch.object(gateway, "_in_status_cycle", lambda: cached), patch.object(gateway, "_scan_side", side):
+        with patch.object(gw_facts, "_in_status_cycle", lambda: cached), patch.object(gateway, "_scan_side", side):
             await self.cycle(True)
             r = self.call()
             self.ctl["echo_serial_number"] = 8
@@ -419,7 +421,7 @@ class TestInTheGateway(ScanCycles):
         """The complete file was there before, unlooked at; the look at the
         points finds it before the map is made of it (Codex R830 MT-I330)."""
         side = gateway.SideRead("scan points", lambda k: sr.read_file(k[0]), refresh_s=0.4)
-        with patch.object(gateway, "_in_status_cycle", lambda: cached), patch.object(gateway, "_scan_side", side):
+        with patch.object(gw_facts, "_in_status_cycle", lambda: cached), patch.object(gateway, "_scan_side", side):
             self.write(scan())
             r = self.call()
             self.assertEqual(r.before, sr.UNKNOWN)

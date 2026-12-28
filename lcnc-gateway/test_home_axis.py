@@ -16,6 +16,7 @@ import unittest.mock
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gw_facts  # noqa: E402
 from gateway_util import (axis_joint_rows, home_admission, home_targets, unhome_admission,  # noqa: E402
                           HOME_SEQUENCE_UNKNOWN)
 from link_fixture import connect_fake, current  # noqa: E402
@@ -118,7 +119,7 @@ class _HomeDispatch(unittest.TestCase):
         self.seqs = [1, 2, 3]
         self.amap = {"axes": [dict(r, max_vel=10.0, joint_span=100.0, axis_span=100.0) for r in XYZ_ROWS],
                      "reason": None}
-        for patch in (unittest.mock.patch.object(gateway, "_axis_joint_map", lambda: self.amap),
+        for patch in (unittest.mock.patch.object(gw_facts, "_axis_joint_map", lambda: self.amap),
                       unittest.mock.patch.object(gateway, "_home_sequences", lambda hal=None: list(self.seqs))):
             patch.start()
             self.addCleanup(patch.stop)

@@ -23,6 +23,7 @@ import arming  # noqa: E402
 import command_policy  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_util  # noqa: E402
 from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, MACHINE_BUSY  # noqa: E402
@@ -754,7 +755,7 @@ class TestTheStartsCoordinateRead(start._StartCoord):
                 self.ctl.calls.clear()
                 asked = []
                 question = (lambda *_a, asked=asked: asked.append(len(self.ctl.calls)))
-                with mock.patch.object(gateway, name, (lambda *_a, q=question: q) if action == "start" else question):
+                with mock.patch.object(link_fixture.home(name), name, (lambda *_a, q=question: q) if action == "start" else question):
                     r = self.send(self.start(action))
                 self.assertTrue(r["ok"], r)
                 writes = [i for i, c in enumerate(self.ctl.calls) if c[0] in ("mode", "mdi")]
@@ -822,7 +823,7 @@ class TestNotDue(unittest.TestCase):
         async def ticks(seconds):
             for _ in range(int(seconds * 10)):
                 self.clock[0] += 0.1
-                with mock.patch.object(gateway, "_decl_facts", dict):
+                with mock.patch.object(gw_facts, "_decl_facts", dict):
                     gateway._reserved_fixture_heal_tick(st)
                 await asyncio.sleep(0)
         with mock.patch.object(gateway.time, "monotonic", lambda: self.clock[0]):

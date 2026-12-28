@@ -22,6 +22,7 @@ import unittest
 from test_g30 import _G30Case, _run
 import gateway  # noqa: E402  (test_g30 installed the fake binding first)
 import gw_link  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import FakeConnection, current, load_program, swap_connection  # noqa: E402
 from gateway_util import (TOOLSETTER_BASIS_KEYS, RemapEnv, toolsetter_basis_view,  # noqa: E402
                           toolsetter_ctx, toolsetter_inputs_equal)
@@ -40,7 +41,7 @@ class _BasisCase(_G30Case):
         self.task.save()
         saved = (dict(gateway._ts_basis), gateway._ts_basis_version, gateway._ts_readback_task,
                  gateway._ts_readback_tried, gateway._ts_reparse_for)
-        self.addCleanup(lambda: [setattr(gateway, n, v) for n, v in zip(
+        self.addCleanup(lambda: [setattr(link_fixture.home(n), n, v) for n, v in zip(
             ("_ts_basis", "_ts_basis_version", "_ts_readback_task", "_ts_readback_tried", "_ts_reparse_for"), saved)])
         gateway._ts_basis = {}
         gateway._ts_basis_version = 0
@@ -428,8 +429,8 @@ class _HoldBase(_BasisCase):
         super().setUp()
         names = ("_ts_readback_outcome", "_ts_hold_anchor", "_ts_hold_said", "_ts_readback_outcomes",
                  "_ts_readback_current")
-        saved = [getattr(gateway, n) for n in names]
-        self.addCleanup(lambda: [setattr(gateway, n, v) for n, v in zip(names, saved)])
+        saved = [getattr(link_fixture.home(n), n) for n in names]
+        self.addCleanup(lambda: [setattr(link_fixture.home(n), n, v) for n, v in zip(names, saved)])
         gateway._ts_readback_outcome = gateway._ts_hold_anchor = gateway._ts_readback_current = None
         gateway._ts_readback_outcomes = __import__("collections").OrderedDict()
         gateway._ts_hold_said = (None, frozenset())

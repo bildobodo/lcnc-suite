@@ -31,6 +31,7 @@ linuxcnc = fake_linuxcnc.install()
 import arming  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 from comp_ask import CompAsks  # noqa: E402
@@ -743,7 +744,7 @@ class TestASequenceCutShort(_Right):
         self.writer.armed, self.writer.armed_link = True, gw_link.link()
         with mock.patch.object(gateway, "_settle_datum_after_m535", settles), \
                 mock.patch.object(gateway, "_adopt_m535_datum", adopt), \
-                mock.patch.object(gateway, "_wcs_cache", rows), mock.patch.object(gateway._status_runtime, "wcs_cache", rows), mock.patch.object(gateway._session, "prov", prov):
+                mock.patch.object(gateway, "_wcs_cache", rows), mock.patch.object(gateway._status_runtime, "wcs_cache", rows), mock.patch.object(gw_facts._session, "prov", prov):
             r = self.act({"cmd": "twp_capture"})
         self.assertEqual(r, {"ok": False, "error": "Plane captured — connection changed, offset not read back"})
         self.assertEqual((rows[0]["x"], prov), (0.0, {}))
@@ -962,7 +963,7 @@ class TestRunFromLine(_Right):
                 st.position = (0.0,) * 9        # the retract arrived
         self.cmd.mdi = mdi
         for name in ("_rfl_status", "_rfl_task", "_rfl_flag_task"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
 
         async def idle(*_a, **_k):
             return True, ""
@@ -1795,7 +1796,7 @@ class TestHalOutputs(_Right):
     def setUp(self):
         super().setUp()
         for name, value in (("_comp_open", None), ("_comp_count", itertools.repeat(4))):
-            p = mock.patch.object(gateway, name, value)
+            p = mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
 

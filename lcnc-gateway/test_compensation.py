@@ -8,6 +8,8 @@ import unittest
 import unittest.mock
 
 import gateway
+import gw_facts
+import link_fixture
 import test_button_gates as base
 from link_fixture import current
 
@@ -39,7 +41,7 @@ class TestCompensationDelivery(base._Handlers):
                             ("_hal_pin_vars", lambda: self.pin_vars),
                             ("_reader_fresh_snapshot", lambda: self.snap), ("_err_notes", gateway.MessageNotes()),
                             ("check_command", lambda *_a: None), ("_surface_map_refusal", self._refusal)):
-            p = unittest.mock.patch.object(gateway, name, value)
+            p = unittest.mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
 
@@ -214,7 +216,7 @@ class TestCompensationDelivery(base._Handlers):
                 reads.append(readable)
                 self.pin_vars = readable or None
             return {}, readable
-        with unittest.mock.patch.object(gateway, "_ini_config_of", read):
+        with unittest.mock.patch.object(gw_facts, "_ini_config_of", read):
             self.assertEqual(self._set(ON_CMD, True), ({"ok": False, "error": gateway._COMP_INI_UNREAD}, []))
             readable = True
             self.assertEqual(self._set(ON_CMD, True)[0], {"ok": True})

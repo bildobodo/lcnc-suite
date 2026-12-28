@@ -20,6 +20,7 @@ from pathlib import Path
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import side_read  # noqa: E402
@@ -36,8 +37,8 @@ from settings_store import SettingsStore  # noqa: E402
 CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
 ROOT = Path(__file__).resolve().parents[1]
-DECLARED = gateway._declared_linear_unit      # (the fixture replaces both)
-READ_UNIT = gateway._read_linear_unit
+DECLARED = gw_facts._declared_linear_unit      # (the fixture replaces both)
+READ_UNIT = gw_facts._read_linear_unit
 CAL = {"3014": 99, "3015": 20, "3033": 20, "3036": 0}
 ROUTINE = "probe_cal_round_pocket"
 
@@ -103,8 +104,8 @@ class _FactsRead:
 
     @staticmethod
     def ask(_seq):
-        ini = gateway._ini_of(gw_link.current_link())
-        return side_read.Answer(True, gateway._LinkFacts(gateway._declared_linear_unit(ini)))
+        ini = gw_facts._ini_of(gw_link.current_link())
+        return side_read.Answer(True, gw_facts._LinkFacts(gw_facts._declared_linear_unit(ini)))
 
 
 class _Base(unittest.TestCase):
@@ -608,7 +609,7 @@ class TestApply(_Base):
                                                    base_rev=rev, writer=self.key), box["loop"]).exception(5))
                     return self.unit
                 with unittest.mock.patch.object(gateway, "_apply_probe_vars_detail", detail), \
-                        unittest.mock.patch.object(gateway, "_declared_linear_unit", unit):
+                        unittest.mock.patch.object(gw_facts, "_declared_linear_unit", unit):
                     r = self.apply(run)
                 self.assertEqual([type(e) for e in saves], [PermissionError], saves)
                 self.assertIn(why, str(saves[0]))
@@ -847,7 +848,7 @@ class TestTheOneWriterOf3032(_Base):
             self.record(value, unit, state)
             self.assertEqual(self.probe()["error"], why)
         self.record(0.2, "mm", "active")
-        with unittest.mock.patch.object(gateway, "_declared_linear_unit", lambda *_a: None):
+        with unittest.mock.patch.object(gw_facts, "_declared_linear_unit", lambda *_a: None):
             self.assertEqual(gateway._active_offset(), (None, "Machine unit not read — set [TRAJ] LINEAR_UNITS"))
             self.assertEqual(self.wire()["probe_calibration"]["state"], "machine_unit_unread")
         self.record(0.2, "in", "active")
@@ -883,7 +884,7 @@ class TestTheHeadAtAProbe(_Base):
         self.at()
         rows = [{"letter": L, "joint": j} for j, L in enumerate("XYZAC")]
         for name, value in (("_table_joints", self.tables), ("_axis_joint_map", lambda *_a: {"axes": rows, "table": frozenset("AC")})):
-            p = unittest.mock.patch.object(gateway, name, value)
+            p = unittest.mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
         self.tables.take(self.model("AC"))
@@ -954,13 +955,13 @@ class TestTheHeadAtAProbe(_Base):
     def test_no_file_is_read_behind_that_status(self):
         """…and the axes of that moment come out of memory."""
         poll, seen = self.stat.poll, []
-        real = gateway._axis_joint_map
+        real = gw_facts._axis_joint_map
 
         def sample():
             seen.append("poll")
             return poll()
         with unittest.mock.patch.object(self.stat, "poll", sample), \
-                unittest.mock.patch.object(gateway, "_axis_joint_map", lambda *a: (seen.append("map"), real(*a))[1]):
+                unittest.mock.patch.object(gw_facts, "_axis_joint_map", lambda *a: (seen.append("map"), real(*a))[1]):
             read = gateway._controller_read(True)
         self.assertIsNotNone(read.state)
         self.assertEqual((seen.count("poll"), seen[-1]), (1, "poll"), seen)
@@ -987,7 +988,7 @@ class TestAStoppedAngleProbe(_Base):
     def setUp(self):
         super().setUp()
         for name, value in (("_err_notes", gateway.MessageNotes()), ("_probe_turn", None)):
-            p = unittest.mock.patch.object(gateway, name, value)
+            p = unittest.mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
         self.record(0.0712)
@@ -1178,11 +1179,11 @@ class TestTheUnits(_Base):
                 def find(self, section, option, raw=raw):
                     return raw if (section, option) == ("TRAJ", "LINEAR_UNITS") else None
             with unittest.mock.patch.object(linuxcnc, "ini", Ini), \
-                    unittest.mock.patch.object(gateway._session, "linear_units", None), \
-                    unittest.mock.patch.object(gateway, "_read_linear_unit", READ_UNIT):
+                    unittest.mock.patch.object(gw_facts._session, "linear_units", None), \
+                    unittest.mock.patch.object(gw_facts, "_read_linear_unit", READ_UNIT):
                 self.assertEqual(DECLARED(), want, raw)
         self.stat.ini_filename = ""
-        with unittest.mock.patch.object(gateway, "_read_linear_unit", READ_UNIT):
+        with unittest.mock.patch.object(gw_facts, "_read_linear_unit", READ_UNIT):
             self.assertIsNone(DECLARED())
 
     def test_an_inch_machine_asks_for_g20(self):
@@ -1345,15 +1346,15 @@ class TestTheBookingInTheGateway(_Base):
         answers = []
         facts = unittest.mock.Mock(ask=lambda _seq: answers[-1])
         unread = unittest.mock.Mock(side_effect=AssertionError("read on the loop"))
-        with unittest.mock.patch.object(gateway, "_link_facts", facts), \
-                unittest.mock.patch.object(gateway, "_declared_linear_unit", unread):
+        with unittest.mock.patch.object(gw_facts, "_link_facts", facts), \
+                unittest.mock.patch.object(gw_facts, "_declared_linear_unit", unread):
             c = gateway.ClientState(ip="x", ws=None)
             answers.append(side_read.Answer(False))
             self.assertIsNone(gateway._probe_state_for(c), "under way: the next frame asks again")
             answers.append(side_read.Answer(False, why="no answer for 5 s"))
             self.assertEqual(gateway._probe_state_for(c)["probe_calibration"]["state"], "machine_unit_unread")
             self.assertIsNone(gateway._probe_state_for(c), "said once")
-            answers.append(side_read.Answer(True, gateway._LinkFacts("mm")))
+            answers.append(side_read.Answer(True, gw_facts._LinkFacts("mm")))
             self.assertEqual(gateway._probe_state_for(c)["probe_calibration"]["state"], "active")
             self.assertIsNone(gateway._probe_state_for(c))
 
@@ -1400,7 +1401,7 @@ class TestTheMigration(_Base):
         the value would have been kept without its unit for good (Codex R817
         MT-I301)."""
         s = self.fresh_store({"calOffset": 0.2})
-        with unittest.mock.patch.object(gateway, "_read_linear_unit", side_effect=OSError("gone")):
+        with unittest.mock.patch.object(gw_facts, "_read_linear_unit", side_effect=OSError("gone")):
             self.migrate()
         self.assertIsNone(s.calibration())
         gateway._cal_migrated[str(self.ini)] = gateway.time.monotonic() - 6
@@ -1448,7 +1449,7 @@ class _TwoInis(_Base):
 
             def find(self, section, option):
                 return units.get(self.path) if (section, option) == ("TRAJ", "LINEAR_UNITS") else None
-        for target, name, value in ((gateway, "_declared_linear_unit", DECLARED), (gateway, "_read_linear_unit", READ_UNIT),
+        for target, name, value in ((gw_facts, "_declared_linear_unit", DECLARED), (gw_facts, "_read_linear_unit", READ_UNIT),
                                     (linuxcnc, "ini", Ini)):
             p = unittest.mock.patch.object(target, name, value)
             p.start()
@@ -1460,7 +1461,7 @@ class _TwoInis(_Base):
     def file(self, mill, other=None):
         """settings.json with these entries, read by a fresh store."""
         self.path.write_text(json.dumps({str(self.ini): mill, **({str(self.other): other} if other is not None else {})}))
-        self.store = SettingsStore(self.path, gateway._current_ini_path)
+        self.store = SettingsStore(self.path, gw_facts._current_ini_path)
         p = unittest.mock.patch.object(gateway, "_settings_store", self.store)
         p.start()
         self.addCleanup(p.stop)
@@ -1656,7 +1657,7 @@ class TestAStorageJobBelongsToItsIni(_TwoInis):
         raw = json.loads(self.path.read_text())
         raw["default"] = {"probeCalibration": {**self.REC, "value": 0.9}}      # (an earlier build's)
         self.path.write_text(json.dumps(raw))
-        self.store = SettingsStore(self.path, gateway._current_ini_path)
+        self.store = SettingsStore(self.path, gw_facts._current_ini_path)
         self.link_to(None)
         with unittest.mock.patch.object(gateway, "_settings_store", self.store):
             gateway._cal_record_read = (None, None)

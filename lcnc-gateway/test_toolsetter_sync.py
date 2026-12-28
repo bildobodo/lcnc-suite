@@ -13,6 +13,7 @@ from pathlib import Path
 
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
+import gw_facts  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from linuxcnc import AUTO_RUN, AUTO_STEP, INTERP_IDLE, INTERP_PAUSED, INTERP_READING, MODE_AUTO  # noqa: E402
 from linuxcnc import MODE_MANUAL, MODE_MDI  # noqa: E402
@@ -95,7 +96,7 @@ class TestProgramStartSync(unittest.TestCase):
         st = current().stat
         log = []
         with tempfile.TemporaryDirectory() as d:
-            store = settings_store.SettingsStore(Path(d) / "settings.json", gateway._current_ini_path)
+            store = settings_store.SettingsStore(Path(d) / "settings.json", gw_facts._current_ini_path)
             store.save_section("toolsetter", dict(SECTION), base_rev=0)
             read = store.load_section
 

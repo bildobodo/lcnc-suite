@@ -16,6 +16,7 @@ linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from command_policy import evaluate_permissions, permission_reasons  # noqa: E402
@@ -213,7 +214,7 @@ class TestAJogThatIsOver(_Stops):
             "not read": (1, (0, 1), None, False),
         }
         for name, (axis, jog, now, goes_out) in cases.items():
-            with self.subTest(name), mock.patch.object(gateway, "_axis_joint_kept", lambda _lk: mapping):
+            with self.subTest(name), mock.patch.object(gw_facts, "_axis_joint_kept", lambda _lk: mapping):
                 self.controller()
                 current().stat.axis_mask = 0b111
                 former = object()
@@ -283,7 +284,7 @@ class TestAJogThatIsOver(_Stops):
         def teleop():
             st.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
         self.addCleanup(setattr, st, "poll", st.poll)
-        self.enterContext(mock.patch.multiple(gateway._session, axis_joint_map=None, joint_jog=None))
+        self.enterContext(mock.patch.multiple(gw_facts._session, axis_joint_map=None, joint_jog=None))
         jog_stop = [(linuxcnc.JOG_STOP, 1, 1)]
         with mock.patch.object(gateway.linuxcnc, "ini", Ini):
             self.assertEqual(stop(), (True, jog_stop, False, []))
@@ -292,7 +293,7 @@ class TestAJogThatIsOver(_Stops):
             self.assertEqual(stop(readable=False), (False, [], True, []), "no address: said, and kept")
             # the status tick asks the mapping again until it reads it
             values[("DISPLAY", "WEBUI_JOINT_AXES")] = "XYZ"
-            gateway._joint_jog_facts()
+            gw_facts._joint_jog_facts()
             opened.clear()
             self.assertEqual(again(), (True, jog_stop, False, []))
 
@@ -368,9 +369,9 @@ class TestAStopAddressesTheJogAsStarted(_Stops):
     a target recomputed from the motion mode read at the stop."""
 
     def test_a_teleop_jog_stops_as_teleop(self):
-        limits = gateway._session.machine_limits      # the payload bounds per axis count
-        gateway._session.machine_limits = None
-        self.addCleanup(lambda: setattr(gateway._session, "machine_limits", limits))
+        limits = gw_facts._session.machine_limits      # the payload bounds per axis count
+        gw_facts._session.machine_limits = None
+        self.addCleanup(lambda: setattr(gw_facts._session, "machine_limits", limits))
         current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
         current().stat.axis_mask = 0b101111                 # XYZAC: C is wire 4, canonical 5
         r = self.send({"cmd": "jog_cont", "axis": 4, "vel": 1.0})
@@ -435,7 +436,7 @@ class TestNoSwitchOntoARunningInterpreter(_Writer):
         # here must be the interpreter's, not "travel unknown"
         rows = [{"letter": L, "joint": j, "reason": None, "max_vel": 20.0, "joint_span": 1000.0,
                  "axis_span": 1000.0} for j, L in enumerate("XYZ")]
-        p = mock.patch.object(gateway, "_axis_joint_map", lambda: {"axes": rows, "reason": None})
+        p = mock.patch.object(gw_facts, "_axis_joint_map", lambda: {"axes": rows, "reason": None})
         p.start()
         self.addCleanup(p.stop)
 
@@ -466,7 +467,7 @@ class TestNoSwitchOntoARunningInterpreter(_Writer):
         # no plane on the live connection's fresh snapshot (the heal reads
         # the plane, the fixture and its gate from ONE read, stage 1)
         publish_reader(self, gateway, {"twp_active": 0, "z_eoffset_enable": False})
-        p = mock.patch.object(gateway, "_twp_capability", lambda: True)   # a TWP machine: the row is reserved
+        p = mock.patch.object(gw_facts, "_twp_capability", lambda: True)   # a TWP machine: the row is reserved
         p.start()
         self.addCleanup(p.stop)
         self.assertEqual(gateway._reserved_heal_check(), (None, ""), "the check before the write must pass")
@@ -578,9 +579,9 @@ class TestTheJointJogFacts(unittest.TestCase):
     """The switch, the cap and the joint order from the INI (operator E1/E2)."""
 
     def setUp(self):
-        saved = (gateway._session.joint_jog, gateway._session.axis_joint_map)
-        self.addCleanup(lambda: (setattr(gateway._session, "joint_jog", saved[0]),
-                                 setattr(gateway._session, "axis_joint_map", saved[1])))
+        saved = (gw_facts._session.joint_jog, gw_facts._session.axis_joint_map)
+        self.addCleanup(lambda: (setattr(gw_facts._session, "joint_jog", saved[0]),
+                                 setattr(gw_facts._session, "axis_joint_map", saved[1])))
         connect_fake(self)
         current().stat.ini_filename = "/x/machine.ini"
         current().stat.joints = 3
@@ -598,9 +599,9 @@ class TestTheJointJogFacts(unittest.TestCase):
                 v[("DISPLAY", key)] = val
         _Ini.values = v
         current().stat.joints = joints
-        gateway._session.joint_jog = None
-        gateway._session.axis_joint_map = None      # the pure mapping (package 3a) is read from the same INI
-        return gateway._joint_jog_facts()
+        gw_facts._session.joint_jog = None
+        gw_facts._session.axis_joint_map = None      # the pure mapping (package 3a) is read from the same INI
+        return gw_facts._joint_jog_facts()
 
     def test_the_switch(self):
         self.assertTrue(self.facts("1")["enabled"])
@@ -636,10 +637,10 @@ class TestTheJointJogFacts(unittest.TestCase):
 
     def test_unread_before_the_connect(self):
         current().stat.ini_filename = None
-        gateway._session.joint_jog = None
-        gateway._session.axis_joint_map = None
-        self.assertFalse(gateway._joint_jog_facts()["enabled"])
-        self.assertIsNone(gateway._session.joint_jog, "not cached")
+        gw_facts._session.joint_jog = None
+        gw_facts._session.axis_joint_map = None
+        self.assertFalse(gw_facts._joint_jog_facts()["enabled"])
+        self.assertIsNone(gw_facts._session.joint_jog, "not cached")
 
 
 class TestJoggingBeforeHoming(_Writer):
@@ -659,7 +660,7 @@ class TestJoggingBeforeHoming(_Writer):
         # every joint and axis 1000 long: a step's travel (package 3a, Q363-1)
         rows = [dict(r, joint_span=1000.0, axis_span=1000.0) for r in rows]
         facts = {"enabled": enabled and why is None, "fraction": fraction, "axes": rows, "reason": why}
-        p = mock.patch.object(gateway, "_joint_jog_facts", lambda: facts)
+        p = mock.patch.object(gw_facts, "_joint_jog_facts", lambda: facts)
         p.start()
         self.addCleanup(p.stop)
 
@@ -781,7 +782,7 @@ class TestTheJogHoldsAtItsWrite(_Writer):
     def order(self, letters, joints=None):
         rows, why = joint_jog_map(list(letters), len(letters), list("XYZ"), [20.0] * len(letters))
         facts = {"enabled": True, "fraction": 0.1, "axes": rows, "reason": why}
-        p = mock.patch.object(gateway, "_joint_jog_facts", lambda: facts)
+        p = mock.patch.object(gw_facts, "_joint_jog_facts", lambda: facts)
         p.start()
         self.addCleanup(p.stop)
 
@@ -799,7 +800,7 @@ class TestTheJogHoldsAtItsWrite(_Writer):
         current().stat.homed = (1,) * joints + (0,) * (16 - joints)
         current().stat.motion_mode = linuxcnc.TRAJ_MODE_FREE   # joint (free) mode
         joint_outside(current().stat, "XYZ".index(axis_letter))
-        gateway._kins_is_switchable = lambda: True
+        gw_facts._kins_is_switchable = lambda: True
         publish_reader(self, gateway, {"kins_type": 0.0, "z_eoffset_enable": False})
         gateway._shared_status = _payload(homed=True, inpos=True, current_vel=0.0,
                                           joints_beyond_limit=[axis_letter], kins_type=0.0, reader_fresh=True)
@@ -911,7 +912,7 @@ class TestAWriteOutlastsEveryCancel(_Writer):
         gateway._jogs.rows.clear()
         rows, why = joint_jog_map(list("XYZ"), 3, list("XYZ"), [20.0] * 3)
         facts = {"enabled": True, "fraction": 0.1, "axes": rows, "reason": why}
-        p = mock.patch.object(gateway, "_joint_jog_facts", lambda: facts)
+        p = mock.patch.object(gw_facts, "_joint_jog_facts", lambda: facts)
         p.start()
         self.addCleanup(p.stop)
         self.controller(homed=False)

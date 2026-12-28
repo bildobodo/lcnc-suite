@@ -13,6 +13,7 @@ from pathlib import Path
 
 import comp_proof
 import gateway
+import link_fixture
 import linuxcnc
 import test_button_gates as base
 from comp_ask import AGAIN, BACK, DRAIN_LOOKS, END, MEASURE, CompAsks
@@ -329,7 +330,7 @@ class TestTheAnswer(base._Handlers):
                             ("_reader_current_now", lambda: (dict(self.hal), time.monotonic())),
                             ("_hal_pin_vars", lambda: True), ("_comp_open", None), ("_comp_owed", None), ("_comp_since", 0.0),
                             ("_map_session", lambda: self.homing)):
-            p = unittest.mock.patch.object(gateway, name, value)
+            p = unittest.mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
         p = unittest.mock.patch.object(comp_proof, "QUIET_S", 0.05)

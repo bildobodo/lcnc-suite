@@ -14,6 +14,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 from calc_lifetime import ActionLedger, Generation  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
@@ -88,7 +89,7 @@ class _Base(unittest.TestCase):
         for name, value in (("_calc_gen", self.gen), ("_actions", self.ledger),
                             ("_drift_decision", {"state": "none", "gen": [0, 0], "why": "start"}),
                             ("_dd_prev_idle", None)):
-            p = patch.object(gateway, name, value)
+            p = patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
         p = patch.object(gateway._bulk, "generation", self.gen)
@@ -869,7 +870,7 @@ class AProbeThatStoppedTurned(_Base):
         super().setUp()
         current().stat.rotation_xy, current().stat.g5x_offset, current().stat.g5x_index = 17.0, (5.0, 6.0, 7.0), 1
         for name, value in (("_err_notes", gateway.MessageNotes()), ("_probe_turn", None)):
-            p = patch.object(gateway, name, value)
+            p = patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
 

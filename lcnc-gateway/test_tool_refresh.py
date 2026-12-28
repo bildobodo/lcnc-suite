@@ -146,6 +146,7 @@ fake_linuxcnc.install()
 import command_lock  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 
 
@@ -176,9 +177,9 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
             self.store.save(library, ini_key=ini_key)
 
         for p in [patch.dict(os.environ, {"LCNC_INI_FILE": self.ini}),
-                  patch.object(gateway, "_current_ini_path", lambda: self.ini),
+                  patch.object(gw_facts, "_current_ini_path", lambda: self.ini),
                   patch.object(gateway, "get_tool_tbl_path", lambda: str(self.table)),
-                  patch.object(gateway, "get_ini_config", lambda: {"linear_units": "mm"}),
+                  patch.object(gw_facts, "get_ini_config", lambda: {"linear_units": "mm"}),
                   patch.object(gateway, "load_tool_library", self.store.load),
                   patch.object(gateway, "save_tool_library", save),
                   patch.object(gw_link, "_cmd_lock", command_lock.CommandLock()),
@@ -252,7 +253,7 @@ class TestMetadataRefreshRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.saved_under_lock)
 
     async def test_unidentified_configuration_cannot_refresh_default_metadata(self):
-        with patch.object(gateway, "_current_ini_path", lambda: "default"):
+        with patch.object(gw_facts, "_current_ini_path", lambda: "default"):
             with self.assertRaises(HTTPException) as caught:
                 await gateway.refresh_tool_library_metadata(self.upload(), "invalid", x_conn_key=self.conn_key)
             self.assertEqual(caught.exception.status_code, 400)

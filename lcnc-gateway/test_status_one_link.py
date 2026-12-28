@@ -15,6 +15,8 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
+import link_fixture  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 from link_fixture import FakeConnection, raw_status, swap_connection  # noqa: E402
 
@@ -31,7 +33,7 @@ class _Counted:
         self.__dict__.update(raw=raw, on_read=on_read)
 
     def __getattr__(self, name):
-        if gateway._in_status_cycle():
+        if gw_facts._in_status_cycle():
             self.on_read(name)
         return getattr(self.raw, name)
 
@@ -232,7 +234,7 @@ class TestOneLinkOnePicture(unittest.TestCase):
                 gateway._wcs_cache[0]["x"] = -9.0
         polled = gw_link._link
         object.__setattr__(polled, "status", _Counted(raw_status(polled.status), on_read))
-        with patch.object(gateway, "_in_status_cycle", lambda: True):
+        with patch.object(gw_facts, "_in_status_cycle", lambda: True):
             status = gateway.poll_status()
         self.assertIsNot(gw_link._link, polled, "the case")
         self.assertEqual((status.g5x_index, status.tool_number, status.enabled, status.estop, status.joint_pos[0]),
@@ -244,7 +246,7 @@ class TestOneLinkOnePicture(unittest.TestCase):
         with self.running():
             for part in ("_comp_ask_step", "_surface_step", "_preview_step", "_reserved_fixture_heal_tick", "_quiet_step"):
                 for lost in (False, True):
-                    first, real, told = gw_link._link, getattr(gateway, part), []
+                    first, real, told = gw_link._link, getattr(link_fixture.home(part), part), []
                     which = self.over[first]
 
                     def step(*a, real=real, told=told, lost=lost, which=which, **k):
@@ -255,7 +257,7 @@ class TestOneLinkOnePicture(unittest.TestCase):
                             else:
                                 self.swap(1 - which)
                         return real(*a, **k)
-                    with self.subTest(part=part, lost=lost), patch.object(gateway, part, step):
+                    with self.subTest(part=part, lost=lost), patch.object(link_fixture.home(part), part, step):
                         self.assertTrue(self.until(lambda t=told: bool(t), 3))
                         if lost:
                             self.swap(1 - which)

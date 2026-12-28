@@ -22,6 +22,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import restore_after  # noqa: E402
 from test_ws_smoke import STATUS_FAMILY, _decode  # noqa: E402
 
@@ -40,7 +41,7 @@ class TestTheTripAndItsAcknowledgementAreTraced(unittest.TestCase):
         restore_after(self)
         self.assertTrue(gateway.try_connect_lcnc(), "fake linuxcnc must connect")
         for name in ("_unacked_trip", "_last_fault_latched", "_trip_baseline_seen"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
         gateway._unacked_trip, gateway._last_fault_latched, gateway._trip_baseline_seen = None, None, False
         bridge = gateway._hal_bridge
         self.addCleanup(setattr, bridge, "_reader_state", bridge._reader_state)
@@ -122,7 +123,7 @@ class TestOneTripAtATime(unittest.TestCase):
     def setUp(self):
         for name, value in (("_unacked_trip", None), ("_last_trip_ack", None), ("_last_fault_latched", None),
                             ("_trip_baseline_seen", False), ("_trip_seq", gateway._trip_seq)):
-            self.enterContext(unittest.mock.patch.object(gateway, name, value))
+            self.enterContext(unittest.mock.patch.object(link_fixture.home(name), name, value))
         self.enterContext(unittest.mock.patch.object(gateway._trace, "emit"))
 
     def _look(self, *levels):

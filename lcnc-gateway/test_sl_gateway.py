@@ -18,6 +18,7 @@ linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import link_fixture  # noqa: E402
 import soft_limit as sl  # noqa: E402
 from link_fixture import current  # noqa: E402
@@ -651,7 +652,7 @@ class TheTeleopReturn(_SL):
     def test_the_non_identity_branch_admits_its_return_at_the_switch(self):
         # a switchable machine in TCP: _sl_start leaves the ordinary path, the
         # second TELEOP-return branch of _jog_take_mode runs (same class)
-        p = mock.patch.object(gateway, "_kins_is_switchable", lambda: True)
+        p = mock.patch.object(gw_facts, "_kins_is_switchable", lambda: True)
         p.start()
         self.addCleanup(p.stop)
         self.kins_raw = 0.0
@@ -766,7 +767,7 @@ class TheStepMoveOff(_SL):
 
 class TheExceptions(_SL):
     def test_unknown_kins_never_falls_into_the_fallback(self):
-        gateway._kins_is_switchable = lambda: True        # a switchable machine, its type unread
+        gw_facts._kins_is_switchable = lambda: True        # a switchable machine, its type unread
         self.at(-0.5, 0.0, -1.0)
         gateway._shared_status = gateway._shared_status   # (unchanged)
         r = self.send_as(self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1}),
