@@ -106,6 +106,63 @@ def _meanings(tree: ast.Module) -> Dict[str, str]:
     return {k: v for s in tree.body for k, v in gd._source().imported(s).items()}
 
 
+class _Has:
+    """What one file has on its own level, however it came by it, and what
+    each bare name in it means there: "own" (defined here), "from:what" (an
+    import, under a condition too), "Python's own". Two of them: which it is
+    hangs on the order (Codex R875 MT-I393)."""
+
+    def __init__(self, text: str) -> None:
+        self.gs, self.tree = gd._source(), ast.parse(text)
+        self.means: Dict[str, Set[str]] = {}
+        for x in ast.walk(self.tree):
+            if isinstance(x, ast.Global):               # a function makes it
+                for n in x.names:
+                    self.means.setdefault(n, set()).add("own")
+        for s in self.tree.body:
+            for n in self.gs.bound(s):
+                self.means.setdefault(n, set()).add("own")
+        todo: List[ast.AST] = [self.tree]
+        while todo:
+            x = todo.pop()
+            if isinstance(x, (ast.Import, ast.ImportFrom)):
+                for a in x.names:
+                    where, what = _what(a, x)
+                    self.means.setdefault(_as(a), set()).add(f"{where}:{what if a.asname or where else _as(a)}")
+            elif not isinstance(x, (*_Fn, ast.ClassDef, ast.Lambda)):
+                todo += ast.iter_child_nodes(x)
+        for n in self.gs._binds(self.tree)[0]:          # `except … as err` too
+            self.means.setdefault(n, {"own"})
+
+    def of(self, name: str) -> Set[str]:
+        return self.means.get(name, {"Python's own"})
+
+    def foreign(self) -> Set[str]:
+        """Every bare name it reads and does not have: Python's own."""
+        return {n.id for n in self.gs.of_the_module(self.tree)} - set(self.means)
+
+
+def _reads(files: Dict[str, str]) -> Dict[Tuple[str, str], Set[str]]:
+    """{(whose, a name): what it means} of every name each statement of the
+    parts reads, `gw_core.x` as the `x` there: a move changes none of it."""
+    has = {name: _Has(text) for name, text in files.items()}
+    out: Dict[Tuple[str, str], Set[str]] = {}
+    for h in has.values():
+        for s in h.tree.body:
+            if isinstance(s, (ast.Import, ast.ImportFrom)):
+                continue
+            who, one = ", ".join(h.gs.bound(s)) or "a statement", ast.Module(body=[s], type_ignores=[])
+            ours = {id(n): n for n in h.gs.of_the_module(one)}
+            for x in ast.walk(s):
+                if isinstance(x, ast.Attribute) and id(x.value) in ours and f"{ast.unparse(x.value)}.py" in has:
+                    out.setdefault((who, x.attr), set()).update(has[f"{ast.unparse(x.value)}.py"].of(x.attr))
+            names = {n.id for n in ours.values()} | _type_names(s, _meanings(h.tree))
+            for n in names:
+                if f"{n}.py" not in has:
+                    out.setdefault((who, n), set()).update(h.of(n))
+    return out
+
+
 def _is_type(module: str, names: List[str]) -> bool:
     """A class of the standard library, or what `typing` writes types with —
     and no value of it: `os.environ[…]` reads one."""
@@ -230,9 +287,14 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     if any(getattr(n, "type_params", None) for t in (text, files.get(to, "")) for n in ast.walk(ast.parse(t))):
         raise Refused("type parameters: whose name is meant in there is not followed")
     here = {n for s in tree.body for n in gs.bound(s)}
-    there_too = {n for s in ast.parse(files.get(to, "")).body for n in gs.bound(s)}
+    target = _Has(files.get(to, ""))
+    there_too = set(target.means)
+    if "*" in {*there_too, *_Has(text).means}:
+        raise Refused("`import *`: which names it brings is not in the file")
     if want & there_too:
         raise Refused(f"{to} has another: {', '.join(sorted(want & there_too))}")
+    if want & target.foreign():
+        raise Refused(f"{to} reads Python's own: {', '.join(sorted(want & target.foreign()))}")
     twice = {n for t in (tree, ast.parse(files.get(to, ""))) for _l, n in gs.twice_meant(t)} & (
         here | there_too | {n for s in tree.body for n in gs.imported(s)})
     if twice:
@@ -253,6 +315,8 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     moved = _at_home("\n\n".join("".join(lines[a:b]).rstrip("\n") + "\n" for a, b in spans), part)
     gone = {i for a, b in spans for i in range(a, b)}
     rest = "".join(x for i, x in enumerate(lines) if i not in gone)
+    if want & set(_Has(rest).means):
+        raise Refused(f"{frm} has it in another way too: {', '.join(sorted(want & set(_Has(rest).means)))}")
     rest = _unquoted(rest, want, means)
     rest = _qualified(rest, ast.parse(rest), want, part)
     # what the moved text takes from elsewhere
@@ -264,8 +328,13 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     other = {n for s in tree.body for n in gs.imported(s)} & used & {n for s in there.body for n in (*gs.bound(s), *gs.imported(s))}
     other -= {n for n in other if _same_import(n, tree, there)}
     other |= {n for n, what in _under_a_condition(there) if n in used and means.get(n, what) != what}
+    pythons = {n.id for s in stmts for n in gs.of_the_module(ast.Module(body=[s], type_ignores=[]))} - set(_Has(text).means)
+    other |= (pythons - {part}) & there_too      # Python's own here, another one there
     if other:
         raise Refused(f"{to} has another: {', '.join(sorted(other))}")
+    brought = set(_Has("\n".join(imports)).means) & target.foreign()
+    if brought:
+        raise Refused(f"{to} reads Python's own: {', '.join(sorted(brought))}")
     head = "\n".join(imports)
     # its import stands where the first of them stood (or right after the import
     # before that): whoever asked for them while the file is imported, seen by
@@ -541,6 +610,13 @@ def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) 
     out = [f"view: {f}" for f in a.faults()]
     # what was two names before and is one in the joined text cannot be told apart below
     out += [f"view before: {f}" for f in b.faults() if any(w in f for w in _NOT_TOLD_APART)]
+
+    rb, ra = _reads(before), _reads(after)
+    out += [f"reads another: {who}: {n} is {' or '.join(sorted(ra[who, n]))}" for who, n in sorted(rb.keys() & ra.keys()) if rb[who, n] != ra[who, n]]
+    had = {file: _Has(text_).means for file, text_ in before.items()}
+    out += [f"`import *`: which names it brings is not in {file}" for file, text_ in after.items() if "*" in _Has(text_).means]
+    out += [f"{file} had another: {n}" for n, files in sorted(a.owners().items()) for file in files
+            if n in had.get(file, {}) and file not in b.owners().get(n, [])]
 
     means = {id(j): _meanings(j.tree) for j in (b, a)}
 

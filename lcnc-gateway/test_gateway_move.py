@@ -661,6 +661,95 @@ class TestASmallMove(unittest.TestCase):
         by_hand = files(gateway="import gw_core\ndef t(): return gw_core.step, gw_core.step\n", gw_core="step = 7\nstep = 2\n")
         self.assertIn("view before: step: defined by gateway.py and gw_core.py", gm.proof(there, by_hand, {}))
 
+    def test_what_the_other_part_reads_stays_what_it_was(self):
+        """Codex R875 MT-I393: `pi` moved over the target's import of it, its
+        own function then read the moved one. However the target has the name."""
+        fallback = "try:\n    from math import pi\nexcept ImportError:\n    from cmath import pi\n"
+        for there, why in (("pi = 7\ndef existing(): return pi\n", "gw_core.py has another: pi"),
+                           ("from math import pi\ndef existing(): return pi\n", "gw_core.py has another: pi"),
+                           ("from math import e as pi\ndef existing(): return pi\n", "gw_core.py has another: pi"),
+                           (fallback, "gw_core.py has another: pi"),
+                           ("for pi in (1, 2): pass\n", "gw_core.py has another: pi"),
+                           ("def existing():\n    global pi\n    pi = 3\n", "gw_core.py has another: pi")):
+            before = files(gateway="import gw_core\npi = 2\ndef read(): return pi\n", gw_core=there)
+            with self.subTest(there=there):
+                with self.assertRaisesRegex(gm.Refused, why):
+                    gm.move(before, ["pi"], "gw_core.py")
+                by_hand = files(gateway="import gw_core\ndef read(): return gw_core.pi\n", gw_core=there + "\n\npi = 2\n")
+                self.assertRegex("\n".join(gm.proof(before, by_hand, {})), "reads another: (existing|read): pi is|view before: pi: defined by|gw_core.py had another: pi")
+        inside = files(gateway="import gw_core\npi = 2\ndef read(): return pi\n",
+                       gw_core="def existing():\n    from math import pi\n    return pi\n")
+        self.assertEqual(gm.proof(inside, gm.move(inside, ["pi"], "gw_core.py"), {}), [])
+
+    def test_pythons_own_names_stay_pythons_own(self):
+        """A name neither file defines is a builtin, until something moves over it."""
+        for gateway_, there, names, why in (
+                ("def max(*a): return 0\n", "def existing(): return max(1, 2)\n", ["max"], "gw_core.py reads Python's own: max"),
+                ("def f(): return pow(2, 3, 5)\n", "from math import pow\n", ["f"], "gw_core.py has another: pow"),
+                ("def f(): return max(1, 2)\n", "def max(*a): return 0\n", ["f"], "gw_core.py has another: max"),
+                ("from os import open\ndef f(): return open\n", "def existing(): return open\n", ["f"], "gw_core.py reads Python's own: open")):
+            before = files(gateway=gateway_, gw_core=there)
+            with self.subTest(names=names, there=there), self.assertRaisesRegex(gm.Refused, why):
+                gm.move(before, names, "gw_core.py")
+        for before, after in (
+                (files(gateway="def max(*a): return 0\n", gw_core="def existing(): return max(1, 2)\n"),
+                 files(gateway="import gw_core\n", gw_core="def existing(): return max(1, 2)\ndef max(*a): return 0\n")),
+                (files(gateway="def f(): return pow(2, 3, 5)\n", gw_core="from math import pow\n"),
+                 files(gateway="import gw_core\n", gw_core="from math import pow\ndef f(): return pow(2, 3, 5)\n")),
+                (files(gateway="from os import open\ndef f(): return open\n", gw_core="def existing(): return open\n"),
+                 files(gateway="import gw_core\n", gw_core="from os import open\ndef existing(): return open\ndef f(): return open\n"))):
+            self.assertIn("reads another: ", "\n".join(gm.proof(before, after, {})))
+
+    def test_the_proof_says_what_a_name_means_now(self):
+        def told(gateway_, there, then, there_then):
+            out = gm.proof(files(gateway="import gw_core\n" + gateway_, gw_core=there),
+                           files(gateway="import gw_core\n" + then, gw_core=there_then), {})
+            return [x for x in out if x.startswith("reads another: ")]
+        # over the target's import: its own function, and who asks for it from outside
+        old = "from math import pi\ndef existing(): return pi\n"
+        self.assertEqual(told("pi = 2\ndef read(): return pi\n", old, "def read(): return gw_core.pi\n", old + "pi = 2\n"),
+                         ["reads another: existing: pi is math:pi or own", "reads another: pi: pi is math:pi or own",
+                          "reads another: read: pi is math:pi or own"])
+        # another import of the same name where it moves to; in a type's quotes too
+        for f in ("def f(): return p\n", "def f(x: 'p'): pass\n"):
+            self.assertEqual(told("from os import path as p\n" + f, "", "", "from sys import path as p\n" + f),
+                             ["reads another: f: p is sys:path"])
+        self.assertEqual(told("def f(): return pow(2, 3, 5)\n", "from math import pow\n", "", "from math import pow\ndef f(): return pow(2, 3, 5)\n"),
+                         ["reads another: f: pow is math:pow"])
+
+    def test_whatever_way_a_file_has_a_name_is_seen(self):
+        """The oracle is Python's own table: every name it keeps on the file's
+        own level, and those a function makes with `global`."""
+        text = ("import os, xml.dom\nimport json as j\nfrom math import pi as p, e\nx = y = 1\nz: int = 2\n(a, [b, *c]) = 1, [2]\n"
+                "for i in x: k = 1\nwith x as w: pass\ntry:\n    from os import q\nexcept OSError as err:\n    def g(): pass\n"
+                "if (n := 1):\n    class K: inner = 1\nmatch x:\n    case {'t': t, **r}: pass\n    case [h, *u] as v: pass\n"
+                "def f():\n    global made\n    made = 1\n    local = 1\nx += 1\nany((s := o) for o in x)\n")
+        def held(table: symtable.SymbolTable, top: bool) -> set:
+            out = {s.get_name() for s in table.get_symbols()
+                   if (s.is_assigned() or s.is_imported() or s.is_namespace()) and (top or s.is_declared_global())}
+            return out.union(*[held(c, False) for c in table.get_children()])
+        for one in (text, *[t for t in gs.sources().values()]):
+            table = symtable.symtable(one, "x", "exec")
+            targets = {n.id for c in ast.walk(ast.parse(one)) if isinstance(c, gs._Comp) for g in c.generators
+                       for n in ast.walk(g.target) if isinstance(n, ast.Name)}      # since 3.12 kept in the module's table
+            self.assertEqual(held(table, True) - targets, set(gm._Has(one).means) - targets)
+
+    def test_an_import_of_everything_is_refused(self):
+        for gateway_, there in (("from math import *\nstep = 7\n", ""), ("step = 7\n", "from math import *\n")):
+            before = files(gateway="import gw_core\n" + gateway_, gw_core=there)
+            with self.subTest(there=there), self.assertRaisesRegex(gm.Refused, r"`import \*`"):
+                gm.move(before, ["step"], "gw_core.py")
+            self.assertIn("`import *`: which names", "\n".join(gm.proof(before, before, {})))
+
+    def test_a_name_left_behind_in_another_way_is_refused(self):
+        text = "try:\n    from math import pi\nexcept ImportError:\n    pass\npi = 2\ndef read(): return pi\n"
+        with self.assertRaisesRegex(gm.Refused, "gateway.py has it in another way too: pi"):
+            gm.move(files(gateway=text, gw_core=""), ["pi"], "gw_core.py")
+
+    def test_a_type_out_of_its_quotes_reads_what_it_read(self):
+        before = files(gateway="import gw_core\ndef f(x: 'Link'): pass\nclass Link: pass\n", gw_core="")
+        self.assertEqual(gm.proof(before, gm.move(before, ["Link"], "gw_core.py"), {}), [])
+
     def test_the_names_are_read_as_python_reads_them(self):
         """The oracle is Python's own table of names, at every kind of scope."""
         def by_python(text: str) -> set:
