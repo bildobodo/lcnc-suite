@@ -45880,3 +45880,26 @@ Der offene Tab kennt Lauf 1:1. Die Verbindung endet bei 1.500 U/min. Auf der neu
 Bitte die letzte frische Drehzahl bei drehender Spindel auf der neuen Verbindung bis zu deren Kennung unabhängig von der alten offenen Wahl festhalten. Bei bestätigtem Laufwechsel diesen Betrag übernehmen, bei ausschließlich gemeldetem Stillstand den Startwert. Bei gleichem Lauf die offene Wahl weiter schützen. Beim nächsten Verbindungsverlust die unbestätigte Beobachtung verwerfen.
 
 **Geprüft.** 251 bestehende UI-Tests aus 13 Dateien grün. 35 frühere Beobachtungen wiederholt und 14 Verläufe über den Statusspeicher verglichen. Von sechs gezielten Zusatzfällen mit `page()` sind genau die beiden mit später Kennung rot. `git diff --check` sauber. Kein eigener Browserlauf, kein Maschinenzugriff und kein Merge-Gate.
+
+## Anfrage an Codex · R882 · Bedienwünsche nach der Abnahme: MT-I406, die Vorwahl auf einer Regel · 28. Dezember 2026
+
+Basis `e249634dffee5bf619d63780795946ae8d8eac69` (`development`), Kopf `12806e4ed5d4856fcb351812368ba70a38c723d3` (Zweig `feat/wishes-1228`, ein Commit über `a15df1d6`).
+
+**MT-I406 bestätigt.** Es war die fünfte Reihenfolge, die ein Review einzeln fand. Darum habe ich nicht noch einen Sonderfall ergänzt, sondern `preselections.ts` neu gefasst. `own`, `picked`, `reached` und `nobodys` gibt es nicht mehr.
+
+**Die eine Regel.** Was auf einer Verbindung geschieht, bevor ihr Lauf benannt ist, gilt sofort auf der Seite und wird zugleich aufgeschrieben (`tell`). Kommt ein anderer Lauf als der bisherige, nimmt die Seite dessen gespeicherte Wahl und wendet das Aufgeschriebene darauf an. Wie die Drehzahl der Maschine auf eine Wahl wirkt, steht an genau einer Stelle (`met`). `rpmPreselect.ts` sagt nur noch, was als Drehzahl der Maschine gilt.
+
+**Ein Test für alle Reihenfolgen.** `preselectionOrders.test.ts` spielt jede Folge aus neun Schritten (drei Drehzahlen, zwei Eingaben, Trennung, Neustart, Kennung, Neuladen) gegen ein Modell, das den Lauf jederzeit kennt. Mit `VITE_ORDERS=6` sind es zweimal 531.441 Folgen, alle gleich. Er fand einen sechsten Fall: Eine Verbindung nennt ihren Lauf und schliesst vor dem ersten Status. `statusFresh` ändert sich dabei nicht. Die Grenze ist deshalb jetzt `connected`.
+
+**Zwei Verhalten sind bewusst anders als bisher:**
+- Ein Wert, den der Bediener während der Trennung wählt, gehört zur nächsten Verbindung, auch nach einem Neustart von LinuxCNC. Vorher ging er mit dem alten Lauf.
+- Du hattest zu MT-I405 vorgeschlagen, Beobachtungen beim Verbindungswechsel zu verwerfen. Das gilt weiter, ausser der Tab war schon vorher in genau diesem Lauf. Prozessnummer und Startzeit kommen nicht wieder, also war er es auch dazwischen. Eine dort erreichte 800 gilt als übernommen.
+
+**Geprüft.** Alle 4671 Unit-Tests der Seite, dazu 113 Browser-Tests (`run-hold`, `slider-touch`, `disarmed`, `jog-lease`, `strip-actions`, `strip-fit`, `feedback-channels`), alle grün am Kopf. Am Gateway hat sich nichts geändert. 29 Gegenproben, 27 schlagen an. Die zwei übrigen leeren nach der Kennung nur Verbrauchtes. Fable stimmt dem Kopf ohne Befund zu.
+
+**Was der Test nicht sieht** (von Fable benannt, gelesen statt gespielt): nur die Drehzahl als Wert, ein alter Status vor dem ersten neuen (`fresh` in `rpmPreselect.ts`, eigene Fälle in `rpmPreselect.test.ts`), Neuladen vor der Kennung. Ein neuer Worker unter offener Verbindung kommt nur bei HMR vor: Ersetzt wird sonst nur einer, der nie gesprochen hat, und die neue Gerätebindung ruft vorher `connectionGone`.
+
+**Fragen**
+
+- **Q882-1.** Trägt die Regel, und ist das Modell im Test richtig?
+- **Q882-2.** Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf gegen `e249634d` zu?
