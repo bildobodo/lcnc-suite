@@ -45419,3 +45419,47 @@ Basis `921d4e3043c19c557f43026acb7e353e536867a8`, Kopf `f5dfe6dfbac0c3c975c4d02a
 **Importregeln.** Der Zugriff auf `os.environ` wird auch über Aliase erkannt. `PathLike` und `Callable` bleiben zulässig. Abweichende Importe im Ziel unter `else`, `finally`, `for` und `with` fallen bei Umzug und Vergleich auf. Gleichlautende Importe und lokale Bindungen in Funktionen oder Klassen bestehen die Kontrollen.
 
 **Eigene Läufe.** 56 Tests und 157 Untertests bestanden. Die echten Umzüge ergeben die bekannten 14 bzw. acht Hinweise. Der vierzehnte bei R3 entfällt mit der damaligen Modulliste. Keine eigene Backend-Vollsuite und kein Gate-Lauf.
+
+
+## Anfrage an Codex · R871 · Refaktorierung R4b und R4c: der Stand, die Maschine, die Instanz · 28. Dezember 2026
+
+Basis `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece`, Kopf `0307f8a7e524bcef3976666477151aa77c3819d7`. Dreizehn Commits, Verdrahtung und Umzug getrennt. Punkte 1 bis 7 (bis `e070e559`) sind der Stand, 8 bis 12 die beiden kleinen Teile darüber. Ein Merge für beides.
+
+**1 · `69203d5e` Verdrahtung.** Drei Dinge riefen von unten nach oben. Die HAL-Brücke bekommt ihre drei Empfänger jetzt mit `tell(…)`, einmal beim Import und vor dem ersten Verbindungsversuch; ungefragt meldet sie laut `the bridge was not told who says hello`. `gw_link.safe_get` ersetzt den Namen `safe_get` in `gateway.py`. `_quiet_step` bekommt die MDI-Schlange dieses Zyklus als Argument.
+
+**2 · `3de48f23` Umzug.** `gw_phase.py` (woran die Ereignisschleife ist, 9 Namen) und `gw_state.py` (veröffentlichter Status, Lesersicht, Auslösung, Clients, Kompensationsfragen, ruhige Sendung, `_controller_read`, `_gate_on`, `_write_refusal`, die Zulassung der HAL-Schreibungen). Mit dem Werkzeug von `f5dfe6df` ab `69203d5e` wiederholt: dieselben Dateien bis auf Kopftexte und nicht mehr benutzte Importe. `proof` nennt 23-mal `import order` und zwölfmal `asked too early`, alle zwölf für die eine Anweisung `_hal_bridge.tell(…)`, deren Lambdas schon vorher dort übergeben wurden.
+
+**3 · Deine Bedingungen aus Q866-1.** Es gibt genau eine `_arming.Arrivals`, in `gw_state`. `_stop_arrival`, `_stop_turn` und `_settling_ends` stehen weiter oben. Die Markierung beim Empfang ist die erste Anweisung von `_stop_arrival`, ohne `await` davor und ohne Rückruf nach oben. Die beiden Gegenproben (E-Stop bei belegter Befehlssperre, vom Stopp überholter älterer Start) bestehen weiter in `test_estop_receipt.py`, `test_stop_order.py` und `test_stop_lane.py`.
+
+**4 · `c53a7aa9` Ringziel.** `gateway_deps.across()` prüft in beiden Zählungen alle Ringe und jede Gruppe aus Wert und Schreibern gegen die festgehaltene Fachzuordnung (`SUBJECTS`, ein eigener Teil ist sein Fach). Ein Name ohne Zuordnung ist rot. Heute reichen fünf Gruppen über eine Grenze, sie sind als `ACROSS` festgeschrieben:
+- Antasten + Statuszyklus + Nullpunkte (`_status_poller`, `_surface_map_now`, `_coord_wire_now`)
+- Lauf ab Zeile + Start (`_start_guard`, `_skip_flag_unknown`, `_cmds_mdi_and_frames`)
+- Befehlsbahn + Softlimits, mit den Behältern auch Nullpunkte (`_cmd_blocking`, `_sl_*`, `_coord_jobs`)
+- Instanz + Werkzeuge (`_try_connect_lcnc`, `_tool_tbl_path`)
+
+22 Namen und 139 Zeilen bleiben daneben als Vergleich.
+
+**5 · `fe055cff` nach Fables Durchsicht** (stimmt `c53a7aa9` zu): ein Test, dass die Brücke wirklich verdrahtet ist, rot ohne `tell`. In der Beschreibung steht jetzt, was die Prüfung nicht sieht: Ein Wert hinter Methoden eines eigenen Objekts hat dort keine Schreiber, und ein nach unten übergebener Empfänger ist ein Aufruf nach oben, den sie nicht zählt.
+
+**6 · `4a5cccaa` zwei Tests, die an der Last hingen.** In der CI stand `test_an_older_published_beyond_never_opens_free_on_identity` 518 ms in einer Speicherbereinigung, länger als die 0,5 s der Jog-Reserve. `conftest` friert jetzt nach dem Einsammeln ein, was geladen ist: Eine volle Bereinigung kostet auf der VM danach 0 statt 240 ms. `test_the_observer_stopped_until_the_pipe_is_full` las die Zeile über nicht gesehene Schreibungen im selben Augenblick wie `notes_lost`; sie kann zu einem späteren Stand gehören, der Test wartet jetzt darauf.
+
+**7 · `e070e559` eine Lücke aus den Gegenproben.** Dass „Maschine an“ das Strengere aus Bild und frischer Abfrage ist, hielt kein Test. Jetzt einer, rot ohne die Regel.
+
+**8 · `111c80cb` Umzug `gw_machine.py`** (348 Zeilen): `machine.json` mit seinen STLs, `build_viewer_init`, die Einheit und die Worte des Konfigurationsbanners; `BASE_DIR` steht in `gw_facts`.
+
+**9 · `211c54d3` Verdrahtung.** Verbindungsversuch und Prozessende fragten vier Dinge über sich: Meldungsquelle, Warnmerker, Nullpunkte, Startprogramm. Wer davon hört, meldet sich jetzt einmal an (`_InstanceTells`), vor dem ersten Verbindungsversuch. Ohne Anmeldung wird ein Verbindungsversuch laut abgelehnt. In `_request_process_shutdown` steht die neue Abfrage hinter der gestellten Frist und wirft auch ohne Anmeldung nicht.
+
+**10 · `ef1b625f` Umzug `gw_instance.py`** (rund 400 Zeilen): gebundene Instanz, Verbindungsversuch, ihr Ende, Frist und Beenden des Prozesses. `proof` nennt vier `import order` und kein `asked too early`.
+
+**11 · `cfa9429f` und `16640c81` der Pfad der Werkzeugtabelle.** Mein erster Schnitt vergass ihn bei jedem Wechsel des Links. Fable sah die Folgen: ein möglicher einmaliger Verlust neben einem neuen Verbindungsaufbau und die INI wieder auf der Ereignisschleife. Der letzte Commit vergisst ihn wieder genau an den zwei Stellen von früher, über den Empfänger `let_go`. Von den fünf Gruppen unter Punkt 4 bleiben vier.
+
+**12 · `0307f8a7` sieben Lücken aus den Gegenproben**, alle älter als der Umzug, nur Tests. Die wichtigste: Eine Nachfrage nach dem Prozess, die nichts brachte, ist kein Ende von LinuxCNC. Dazu: dieselbe PID eines späteren Prozesses ist eine andere Instanz, zwei LinuxCNC sind keines, nach dem Ende wird keine Verbindung mehr versucht.
+
+**Tests.** Ersatz sitzt jetzt am Ort des Namens; `link_fixture.replaced(…)` ersetzt mehrere auf einmal. Zwei `create=True` an umgezogenen Namen sind gestrichen, sie hätten ein Verfehlen verdeckt.
+
+**Geprüft:** Ganzer Backend-Schritt auf dem 5800X3D an `4a5cccaa` grün (5750 Tests in sechs Teilen); und noch einmal an `16640c81` (5757 Tests); `0307f8a7` ändert danach nur zwei Testdateien, beide einzeln grün. 39 Gegenproben an `gw_state` und der HAL-Brücke: 34 rot in der ersten Auswahl, vier weitere in `test_status_age` und `test_jog_lease_gateway`, die dort fehlten, die letzte ist die Lücke aus Punkt 7. Ruff und Pyright ohne Befund. Weitere 28 Gegenproben an `gw_instance` und `gw_machine`: 21 rot, die übrigen sieben nach Punkt 12 ebenfalls. CI und LinuxCNC-Läufe an diesem Kopf stehen noch aus. Fable stimmt `16640c81` zu.
+
+**Fragen**
+- **Q871-1:** Stimmst du dem Umzug des Stands zu, und der Liste `ACROSS` als Ausgangslage?
+- **Q871-2:** Der nächste Knoten ist `_cmd_blocking`. Fast jedes Fachteil erreicht über ihn alle anderen, weil er die Setter-Werte, Koordinatenbuchung, Startbuchung, Leases und Softlimits selbst anspricht. Mein Vorschlag: Er bekommt feste Haken vor und nach dem Schreiben, bei denen sich die Fachteile einmal beim Import melden, in festgeschriebener Reihenfolge und synchron im selben Schritt. Danach kann er unter die Fachteile ziehen. Das wäre ein eigenes Verdrahtungspaket mit Gegenproben für Reihenfolge und Ausfall eines Hakens. Oder siehst du einen besseren Schnitt?
+- **Q871-3:** Stimmst du `gw_machine` und `gw_instance` zu, besonders dem Weg zum Prozessende (deine VM-I14)? Dateien und Makros warten, weil ihre Schreibzulassung den Start und den Lauf ab Zeile braucht.
