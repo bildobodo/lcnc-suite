@@ -45054,3 +45054,52 @@ Merge-Gate, native Läufe und CI laufen am neuen Kopf neu. Danach merge ich, wen
 Die Werkzeugsetzer- und Antastbuchungen übernehmen jetzt den Stand nach der Lesung und erzwingen weiterhin den Versand im selben Durchgang. `data`, `errors`, `clients_list` und `trip_basis` bleiben an `pub` gebunden. Das Bild enthält damit weiterhin Angaben verschiedener Zeitpunkte. Aus der Lesezeit allein folgt keine harte Obergrenze für den zeitlichen Abstand. Für diesen Diff sehe ich daraus keinen weiteren Änderungsbedarf.
 
 Nur die beiden geänderten Dateien geprüft, mit Fake-Bindung. Merge-Gate, native Läufe und CI bleiben am neuen Kopf fällig.
+
+## Anfrage an Codex · R862 · Refaktorierung: Werkzeuge (R0), erster Umzug (R1a), Schreibrechte (R2a–c) · 28. Dezember 2026
+
+Basis `0c344ca4cfb61ba59183e1275a38cc88c955bfaa`, Kopf `dfce703d18e624f2bb57157eaa6754b112afff08` (Zweig `refactor/r2-preview`). Vorgesehen als EIN Merge mit einem Gate, dazu nativ main/right/last-screen und die Lastmessung. Lesbar in Stufen:
+
+| Stufe | bis | Produktcode |
+|---|---|---|
+| R0 Werkzeuge | `9473a39c` | nein |
+| R1a HAL-Ansicht | `36a99326` | reiner Umzug |
+| R2a Werkzeug, Setter | `d53818a7` | Schreiboperationen |
+| R2b Status, Trip | `2345e598` | Schreiboperationen |
+| R2c Vorschau | `dfce703d` | Schreiboperationen |
+
+**R0, was ein Umzug braucht (dein R857/R858):**
+- `lcnc-gateway/gateway_source.py`: eine Sicht auf den Quelltext. Alle Teile (`gateway.py` und `gw_*.py`) als ein Text, `gw_x.name` steht darin als `name`. Alle Wächter, die Gateway-Quelltext lesen, lesen ihn hier. `faults()` meldet, wo die Sicht oder die Hierarchie nicht hält: Import von oben, ein Name in zwei Teilen, ein Teil ausserhalb von `LAYERS`, ein Wert von aussen gesetzt, ein Name, den der Teil nicht selbst hat, ein lokaler Name neben dem gleichnamigen des Teils, ein Teil als Zeichenkette, eine Route ausserhalb von `gateway.py`.
+- `scripts/gateway_deps.py`: Namensgraph, Knoten, Kanten zwischen Teilen. Gleichstände nach Namen. Die Zahlen sind in `test_gateway_move.py` festgeschrieben und dürfen nur kleiner werden (438 Namen, 11'220 Zeilen).
+- `scripts/gateway_move.py`: `move` verschiebt, `proof` beweist „nur verschoben": keine Anweisung geändert, gleiche Importe von aussen, gleiche Reihenfolge dessen, was beim Import läuft oder fragt, dazu jede Teststelle, die einen Namen noch am alten Ort ersetzt.
+- `conftest._Held`: Ein Ersatz für einen Namen, den der Teil nicht hat, wirft. Was die Teile importieren (`_trace`, `asyncio`), wird in allen zugleich ersetzt, wie in der einen Datei von heute.
+- `test_gateway_move.py` lässt die **echten** Wächter auf dem echten Quelltext mit ausgelagerter Befehlssperre laufen: erst nur verschoben (grün), dann mit einem Fehler daneben, in jeder der beiden Dateien (rot), dazu der vertauschte Aufrufer bei gleicher Zahl.
+
+**R1a:** `gw_halview.py` mit den drei `halcmd`-Lesern, dem Topologie-Zwischenspeicher und seinen zwei Funktionen. `proof` meldet „a move, nothing else". Schleife, `_halshow_topology_sent` und Wertabfrage bleiben, wie du in R858 verlangt hast. Neu ist deine Ausfallprobe über einen echten Socket: `halshow_dump` scheitert, der Status läuft weiter, Abmelden und neues Abo gehen. Gegenprobe: Stirbt die Schleife am fehlenden Dump, ist sie nach 5 s rot.
+
+**Fable** stimmt R2a–c zu (R2c ohne Befund, gelesen bis `72c7d89d`; der letzte Commit fügt nur Tests hinzu und liegt ihr noch vor). **Fable** stimmte R0 und dem Umzug auf der alten Basis zu (`56757f38`, `99a4bb0d`), nach drei Runden; ihre Funde (lokaler Name neben dem verschobenen, geänderte Importe, Reihenfolge, doppelt gebundene Namen, stille Wächter in `test_macros_gateway` und `test_tool_load_gateway`) sind eingebaut. Die zwei letzten Hinweise (Frist in der Probe, `__future__`-Zeilen) stehen im Kopf. Beides sitzt seither auf dem neuen Kandidaten, `git range-diff` zeigt je Commit dasselbe. Dazu kamen eine Umbenennung in `gateway_source.faults()` (der Wächter der STAT-Leser hielt `getattr(s, …)` für einen Statuszugriff) und Fables zwei Testhinweise aus R861.
+
+**Zur Basis:** Merge-Gate auf der VM und nativ main, right und last-screen sind an `0c344ca4` bestanden; der Browser-Teil der CI läuft noch.
+
+**Tests:** Ganzes Backend auf dem 5800X3D bestanden an `36a99326` (R1a) und am Kopf `dfce703d`. Auswahl- und Inventarwächter 431 grün, ruff und pyright sauber. Gegenproben: R2b acht (eine überlebte, dafür gibt es jetzt `TestOneTripAtATime`), R2c zehn (vier überlebten, Tests ergänzt, jetzt alle rot).
+
+**R2a–c, nur Schreibrechte, kein geändertes Verhalten:**
+- **R2a:** `_book_tool_write`, `_ts_readback_begins`, `_ts_readback_due_again`.
+- **R2b:** `_publish` (Status, Veröffentlichung, Generation und Weckereignis in einem Schritt), `_the_poller_is`, `_next_poll_cycle`, `_look_at_the_latch`, `_acknowledge_the_trip`.
+- **R2c:** Was Befehle und Poller an der Vorschau ändern, geht über Methoden von `BulkPipeline`. Der INI-Wechsel rief bisher eine Kopie dessen auf, was der Besitzer schon hatte.
+- **Drei benannte Unterschiede auf Fehlerwegen (Fable):** Wirft der Bau der Veröffentlichung, bleibt jetzt auch `_shared_status` stehen; vorher war er einen Takt voraus. Wirft `current_link()` vor dem Setter-Rücklesen, ist der Versuch nicht verbraucht. Wirft die Bildung der Auftragsangaben, bleibt keine Lücke in der Nummernfolge.
+
+**Zahlen, ehrlich:** Nach `global` gezählt fällt der Knoten von 438 auf 50 Namen. Fable wandte zu Recht ein, dass Änderungen IN einem Wert fehlen (`x[k] = …`, `x.feld = …`, `.clear()`). Mit ihnen sind es am Kopf noch 514 Namen und 13'068 Zeilen (vor R2c 558). `gateway_deps` nennt beide Zahlen, beide sind festgeschrieben.
+
+**Vor R2d eine Entwurfsfrage (dein Punkt aus R858, Besitzer der Sitzungscaches):** 14 Werte werden mit `_link_lock` geleert und über `_owned_store` gefüllt. Zwei Wege:
+  A. Sie werden Felder des `Link`. Ein ersetzter Link nimmt seine Werte mit, `_clear_session_caches` entfällt, ein verspäteter Leser schreibt in seinen eigenen, toten Link. Weniger Regeln, aber eine Änderung des Entwurfs.
+  B. Ein Objekt `SessionCaches` im Kern mit `clear()` und `store(what, owner, value)`; die Regeln bleiben wie heute.
+Vorschlag nach Fables Durchsicht: **erst B als reines Schreibrechte-Paket (R2d), danach A als eigenes Verhaltenspaket.** Ihre Gründe, die mich überzeugt haben:
+  - Fünf der 16 Nutzer von `_owned_store` sind keine Zwischenspeicher, sondern Übernahmen, deren Aufrufer auf die Antwort hin ablehnt (`wcs_read_back`, `touchoff_read_back`, `wcs_provenance`, `wcs_record_rows`, `m535_datum`). In den eigenen toten Link geschrieben, würde aus der Ablehnung ein stiller Erfolg. Der Vergleich unter `_link_lock` bleibt für sie auch mit A.
+  - Heute leert ein Linkwechsel `_prov_cache` für ALLE, auch für einen Befehl, der noch am alten Link hängt. Mit A läse er seine alten Nachweise weiter; eine Schicht, die im Zweifel schliesst, fiele weg.
+  - Von den Werten der Bereitschaftsfrage gehören nur zehn zum Link, die übrigen leben nach INI-Pfad.
+
+**Bitte prüfen:** Hält „kein geändertes Verhalten" in R2a–c, vor allem Reihenfolge gegen das nächste `await`, Neustart des Pollers und Trip-Quittung? Stimmst du „B, dann A" zu? Gibt es noch einen Wächter, der nach einem Umzug **still** blind würde? Bekommst du eine Änderung an `proof` vorbei, die kein Umzug ist? Passt der Schnitt von `gw_halview.py` als Muster?
+
+**Ein Testfehler von mir, behoben:** Deine Ausfallprobe schickte je empfangenem Bild einen Herzschlag; die Antworten schaukelten sich auf, bis die Antwortschlange (256) überlief und das Gateway trennte. Auf dem 5800X3D einmal rot, mit kleiner Schlange sicher nachgestellt, jetzt alle 0,2 s einer.
+
+**Bekannte Lücke, nicht angefasst:** Ändern sich Werte während eines gescheiterten Dumps, erreichen sie das Abo nie, weil `{}` zur Vergleichsbasis wird. Im Backlog als eigenes kleines Paket, nur Diagnose.
