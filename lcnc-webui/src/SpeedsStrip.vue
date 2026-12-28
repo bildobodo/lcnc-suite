@@ -28,6 +28,8 @@ const props = defineProps<{
   defaultJogVel: number;
   defaultAngularJogVel: number;
   linearUnit: string;
+  /** The LinuxCNC run the jog speeds belong to; null while unknown. */
+  run: string | null;
   minJogVel: number;
   maxJogVel: number;
   minAngularJogVel: number;
@@ -63,6 +65,9 @@ const emit = defineEmits<{
 const { abc: abcAxes } = useAxes(computed(() => props.axes));
 const hasRotary = computed(() => abcAxes.value.length > 0);
 
+/** A jog speed held through a change of either is no speed any more (RateRow). */
+const basis = computed(() => `${props.run} ${props.linearUnit}`);
+
 const perMin = (v: number) => Math.round(v * 60);
 const linearText = (v: number) => `${perMin(v)} ${props.linearUnit}/min`;
 const rotaryText = (v: number) => `${perMin(v)} °/min`;
@@ -79,12 +84,12 @@ const rotaryReset = computed(() => `Reset rotary jog speed to ${perMin(props.def
     <div class="sub">Speeds</div>
     <div class="rateRows stack-tight" :class="{ compact: hasRotary }">
       <RateRow :label="hasRotary ? 'Jog linear' : 'Jog'" :name="linearName" kind="jog" gate="jogSpeed"
-               :modelValue="jogVel" :format="linearText"
+               :modelValue="jogVel" :basis="basis" :format="linearText"
                :resetValue="defaultJogVel" :resetText="String(perMin(defaultJogVel))" :resetLabel="linearReset"
                :min="minJogVel" :max="maxJogVel" :step="0.1" :pressStep="maxJogVel * JOG_STEP_FRACTION"
                @draft="emit('jogDraft', 'linear', $event)" @commit="emit('update:jogVel', $event)" @reset="emit('update:jogVel', defaultJogVel)" />
       <RateRow v-if="hasRotary" label="Jog rotary" name="rotary jog speed" kind="jog" gate="jogSpeed"
-               :modelValue="angularJogVel" :format="rotaryText"
+               :modelValue="angularJogVel" :basis="basis" :format="rotaryText"
                :resetValue="defaultAngularJogVel" :resetText="String(perMin(defaultAngularJogVel))" :resetLabel="rotaryReset"
                :min="minAngularJogVel" :max="maxAngularJogVel" :step="0.1" :pressStep="maxAngularJogVel * JOG_STEP_FRACTION"
                @draft="emit('jogDraft', 'rotary', $event)" @commit="emit('update:angularJogVel', $event)" @reset="emit('update:angularJogVel', defaultAngularJogVel)" />

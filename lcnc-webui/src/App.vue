@@ -1418,6 +1418,7 @@ function setOverride(which: "feed" | "spindle" | "rapid", percent: number) {
 
 // Machine native unit (from INI [TRAJ]LINEAR_UNITS — static, not affected by G20/G21)
 const linearUnit = computed(() => ini.value.linear_units ?? "mm");
+const lcncRun = computed(() => viewerInit.value?.lcnc_run ?? null);
 
 // Max jog velocity from INI [DISPLAY]MAX_LINEAR_VELOCITY (u/s)
 const maxJogVel = computed(() => {
@@ -1465,7 +1466,7 @@ const preselect = usePreselections({
   starts: computed(() => viewerInit.value && {
     jogVel: defaultJogVel.value, angularJogVel: defaultAngularJogVel.value, jogIncrement: 0, rpm: defaultSpindleSpeed.value,
   }),
-  run: computed(() => viewerInit.value?.lcnc_run ?? null),
+  run: lcncRun,
   connected,
   unit: linearUnit,
   lengths: ["jogVel", "jogIncrement"],
@@ -3363,6 +3364,7 @@ watch(viewerGcode, (newGcode) => {
         :defaultJogVel="defaultJogVel"
         :defaultAngularJogVel="defaultAngularJogVel"
         :linearUnit="linearUnit"
+        :run="lcncRun"
         :minJogVel="minJogVel"
         :maxJogVel="maxJogVel"
         :minAngularJogVel="minAngularJogVel"

@@ -310,6 +310,36 @@ test("jog speed: a drag follows in steps, the readout shows the draft, the relea
   expect(await sent(), "a preselection sends nothing").toEqual([]);
 });
 
+// Codex R883 MT-I408: the start value was the same number in the new run, so
+// nothing ended the drag — 96 mm/min was let go as 96 in/min.
+for (const [what, run, unit, shown] of [["in another unit", "9:555", "in", "600 in/min"], ["in the same unit", "9:555", "mm", "600 mm/min"], ["without a name, in another unit", null, "in", "600 in/min"]] as const)
+  test(`a held jog slider ends with its LinuxCNC run: a new one ${what}, the start value the same number`, async ({ page }) => {
+    const cdp = await open(page);
+    const machine = (lcnc_run: string | null, linear_units: string) => ctl({ op: "setViewerInit", data: { units: "mm", axes: ["X", "Y", "Z", "A"], parts: [], kinematics: [],
+      stl_base_url: "/machine/", lcnc_run, ini_config: { linear_units, default_jog_velocity: 10, max_jog_velocity: 100, default_angular_jog_velocity: 10, max_angular_jog_velocity: 100 } } });
+    await machine("7:100", "mm");
+    for (const [name, start, after] of [["Linear jog speed", "600 mm/min", shown], ["Rotary jog speed", "600 °/min", "600 °/min"]] as const) {
+      await machine("7:100", "mm");
+      const s = speeds(page).getByRole("slider", { name, exact: true }), readout = rowOf(page, name).locator(".rateValue");
+      await expect(readout).toHaveText(start);
+      await s.scrollIntoViewIfNeeded();
+      const b = (await s.boundingBox())!, p = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+      await touch(cdp, "touchStart", p.x, p.y);
+      for (let d = 2; d <= 24; d += 2) await touch(cdp, "touchMove", p.x + d, p.y);
+      await expect(readout).not.toHaveText(start);
+      await machine("7:100", "mm");      // the same run again: the drag goes on
+      await page.waitForTimeout(100);
+      await expect(readout, "the same run").not.toHaveText(start);
+      await machine(run, unit);
+      await expect(readout, "the finger still down").toHaveText(after);
+      await touch(cdp, "touchMove", p.x + 40, p.y);
+      await touch(cdp, "touchEnd");
+      await page.waitForTimeout(100);
+      await expect(readout, "let go").toHaveText(after);
+    }
+    expect(await sent(), "a preselection sends nothing").toEqual([]);
+  });
+
 // Codex R878 MT-I395: the page learnt the LinuxCNC run late and took back what
 // had been chosen before the reload — behind a held slider. A key then asked
 // for 3000 mm/min under a shown 600.

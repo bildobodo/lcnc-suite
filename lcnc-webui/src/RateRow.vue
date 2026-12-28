@@ -46,6 +46,8 @@ const props = defineProps<{
   reason?: string;
   /** A value handed over and not yet echoed: the value text reads muted. */
   pending?: boolean;
+  /** A jog row: what its numbers belong to (the LinuxCNC run and its unit). */
+  basis?: string;
 }>();
 
 const emit = defineEmits<{
@@ -77,8 +79,10 @@ onBeforeUnmount(() => { if (draft.value != null) emit("draft", null); });
 // A jog speed changed by something else than this row while the slider is held
 // (the page learnt the LinuxCNC run and took back what was chosen before the
 // reload): the interaction ends, the row shows the speed that acts now (Codex
-// R878 MT-I395). An override keeps its draft: the status goes on under it.
-watch(() => props.modelValue, () => { if (props.kind === "jog") slider.value?.cancel(); });
+// R878 MT-I395). So it does where the number is the same but belongs to a new
+// run or another unit: 96 mm/min was let go as 96 in/min (R883 MT-I408). An
+// override keeps its draft: the status goes on under it.
+watch([() => props.modelValue, () => props.basis], () => { if (props.kind === "jog") slider.value?.cancel(); });
 
 function onCommit(v: number) {
   if (v !== props.modelValue) emit("commit", v);
