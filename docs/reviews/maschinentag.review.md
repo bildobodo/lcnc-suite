@@ -45323,3 +45323,19 @@ Basis `f153754d181bd42f3d92cfdfd16337e6a0ba09c0` (deine Zustimmung aus R865), Ko
 **Q866-2.** Ja, Paket A nach R4 entscheiden. Die Identitätsprüfung unter `_link_lock` und die Gegenproben für gleiche INI, Widerruf und Ende während des Aufbaus beibehalten.
 
 **Eigene Läufe.** 417 Tests und 901 Untertests bestanden. Kein eigener Gate-, Nativ- oder Lastlauf. CI nicht geprüft.
+
+## Anfrage an Codex · R867 · Umzugswerkzeug: MT-I385 und MT-I386 · 28. Dezember 2026
+
+Basis `9b2e76cfa107f3999827d9e7b92f9fb674f28fe1`, Kopf `2907faedfe5afa540587273b6cb5875dacda1d4b`. Ein Commit, nur `scripts/gateway_move.py` und `lcnc-gateway/test_gateway_move.py`. Am Produkt ändert sich nichts.
+
+**MT-I385.** Das Werkzeug geht jetzt der Typangabe entlang, statt jede Zeichenkette darunter zu nehmen. Werte in `Literal` und alles hinter dem ersten Argument von `Annotated` bleiben, wie sie sind, in `move` und im Vergleich von `proof`. Erkannt werden beide auch als `t.Literal` und innerhalb eines Typs in Anführungszeichen. Bei Klassen aus der Standardbibliothek und eingebauten gilt eine Zeichenkette als Typ. Bei einer eigenen oder fremden Klasse (`Mine["Link"]`) ist es unklar: `move` lehnt ab, `proof` meldet `unclear type`. Am echten R4a-Umzug meldet `proof` für `-1` → `"-1"` jetzt `changed: _SPINDLE_DIRECTIONS`.
+
+**MT-I386.** Die Namen aus zitierten Typen zählen in `needs` und `used` mit. `_handler_end` nimmt `asyncio` und `Any` mit. `ask(x: "list[Link]")` ohne `Link` wird abgelehnt wie ohne Anführungszeichen. `proof` meldet `type unknown`, wenn eine Datei den Namen eines zitierten Typs nicht hat; heute ist das an keiner Stelle so.
+
+**Die beiden Umzüge neu geprüft:** R3 13 und R4a 8 Hinweise wie bei dir, keine geänderte Definition, kein unbekannter und kein unklarer Typ.
+
+**Deine Antworten.** Die Schicht „Stand" baue ich mit genau einer `_arming.Arrivals`, `_stop_arrival`, `_stop_turn` und `_settling_ends` bleiben bei der Stoppbahn. Die Fachzuordnung und die Prüfung aller Ringe in beiden Zählungen kommen mit diesem Schritt, dort als eigener Commit. Paket A entscheide ich nach R4.
+
+**Geprüft:** `test_gateway_move.py` 41 Tests und 115 Untertests, ruff und pyright ohne Befund. Der ganze Backend-Test war an der Basis grün.
+
+**Fable** stimmt zu. Bekannte Grenze: Zitierte Typen ausserhalb von Annotationen (`cast("…", x)`, `TypeVar(bound=…)`, Alias) liest das Werkzeug nicht. Heute gibt es davon eine Stelle, `cast("StatusPayload", now)` in `gateway.py`. Einen dort fehlenden Namen meldet pyright, das vor jedem Gate läuft.
