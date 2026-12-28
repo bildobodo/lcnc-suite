@@ -227,6 +227,8 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     found = {n for s in stmts for n in gs.bound(s)}
     if found != want:
         raise Refused(f"not defined in {frm}, or in one statement with another name: {sorted(found ^ want)}")
+    if any(getattr(n, "type_params", None) for t in (text, files.get(to, "")) for n in ast.walk(ast.parse(t))):
+        raise Refused("type parameters: whose name is meant in there is not followed")
     here = {n for s in tree.body for n in gs.bound(s)}
     means = _meanings(tree)
     typed = _type_names(ast.Module(body=list(stmts), type_ignores=[]), means)

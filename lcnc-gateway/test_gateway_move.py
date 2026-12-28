@@ -569,6 +569,33 @@ class TestASmallMove(unittest.TestCase):
         # a name bound so by the file itself is the file's
         self.assertEqual(gs.bound(ast.parse("match data:\n    case {'x': a, **b}: pass\n    case [*c]: pass").body[0]), ["c", "b", "a"])
 
+    def test_a_name_bound_through_a_comprehension_is_the_scopes_around_it(self):
+        self.assertEqual(gs.bound(ast.parse("r = [(y := x) for x in (1, 2)]").body[0]), ["y", "r"])
+        self.assertEqual(gs.bound(ast.parse("any((hit := x) for x in (1, 2) if (lambda: (no := x))())").body[0]), ["hit"])
+        before = files(gateway="r = [(y := x) for x in (1, 2)]\ndef g(): return y\n", gw_core="")
+        with self.assertRaisesRegex(gm.Refused, "in one statement with another name"):
+            gm.move(before, ["r"], "gw_core.py")
+        with self.assertRaisesRegex(gm.Refused, "needs what stays in gateway.py: y"):
+            gm.move(before, ["g"], "gw_core.py")
+        after = gm.move(before, ["r", "y"], "gw_core.py")
+        self.assertIn("return gw_core.y", after["gateway.py"])
+        self.assertEqual(gm.proof(before, after, {}), [])
+        # in a function it is the function's own
+        for name in ("step", "gw_core"):
+            with self.subTest(name=name):
+                there = files(gateway=f"import gw_core\ndef f(data): return [({name} := x) for x in data], gw_core.step\n", gw_core="step = 7\n")
+                try:
+                    self.assertIn("gw_core.step", gm.move(there, ["f"], "gw_core.py")["gw_core.py"])
+                except gm.Refused as e:
+                    self.assertIn("another one's where it moves to: step", str(e))
+
+    @unittest.skipIf(sys.version_info < (3, 12), "the syntax is Python 3.12's")
+    def test_type_parameters_are_refused(self):
+        there = files(gateway="import gw_core\ndef f[step](x): return gw_core.step\n", gw_core="step = 7\n")
+        with self.assertRaisesRegex(gm.Refused, "type parameters"):
+            gm.move(there, ["f"], "gw_core.py")
+        self.assertIn("gateway.py:2: type parameters", "\n".join(gs.Joined(there).faults()))
+
     def test_an_f_string_that_shows_how_a_name_is_written_stays(self):
         """Codex R873 MT-I390: `f"{gw_core.step=}"` says "gw_core.step=7"."""
         there = files(gateway="import gw_core\ndef f(): return f'{gw_core.step=}'\n", gw_core="step = 7\n")

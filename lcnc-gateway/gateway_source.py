@@ -95,6 +95,8 @@ class _Part:
             others |= {x.arg for x in [*a.posonlyargs, *a.args, *a.kwonlyargs, *([a.vararg] if a.vararg else []),
                                        *([a.kwarg] if a.kwarg else [])]}
         for n in own:
+            if getattr(n, "type_params", None):
+                self._fault(n, "type parameters: whose name is meant in there is not followed")
             if isinstance(n, ast.Import):
                 for al in n.names:
                     part = self._module(al.name)
@@ -167,6 +169,22 @@ def _in_a_pattern(n: ast.AST) -> List[str]:
     return [name] if name else []
 
 
+_Comp = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+
+def _through_a_comprehension(comp: ast.AST) -> Set[str]:
+    """What a `:=` in a comprehension binds: a name of the scope around it."""
+    out: Set[str] = set()
+    todo = list(ast.iter_child_nodes(comp))
+    while todo:
+        n = todo.pop()
+        if isinstance(n, ast.NamedExpr):
+            out.add(n.target.id)
+        if not isinstance(n, ast.Lambda):
+            todo.extend(ast.iter_child_nodes(n))
+    return out
+
+
 def imported(stmt: ast.stmt) -> Dict[str, str]:
     """{name: what it is} of an import statement."""
     if isinstance(stmt, ast.Import):
@@ -187,7 +205,9 @@ def bound(stmt: ast.stmt) -> List[str]:
         if isinstance(n, (*_Fn, ast.ClassDef)):
             out.append(n.name)
             continue
-        if isinstance(n, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+        if isinstance(n, _Comp):
+            out += sorted(_through_a_comprehension(n))
+        if isinstance(n, (ast.Lambda, *_Comp)):
             continue
         if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
             out.append(n.id)
@@ -226,8 +246,9 @@ def _binds(scope: ast.AST) -> Tuple[Set[str], Set[str], List[ast.AST], List[ast.
                         *[x.annotation for x in (*g.posonlyargs, *g.args, *g.kwonlyargs, g.vararg, g.kwarg)
                           if x and x.annotation], *([n.returns] if not isinstance(n, ast.Lambda) and n.returns else [])]
             todo += out
-        elif isinstance(n, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+        elif isinstance(n, _Comp):
             inner.append(n)
+            own |= _through_a_comprehension(n)
         elif isinstance(n, ast.Global):
             declared |= set(n.names)
         elif isinstance(n, ast.Name):
@@ -241,6 +262,8 @@ def _binds(scope: ast.AST) -> Tuple[Set[str], Set[str], List[ast.AST], List[ast.
                 own.add(n.name)
             own |= set(_in_a_pattern(n))
             todo += list(ast.iter_child_nodes(n))
+    if isinstance(scope, _Comp):
+        own -= _through_a_comprehension(scope)
     return own - declared, declared, inner, names
 
 
