@@ -15,6 +15,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import err_notes  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_coords  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
 import gw_lane  # noqa: E402
@@ -232,6 +233,71 @@ class AReceiverThatFails(_Base):
         claim, obs = self.failing("answered")
         self.assertEqual((claim.state, claim.serial, self.coord), ("sent", 1, ["_coord_completion"]))
         self.assertEqual([(o.state, o.serial) for o in obs], [("sent", 1)])
+
+
+class TheOrderOfAWrite(_Base):
+    """What one write asks, books and tells, one after the other (Codex R871:
+    the graph of names does not show it)."""
+    ASKED = ["admission", "rest", "messages", "lease", "right", "stop"]
+    BOOKED = ["coordinates", "began", "call", "coordinates sent"]
+
+    def setUp(self):
+        super().setUp()
+        self.log = []
+
+        def noted(name, word, value=None, real=True):
+            home = link_fixture.home(name)
+            f = getattr(home, name)
+            p = patch.object(home, name, lambda *a, **k: (self.log.append(word), f(*a, **k) if real else value)[1])
+            p.start()
+            self.addCleanup(p.stop)
+        for name, word in (("_rest_refusal", "rest"), ("_err_admission", "messages"), ("_write_refusal", "right"),
+                           ("_coord_book_begin", "coordinates"), ("_coord_write_ended", "coordinates sent"),
+                           ("_coord_completion", "coordinates answered")):
+            noted(name, word)
+        noted("_lease_write_refusal", "lease", real=False)
+        token = gw_lane._write_lease.set(("a jog", 1))
+        self.addCleanup(gw_lane._write_lease.reset, token)
+        call = self.cmd.mdi
+        self.cmd.mdi = lambda text: (self.log.append("call"), call(text))[1]
+
+    def written(self, **kw):
+        def told(word):
+            return lambda *_a: self.log.append((word, gw_start._source_claims[0].state))
+        return self.mdi(admit=lambda: self.log.append("admission"), stopped=lambda: self.log.append("stop"),
+                        began=lambda: self.log.append("began"), written=told("written"), answered=told("answered"),
+                        raised=told("raised"), **kw)
+
+    def test_the_right_and_the_stop_are_asked_last_the_caller_is_told_last(self):
+        self.assertEqual(_run(self.written()), RCS_DONE)
+        # the entry's own two before the write's thread asks anew
+        self.assertEqual(self.log, ["messages", "stop", *self.ASKED, *self.BOOKED, ("written", "sent"),
+                                    "coordinates answered", ("answered", "sent")])
+
+    def test_a_cancel_after_the_send_skips_none_of_it(self):
+        """The handler ends while the call is under way: the write is booked
+        and told to its end, only the answer is no longer waited for."""
+        self.cmd.block = threading.Event()
+        self.cmd.wait_complete = lambda *_a: -1
+
+        async def go():
+            t = asyncio.ensure_future(self.written())
+            await asyncio.to_thread(self.cmd.entered.wait, 5)
+            t.cancel()
+            await asyncio.sleep(0)
+            self.cmd.block.set()
+            return (await asyncio.gather(t, return_exceptions=True))[0]
+        self.assertIsInstance(_run(go()), asyncio.CancelledError)
+        self.assertEqual(self.log, ["messages", "stop", *self.ASKED, *self.BOOKED, ("written", "sent")])
+        self.assertEqual(self.cmd.calls, [("mdi", "G10 L2 P1 X0")], "never sent again")
+
+    def test_a_call_that_raised_is_booked_before_it_is_told(self):
+        self.cmd.fail_mdi = True
+        with patch.object(gw_coords, "_coord_write_failed", lambda *_a: self.log.append("coordinates unknown")), \
+                self.assertRaises(linuxcnc.error):
+            _run(self.written())
+        self.assertEqual(self.log, ["messages", "stop", *self.ASKED, "coordinates", "began", "call", "coordinates unknown",
+                                    ("raised", "unsent")])
 
 
 class TheObserverOwnsTheAction(_Base):
