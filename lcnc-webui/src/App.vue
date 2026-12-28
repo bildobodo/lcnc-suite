@@ -2661,8 +2661,8 @@ watch(viewerGcode, (newGcode) => {
         <MachineBtn type="bannerAction" data-banner-messages :variant="unreadCount > 0 ? 'warn' : 'default'"
                     :aria-label="messagesLabel" @click="openMessages">
           <span class="messagesFace" aria-hidden="true">
-            <span class="messagesWidest"><span class="statusDot"></span><MessageSquare :size="16" class="messagesIcon" />888+<span class="messagesWord">messages</span></span>
-            <span><span v-if="unreadCount > 0" class="statusDot unread"></span><MessageSquare :size="16" class="messagesIcon" /><template v-if="messages.length">{{ messages.length > 999 ? "999+" : messages.length }}</template><span class="messagesWord">{{ messagesWord }}</span></span>
+            <span class="messagesWidest"><span class="statusDot"></span><MessageSquare :size="14" class="messagesIcon" />888+<span class="messagesWord">messages</span></span>
+            <span><span v-if="unreadCount > 0" class="statusDot unread"></span><MessageSquare :size="14" class="messagesIcon" /><template v-if="messages.length">{{ messages.length > 999 ? "999+" : messages.length }}</template><span class="messagesWord">{{ messagesWord }}</span></span>
           </span>
         </MachineBtn>
       </div>
@@ -3712,8 +3712,7 @@ watch(viewerGcode, (newGcode) => {
   flex: 0 1 auto;
   min-width: 0;
 }
-/* never what makes the button taller than the Abort beside it */
-.messagesFace { display: grid; justify-items: center; margin-block: calc(-1 * var(--gap-micro)); }
+.messagesFace { display: grid; justify-items: center; }
 .messagesFace > span { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: var(--gap-tight); white-space: pre; font-variant-numeric: tabular-nums; }
 .messagesWidest { visibility: hidden; }
 .messagesFace .unread { background: currentColor; }
