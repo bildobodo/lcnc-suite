@@ -230,6 +230,13 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     if any(getattr(n, "type_params", None) for t in (text, files.get(to, "")) for n in ast.walk(ast.parse(t))):
         raise Refused("type parameters: whose name is meant in there is not followed")
     here = {n for s in tree.body for n in gs.bound(s)}
+    there_too = {n for s in ast.parse(files.get(to, "")).body for n in gs.bound(s)}
+    if want & there_too:
+        raise Refused(f"{to} has another: {', '.join(sorted(want & there_too))}")
+    twice = {n for t in (tree, ast.parse(files.get(to, ""))) for _l, n in gs.twice_meant(t)} & (
+        here | there_too | {n for s in tree.body for n in gs.imported(s)})
+    if twice:
+        raise Refused(f"a class body binds and reads what the module has too: {', '.join(sorted(twice))}")
     means = _meanings(tree)
     typed = _type_names(ast.Module(body=list(stmts), type_ignores=[]), means)
     needs = sorted(({n.id for s in stmts for n in gs.of_the_module(ast.Module(body=[s], type_ignores=[]))} | typed) & (here - want))
@@ -524,13 +531,16 @@ def _short(stmt: ast.stmt) -> str:
     return ast.unparse(stmt).splitlines()[0][:90]
 
 
+_NOT_TOLD_APART = ("as one text they are the same", ": defined by ", "a class body binds and reads")
+
+
 def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) -> List[str]:
     """What of the change is no move."""
     gs = gd._source()
     b, a = gs.Joined(before), gs.Joined(after)
     out = [f"view: {f}" for f in a.faults()]
     # what was two names before and is one in the joined text cannot be told apart below
-    out += [f"view before: {f}" for f in b.faults() if "as one text they are the same" in f]
+    out += [f"view before: {f}" for f in b.faults() if any(w in f for w in _NOT_TOLD_APART)]
 
     means = {id(j): _meanings(j.tree) for j in (b, a)}
 

@@ -293,6 +293,17 @@ def of_the_module(tree: ast.AST) -> Iterator[ast.Name]:
     yield from look(tree, set(), True)
 
 
+def twice_meant(tree: ast.AST) -> List[Tuple[int, str]]:
+    """(line, name) a class body binds and reads: `step = step` in there reads
+    the module's `step`, then its own — which one is not followed."""
+    out: List[Tuple[int, str]] = []
+    for c in ast.walk(tree):
+        if isinstance(c, ast.ClassDef):
+            own, _declared, _inner, names = _binds(c)
+            out += sorted({(n.lineno, n.id) for n in names if n.id in own and isinstance(n.ctx, ast.Load)})
+    return out
+
+
 class _Piece(NamedTuple):
     line: int       # its first line in the joined text
     part: str
@@ -374,6 +385,9 @@ class Joined:
         for name, p in self.parts.items() if len(self.parts) > 1 else ():
             has = {*p.defs, *p.outside, *[a.asname or a.name for node, _part in p.imports for a in getattr(node, "names", [])]}
             out += [f"{name}:{n.lineno}: `{n.id}` is not here" for n in of_the_module(p.tree) if n.id in alien - has]
+        for name, p in self.parts.items():
+            out += [f"{name}:{line}: a class body binds and reads `{n}`, which the module has too"
+                    for line, n in twice_meant(p.tree) if n in owners or n in p.outside]
         rank = {name: i for i, name in enumerate(order)}
         for name, p in self.parts.items():
             for node, part in p.imports:

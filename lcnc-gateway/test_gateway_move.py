@@ -581,7 +581,9 @@ class TestASmallMove(unittest.TestCase):
         after = gm.move(before, ["r", "y"], "gw_core.py")
         self.assertIn("return gw_core.y", after["gateway.py"])
         self.assertEqual(gm.proof(before, after, {}), [])
-        # in a function it is the function's own
+        # in a function it is the function's own, for the view too
+        beside = files(gateway="import gw_core\ndef f(data): return [(step := x) for x in data], gw_core.step\n", gw_core="step = 7\n")
+        self.assertIn("beside a local `step`", "\n".join(gs.Joined(beside).faults()))
         for name in ("step", "gw_core"):
             with self.subTest(name=name):
                 there = files(gateway=f"import gw_core\ndef f(data): return [({name} := x) for x in data], gw_core.step\n", gw_core="step = 7\n")
@@ -631,6 +633,34 @@ class TestASmallMove(unittest.TestCase):
         self.assertIn("return gw_core.y", after["gateway.py"])
         self.assertEqual(gm.proof(before, after, {}), [])
 
+    def test_a_name_a_class_body_binds_and_reads_is_refused(self):
+        """`step = step` in a class body reads the module's, then its own."""
+        for body in ("step = step", "a = step\n    step = 2", "step = 1\n    a = [x for x in step]", "json = json"):
+            name = "json" if "json" in body else "step"
+            text = f"import json\nstep = 7\nclass K:\n    {body}\ndef t(): return K.a\n"
+            before = files(gateway=text, gw_core="")
+            for names in (["K", "t"], *([["step"]] if name == "step" else [])):
+                with self.subTest(body=body, names=names), \
+                        self.assertRaisesRegex(gm.Refused, f"binds and reads what the module has too: {name}"):
+                    gm.move(before, names, "gw_core.py")
+            self.assertIn(f"a class body binds and reads `{name}`", "\n".join(gm.proof(before, before, {})))
+        # its own alone, or the module's alone, moves
+        fine = files(gateway="step = 7\nclass K:\n    a = 1\n    b = a\n    c = step\n", gw_core="")
+        after = gm.move(fine, ["step"], "gw_core.py")
+        self.assertIn("c = gw_core.step", after["gateway.py"])
+        self.assertEqual(gm.proof(fine, after, {}), [])
+        # in a function's class too
+        deep = files(gateway="step = 7\ndef t():\n    class K:\n        step = step\n    return K\n", gw_core="")
+        with self.assertRaisesRegex(gm.Refused, "binds and reads"):
+            gm.move(deep, ["step"], "gw_core.py")
+
+    def test_a_name_the_other_part_has_already_is_refused(self):
+        there = files(gateway="import gw_core\nstep = 2\ndef t(): return step, gw_core.step\n", gw_core="step = 7\n")
+        with self.assertRaisesRegex(gm.Refused, "gw_core.py has another: step"):
+            gm.move(there, ["step"], "gw_core.py")
+        by_hand = files(gateway="import gw_core\ndef t(): return gw_core.step, gw_core.step\n", gw_core="step = 7\nstep = 2\n")
+        self.assertIn("view before: step: defined by gateway.py and gw_core.py", gm.proof(there, by_hand, {}))
+
     def test_the_names_are_read_as_python_reads_them(self):
         """The oracle is Python's own table of names, at every kind of scope."""
         def by_python(text: str) -> set:
@@ -642,7 +672,7 @@ class TestASmallMove(unittest.TestCase):
                      "return [(y := a) for a in b], y", "return [[(y := a) for a in b] for c in d], y",
                      "return [(lambda v=(y := a): v)() for a in b], y", "return [(lambda: (y := a))() for a in b], y",
                      "return lambda y=y: y", "return lambda *, y=y: [y for a in y]", "return (lambda: y)()",
-                     "g = lambda a=[y for y in y]: a\n    return g", "return {y: a for y, a in y.items()}",
+                     "g = lambda a=[y for y in y]: a\n    return g", "return {y: a for y, a in y.items()}", "return {c: d for a in b}",
                      "return list(y for y in y if a)", "return [a for a in (lambda y: y)(y)]",
                      "return [lambda: y for y in a], [lambda: a for y in a]",
                      "def g(y=y, *, a: b = c) -> d: return y, e\n    return g",
