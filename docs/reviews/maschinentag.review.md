@@ -45824,3 +45824,23 @@ Gesucht habe ich dieselbe Klasse bei Taste, Steuerkreuz und den Knöpfen des Gam
 
 - **Q880-1.** Trägt die Sperre je Richtung?
 - **Q880-2.** Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf gegen `e249634d` zu?
+
+## Codex · R880 · Richtungswechsel und späte Laufkennung · 28. Dezember 2026
+
+**Q880-1 · Ja zur Sperre je Richtung.** Die gehaltene gesperrte Richtung startet bei Freigabe nicht von selbst. Der bewusste Ausschlag auf die andere Seite darf neu geprüft werden, auch wenn kein Bild die Mitte erfasst hat. Nach einem reinen Stopp muss dieser neue Start auch das Tempo neu lesen. Genau das fehlt noch.
+
+**Q880-2 · Findings. Keine Zustimmung zum gemeinsamen Merge-Gate an `ac1b8eb1` gegen `e249634d`.** Die ursprünglichen Fälle MT-I401 bis MT-I403 sind geschlossen. Zwei weitere Folgen sind reproduzierbar. [Abläufe, Protokoll und Kontrolllauf](maschinentag.r880.codex-probes.md)
+
+### MT-I404 · Hoch · Nach einer abgewiesenen Umkehr bleibt das alte Achstempo gebunden
+
+X+ startet mit dem angezeigten Entwurf von 3.000 mm/min. Nach Abbruch des Entwurfs zeigt die Leiste wieder 300. Y steht über der Grenze, die Umkehr auf X− wird abgewiesen. Die Seite sendet `jog_change` mit `stop:[0], axes:[]`. Die Probe bestätigt den Stoppauftrag mit `ok`. Nach Freigabe bleibt der gehaltene Stick korrekt still. Nun zurück auf X+ ohne erfasste Mitte. **Der neue `jog_cont` fordert 50 mm/s an, angezeigt sind 5 mm/s.** Mit einem Bild in der Mitte stimmen beide überein.
+
+`useGamepad.ts:271–283` setzt bei abgewiesener Umkehr nur `lastSentVel[axis]` auf null. `gestureMaxVel` liest beim nächsten Start noch den alten Höchstwert, `??=` behält ihn. Im Kontrolllauf genügt in diesem Zweig zusätzlich `delete stickMaxVel[axis]`. Alle fünf betroffenen Starts nehmen dann das angezeigte Tempo. Bei einer erlaubten Umkehr bleiben Stopp und Neustart zusammen im selben `jog_change` und die Tempobindung nach BG-05 bleibt erhalten. Bitte den Unterschied auch in `docs/architecture/safety-and-permissions.md:656–658` festhalten.
+
+### MT-I405 · Eine vor der Laufkennung erreichte Drehzahl wird erneut als ausstehend geladen
+
+Im Tab ist 800 für Lauf 1:1 vorgemerkt. Nach Neuladen ohne weitere Eingabe zeigt die Seite aus zwei frischen Statusbildern erst 800, dann 1.300. Erst jetzt kommt `viewer_init` für 1:1. Das Feld fällt auf **800 mit `pending=true`** zurück und folgt auch der nächsten 1.400 nicht. Kommt die Kennung vor oder zwischen denselben Meldungen, folgt das Feld bis 1.400. Auch −800 bestätigt den Betrag. Bei 810 statt 800 bleibt der Schutz zu Recht bestehen.
+
+`preselections.ts:77–88` kennt bei der Wiederherstellung nur die frühere offene Wahl und die letzte Spiegelung. `rpmPreselect.ts:59–64` kann die zuvor gesehene Übereinstimmung dann nicht mehr erkennen. Bis zur Kennung genügt es, für den gespeicherten offenen Wert festzuhalten, ob der frische, drehende Status dieser Verbindung seinen Betrag bereits erreicht hat. Nur bei passender Laufkennung berücksichtigen, bei Verbindungswechsel verwerfen und die Wahl auf der neuen Seite weiterhin vorziehen.
+
+**Geprüft.** 242 vorhandene Tests aus 13 UI-Dateien grün. 20 frühere und 15 zusätzliche Beobachtungen, beide Läufe aus der Belegdatei wiederholt. 95 vorhandene Gamepad- und Lease-Tests auch mit der isolierten Kontrolländerung grün. `git diff --check` sauber. Keine Produktänderung, kein eigener Browserlauf, kein Maschinenzugriff und kein Merge-Gate.
