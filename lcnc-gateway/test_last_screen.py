@@ -371,7 +371,7 @@ class TestTheReceipt(_Screens):
         self.addCleanup(let.set)
         (client,) = gateway._clients.values()
         with unittest.mock.patch.object(gateway, "connection_settings_view", lambda _c: let.wait(10)), \
-                unittest.mock.patch.object(gateway, "_invalidate_halshow_topology", lambda: heard.append(1)):
+                unittest.mock.patch.object(gateway.gw_halview, "_invalidate_halshow_topology", lambda: heard.append(1)):
             client.armed, client.armed_link = True, gateway._link
             ws.send_json({"cmd": "get_settings"})
             self.alive(ws, seconds=self.LIMIT * 2)

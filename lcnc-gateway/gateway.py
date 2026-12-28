@@ -1450,6 +1450,7 @@ import sys
 import signal
 
 import hal_bridge as _hal_bridge_mod
+import gw_halview
 
 _hal_last_hb = False
 # How long the HAL heartbeat outlives the last sign of life of any screen
@@ -2065,7 +2066,7 @@ async def _estop_loop_check_once() -> None:
     await asyncio.sleep(_SAFETY_CHAIN_GRACE_SEC)
     try:
         signals = await asyncio.get_running_loop().run_in_executor(
-            None, _parse_hal_signals)
+            None, gw_halview._parse_hal_signals)
         _estop_loop_reason = unwritten_estop_signal(signals)
         if _estop_loop_reason:
             _trace.emit("safety.estop_loop_unwritten", level="error",
@@ -2480,7 +2481,6 @@ _tool_table_version: int = int(time.time())  # bumped at a gateway table write j
 _halshow_loop_task: Optional[asyncio.Task] = None
 _halshow_last_values: dict = {}                # "section/name" → last broadcast value (delta source)
 _halshow_topology_sent: dict = {}              # client_id → True once topology has been delivered
-_halshow_topology_cache: Optional[dict] = None  # built-once HAL graph (P5); HAL graph is static post-boot
 
 # Safety-trip sticky notification: populated when _status_poller() observes the
 # servo-thread HAL latch (webui-hb-latch.fault-out) go FALSE→TRUE after a known-
@@ -22168,134 +22168,14 @@ def get_comp_grid(v: Optional[int] = None):
 
 # ---------- HAL viewer ----------
 
-def _parse_hal_pins() -> list:
-    """Parse `halcmd -s show pin` into list of dicts."""
-    try:
-        result = subprocess.run(
-            ["halcmd", "-s", "show", "pin"],
-            capture_output=True, text=True, timeout=5,
-        )
-        if result.returncode != 0:
-            _trace.emit("halcmd.show_pin_failed", level="warn",
-                        rc=result.returncode, stderr=result.stderr.strip())
-            return []
-    except Exception as e:
-        _trace.emit("halcmd.show_pin_raised", level="warn",
-                    exc=type(e).__name__, msg=str(e))
-        return []
-    pins = []
-    for line in result.stdout.splitlines():
-        parts = line.split()
-        if len(parts) < 5:
-            continue
-        entry = {
-            "comp": parts[0],
-            "type": parts[1],
-            "dir": parts[2],
-            "value": parts[3],
-            "name": parts[4],
-        }
-        if len(parts) >= 7 and parts[5] in ("<==", "==>"):
-            entry["signal"] = parts[6]
-            entry["arrow"] = parts[5]
-        pins.append(entry)
-    return pins
 
 
-def _parse_hal_signals() -> list:
-    """Parse `halcmd -s show sig` into list of dicts."""
-    try:
-        result = subprocess.run(
-            ["halcmd", "-s", "show", "sig"],
-            capture_output=True, text=True, timeout=5,
-        )
-        if result.returncode != 0:
-            _trace.emit("halcmd.show_sig_failed", level="warn",
-                        rc=result.returncode, stderr=result.stderr.strip())
-            return []
-    except Exception as e:
-        _trace.emit("halcmd.show_sig_raised", level="warn",
-                    exc=type(e).__name__, msg=str(e))
-        return []
-    signals = []
-    for line in result.stdout.splitlines():
-        parts = line.split()
-        if len(parts) < 3:
-            continue
-        sig = {
-            "type": parts[0],
-            "value": parts[1],
-            "name": parts[2],
-            "pins": [],
-        }
-        i = 3
-        while i < len(parts) - 1:
-            if parts[i] in ("<==", "==>"):
-                sig["pins"].append({"arrow": parts[i], "pin": parts[i + 1]})
-                i += 2
-            else:
-                i += 1
-        signals.append(sig)
-    return signals
 
 
-def _parse_hal_params() -> list:
-    """Parse `halcmd -s show param` into list of dicts."""
-    try:
-        result = subprocess.run(
-            ["halcmd", "-s", "show", "param"],
-            capture_output=True, text=True, timeout=5,
-        )
-        if result.returncode != 0:
-            _trace.emit("halcmd.show_param_failed", level="warn",
-                        rc=result.returncode, stderr=result.stderr.strip())
-            return []
-    except Exception as e:
-        _trace.emit("halcmd.show_param_raised", level="warn",
-                    exc=type(e).__name__, msg=str(e))
-        return []
-    params = []
-    for line in result.stdout.splitlines():
-        parts = line.split()
-        if len(parts) < 5:
-            continue
-        params.append({
-            "comp": parts[0],
-            "type": parts[1],
-            "dir": parts[2],
-            "value": parts[3],
-            "name": parts[4],
-        })
-    return params
 
 
-async def _halshow_topology() -> dict:
-    """Full HAL topology (pin/sig/param structure with links) via halcmd subprocess.
-
-    Cached for the gateway lifetime (P5): the HAL graph is fixed at config load, so
-    we build it ONCE (3 halcmd subprocesses) and reuse it for every subscriber —
-    previously each new subscriber re-ran all three subprocesses. `_halshow_loop`
-    processes subscribers sequentially, so the first cache-miss build completes
-    before the next subscriber is served (no double-build). Force a rebuild via
-    `_invalidate_halshow_topology()` (the `halshow_refresh` command), e.g. after an
-    external HAL reload."""
-    global _halshow_topology_cache
-    if _halshow_topology_cache is not None:
-        return _halshow_topology_cache
-    loop = asyncio.get_event_loop()
-    pins, signals, params = await asyncio.gather(
-        loop.run_in_executor(None, _parse_hal_pins),
-        loop.run_in_executor(None, _parse_hal_signals),
-        loop.run_in_executor(None, _parse_hal_params),
-    )
-    _halshow_topology_cache = {"pins": pins, "signals": signals, "params": params}
-    return _halshow_topology_cache
 
 
-def _invalidate_halshow_topology() -> None:
-    """Drop the cached HAL topology so the next subscriber rebuilds it (P5)."""
-    global _halshow_topology_cache
-    _halshow_topology_cache = None
 
 
 async def _halshow_value_snapshot() -> dict:
@@ -22338,7 +22218,7 @@ async def _halshow_loop() -> None:
                 ws = c.ws
                 if ws is None:
                     continue
-                topology = await _halshow_topology()
+                topology = await gw_halview._halshow_topology()
                 try:
                     await ws_send_json(ws, {"type": "halshow_snapshot", **topology})
                     _halshow_topology_sent[cid] = True
@@ -24330,7 +24210,7 @@ async def ws_endpoint(ws: WebSocket):
                 if msg.get("cmd") == "halshow_refresh":
                     # Force a topology rebuild (P5) — e.g. after an external HAL reload.
                     # Clears every subscriber's sent-flag so the rebuilt graph re-sends.
-                    _invalidate_halshow_topology()
+                    gw_halview._invalidate_halshow_topology()
                     _halshow_topology_sent.clear()
                     _client_reply(client, {"type": "reply", "ok": True})
                     continue
