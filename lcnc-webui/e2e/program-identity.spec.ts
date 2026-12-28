@@ -77,9 +77,14 @@ async function record(page: Page) {
     tick();
   });
 }
+/** The recording, ended. One frame more first: what the test just saw in the
+ *  page may be drawn since the last recorded frame (the merge gate of
+ *  2026-12-28 ended it in between); the recorder's callback is the older one
+ *  and runs before this one. */
 async function frames(page: Page): Promise<Frame[]> {
-  return page.evaluate(() => {
+  return page.evaluate(async () => {
     const w = window as unknown as { __idRec: Frame[]; __idRaf: number };
+    await new Promise(done => requestAnimationFrame(done));
     cancelAnimationFrame(w.__idRaf);
     return w.__idRec;
   });
