@@ -3568,6 +3568,7 @@ const ROTARY_SETTLE_MS = 4_500;   // > the gateway's 2 s debounce × 2 settled c
 let _colRotaryAtStart: number[] | null = null;
 let _colRotaryLast: number[] | null = null;
 let _colSettleTimer: ReturnType<typeof setTimeout> | undefined;
+let _colFullTimer: ReturnType<typeof setTimeout> | undefined;   // a run's full check after its provisional one
 const collisionBusy = ref(false);
 const collisionProgress = ref(0);
 const collisionResult = ref<CollisionResult | null>(null);
@@ -4202,7 +4203,7 @@ function _colOnMessage(m: ColMessage) {
         _colRunLog.push("full");
         collisionRun.value = { ...run, phase: "full" };
         const t = collisionTrack.value, job = _colJob;
-        setTimeout(() => {
+        _colFullTimer = setTimeout(() => {
           if (collisionRun.value?.gen !== run.gen || !t) return;
           // the full phase of the SAME admitted run check (plan 3b: one job,
           // its basis fixed at the run's start) — continued through a closed
@@ -6330,6 +6331,10 @@ onUnmounted(() => {
   clearTimeout(_colAutoTimer);
   _colAutoPending = false;
   clearTimeout(_colDriftTimer);
+  clearTimeout(_colSettleTimer);
+  clearTimeout(_colFullTimer);
+  clearTimeout(_contactsTimer);
+  clearTimeout(_reachTimer);
   _pfWorker?.terminate();
   _pfWorker = null;
   _reachWorker?.terminate();
