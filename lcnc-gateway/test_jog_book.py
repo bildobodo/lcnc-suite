@@ -1,10 +1,9 @@
 """jog_book: what the gateway keeps of the jogs it started. When it does so is
 the gateway's (test_jog_lease_gateway, test_stop_order, test_write_right)."""
 import ast
-from pathlib import Path
 import unittest
 
-import jog_book
+import gateway_source
 from jog_book import JogBook, row_link, row_owner
 
 LEASE, OTHER, LINK = ("page", 1), ("page", 2), object()
@@ -58,8 +57,9 @@ class TestTheBook(unittest.TestCase):
         self.assertIs(self.book.failed, failed)
 
     def test_only_the_book_changes_its_rows(self):
-        """The gateway reads `_jogs.rows`; what changes it is a step of the book."""
-        tree = ast.parse((Path(jog_book.__file__).parent / "gateway.py").read_text(), "gateway.py")
+        """The gateway reads `_jogs.rows` in place; what changes it is a step of
+        the book, whichever part it stands in."""
+        tree = gateway_source.tree()
         inside = [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr in ("rows", "failed")
                   and isinstance(n.value, ast.Name) and n.value.id == "_jogs"]
         self.assertGreater(len(inside), 15)

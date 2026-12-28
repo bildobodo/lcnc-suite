@@ -158,8 +158,8 @@ class TestTheGuardsAfterAMove(_Moved):
             from scripts.test_select.rules import decide
         whole = decide("lcnc-gateway/gateway.py")
         self.assertTrue(whole.live)
-        # session_caches: the facts the gateway kept itself (Codex R863 MT-I383)
-        for name in (CORE, "session_caches.py", "jog_book.py"):
+        # … and so do the owners of what the gateway kept itself (Codex R863 MT-I383)
+        for name in (CORE, "session_caches.py", "jog_book.py", "err_notes.py"):
             with self.subTest(name):
                 part = decide(f"lcnc-gateway/{name}")
                 self.assertEqual((part.live, part.backend, part.unmatched), (whole.live, whole.backend, False))

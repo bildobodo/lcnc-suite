@@ -415,7 +415,7 @@ RULES: tuple[Rule, ...] = (
     Rule(("lcnc-gateway/command_policy.py", "lcnc-gateway/gateway.py", "lcnc-gateway/features.py",
           "lcnc-gateway/arming.py", "lcnc-gateway/jog_lease.py", "lcnc-gateway/soft_limit.py",
           "lcnc-gateway/command_lock.py", "lcnc-gateway/rotary_sides.py", "lcnc-gateway/gw_*.py",
-          "lcnc-gateway/session_caches.py", "lcnc-gateway/jog_book.py"),
+          "lcnc-gateway/session_caches.py", "lcnc-gateway/jog_book.py", "lcnc-gateway/err_notes.py"),
          "command admission: the motion buttons (a write's right, the command lock, the jog lease and the "
          "soft-limit move-off too)",
          live=("twp-buttons",)),

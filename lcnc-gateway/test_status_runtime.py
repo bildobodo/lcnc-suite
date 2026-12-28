@@ -122,6 +122,14 @@ class TestVarFileAndWcs(unittest.TestCase):
             self.assertEqual(rt.resolve_var_file_path(), self.var)
             self.assertEqual(self._IniStub.calls, 2)  # re-resolved after reconnect
 
+    def test_the_cells_read_back_land_in_the_rows_there_are(self):
+        rt = _runtime(stat=_Stat(ini_filename=self.ini))
+        row, before = rt.wcs_cache[1], dict(rt.wcs_cache[1])
+        rt.put_wcs_cells([(1, "x", 4.5), (1, "r", 90.0)])
+        self.assertIs(rt.wcs_cache[1], row)
+        self.assertEqual(row, {**before, "x": 4.5, "r": 90.0})
+        self.assertEqual(rt.wcs_cache[0]["x"], 0.0)
+
     def test_seed_wcs_cache_and_mtime_invalidation(self):
         stat = _Stat(ini_filename=self.ini)
         rt = _runtime(stat=stat)

@@ -18,7 +18,7 @@ class TestTheNotes(unittest.TestCase):
     def test_the_oldest_words_go(self):
         for i in range(WORDS_MAX + 2):
             self.notes.error(str(i))
-        self.assertEqual([t for _k, t in self.notes.take_words()][:1] + [WORDS_MAX], ["2", WORDS_MAX])
+        self.assertEqual([t for _k, t in self.notes.take_words()], [str(i) for i in range(2, WORDS_MAX + 2)])
 
     def test_failures_are_named_once_each_and_read_once(self):
         for who in ("b", "a", "b"):
