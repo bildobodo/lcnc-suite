@@ -18,6 +18,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
+import gw_instance  # noqa: E402
 from link_fixture import without_connection  # noqa: E402
 
 
@@ -73,7 +74,7 @@ class TestTheWatch(unittest.TestCase):
 
     def test_another_instance_is_another_table(self):
         self.step()
-        with patch.object(gateway, "_bound_instance", (4242, 77)):
+        with patch.object(gw_instance, "_bound_instance", (4242, 77)):
             self.assertEqual(self.step(), (True, 1))
 
     def test_the_gateways_own_write_is_the_new_baseline(self):

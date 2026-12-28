@@ -12,6 +12,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 import stallnote  # noqa: E402
 import test_stop_order as so  # noqa: E402
 
@@ -87,7 +88,7 @@ class TestTheHeartbeat(unittest.TestCase):
                 task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         with notes.on(), mock.patch.object(gateway, "_hb_life", life), mock.patch.object(gw_state, "_hal_send"), \
-                mock.patch.object(gateway, "POLL_HZ", 1000), mock.patch.object(gateway, "_bound_instance", (7, 8)):
+                mock.patch.object(gateway, "POLL_HZ", 1000), mock.patch.object(gw_instance, "_bound_instance", (7, 8)):
             asyncio.run(go())
         return notes.rows
 

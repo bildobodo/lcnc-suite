@@ -53,9 +53,6 @@ SUBJECTS: Dict[str, str] = {
                                       "_estop_hold _estop_holds_hal _hal_connected _arm_lease_timer _on_lease_timer _mode_ignored_seq "
                                       "_note_mode_ignored",
     "the soft limits": "_sl_* _move_off _servo_hist _servo_latest",
-    "the instance": "_bound_* _ever_connected _get_lcnc_pid _lcnc_pid _on_instance_ended _try_connect_lcnc check_lcnc_instance "
-                    "_request_process_shutdown _shutdown_requested _arm_shutdown_deadline _shutdown_deadline "
-                    "_InstanceTells _instance_told _instance_tells _tells_of_the_instance",
     "the status cycle": "_start_status_poller _status_watch_loop _status_watch_task _status_awaited _status_stands _watch_status "
                         "_status_poller _cycle_fault _reconnect_fails _shared_timing _idle_rest _poll_rest _next_poll_cycle "
                         "_poll_cycle _note_poll _poll_record",

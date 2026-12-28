@@ -358,6 +358,7 @@ _DELTA_FULL_INTERVAL = _ws_fanout_mod.DELTA_FULL_INTERVAL
 # preview — M4 territory) use it directly.
 import msgspec as _msgspec
 import gw_link
+import gw_instance
 
 
 
@@ -629,11 +630,6 @@ async def _errand_turn() -> AsyncIterator[None]:
 
 
 
-_lcnc_pid: Optional[int] = None  # tracks linuxcncsvr PID
-# serialises try_connect_lcnc (the WS endpoint and the poller may both
-# connect): one attempt at a time, so a failing one never revokes the Link
-# another just published
-_connect_lock = threading.Lock()
 
 
 
@@ -699,25 +695,12 @@ def op(method: Callable[Concatenate[Any, _CmdP], object], *args: _CmdP.args, **k
         raise ValueError(f"not a LinuxCNC command the gateway calls: {name!r}")
     return CmdOp(name=name, args=tuple(args))
 
-# ---- Session binding (2026-09-13): one gateway process, ONE LinuxCNC instance ----
-# (linuxcncsvr pid, kernel start ticks), set on the first successful NML
-# connect and carried in the hello to both HAL helpers. When that instance
-# ends the gateway shuts down instead of re-binding to whatever linuxcncsvr
-# appears next — the path by which an orphaned gateway attached itself to a
-# fresh session. WEBUI_ALLOW_REBIND=1 restores the legacy behaviour for dev
-# harnesses that restart LinuxCNC under one gateway (never for a machine).
-_bound_instance: Optional[Tuple[int, int]] = None
-_ALLOW_REBIND = os.environ.get("WEBUI_ALLOW_REBIND", "").strip() == "1"
-if _ALLOW_REBIND:
+if gw_instance._ALLOW_REBIND:
     print("[SAFETY] WEBUI_ALLOW_REBIND=1 — this gateway will re-bind to a NEW LinuxCNC "
           "instance (dev-harness mode; never for a machine)", flush=True)
     _trace.emit("session.rebind_allowed", level="warn")
 
 
-def _bind_once_enabled() -> bool:
-    """Bind-once + exit-on-instance-end is off only under the fake binding
-    (tests) or the explicit dev escape hatch."""
-    return not getattr(linuxcnc, "__lcnc_fake__", False) and not _ALLOW_REBIND
 
 # ---- WCS offset cache ---- moved to status_runtime (M2). Constants rebound
 # here; the cache list itself is rebound after the runtime instance exists.
@@ -759,7 +742,6 @@ _resume_holds = _arming.ResumeHolds()
 # _reader_get, ...) live after _set_phase, a constructor dependency; every
 # function in between resolves those globals at call time.
 import sys
-import signal
 
 import gw_halview
 import gw_phase
@@ -1079,11 +1061,11 @@ async def _heartbeat_loop():
         if _hb_life.tick(_hb_pre_send, _latched, (_basis["read"] or [_basis["arrival"]])[0]):
             _hal_last_hb = not _hal_last_hb
             gw_state._hal_send({"heartbeat": _hal_last_hb, "connected": _hal_connected()})
-            _stallnote.beat(True, *(_bound_instance or (0, 0)))
+            _stallnote.beat(True, *(gw_instance._bound_instance or (0, 0)))
         else:
             if _hb_life.held:
                 gw_state._hal_send({"heartbeat": False, "connected": False})
-            _stallnote.beat(False, *(_bound_instance or (0, 0)))
+            _stallnote.beat(False, *(gw_instance._bound_instance or (0, 0)))
         if _beat and not _hb_life.beating:
             _trace.emit("hal.heartbeat_ended", level="warn", clients=len(gw_state._clients),
                         silent_ms=round((_hb_pre_send - (_hb_life.last_sign or 0.0)) * 1000))
@@ -1198,30 +1180,29 @@ def _on_helper_rejected(role: str, reason: str) -> None:
     orphan of an earlier session: shut down. Everything else (duplicate,
     unbound, helper-side ambiguity) stays visible in the safety-chain banner
     via helper_status_reason()."""
-    stale = reason == "stale_instance" and _bind_once_enabled()
+    stale = reason == "stale_instance" and gw_instance._bind_once_enabled()
     if stale:
-        _arm_shutdown_deadline()   # the end is decided: the deadline before any record (Codex R370 VM-I14)
+        gw_instance._arm_shutdown_deadline()   # the end is decided: the deadline before any record (Codex R370 VM-I14)
     _trace.emit("session.helper_rejected", level="error", role=role, reason=reason)
     if stale:
-        _request_process_shutdown(f"HAL {role} rejected this gateway as stale")
+        gw_instance._request_process_shutdown(f"HAL {role} rejected this gateway as stale")
 
 
 gw_state._hal_bridge.tell(on_reader_connect=lambda: asyncio.create_task(_reader_configure_extra_pins()),
-                 hello=lambda: _session_bind.make_hello(_bound_instance), on_rejected=_on_helper_rejected)
+                 hello=lambda: _session_bind.make_hello(gw_instance._bound_instance), on_rejected=_on_helper_rejected)
 # F-FLOOD (plans v1–v5, Codex R528–R532): THE message source. err_reader.py
 # is LinuxCNC's only error-channel reader; this is the gateway's one
 # connection to it. Every Link carries it; a write is admitted only while
 # it is ready (_err_admission), the status cycle reads its messages and
 # settles a drain after all consumers (_err_read / _err_settle).
 _message_source: Any = _errc.ReaderSource(
-    hello=lambda: _session_bind.make_hello(_bound_instance),
+    hello=lambda: _session_bind.make_hello(gw_instance._bound_instance),
     on_loss=lambda why: _err_on_loss(why),
     on_notice=lambda text: _err_on_notice(text),
     emit=_trace.emit,
 )
 _message_task: Optional[asyncio.Task] = None
 _hal_connect = gw_state._hal_bridge.watchdog_connect
-_hal_disconnect = gw_state._hal_bridge.watchdog_disconnect
 
 
 def _compensation_reply(event: str, delivered: Optional[bool], **fields) -> dict:
@@ -1753,8 +1734,6 @@ def _log_timing(timing: dict):
                     exc=type(e).__name__, msg=str(e))
 
 
-#: how often LinuxCNC's process is looked at (one /proc read)
-_INSTANCE_LOOK_S = 0.9
 
 
 # Probe result widget names from DEBUG EVAL messages → friendly keys.
@@ -2693,8 +2672,8 @@ async def _status_poller():
                     # Bound instance ended: no re-bind, shutdown in progress.
                     await asyncio.sleep(0.5)
                     continue
-                pid = await loop.run_in_executor(_connect_pool, _get_lcnc_pid)
-                if pid is not None and await loop.run_in_executor(_connect_pool, try_connect_lcnc):
+                pid = await loop.run_in_executor(_connect_pool, gw_instance._get_lcnc_pid)
+                if pid is not None and await loop.run_in_executor(_connect_pool, gw_instance.try_connect_lcnc):
                     _reconnect_fails = 0
                     _hal_connect()
                     # Re-push extra pins: the kins pin needs STAT (INI path),
@@ -2704,7 +2683,7 @@ async def _status_poller():
                     register_bg_task(asyncio.create_task(_ensure_prov_var_rows()))
                     _poll_fails = 0
                 else:
-                    if pid is not None and _ever_connected:
+                    if pid is not None and gw_instance._ever_connected:
                         _reconnect_fails += 1
                         if _reconnect_fails >= _NML_POISON_THRESHOLD:
                             _self_restart(f"NML reconnect failed {_reconnect_fails} times with linuxcncsvr alive")
@@ -2715,12 +2694,12 @@ async def _status_poller():
 
             # ---- Process-level detection: looked at beside the cycle, each
             # answer taken over once, here (Codex R817 MT-I298) ----
-            seen = _instance_look.ask(_instance_key())
+            seen = gw_instance._instance_look.ask(gw_instance._instance_key())
             if seen.ready and seen.why is None and seen is not _looked:
                 _looked = seen
-                if check_lcnc_instance(seen.value):
-                    if _lcnc_pid is not None:
-                        if await loop.run_in_executor(_connect_pool, try_connect_lcnc):
+                if gw_instance.check_lcnc_instance(seen.value):
+                    if gw_instance._lcnc_pid is not None:
+                        if await loop.run_in_executor(_connect_pool, gw_instance.try_connect_lcnc):
                             _reconnect_fails = 0
                             _hal_connect()
                             register_bg_task(asyncio.create_task(_reader_configure_extra_pins()))
@@ -3065,22 +3044,6 @@ def _watch_status(now: float) -> None:
             _client_reply(client, {"type": "status_stopped", "at": now, **fault})
 
 
-async def _instance_watch_loop() -> None:
-    """Client-independent liveness of the BOUND LinuxCNC instance (1 s).
-
-    The status poller only runs its instance check while clients are
-    connected — exactly the state an orphan sits in (the 2026-09-13 orphan
-    served nobody for 14 minutes and never noticed its LinuxCNC was gone).
-    One /proc stat read per second, beside the loop and in no pool a file
-    that does not answer could fill.
-    """
-    while True:
-        await asyncio.sleep(0.25)
-        if gw_link._instance_ended or not _bound_for_good():
-            continue
-        seen = _instance_look.ask(_instance_key())
-        if seen.ready and seen.why is None and seen.value is False:
-            _on_instance_ended("instance watch")
 
 
 _reader_task: Optional[asyncio.Task] = None
@@ -3245,60 +3208,12 @@ def _err_on_loss(why: str) -> None:
         raise RuntimeError(f"loss consequences failed: {', '.join(sorted(set(failed)))}")
 
 
-def _get_lcnc_pid() -> Optional[int]:
-    """Return PID of linuxcncsvr if running, else None.
-    Fast path: check /proc/<pid>/comm for known PID (<0.1ms).
-    Slow path: /proc scan for the newest LIVE linuxcncsvr — the same identity
-    rule as the HAL helpers (session_bind.discover_instance; zombies are not
-    instances). No subprocess.
-    """
-    # Fast path: verify known PID is still alive and correct process
-    if _lcnc_pid is not None:
-        try:
-            with open(f"/proc/{_lcnc_pid}/comm") as f:
-                if f.read().strip() == "linuxcncsvr" and \
-                        _session_bind.instance_for_pid(_lcnc_pid) is not None:  # not a zombie
-                    return _lcnc_pid
-        except FileNotFoundError:
-            pass  # PID is stale — process exited, fall through to pgrep
-        except OSError as e:
-            # ENOENT is "process gone" (legit). Anything else (EACCES, EIO)
-            # is unexpected on /proc and worth surfacing.
-            _trace.emit("pid.proc_comm_read_failed", level="warn",
-                        pid=_lcnc_pid, exc=type(e).__name__, msg=str(e))
-    # Slow path: discover via /proc (only when PID unknown or stale)
-    try:
-        inst, found = _session_bind.discover_instance()
-    except Exception as e:
-        _trace.emit("pid.discover_failed", level="warn",
-                    exc=type(e).__name__, msg=str(e))
-        return None
-    if len(found) > 1:
-        # Ambiguous: NML attaches to whoever owns the shm, which need not be
-        # the newest. Refuse to guess (the poller retries in 2 s).
-        _trace.emit("session.multiple_instances", level="error",
-                    pids=[i[0] for i in found])
-        return None
-    return inst[0] if inst is not None else None
 
 
-def _nml_connectable() -> bool:
-    """Test NML connectivity in a disposable subprocess.
-    Prevents the main process from touching stale/unready NML."""
-    try:
-        result = subprocess.run(
-            [sys.executable, "-c",
-             "import linuxcnc; s=linuxcnc.stat(); s.poll(); print('OK')"],
-            capture_output=True, text=True, timeout=5,
-        )
-        return result.returncode == 0 and "OK" in result.stdout
-    except Exception:
-        return False
 
 
 # ---- NML poisoning detection ----
 _reconnect_fails = 0
-_ever_connected = False     # set True on first successful connection
 _NML_POISON_THRESHOLD = 60  # consecutive probe-pass + main-fail = poisoned NML (single global poller)
 
 
@@ -3314,9 +3229,9 @@ def _self_restart(why: str) -> None:
     that blocks cannot hold the poisoned process; a successful execv ends
     its timer with the old image.
     """
-    _arm_shutdown_deadline()
+    gw_instance._arm_shutdown_deadline()
     _trace.console(f"NML POISONED: {why} — self-restarting gateway process")
-    _hal_disconnect()
+    gw_instance._hal_disconnect()
     try:
         os.execv(sys.executable, [sys.executable, "-m", "uvicorn"] + sys.argv[1:])
     except Exception as e:
@@ -3326,134 +3241,30 @@ def _self_restart(why: str) -> None:
         os._exit(1)
 
 
-class _InstanceTells(NamedTuple):
-    """What a connect and the end of the process ask and tell above them."""
-    launcher: Callable[[], _session_bind.LauncherBinding]   # who started this process
-    source: Callable[[], Any]           # the message source a new Link carries
-    connected: Callable[[], None]       # a Link was published
-    changed: Callable[[], None]         # LinuxCNC's pid is another one (or gone)
 
 
-_instance_told: Optional[_InstanceTells] = None
 
 
-def _instance_tells(tells: _InstanceTells) -> None:
-    """Who hears of a connect registers itself, before the first one."""
-    global _instance_told
-    _instance_told = tells
 
 
-def _tells_of_the_instance() -> _InstanceTells:
-    if _instance_told is None:
-        raise RuntimeError("the connect was not told who hears of it")
-    return _instance_told
 
 
-_shutdown_requested = False
 
 
-#: the hard deadline from an end on: os._exit(1) this long after it was armed
-SHUTDOWN_DEADLINE_S = 5.0
-_shutdown_deadline: Optional[threading.Timer] = None
 
 
-def _arm_shutdown_deadline() -> bool:
-    """Arm the hard deadline ONCE: a daemon timer that ends the process with
-    os._exit(1) after SHUTDOWN_DEADLINE_S — an orphan has no launcher
-    `_wait_or_kill`, and a self-SIGTERM needs a responsive event loop.
-
-    No I/O, never raises (Codex R370 VM-I14): both ends — the instance-ended
-    chain and every shutdown request — arm it right after their one-time
-    flag, BEFORE any trace or console line. A diagnostic that raises (a raw,
-    closed stderr) or blocks (a full pipe nobody reads, the trace sink's
-    error report on its way there) can then delay the process' end by the
-    deadline at most, never keep it alive. Not under the fake binding
-    (tests). Returns whether a deadline is armed.
-
-    A deadline that cannot be armed (no thread left to start) ends the
-    process HERE, with os._exit(1) and no output (Codex R371 VM-I14): the
-    end is decided, and nothing after this call may then depend on a trace,
-    a console, the event loop or a later call — every caller's next step
-    is a diagnostic. A self-restart ends this way too instead of exec'ing,
-    as its failed execv does (the launcher does not respawn: the display
-    ends, and with it the heartbeat — the HAL latch trips)."""
-    global _shutdown_deadline
-    if _shutdown_deadline is not None:
-        return True
-    if getattr(linuxcnc, "__lcnc_fake__", False):
-        return False
-    try:
-        deadline = threading.Timer(SHUTDOWN_DEADLINE_S, os._exit, [1])
-        deadline.daemon = True
-        deadline.start()
-    except BaseException:  # noqa: BLE001 — no independent end left: end now, before any diagnostic
-        os._exit(1)
-    _shutdown_deadline = deadline
-    return True
 
 
-def _request_process_shutdown(reason: str) -> None:
-    """End this gateway process through the normal lifespan teardown.
-
-    Signals the LAUNCHER (our parent) so the exit routes through its `_term`
-    trap and LinuxCNC sees a clean DISPLAY exit; self-SIGTERM when there is
-    no launcher parent (standalone). Idempotent. Under the fake binding
-    (tests) it only records the request.
-
-    Once the flag is set every later call returns at once, so nothing after
-    it may stop this one: the hard deadline FIRST (`_arm_shutdown_deadline`,
-    no I/O — Codex R370 VM-I14: a trace whose error report raised or blocked
-    used to stop the chain before it), then the record, every console line
-    through `_trace.console` (never raises), then the signal.
-    """
-    global _shutdown_requested
-    if _shutdown_requested:
-        return
-    _shutdown_requested = True
-    armed = _arm_shutdown_deadline()
-    fake = getattr(linuxcnc, "__lcnc_fake__", False)
-    _trace.emit("session.shutdown_requested", level="warn", reason=reason,
-                deadline_s=SHUTDOWN_DEADLINE_S if armed else None)
-    _trace.console(f"[SAFETY] shutdown requested: {reason}")
-    if fake:
-        return
-    bind = _instance_told.launcher() if _instance_told is not None else None
-    launcher_pid = bind.get("launcher_pid") if bind is not None and bind.get("mode") == "launcher" else None
-    try:
-        if launcher_pid and os.getppid() == launcher_pid:
-            os.kill(launcher_pid, signal.SIGTERM)
-        else:
-            raise ProcessLookupError("no launcher parent")
-    except (ProcessLookupError, PermissionError) as e:
-        # No launcher (standalone) or it is gone — exit cleanly via
-        # uvicorn's lifespan path ourselves.
-        _trace.console(f"Shutdown: launcher signal unavailable ({e}); self-signaling")
-        signal.raise_signal(signal.SIGTERM)
 
 
-def _bound_instance_alive() -> bool:
-    return _bound_instance is not None and \
-        _session_bind.instance_for_pid(_bound_instance[0]) == _bound_instance
 
 
-def _bound_for_good() -> bool:
-    return _bound_instance is not None and _bind_once_enabled()
 
 
-def _instance_key() -> Tuple[Any, Optional[int], Optional[int]]:
-    """What a look at LinuxCNC's process is about: an answer to an earlier
-    instance or connection is none."""
-    owner = gw_link.current_link()
-    return (_bound_instance if _bound_for_good() else None, _lcnc_pid, owner.seq if owner is not None else None)
 
 
-def _look_at_instance(key: Tuple[Any, Optional[int], Optional[int]]) -> Any:
-    """The read alone, for check_lcnc_instance: whether the bound instance
-    lives, else the pid of the LinuxCNC there is (None: none)."""
-    return _session_bind.instance_for_pid(key[0][0]) == key[0] if key[0] is not None else _get_lcnc_pid()
 
 
-_instance_look = SideRead("instance", _look_at_instance, refresh_s=_INSTANCE_LOOK_S)
 #: the connects, one at a time (_connect_lock), and the settings store, which a
 #: page's start, its hello and every step of its status loop read: never the
 #: pool the file reads share — full, it would hold up a page's opening and the
@@ -3478,148 +3289,12 @@ async def _in_settings_write(fn: Callable[..., Any], *args: Any) -> Any:
     return await asyncio.get_running_loop().run_in_executor(_settings_write_pool, lambda: context.run(fn, *args))
 
 
-def _on_instance_ended(where: str) -> None:
-    """The bound LinuxCNC instance died or was replaced. Never re-bind:
-    disconnect HAL and end the process (the launcher then returns to
-    LinuxCNC's Cleanup; a standalone gateway just exits).
-
-    From the latch on, every later call returns at once — so nothing after
-    it may stop this one: the hard deadline FIRST (no I/O — Codex R370
-    VM-I14), then the record, the HAL disconnect (a failure traced, never
-    raised), the shutdown request, and the console line LAST through
-    `_trace.console`. The 3a merge gate's install probe saw the old order
-    break: the print came first, raised on the launcher's closed pipe, and
-    the watch task died before the trace, the disconnect and the request."""
-    if not gw_link._end_link(_arm_shutdown_deadline):
-        return
-    inst_pid, inst_start = _bound_instance if _bound_instance is not None else (None, None)
-    _trace.emit("session.instance_ended", level="error", where=where,
-                instance_pid=inst_pid, instance_start=inst_start)
-    try:
-        _hal_disconnect()
-    except Exception as e:
-        _trace.emit_exc("session.hal_disconnect_failed", e, level="error")
-    _request_process_shutdown("linuxcnc instance ended")
-    _trace.console(f"[SAFETY] bound LinuxCNC instance pid={inst_pid} ended ({where}) — "
-                   f"this gateway will not re-bind; shutting down")
 
 
-def try_connect_lcnc() -> bool:
-    """One attempt at a time (_connect_lock — the WS endpoint and the poller
-    may both connect); see _try_connect_lcnc."""
-    with _connect_lock:
-        return _try_connect_lcnc()
 
 
-def _try_connect_lcnc() -> bool:
-    """Attempt to connect to LinuxCNC. Returns True on success.
-
-    Bind-once: the first success records the instance; a later connect to a
-    DIFFERENT instance is refused (and ends the process) unless rebind is
-    allowed — every caller (poller, WS endpoint, boot) inherits the rule.
-
-    The channel set is prepared in locals, checked (a poll), identified and
-    bound — and only then published as THE Link, in one step (package 2b,
-    VM352-02). A failure on the way publishes nothing and revokes whatever
-    was published before (the old Link's channels are not this attempt's)."""
-    global _lcnc_pid, _ever_connected, _bound_instance
-    if gw_link._instance_ended:
-        return False  # bound instance ended: never re-bind
-    tells = _tells_of_the_instance()
-    found = gw_link._link               # a failing attempt revokes only the Link it found
-    # The session caches (INI config, payload bounds #27, kins declaration,
-    # the homing / jog switches, the parameter file's path P2.1) are cleared
-    # by the publish or revoke itself, in the same step as the Link change
-    # (_link_changed, Codex R360 VM-I08) — not here, where the old
-    # Link was still published and a reader could refill them from it.
-    if not _nml_connectable():
-        # LinuxCNC's NML server is not reachable: the Link this attempt found
-        # is no connection any more (Codex R359 VM-I07)
-        if found is not None and gw_link._link is found:
-            gw_link._revoke_link("the NML server is not reachable")
-        return False
-    try:
-        stat = linuxcnc.stat()
-        write_status = linuxcnc.stat()   # the write thread's own (Link, Codex R695 MT-I145)
-        watch_status = linuxcnc.stat()   # the poller's own, for the open spindle records
-        file_status = linuxcnc.stat()    # … and of the thread that writes a file (3b-3)
-        cmd = linuxcnc.command()
-        err = tells.source()     # never error_channel(): err_reader.py is its only reader (F-FLOOD)
-        stat.poll()  # verify it actually works
-        write_status.poll()
-        watch_status.poll()
-        file_status.poll()
-        pid = _get_lcnc_pid()
-        inst = _session_bind.instance_for_pid(pid)
-        if _bound_instance is None:
-            if inst is None:
-                # Can't identify the instance (no live linuxcncsvr found for
-                # the pid, or the fake binding): connect, but stay unbound —
-                # the HAL helpers will not admit an unbound gateway.
-                _trace.emit("session.bind_unresolved", level="warn", pid=pid)
-            else:
-                _bound_instance = inst
-                print(f"[VINIT] session bound to linuxcncsvr pid={inst[0]} start={inst[1]}", flush=True)
-                _trace.emit("session.bound", instance_pid=inst[0], instance_start=inst[1])
-        elif inst != _bound_instance and not _bound_instance_alive():
-            if _bind_once_enabled():
-                _arm_shutdown_deadline()   # the end is decided: the deadline before any record (Codex R370 VM-I14)
-                gw_link._revoke_link("a different LinuxCNC instance")
-                _trace.emit("session.instance_changed", level="error",
-                            old=list(_bound_instance), new=list(inst) if inst else None)
-                _on_instance_ended("reconnect saw a different instance")
-                return False
-            _trace.emit("session.rebind", level="warn",
-                        old=list(_bound_instance), new=list(inst) if inst else None)
-            print(f"[SAFETY] re-binding to a new LinuxCNC instance {inst} (WEBUI_ALLOW_REBIND)", flush=True)
-            _bound_instance = inst
-        if gw_link._publish_link(stat, write_status, watch_status, file_status, cmd, err, pid,
-                         gw_facts._first_facts(stat)) is None:
-            return False   # the bound instance ended meanwhile: nothing published
-        _lcnc_pid = pid
-        _ever_connected = True
-        # Re-arm warn-once flags so a STAT field that disappears across a
-        # reconnect produces a fresh log line instead of being suppressed.
-        tells.connected()
-        print(f"[VINIT] try_connect_lcnc OK, pid={_lcnc_pid}", flush=True)
-        return True
-    except Exception as e:
-        print(f"[VINIT] try_connect_lcnc FAILED: {e}", flush=True)
-        if gw_link._link is found:
-            gw_link._revoke_link(f"connect failed: {type(e).__name__}")
-        _lcnc_pid = None
-        return False
 
 
-def check_lcnc_instance(seen: Any) -> bool:
-    """Takes over what _look_at_instance saw: has linuxcncsvr's PID changed?
-    In memory only, on the loop. Returns True if reconnect needed
-    (legacy/rebind mode only — with bind-once the end of the bound instance
-    shuts the gateway down and this returns False)."""
-    global _lcnc_pid
-    if _bound_for_good():
-        if not gw_link._instance_ended and seen is False:
-            _on_instance_ended("instance check")
-        return False
-    pid = seen
-    if pid == _lcnc_pid:
-        if pid is None and gw_link.current_link() is not None:
-            print("[VINIT] check_lcnc_instance: PID=None but was connected, resetting", flush=True)
-            gw_link._revoke_link("no LinuxCNC pid")
-            return True
-        return False
-    # PID changed (appeared, disappeared, or different instance)
-    old_pid = _lcnc_pid
-    _lcnc_pid = pid
-    _tells_of_the_instance().changed()      # the WCS rows are seeded anew from the var file on the next poll
-    if pid is None:
-        _trace.console(f"[VINIT] check_lcnc_instance: PID gone (was {old_pid}), disconnecting")
-        gw_link._revoke_link("the LinuxCNC pid is gone")
-        _hal_disconnect()
-    else:
-        print(f"[VINIT] check_lcnc_instance: PID changed {old_pid} -> {pid}", flush=True)
-        _trace.emit("session.rebind_legacy", level="warn", old=old_pid, new=pid)
-    return True
 
 
 # ---- M2 runtime instance ----
@@ -3658,7 +3333,7 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     get_prov_open=lambda: [not _wcs_angle_shown(i) for i in range(1, 10)] if _records_an_angle() else None,
     # The loaded program's proof across a gateway restart (Codex R16 XZ-08):
     # the gateway's own record, per LinuxCNC instance, in the suite's dir.
-    get_instance=lambda: _bound_instance,
+    get_instance=lambda: gw_instance._bound_instance,
     in_cycle=lambda: gw_facts._in_status_cycle(),
     parameter_file=lambda ini_path: _parameter_file_of(ini_path),
     store_polled=lambda stat, store: gw_link._store_polled(stat, store),
@@ -3704,21 +3379,21 @@ def _forget_the_tool_table() -> None:
 # its result into the new Link's caches).
 gw_link._link_tells(gw_facts._session.clear, _forget_the_program_folder, _forget_the_tool_table,
                     _status_runtime.invalidate_var_file_path)
-_instance_tells(_InstanceTells(launcher=lambda: _launcher_bind,
+gw_instance._instance_tells(gw_instance._InstanceTells(launcher=lambda: _launcher_bind,
                                source=lambda: _message_source,
                                connected=lambda: _status_runtime.reset_warn_flags(),
                                changed=lambda: _status_runtime.invalidate_wcs_mtime()))
 
 # Best-effort connection at startup (gateway still runs if LinuxCNC isn't up yet)
 _trace.emit("boot.lcnc_connect_start")
-if _get_lcnc_pid() is not None:
+if gw_instance._get_lcnc_pid() is not None:
     _bt = time.monotonic()
-    try_connect_lcnc()
+    gw_instance.try_connect_lcnc()
     _trace.emit(
         "boot.lcnc_connect",
         dt_ms=round((time.monotonic() - _bt) * 1000, 1),
         connected=gw_link.current_link() is not None,
-        bound=list(_bound_instance) if _bound_instance else None,
+        bound=list(gw_instance._bound_instance) if gw_instance._bound_instance else None,
     )
     if gw_link.current_link() is not None:
         _bt = time.monotonic()
@@ -4015,7 +3690,7 @@ class _ToolOwner:
         """None while this is still what the gateway is connected to, else
         why not (LINK_CHANGED). The PUBLISHED Link, not current_link(): a
         read begun without one must see one that came meanwhile."""
-        if (gw_link._link is self.link and _bound_instance == self.instance
+        if (gw_link._link is self.link and gw_instance._bound_instance == self.instance
                 and gw_facts._current_ini_path() == self.ini_key):
             return None
         return gw_link.LINK_CHANGED
@@ -4025,7 +3700,7 @@ def _tool_owner() -> _ToolOwner:
     """The owner NOW: the command's Link (current_link: none when its pin is
     no longer the published one — refusal() then says so). It may open the
     INI: a coroutine asks beside the event loop (_beside)."""
-    return _ToolOwner(link=gw_link.current_link(), instance=_bound_instance, ini_key=gw_facts._current_ini_path(),
+    return _ToolOwner(link=gw_link.current_link(), instance=gw_instance._bound_instance, ini_key=gw_facts._current_ini_path(),
                       table=get_tool_tbl_path(), scope=_tool_table_scope())
 
 
@@ -6133,7 +5808,7 @@ def _coord_start_pending(sctx: "_StartCtx") -> bool:
         return False
     try:
         inst = _coord_inst
-        if inst is None or inst["instance"] != (tuple(_bound_instance) if _bound_instance else None):
+        if inst is None or inst["instance"] != (tuple(gw_instance._bound_instance) if gw_instance._bound_instance else None):
             return False
         path = _cb.PATH_UNKNOWN if inst["latched"] else inst["start_path"]
         if not _cb.may_attempt_full(path, inst["cap"], False):
@@ -7121,7 +6796,7 @@ def _coord_instance() -> Dict[str, Any]:
     """The bound instance's PATH and CAPABILITY (v6 §2.2), read from its
     start record once per instance — never re-invented from today's file.
     No record, another instance's, an incomplete one: PATH UNKNOWN."""
-    inst = _bound_instance
+    inst = gw_instance._bound_instance
     key = tuple(inst) if inst else None
     cur = _coord_inst
     return cur if cur is not None and cur["instance"] == key else _take_coord_instance(_read_coord_instance(inst))
@@ -7130,7 +6805,7 @@ def _coord_instance() -> Dict[str, Any]:
 def _coord_instance_step() -> None:
     """The status cycle's: the record of an instance not known yet is asked
     for beside it; until it was read the path is unknown."""
-    inst = _bound_instance
+    inst = gw_instance._bound_instance
     if _coord_inst is None or _coord_inst["instance"] != (tuple(inst) if inst else None):
         got = _look(_coord_side, inst)
         if got.value is not None:
@@ -7794,7 +7469,7 @@ def coordinate_basis_reason(need: Iterable[str], stat: Any = None) -> Optional[s
     and the capability are read once per instance)."""
     lk = gw_link.current_link()
     inst = _coord_inst
-    if inst is None or inst["instance"] != (tuple(_bound_instance) if _bound_instance else None):
+    if inst is None or inst["instance"] != (tuple(gw_instance._bound_instance) if gw_instance._bound_instance else None):
         path, cap = _cb.PATH_UNKNOWN, _cb.CAP_UNTRIED
     else:
         path = _cb.PATH_UNKNOWN if inst["latched"] else inst["start_path"]
@@ -8855,7 +8530,7 @@ def _sl_tick(polled_link: Any) -> Optional[Dict[str, Any]]:
         _trace.emit("sl.move_off_end", level="info", axis=rec.axis, result=rec.result,
                     gesture_end=rec.gesture_end, kind=rec.kind, trail=[w for w, _ in rec.trail][-8:],
                     evidence=rec.evidence, p0=rec.p0, target=rec.target, jog_serial=rec.jog_serial,
-                    instance=list(_bound_instance) if _bound_instance else None)
+                    instance=list(gw_instance._bound_instance) if gw_instance._bound_instance else None)
         _move_off = None
     return pub
 
@@ -10221,7 +9896,7 @@ def _tool_table_identity(tbl_path: str) -> Dict[str, str]:
     and the LinuxCNC instance this gateway is bound to — never the file's
     inode (the gateway's own writer replaces the file: every write would be
     a new table)."""
-    return _tool_table_name(tbl_path, _bound_instance)
+    return _tool_table_name(tbl_path, gw_instance._bound_instance)
 
 
 def _tool_table_name(tbl_path: str, inst: Optional[Tuple[int, int]]) -> Dict[str, str]:
@@ -14070,7 +13745,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         # through its `_term` trap, which forwards SIGTERM to the
         # gateway (lifespan still runs end-to-end) and then `exit 0`s
         # explicitly — identical end state as Ctrl-C.
-        _request_process_shutdown("web UI shutdown")
+        gw_instance._request_process_shutdown("web UI shutdown")
         return {"ok": True}
 
     if cmd == "abort":
@@ -18022,7 +17697,7 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # it again: a no-op.
     _start_message_reader()
     # Bound-instance liveness, independent of connected clients (session binding).
-    register_bg_task(asyncio.create_task(_instance_watch_loop()))
+    register_bg_task(asyncio.create_task(gw_instance._instance_watch_loop()))
     # The tool table file: LinuxCNC's own writes reach the clients (P4-2)
     register_bg_task(asyncio.create_task(_tool_table_watch_loop()))
     # Warm the machine-path caches now (both resolve from LCNC_INI_FILE, which the
@@ -18154,7 +17829,7 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
         print(f"[SHUTDOWN] {_elapsed()} final _hal_send failed: {e}", flush=True)
 
     # 5. Disconnect HAL sockets (must follow step 4 — _hal_send needs the socket).
-    _hal_disconnect()
+    gw_instance._hal_disconnect()
     await gw_state._hal_bridge.reader_aclose()
     print(f"[SHUTDOWN] {_elapsed()} HAL sockets disconnected", flush=True)
 
@@ -20696,7 +20371,7 @@ async def ws_endpoint(ws: WebSocket):
         _t = time.monotonic()
         _stat_path = "noop"
         if gw_link.current_link() is None:
-            await asyncio.get_running_loop().run_in_executor(_connect_pool, try_connect_lcnc)
+            await asyncio.get_running_loop().run_in_executor(_connect_pool, gw_instance.try_connect_lcnc)
             _stat_path = "reconnect"
         _trace.emit(
             "ws.conn.lcnc_restored",

@@ -23,6 +23,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 
 
 class _StubBridge:
@@ -183,11 +184,11 @@ class TestTheBridgeKnowsWhoItIsFor(unittest.IsolatedAsyncioTestCase):
 
         async def pins():
             asked.set()
-        with unittest.mock.patch.object(gateway, "_bound_instance", (4711, 12)), \
+        with unittest.mock.patch.object(gw_instance, "_bound_instance", (4711, 12)), \
                 unittest.mock.patch.object(gateway, "_reader_configure_extra_pins", pins), \
-                unittest.mock.patch.object(gateway, "_request_process_shutdown", heard.append), \
-                unittest.mock.patch.object(gateway, "_arm_shutdown_deadline"), \
-                unittest.mock.patch.object(gateway, "_bind_once_enabled", lambda: True):
+                unittest.mock.patch.object(gw_instance, "_request_process_shutdown", heard.append), \
+                unittest.mock.patch.object(gw_instance, "_arm_shutdown_deadline"), \
+                unittest.mock.patch.object(gw_instance, "_bind_once_enabled", lambda: True):
             self.assertEqual(bridge._hello()["instance"], {"pid": 4711, "start": 12})
             bridge._on_reader_connect()
             await asyncio.wait_for(asked.wait(), 5)

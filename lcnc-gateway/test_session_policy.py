@@ -16,6 +16,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import is_connected, restore_after, swap_connection  # noqa: E402
 import session_bind  # noqa: E402
@@ -23,7 +24,7 @@ import session_bind  # noqa: E402
 
 def looked():
     """One look at LinuxCNC's process, taken over at once."""
-    return gateway.check_lcnc_instance(gateway._look_at_instance(gateway._instance_key()))
+    return gw_instance.check_lcnc_instance(gw_instance._look_at_instance(gw_instance._instance_key()))
 
 
 class _Policy(unittest.TestCase):
@@ -38,12 +39,12 @@ class _Policy(unittest.TestCase):
         self.emits = []
         self.real_emit = gateway._trace.emit
         gateway._trace.emit = lambda tag, **kw: self.emits.append((tag, kw))
-        gateway._request_process_shutdown = lambda reason: self.shutdowns.append(reason)
-        gateway._nml_connectable = lambda: True
-        gateway._get_lcnc_pid = lambda: os.getpid()   # a real, live /proc entry
-        gateway._bound_instance = None
+        gw_instance._request_process_shutdown = lambda reason: self.shutdowns.append(reason)
+        gw_instance._nml_connectable = lambda: True
+        gw_instance._get_lcnc_pid = lambda: os.getpid()   # a real, live /proc entry
+        gw_instance._bound_instance = None
         gw_link._instance_ended = False
-        gateway._shutdown_requested = False
+        gw_instance._shutdown_requested = False
         swap_connection(None)   # the tests start without a connection (restore_after puts it back)
         gw_state._hal_bridge._wd_reject_reason = None
         gw_state._hal_bridge._reader_reject_reason = None
@@ -62,22 +63,22 @@ class _Policy(unittest.TestCase):
 
 class TestBindOnce(_Policy):
     def test_off_under_fake_binding(self):
-        self.assertFalse(gateway._bind_once_enabled())
+        self.assertFalse(gw_instance._bind_once_enabled())
 
     def test_first_connect_binds_to_live_instance(self):
-        gateway._bind_once_enabled = lambda: True
-        self.assertTrue(gateway.try_connect_lcnc())
-        self.assertEqual(gateway._bound_instance, session_bind.instance_for_pid(os.getpid()))
+        gw_instance._bind_once_enabled = lambda: True
+        self.assertTrue(gw_instance.try_connect_lcnc())
+        self.assertEqual(gw_instance._bound_instance, session_bind.instance_for_pid(os.getpid()))
         self.assertIn("session.bound", self._tags())
-        self.assertTrue(gateway._bound_instance_alive())
+        self.assertTrue(gw_instance._bound_instance_alive())
         self.assertFalse(looked())   # bound + alive → nothing to do
         self.assertEqual(self.shutdowns, [])
         hello = gw_state._hal_bridge._hello()
-        self.assertEqual(hello["instance"], {"pid": os.getpid(), "start": gateway._bound_instance[1]})
+        self.assertEqual(hello["instance"], {"pid": os.getpid(), "start": gw_instance._bound_instance[1]})
 
     def test_instance_end_shuts_down_and_never_rebinds(self):
-        gateway._bind_once_enabled = lambda: True
-        self.assertTrue(gateway.try_connect_lcnc())
+        gw_instance._bind_once_enabled = lambda: True
+        self.assertTrue(gw_instance.try_connect_lcnc())
         # The bound instance dies (simulated: /proc no longer identifies it).
         session_bind.instance_for_pid = lambda pid, proc_root="/proc": None
         self.assertFalse(looked())
@@ -87,67 +88,67 @@ class TestBindOnce(_Policy):
         self.assertIn("session.instance_ended", self._tags())
         # A new instance appearing must NOT be adopted.
         session_bind.instance_for_pid = lambda pid, proc_root="/proc": (pid, 999)
-        self.assertFalse(gateway.try_connect_lcnc())
+        self.assertFalse(gw_instance.try_connect_lcnc())
         self.assertFalse(looked())
         self.assertEqual(len(self.shutdowns), 1)          # idempotent
 
     def test_reconnect_to_different_instance_is_refused(self):
-        gateway._bind_once_enabled = lambda: True
-        self.assertTrue(gateway.try_connect_lcnc())
+        gw_instance._bind_once_enabled = lambda: True
+        self.assertTrue(gw_instance.try_connect_lcnc())
         session_bind.instance_for_pid = lambda pid, proc_root="/proc": (pid, 999)  # different start
-        self.assertFalse(gateway.try_connect_lcnc())
+        self.assertFalse(gw_instance.try_connect_lcnc())
         self.assertFalse(is_connected())
         self.assertIn("session.instance_changed", self._tags())
         self.assertEqual(self.shutdowns, ["linuxcnc instance ended"])
 
     def test_rebind_allowed_follows_new_instance(self):
-        gateway._bind_once_enabled = lambda: False     # WEBUI_ALLOW_REBIND=1 / fake
-        self.assertTrue(gateway.try_connect_lcnc())
-        first = gateway._bound_instance
+        gw_instance._bind_once_enabled = lambda: False     # WEBUI_ALLOW_REBIND=1 / fake
+        self.assertTrue(gw_instance.try_connect_lcnc())
+        first = gw_instance._bound_instance
         session_bind.instance_for_pid = lambda pid, proc_root="/proc": (pid, 999)
-        self.assertTrue(gateway.try_connect_lcnc())
-        self.assertEqual(gateway._bound_instance, (os.getpid(), 999))
-        self.assertNotEqual(gateway._bound_instance, first)
+        self.assertTrue(gw_instance.try_connect_lcnc())
+        self.assertEqual(gw_instance._bound_instance, (os.getpid(), 999))
+        self.assertNotEqual(gw_instance._bound_instance, first)
         self.assertIn("session.rebind", self._tags())
         self.assertEqual(self.shutdowns, [])
 
     def test_a_connect_carries_the_message_source_and_arms_the_warnings_anew(self):
         rt = gateway._status_runtime
         rt._machine_pos_warned = rt._spindle_warned = rt._err_poll_warned = True
-        self.assertTrue(gateway.try_connect_lcnc())
+        self.assertTrue(gw_instance.try_connect_lcnc())
         self.assertIs(gw_link._link.err, gateway._message_source)
         self.assertEqual((rt._machine_pos_warned, rt._spindle_warned, rt._err_poll_warned), (False, False, False))
 
     def test_another_pid_has_the_work_zeros_read_anew(self):
         rt, was = gateway._status_runtime, gateway._status_runtime._wcs_var_file_mtime
         self.addCleanup(setattr, rt, "_wcs_var_file_mtime", was)
-        gateway._lcnc_pid, rt._wcs_var_file_mtime = 1, 12.0
+        gw_instance._lcnc_pid, rt._wcs_var_file_mtime = 1, 12.0
         self.assertTrue(looked())
         self.assertIsNone(rt._wcs_var_file_mtime)
 
     def test_a_connect_nobody_hears_of_is_refused_loudly(self):
         home = link_fixture.home("_instance_told")
         with link_fixture.replaced(_instance_told=None), self.assertRaisesRegex(RuntimeError, "not told who hears"):
-            gateway.try_connect_lcnc()
+            gw_instance.try_connect_lcnc()
         self.assertIsNotNone(home._instance_told)
         self.assertFalse(is_connected())
 
     def test_unresolved_pid_connects_unbound(self):
-        gateway._bind_once_enabled = lambda: True
-        gateway._get_lcnc_pid = lambda: 424242          # no such /proc entry (test_ws_lifecycle style)
-        self.assertTrue(gateway.try_connect_lcnc())
-        self.assertIsNone(gateway._bound_instance)
+        gw_instance._bind_once_enabled = lambda: True
+        gw_instance._get_lcnc_pid = lambda: 424242          # no such /proc entry (test_ws_lifecycle style)
+        self.assertTrue(gw_instance.try_connect_lcnc())
+        self.assertIsNone(gw_instance._bound_instance)
         self.assertIn("session.bind_unresolved", self._tags())
         self.assertIsNone(gw_state._hal_bridge._hello()["instance"])  # helpers would not admit us
         self.assertEqual(self.shutdowns, [])
 
     def test_watch_loop_detects_end_without_clients(self):
-        gateway._bind_once_enabled = lambda: True
-        self.assertTrue(gateway.try_connect_lcnc())
+        gw_instance._bind_once_enabled = lambda: True
+        self.assertTrue(gw_instance.try_connect_lcnc())
         session_bind.instance_for_pid = lambda pid, proc_root="/proc": None
 
         async def run():
-            task = asyncio.create_task(gateway._instance_watch_loop())
+            task = asyncio.create_task(gw_instance._instance_watch_loop())
             try:
                 for _ in range(40):
                     if self.shutdowns:
@@ -164,7 +165,7 @@ class TestBindOnce(_Policy):
         self.assertEqual(self.shutdowns, ["linuxcnc instance ended"])
 
     def test_helper_rejection_policy(self):
-        gateway._bind_once_enabled = lambda: True
+        gw_instance._bind_once_enabled = lambda: True
         gateway._on_helper_rejected("reader", "duplicate_gateway")
         self.assertEqual(self.shutdowns, [])
         gateway._on_helper_rejected("watchdog", "stale_instance")
@@ -184,15 +185,15 @@ class TestShutdownRequest(unittest.TestCase):
         emits = []
         real_emit = gateway._trace.emit
         gateway._trace.emit = lambda tag, **kw: emits.append((tag, kw))
-        saved = gateway._shutdown_requested
-        gateway._shutdown_requested = False
+        saved = gw_instance._shutdown_requested
+        gw_instance._shutdown_requested = False
         try:
-            gateway._request_process_shutdown("test")
-            gateway._request_process_shutdown("test again")   # idempotent
+            gw_instance._request_process_shutdown("test")
+            gw_instance._request_process_shutdown("test again")   # idempotent
             self.assertEqual([t for t, _ in emits], ["session.shutdown_requested"])
             self.assertEqual(emits[0][1]["reason"], "test")
         finally:
-            gateway._shutdown_requested = saved
+            gw_instance._shutdown_requested = saved
             gateway._trace.emit = real_emit
 
 

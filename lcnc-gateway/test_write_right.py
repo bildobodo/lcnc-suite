@@ -33,6 +33,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 import gateway_source  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
@@ -1758,7 +1759,7 @@ class TestATableThatHangs(_Tools):
             link_fixture.publish(current().stat, _RecordingCmd(), gw_link.link().err)
 
         async def another_instance(_edit):
-            self.enterContext(mock.patch.object(gateway, "_bound_instance", (1, 2)))
+            self.enterContext(mock.patch.object(gw_instance, "_bound_instance", (1, 2)))
         for during in (another_instance, relinked):
             self.table.write_text(TABLE)
             self.io.show()
@@ -1823,7 +1824,7 @@ class TestHalOutputs(_Right):
         with mock.patch.object(gateway, "_estop_hold", True), \
                 mock.patch.object(gateway._hb_life, "beating", True), \
                 mock.patch.object(gateway, "_estop_reset_outcome", outcome), \
-                mock.patch.object(gateway, "_request_process_shutdown", lambda why: self.hal.append({"shutdown": why})):
+                mock.patch.object(gw_instance, "_request_process_shutdown", lambda why: self.hal.append({"shutdown": why})):
             asyncio.run(go())
         return out[0]
 
@@ -1961,7 +1962,7 @@ class TestHalOutputs(_Right):
                     traced = []
                     with mock.patch.object(gateway, "_receipt_right", lambda _c, right=right: right), \
                             mock.patch.object(gateway._trace, "emit", lambda t, *_a, **_k: traced.append(t)), \
-                            mock.patch.object(gateway, "_request_process_shutdown",
+                            mock.patch.object(gw_instance, "_request_process_shutdown",
                                               lambda why: self.hal.append({"shutdown": why})):
                         r = self.act(msg)
                     self.assertEqual((r, self.hal, self.cmd.calls), ({"ok": False, "error": arming.NO_RIGHT}, [], []))

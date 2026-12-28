@@ -15,6 +15,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
+import gw_instance  # noqa: E402
 from link_fixture import restore_after  # noqa: E402
 from test_ws_smoke import STATUS_FAMILY, _decode  # noqa: E402
 
@@ -37,12 +38,12 @@ class TestTheLoopDisarmsThroughIt(unittest.TestCase):
     def setUp(self):
         if not getattr(gateway.linuxcnc, "__lcnc_fake__", False):
             self.skipTest("needs the fake binding (run under pytest)")
-        self.addCleanup(setattr, gateway, "_get_lcnc_pid", gateway._get_lcnc_pid)
-        self.addCleanup(setattr, gateway, "_nml_connectable", gateway._nml_connectable)
-        gateway._get_lcnc_pid = lambda: 424242
-        gateway._nml_connectable = lambda: True
+        self.addCleanup(setattr, gw_instance, "_get_lcnc_pid", gw_instance._get_lcnc_pid)
+        self.addCleanup(setattr, gw_instance, "_nml_connectable", gw_instance._nml_connectable)
+        gw_instance._get_lcnc_pid = lambda: 424242
+        gw_instance._nml_connectable = lambda: True
         restore_after(self)
-        self.assertTrue(gateway.try_connect_lcnc(), "fake linuxcnc must connect")
+        self.assertTrue(gw_instance.try_connect_lcnc(), "fake linuxcnc must connect")
         life = mock.patch.object(gateway, "_hb_life", gateway.HeartbeatLife(gateway._LAST_SIGN_SEC))
         life.start()                     # its silent last screen ends a heartbeat: never the module's
         self.addCleanup(life.stop)

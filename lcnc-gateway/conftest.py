@@ -17,7 +17,7 @@ install(): a run without this conftest is deaf to the host too) and the
 host's NML never answers — as on CI; a test's own /proc tree (test_session_bind) is read as before; a test
 that needs a connection installs its own (link_fixture.connect_fake), one
 that connects through the gateway's own path patches ``_get_lcnc_pid`` /
-``_nml_connectable`` and restores the Link (link_fixture.restore_after).
+``_nml_connectable`` (gw_instance) and restores the Link (link_fixture.restore_after).
 """
 import gc
 import sys
@@ -120,7 +120,7 @@ def _session_as_found(caches):
 
 @pytest.fixture(autouse=True)
 def _no_host_nml_and_the_connection_as_found(request):
-    """Per test: the host's NML never answers (``gateway._nml_connectable``
+    """Per test: the host's NML never answers (``gw_instance._nml_connectable``
     is False unless the test patches it — a test that saves and restores it
     restores this), and no test leaves a connection behind for the next:
     the gateway's published Link after a test is the one before it — a
@@ -128,15 +128,15 @@ def _no_host_nml_and_the_connection_as_found(request):
     itself. A start's claim on the program source ends only on a status that
     proves the command done; a test that starts something ends without one, so
     the claims after a test are the ones before it."""
-    gw, known, gw_state = (sys.modules.get(name) for name in ("gateway", "gw_facts", "gw_state"))
+    gw, known, gw_state, gw_instance = (sys.modules.get(name) for name in ("gateway", "gw_facts", "gw_state", "gw_instance"))
     saved_probe = before = source_before = trip_before = None
     read_ini = stop_limits = status_basis = None
     claims_before: list = []
     kept = {name: (held, getattr(held, name)) for name in KEPT_PER_LINK for held in (gw_state, gw) if name in vars(held or object)}
     session = None if known is None else _session_as_found(known._session)
-    if gw is not None and known is not None:
-        saved_probe = gw._nml_connectable
-        gw._nml_connectable = _host_nml_unreachable
+    if gw is not None and known is not None and gw_instance is not None:
+        saved_probe = gw_instance._nml_connectable
+        gw_instance._nml_connectable = _host_nml_unreachable
         core = sys.modules["gw_link"]
         before = core._link
         claims_before = list(gw._source_claims)
@@ -179,7 +179,7 @@ def _no_host_nml_and_the_connection_as_found(request):
         link_fixture.RESTS = getattr(request.module, "CONTROLLER_RESTS", False) is True
     yield
     if gw is not None and known is not None:
-        gw._nml_connectable = saved_probe
+        gw_instance._nml_connectable = saved_probe
         known._read_ini_config = read_ini
         gw._stop_limits = stop_limits
         gw._status_basis = status_basis

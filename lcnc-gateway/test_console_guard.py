@@ -42,6 +42,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_instance  # noqa: E402
 import gateway_source  # noqa: E402
 import lcnc_trace  # noqa: E402
 import link_fixture  # noqa: E402
@@ -86,14 +87,14 @@ class TheShutdownChainRunsToItsEnd(_Recording):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
         connect_fake(self)
         gw_link._instance_ended = False
-        gateway._shutdown_requested = False
-        gateway._bound_instance = (424242, 1)
+        gw_instance._shutdown_requested = False
+        gw_instance._bound_instance = (424242, 1)
         self.disconnects = []
-        gateway._hal_disconnect = lambda: self.disconnects.append(True)
+        gw_instance._hal_disconnect = lambda: self.disconnects.append(True)
 
     def _end_with_stdout(self, stream):
         with mock.patch.object(sys, "stdout", stream):
-            gateway._on_instance_ended("test: the launcher's pipe is gone")
+            gw_instance._on_instance_ended("test: the launcher's pipe is gone")
 
     def test_a_raw_raising_stdout_stops_nothing(self):
         # The raw stream, not the process guard: the chain holds by itself.
@@ -102,7 +103,7 @@ class TheShutdownChainRunsToItsEnd(_Recording):
         self.assertTrue(gw_link._instance_ended)
         self.assertIsNone(gw_link._link)
         self.assertEqual(self.disconnects, [True])
-        self.assertTrue(gateway._shutdown_requested)
+        self.assertTrue(gw_instance._shutdown_requested)
         tags = self.tags()
         self.assertIn("session.instance_ended", tags)
         self.assertIn("session.shutdown_requested", tags)
@@ -116,16 +117,16 @@ class TheShutdownChainRunsToItsEnd(_Recording):
         closed.close()                         # writes raise ValueError
         self._end_with_stdout(closed)
         self.assertEqual(self.disconnects, [True])
-        self.assertTrue(gateway._shutdown_requested)
+        self.assertTrue(gw_instance._shutdown_requested)
         lost = [kw for t, kw in self.events if t == "console.lost"]
         self.assertTrue(lost and lost[0]["exc_type"] == "ValueError", self.events)
 
     def test_a_failing_hal_disconnect_still_requests_the_shutdown(self):
         def _boom():
             raise OSError(errno.EBADF, "bad socket")
-        gateway._hal_disconnect = _boom
+        gw_instance._hal_disconnect = _boom
         self._end_with_stdout(io.StringIO())
-        self.assertTrue(gateway._shutdown_requested)
+        self.assertTrue(gw_instance._shutdown_requested)
         self.assertIn("session.hal_disconnect_failed", self.tags())
 
     def test_a_second_end_returns_at_once(self):
@@ -142,9 +143,9 @@ class TheShutdownRequestArmsItsDeadlineFirst(_Recording):
 
     def setUp(self):
         super().setUp()
-        self.addCleanup(setattr, gateway, "_shutdown_requested", gateway._shutdown_requested)
-        gateway._shutdown_requested = False
-        p = mock.patch.object(gateway, "_shutdown_deadline", None, create=True)   # create: red by behaviour on an older head
+        self.addCleanup(setattr, gw_instance, "_shutdown_requested", gw_instance._shutdown_requested)
+        gw_instance._shutdown_requested = False
+        p = mock.patch.object(gw_instance, "_shutdown_deadline", None, create=True)   # create: red by behaviour on an older head
         p.start()
         self.addCleanup(p.stop)
         self.order = []
@@ -166,7 +167,7 @@ class TheShutdownRequestArmsItsDeadlineFirst(_Recording):
         for p in (mock.patch.object(gateway.linuxcnc, "__lcnc_fake__", False),
                   mock.patch.object(gateway.threading, "Timer", _Timer),
                   mock.patch.object(gateway.os, "kill", lambda pid, sig: order.append(("kill", pid, sig))),
-                  mock.patch.object(gateway.signal, "raise_signal", lambda sig: order.append(("raise", sig)))):
+                  mock.patch.object(gw_instance.signal, "raise_signal", lambda sig: order.append(("raise", sig)))):
             p.start()
             self.addCleanup(p.stop)
 
@@ -174,7 +175,7 @@ class TheShutdownRequestArmsItsDeadlineFirst(_Recording):
         bind = {"mode": "launcher", "launcher_pid": os.getppid()} if launcher else {"mode": "standalone"}
         with mock.patch.object(gateway, "_launcher_bind", bind), \
                 mock.patch.object(sys, "stdout", _Raising()):
-            gateway._request_process_shutdown("test: instance ended")
+            gw_instance._request_process_shutdown("test: instance ended")
 
     def test_the_launcher_is_signalled_with_a_raising_stdout(self):
         self._request(launcher=True)
@@ -193,7 +194,7 @@ class TheShutdownRequestArmsItsDeadlineFirst(_Recording):
 
     def test_a_second_request_arms_no_second_deadline(self):
         self._request(launcher=False)
-        gateway._shutdown_requested = False      # a later end path asking again
+        gw_instance._shutdown_requested = False      # a later end path asking again
         self._request(launcher=False)
         self.assertEqual([e[0] for e in self.order].count("deadline"), 1)
 
@@ -242,17 +243,17 @@ class TheDeadlineComesBeforeAnyDiagnostic(unittest.TestCase):
         restore_after(self)
         for name in ("_instance_ended", "_bound_instance", "_hal_disconnect", "_shutdown_requested"):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
-        p = mock.patch.object(gateway, "_shutdown_deadline", None, create=True)   # create: red by behaviour on an older head
+        p = mock.patch.object(gw_instance, "_shutdown_deadline", None, create=True)   # create: red by behaviour on an older head
         p.start()
         self.addCleanup(p.stop)
         connect_fake(self)
         _without_gc_print(self)
         gw_link._instance_ended = False
-        gateway._shutdown_requested = False
-        gateway._bound_instance = (424242, 1)
+        gw_instance._shutdown_requested = False
+        gw_instance._bound_instance = (424242, 1)
         self.order = []
         order = self.order
-        gateway._hal_disconnect = lambda: order.append("hal_disconnect")
+        gw_instance._hal_disconnect = lambda: order.append("hal_disconnect")
 
         class _Timer:
             def __init__(self, interval, fn, args=None):
@@ -268,19 +269,19 @@ class TheDeadlineComesBeforeAnyDiagnostic(unittest.TestCase):
                   mock.patch.object(gateway.threading, "Timer", _Timer),
                   mock.patch.object(gateway, "_launcher_bind", {"mode": "standalone"}),
                   mock.patch.object(gateway.os, "kill", lambda pid, sig: order.append("kill")),
-                  mock.patch.object(gateway.signal, "raise_signal", lambda sig: order.append("signal")),
+                  mock.patch.object(gw_instance.signal, "raise_signal", lambda sig: order.append("signal")),
                   mock.patch.object(sys, "stdout", closed_out), mock.patch.object(sys, "stderr", closed_err)):
             p.start()
             self.addCleanup(p.stop)
 
     def test_the_shutdown_request_reaches_deadline_and_signal(self):
-        gateway._request_process_shutdown("test: diagnostics lost")
+        gw_instance._request_process_shutdown("test: diagnostics lost")
         self.assertEqual(self.order, ["deadline", "signal"])
 
     def test_the_instance_end_reaches_deadline_disconnect_and_signal(self):
-        gateway._on_instance_ended("test: diagnostics lost")
+        gw_instance._on_instance_ended("test: diagnostics lost")
         self.assertEqual(self.order, ["deadline", "hal_disconnect", "signal"])
-        self.assertTrue(gateway._shutdown_requested)
+        self.assertTrue(gw_instance._shutdown_requested)
 
     def test_a_failure_report_whose_exception_cannot_be_printed_skips_nothing(self):
         class _Unprintable(Exception):
@@ -289,8 +290,8 @@ class TheDeadlineComesBeforeAnyDiagnostic(unittest.TestCase):
 
         def _boom():
             raise _Unprintable()
-        gateway._hal_disconnect = _boom
-        gateway._on_instance_ended("test: an unprintable failure")
+        gw_instance._hal_disconnect = _boom
+        gw_instance._on_instance_ended("test: an unprintable failure")
         self.assertEqual(self.order, ["deadline", "signal"])
 
     def test_console_never_raises_with_both_sinks_lost(self):
@@ -313,19 +314,19 @@ class EveryEndArmsTheDeadlineBeforeItsFirstRecord(unittest.TestCase):
             "_nml_connectable", "_hal_disconnect")}
         self.addCleanup(lambda: [setattr(link_fixture.home(k), k, v) for k, v in saved.items()])
         self.addCleanup(setattr, session_bind, "instance_for_pid", session_bind.instance_for_pid)
-        p = mock.patch.object(gateway, "_shutdown_deadline", None, create=True)
+        p = mock.patch.object(gw_instance, "_shutdown_deadline", None, create=True)
         p.start()
         self.addCleanup(p.stop)
-        gateway._bound_instance = None
+        gw_instance._bound_instance = None
         gw_link._instance_ended = False
-        gateway._shutdown_requested = False
-        gateway._nml_connectable = lambda: True
-        gateway._get_lcnc_pid = lambda: os.getpid()        # a real, live /proc entry
+        gw_instance._shutdown_requested = False
+        gw_instance._nml_connectable = lambda: True
+        gw_instance._get_lcnc_pid = lambda: os.getpid()        # a real, live /proc entry
         swap_connection(None)
         _without_gc_print(self)
         self.order = []
         order = self.order
-        gateway._hal_disconnect = lambda: order.append("hal_disconnect")
+        gw_instance._hal_disconnect = lambda: order.append("hal_disconnect")
 
         class _Timer:
             def __init__(self, interval, fn, args=None):
@@ -351,7 +352,7 @@ class EveryEndArmsTheDeadlineBeforeItsFirstRecord(unittest.TestCase):
                   mock.patch.object(gateway.threading, "Timer", _Timer),
                   mock.patch.object(gateway, "_launcher_bind", {"mode": "standalone"}),
                   mock.patch.object(gateway.os, "kill", lambda pid, sig: order.append("kill")),
-                  mock.patch.object(gateway.signal, "raise_signal", lambda sig: order.append("signal")),
+                  mock.patch.object(gw_instance.signal, "raise_signal", lambda sig: order.append("signal")),
                   mock.patch.object(gateway.os, "execv", lambda *a: order.append("execv")),
                   mock.patch.object(sys, "stdout", closed_out), mock.patch.object(sys, "stderr", closed_err)):
             p.start()
@@ -370,10 +371,10 @@ class EveryEndArmsTheDeadlineBeforeItsFirstRecord(unittest.TestCase):
 
     def test_the_reconnect_that_sees_another_instance(self):
         with mock.patch.object(sys, "stdout", io.StringIO()), mock.patch.object(sys, "stderr", io.StringIO()):
-            self.assertTrue(gateway.try_connect_lcnc())     # the first connect binds (its [VINIT] lines print)
+            self.assertTrue(gw_instance.try_connect_lcnc())     # the first connect binds (its [VINIT] lines print)
         del self.order[:]
         session_bind.instance_for_pid = lambda pid, proc_root="/proc": (pid, 999)   # another start
-        self.assertFalse(gateway.try_connect_lcnc())
+        self.assertFalse(gw_instance.try_connect_lcnc())
         self._first_record_after_deadline({"emit:lcnc.link_revoked", "emit:session.instance_changed",
                                            "emit:session.instance_ended"})
         self.assertIn("signal", self.order)
@@ -541,19 +542,19 @@ class ADeadlineThatCannotBeArmedEndsAtOnce(unittest.TestCase):
             "_nml_connectable", "_hal_disconnect")}
         self.addCleanup(lambda: [setattr(link_fixture.home(k), k, v) for k, v in saved.items()])
         self.addCleanup(setattr, session_bind, "instance_for_pid", session_bind.instance_for_pid)
-        p = mock.patch.object(gateway, "_shutdown_deadline", None, create=True)
+        p = mock.patch.object(gw_instance, "_shutdown_deadline", None, create=True)
         p.start()
         self.addCleanup(p.stop)
-        gateway._bound_instance = None
+        gw_instance._bound_instance = None
         gw_link._instance_ended = False
-        gateway._shutdown_requested = False
-        gateway._nml_connectable = lambda: True
-        gateway._get_lcnc_pid = lambda: os.getpid()        # a real, live /proc entry
+        gw_instance._shutdown_requested = False
+        gw_instance._nml_connectable = lambda: True
+        gw_instance._get_lcnc_pid = lambda: os.getpid()        # a real, live /proc entry
         swap_connection(None)
         _without_gc_print(self)
         self.order = []
         order = self.order
-        gateway._hal_disconnect = lambda: order.append("hal_disconnect")
+        gw_instance._hal_disconnect = lambda: order.append("hal_disconnect")
 
         class _NoThread:
             def __init__(self, interval, fn, args=None):
@@ -584,7 +585,7 @@ class ADeadlineThatCannotBeArmedEndsAtOnce(unittest.TestCase):
                   mock.patch.object(gateway.threading, "Timer", _NoThread),
                   mock.patch.object(gateway, "_launcher_bind", {"mode": "standalone"}),
                   mock.patch.object(gateway.os, "kill", lambda pid, sig: order.append("kill")),
-                  mock.patch.object(gateway.signal, "raise_signal", lambda sig: order.append("signal")),
+                  mock.patch.object(gw_instance.signal, "raise_signal", lambda sig: order.append("signal")),
                   mock.patch.object(gateway.os, "execv", lambda *a: order.append("execv")),
                   mock.patch.object(gateway.os, "_exit", _exit),
                   mock.patch.object(sys, "stdout", closed_out), mock.patch.object(sys, "stderr", closed_err)):
@@ -595,15 +596,15 @@ class ADeadlineThatCannotBeArmedEndsAtOnce(unittest.TestCase):
         with self.assertRaises(_Exited):
             end()
         self.assertEqual(self.order, ["timer-failed", "exit(1)"])
-        self.assertIsNone(gateway._shutdown_deadline)
+        self.assertIsNone(gw_instance._shutdown_deadline)
 
     def test_the_shutdown_request(self):
-        self._ends_at_once(lambda: gateway._request_process_shutdown("test: no thread"))
-        self.assertTrue(gateway._shutdown_requested)
+        self._ends_at_once(lambda: gw_instance._request_process_shutdown("test: no thread"))
+        self.assertTrue(gw_instance._shutdown_requested)
 
     def test_the_instance_end(self):
-        gateway._bound_instance = (424242, 1)
-        self._ends_at_once(lambda: gateway._on_instance_ended("test: no thread"))
+        gw_instance._bound_instance = (424242, 1)
+        self._ends_at_once(lambda: gw_instance._on_instance_ended("test: no thread"))
         self.assertTrue(gw_link._instance_ended)
 
     def test_the_helper_s_stale_rejection(self):
@@ -611,17 +612,17 @@ class ADeadlineThatCannotBeArmedEndsAtOnce(unittest.TestCase):
 
     def test_the_reconnect_that_sees_another_instance(self):
         with mock.patch.object(sys, "stdout", io.StringIO()), mock.patch.object(sys, "stderr", io.StringIO()):
-            self.assertTrue(gateway.try_connect_lcnc())     # the first connect binds: no end, no arm
+            self.assertTrue(gw_instance.try_connect_lcnc())     # the first connect binds: no end, no arm
         del self.order[:]
         session_bind.instance_for_pid = lambda pid, proc_root="/proc": (pid, 999)   # another start
-        self._ends_at_once(gateway.try_connect_lcnc)
+        self._ends_at_once(gw_instance.try_connect_lcnc)
 
     def test_the_nml_self_restart(self):
         self._ends_at_once(lambda: gateway._self_restart("test: poisoned, no thread"))
 
     def test_an_armed_deadline_is_not_armed_again(self):
-        gateway._shutdown_deadline = object()      # armed earlier: no second start, no exit
-        self.assertTrue(gateway._arm_shutdown_deadline())
+        gw_instance._shutdown_deadline = object()      # armed earlier: no second start, no exit
+        self.assertTrue(gw_instance._arm_shutdown_deadline())
         self.assertEqual(self.order, [])
 
 
@@ -638,7 +639,7 @@ class ABlockedDiagnosticCannotOutliveTheDeadline(unittest.TestCase):
         from pathlib import Path
         import fake_linuxcnc
         fake_linuxcnc.install()
-        import gateway, lcnc_trace
+        import gateway, gw_instance, lcnc_trace
         from link_fixture import connect_fake
         out, entry = Path(sys.argv[1]), sys.argv[2]
         class DiskFull:
@@ -657,7 +658,7 @@ class ABlockedDiagnosticCannotOutliveTheDeadline(unittest.TestCase):
         os.set_blocking(w, True)
         sys.stderr = lcnc_trace.ConsoleGuard(io.TextIOWrapper(os.fdopen(w, "wb", buffering=0), write_through=True), "stderr")
         sys.stdout = io.StringIO()
-        gateway.SHUTDOWN_DEADLINE_S = 0.3
+        gw_instance.SHUTDOWN_DEADLINE_S = 0.3
         if sys.argv[3:] == ["no-thread"]:      # Codex R371 VM-I14: the timer cannot start
             class _NoThread:
                 def __init__(self, *a, **k): self.daemon = False
@@ -668,16 +669,16 @@ class ABlockedDiagnosticCannotOutliveTheDeadline(unittest.TestCase):
         gateway.linuxcnc.__lcnc_fake__ = False
         gateway._launcher_bind = {"mode": "standalone"}
         gateway.os.kill = lambda *a: None
-        gateway.signal.raise_signal = lambda *a: None
+        gw_instance.signal.raise_signal = lambda *a: None
         (out / "entered").write_text(entry)
         if entry == "request":
-            gateway._request_process_shutdown("test: blocked diagnostics")
+            gw_instance._request_process_shutdown("test: blocked diagnostics")
         else:
             class _T:
                 def addCleanup(self, *a, **k): pass
             connect_fake(_T())
-            gateway._bound_instance = (424242, 1)
-            gateway._on_instance_ended("test: blocked diagnostics")
+            gw_instance._bound_instance = (424242, 1)
+            gw_instance._on_instance_ended("test: blocked diagnostics")
         (out / "returned").write_text("the chain returned: nothing blocked")
         os._exit(0)
     """)

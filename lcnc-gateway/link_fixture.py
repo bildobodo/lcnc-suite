@@ -63,6 +63,7 @@ import gateway
 import gw_link
 import gw_facts
 import gw_state
+import gw_instance
 import gateway_source
 from jog_lease import Shown
 from lcnc_iface import OPTIONAL_STAT_FIELDS, STAT_FIELDS
@@ -459,13 +460,13 @@ class FakeConnection:
 def snapshot() -> dict[str, Any]:
     """The whole connection state now (restore() puts it back): the
     published Link and the pid the gateway tracks."""
-    return {"link": gw_link._link, "pid": gateway._lcnc_pid}
+    return {"link": gw_link._link, "pid": gw_instance._lcnc_pid}
 
 
 def restore(saved: dict[str, Any]) -> None:
     with gw_link._link_lock:
         gw_link._link = saved["link"]
-    gateway._lcnc_pid = saved["pid"]
+    gw_instance._lcnc_pid = saved["pid"]
 
 
 _test_seq = 10_000

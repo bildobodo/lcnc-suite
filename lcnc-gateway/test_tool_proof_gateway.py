@@ -24,6 +24,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -875,9 +876,9 @@ class _Owner(_Tools):
 
     def setUp(self):
         super().setUp()
-        saved = gateway._bound_instance
-        self.addCleanup(setattr, gateway, "_bound_instance", saved)
-        gateway._bound_instance = (111, 111)
+        saved = gw_instance._bound_instance
+        self.addCleanup(setattr, gw_instance, "_bound_instance", saved)
+        gw_instance._bound_instance = (111, 111)
         self.conn = current()
 
     def changes(self):
@@ -896,7 +897,7 @@ class _Owner(_Tools):
             return do
 
         def rebound():
-            gateway._bound_instance = (222, 222)
+            gw_instance._bound_instance = (222, 222)
 
         def rebound_and_published():
             rebound()
@@ -909,7 +910,7 @@ class _Owner(_Tools):
                 "rebound and published": rebound_and_published}
 
     def restored(self):
-        gateway._bound_instance = (111, 111)
+        gw_instance._bound_instance = (111, 111)
         swap_connection(FakeConnection(stat=self.conn.stat, cmd=self.io, err=self.conn.err))
 
 

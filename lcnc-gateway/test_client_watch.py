@@ -16,6 +16,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 import link_fixture  # noqa: E402
 from test_last_screen import _Screens  # noqa: E402
 from ws_fanout import ClientState  # noqa: E402
@@ -120,7 +121,7 @@ class TestASilentScreen(_Screens):
             began.set()
             gate.wait(10)
             return False
-        with mock.patch.object(gw_link, "current_link", lambda: None), mock.patch.object(gateway, "try_connect_lcnc", slow):
+        with mock.patch.object(gw_link, "current_link", lambda: None), mock.patch.object(gw_instance, "try_connect_lcnc", slow):
             ws = self.screen()
             self.until(began.is_set)
             (c,) = gw_state._clients.values()

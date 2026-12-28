@@ -11,7 +11,7 @@ NML call or an await. Lock order: `_cmd_lock` (asyncio, a whole command) →
 `_link_lock` (threading, a moment). Who keeps something of a Link registers
 what forgets it (`_link_tells`): this file knows nothing of what stands above
 it. How a connect is tried, and what an instance's end means for the process,
-is the gateway's (`_try_connect_lcnc`, `_on_instance_ended`).
+stands in gw_instance (`_try_connect_lcnc`, `_on_instance_ended`).
 
 Used as `gw_link.name`, never `from gw_link import` (gateway_source.py)."""
 import asyncio

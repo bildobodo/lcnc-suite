@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import gateway  # noqa: E402
 import gw_state  # noqa: E402
 import gw_machine  # noqa: E402
+import gw_instance  # noqa: E402
 import gateway_source  # noqa: E402
 import gateway_util  # noqa: E402
 import link_fixture  # noqa: E402
@@ -265,11 +266,11 @@ class EveryFrameCarriesItsTicksBasis(unittest.TestCase):
         if not getattr(gateway.linuxcnc, "__lcnc_fake__", False):
             self.skipTest("needs the fake binding (run under pytest)")
         link_fixture.restore_after(self)
-        self.addCleanup(setattr, gateway, "_get_lcnc_pid", gateway._get_lcnc_pid)
-        self.addCleanup(setattr, gateway, "_nml_connectable", gateway._nml_connectable)
-        gateway._get_lcnc_pid = lambda: 424242
-        gateway._nml_connectable = lambda: True
-        self.assertTrue(gateway.try_connect_lcnc(), "fake linuxcnc must connect")
+        self.addCleanup(setattr, gw_instance, "_get_lcnc_pid", gw_instance._get_lcnc_pid)
+        self.addCleanup(setattr, gw_instance, "_nml_connectable", gw_instance._nml_connectable)
+        gw_instance._get_lcnc_pid = lambda: 424242
+        gw_instance._nml_connectable = lambda: True
+        self.assertTrue(gw_instance.try_connect_lcnc(), "fake linuxcnc must connect")
         b = gw_state._hal_bridge
         self.addCleanup(setattr, b, "_reader_state", b._reader_state)
         # each test starts without a publication: a tick of another test

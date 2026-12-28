@@ -22,6 +22,7 @@ linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 import gateway_source  # noqa: E402
 import tool_proof  # noqa: E402
 from command_policy import (COMMAND_GATES, COMMAND_SCHEMA, NOT_ARMED, READ_ONLY_COMMANDS, REASON_MAX_CHARS,  # noqa: E402
@@ -712,7 +713,7 @@ class TestTheGuardsReads(_Load):
             "unregister": (lambda s: gw_state._clients.pop(901, None), gw_state.CONN_UNKNOWN),
             "Link": (lambda s: s.another(), gw_link.LINK_CHANGED),
             "INI": (lambda s: setattr(s.conn.stat, "ini_filename", "/cfg/other.ini"), gw_link.LINK_CHANGED),
-            "instance": (lambda s: setattr(gateway, "_bound_instance", (222, 222)), gw_link.LINK_CHANGED)}
+            "instance": (lambda s: setattr(gw_instance, "_bound_instance", (222, 222)), gw_link.LINK_CHANGED)}
 
     def fresh(self, text=ROWS):
         super().fresh(text)

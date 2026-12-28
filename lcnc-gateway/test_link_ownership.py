@@ -30,6 +30,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_machine  # noqa: E402
+import gw_instance  # noqa: E402
 import gateway_source  # noqa: E402
 import linuxcnc  # noqa: E402
 import link_fixture  # noqa: E402
@@ -217,9 +218,9 @@ class TheLinkContracts(unittest.TestCase):
         class _Dead:
             def poll(self):
                 raise linuxcnc.error("no status channel")
-        with mock.patch.object(gateway, "_nml_connectable", lambda: True), \
+        with mock.patch.object(gw_instance, "_nml_connectable", lambda: True), \
                 mock.patch.object(gateway.linuxcnc, "stat", _Dead):
-            self.assertFalse(gateway.try_connect_lcnc())
+            self.assertFalse(gw_instance.try_connect_lcnc())
         self.assertFalse(is_connected())
 
     def test_a_ws_command_whose_connection_went_away_answers_not_connected(self):
@@ -288,8 +289,8 @@ class TheWritersOwnStatus(unittest.TestCase):
         for refusing in ((), (1,), (2,), (3,)):
             made.clear()
             with self.subTest(refusing=refusing), mock.patch.object(gateway.linuxcnc, "stat", Stat), \
-                    mock.patch.object(gateway, "_nml_connectable", lambda: True):
-                self.assertEqual(gateway.try_connect_lcnc(), not refusing)
+                    mock.patch.object(gw_instance, "_nml_connectable", lambda: True):
+                self.assertEqual(gw_instance.try_connect_lcnc(), not refusing)
                 self.assertEqual([s.polls for s in made], [1] * (refusing[0] + 1 if refusing else 4)
                                  + [0] * (3 - refusing[0] if refusing else 0))
                 if refusing:
@@ -786,15 +787,15 @@ class OneConnectAtATime(unittest.TestCase):
 
         class _Dead:
             def __init__(self):
-                assert gateway._connect_lock.locked(), "a connect runs under _connect_lock"
+                assert gw_instance._connect_lock.locked(), "a connect runs under _connect_lock"
                 # someone else publishes while this attempt runs
                 published["link"] = link_fixture.publish(real_stat())
 
             def poll(self):
                 raise linuxcnc.error("no status channel")
-        with mock.patch.object(gateway, "_nml_connectable", lambda: True), \
+        with mock.patch.object(gw_instance, "_nml_connectable", lambda: True), \
                 mock.patch.object(gateway.linuxcnc, "stat", _Dead):
-            self.assertFalse(gateway.try_connect_lcnc())
+            self.assertFalse(gw_instance.try_connect_lcnc())
         self.assertIs(gw_link._link, published["link"])
 
 
@@ -1770,9 +1771,9 @@ class TheBootConnectAtImport(unittest.TestCase):
                 "    def findall(self, *a): return []\n"
                 "linuxcnc.ini = Ini\n"
                 "linuxcnc.stat.ini_filename, linuxcnc.stat.axis_mask, linuxcnc.stat.joints = '/x/m.ini', 7, 3\n"
-                "import gateway\nimport gw_facts\nimport gw_link\n"
+                "import gateway\nimport gw_facts\nimport gw_instance\nimport gw_link\n"
                 "print('MAP', [r['joint'] for r in (gw_facts._session.axis_joint_map or {'axes': []})['axes']])\n"
-                "print('BOOT', gw_link._link is not None, gateway._lcnc_pid == os.getpid(), gateway._ever_connected)\n")
+                "print('BOOT', gw_link._link is not None, gw_instance._lcnc_pid == os.getpid(), gw_instance._ever_connected)\n")
             env = dict(os.environ, PYTHONPATH=os.pathsep.join([stub, here]),
                        LCNC_LOG_DIR=os.path.join(tmp, "logs"), LCNC_NO_BINDING="1")
             r = subprocess.run([sys.executable, "-c", code], cwd=here, env=env,
@@ -1794,29 +1795,29 @@ class ConnectLifecycle(unittest.TestCase):
         for name in ("_instance_ended", "_bound_instance", "_hal_disconnect", "_request_process_shutdown",
                      "_nml_connectable"):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
-        gateway._hal_disconnect = lambda: None
-        gateway._request_process_shutdown = lambda reason: None
+        gw_instance._hal_disconnect = lambda: None
+        gw_instance._request_process_shutdown = lambda reason: None
 
     def test_a_failed_precheck_revokes_the_link_it_found(self):
         connect_fake(self)
-        gateway._nml_connectable = lambda: False
-        self.assertFalse(gateway.try_connect_lcnc())
+        gw_instance._nml_connectable = lambda: False
+        self.assertFalse(gw_instance.try_connect_lcnc())
         self.assertIsNone(gw_link._link)
 
     def test_an_instance_end_during_the_connect_publishes_nothing(self):
         connect_fake(self)
         gw_link._instance_ended = False
-        gateway._bound_instance = (424242, 1)
-        gateway._nml_connectable = lambda: True
+        gw_instance._bound_instance = (424242, 1)
+        gw_instance._nml_connectable = lambda: True
         real_stat = gateway.linuxcnc.stat
 
         class _EndsDuringConnect(real_stat):
             def poll(self):
-                gateway._on_instance_ended("test: the instance ended during the connect")
+                gw_instance._on_instance_ended("test: the instance ended during the connect")
         with mock.patch.object(gateway.linuxcnc, "stat", _EndsDuringConnect), \
                 mock.patch.object(gateway._session_bind, "instance_for_pid", lambda pid: (424242, 1)), \
-                mock.patch.object(gateway, "_get_lcnc_pid", lambda: 424242):
-            self.assertFalse(gateway.try_connect_lcnc())
+                mock.patch.object(gw_instance, "_get_lcnc_pid", lambda: 424242):
+            self.assertFalse(gw_instance.try_connect_lcnc())
         self.assertTrue(gw_link._instance_ended)
         self.assertIsNone(gw_link._link)
 
@@ -1832,9 +1833,9 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
             self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
         self.addCleanup(gateway._status_runtime.invalidate_var_file_path)
         gw_link._instance_ended = False
-        gateway._hal_disconnect = lambda: None
-        gateway._request_process_shutdown = lambda reason: None
-        gateway._arm_shutdown_deadline = lambda: True
+        gw_instance._hal_disconnect = lambda: None
+        gw_instance._request_process_shutdown = lambda reason: None
+        gw_instance._arm_shutdown_deadline = lambda: True
         self.ini = "/tmp/one-and-the-same.ini"
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         stat.ini_filename = self.ini
@@ -1881,13 +1882,13 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
 
     def test_the_instance_ended(self):
         order = []
-        gateway._arm_shutdown_deadline = lambda: order.append((gw_link._link is self.old, bool(self.kept())))
-        gateway._on_instance_ended("test")
+        gw_instance._arm_shutdown_deadline = lambda: order.append((gw_link._link is self.old, bool(self.kept())))
+        gw_instance._on_instance_ended("test")
         self.assertEqual(order, [(True, True)], "the deadline before anything else")
         self.assertEqual((gw_link._link, self.kept()), (None, {}))
         self.assertIsNone(link_fixture.publish(self.old.status), "for good")
         self.assertEqual((gw_link._link, self.kept()), (None, {}), "a refused publish leaves nothing of its own")
-        gateway._on_instance_ended("again")
+        gw_instance._on_instance_ended("again")
         self.assertEqual(len(order), 1)
 
     def test_told_in_one_step_with_the_change(self):
@@ -1895,7 +1896,7 @@ class EveryChangeOfTheLinkForgetsWhatWasItsOwn(unittest.TestCase):
         with mock.patch.object(gw_link, "_on_link_change", (lambda: seen.append((gw_link._link_lock.locked(), gw_link._link)),)):
             new = link_fixture.publish(self.old.status)
             gw_link._revoke_link("test")
-            gateway._on_instance_ended("test")
+            gw_instance._on_instance_ended("test")
         self.assertEqual(seen, [(True, new), (True, None), (True, None)])
 
     def test_who_is_told_is_fixed_before_the_first_connect(self):
@@ -1924,8 +1925,8 @@ class TheTestSessionHasNoHostConnection(unittest.TestCase):
     def test_the_hosts_proc_yields_no_instance(self):
         import session_bind
         self.assertEqual(session_bind.discover_instance(), (None, []))
-        with mock.patch.object(gateway, "_lcnc_pid", None):
-            self.assertIsNone(gateway._get_lcnc_pid())
+        with mock.patch.object(gw_instance, "_lcnc_pid", None):
+            self.assertIsNone(gw_instance._get_lcnc_pid())
 
     def test_a_run_without_the_conftest_is_deaf_to_the_host_too(self):
         # a probe outside this folder, a plain unittest run: the fake's
@@ -1939,8 +1940,8 @@ class TheTestSessionHasNoHostConnection(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "(None, [])"), r.stderr)
 
     def test_the_hosts_nml_never_answers(self):
-        self.assertFalse(gateway._nml_connectable(), "the host's NML answered — a WS connect in a test would connect")
-        self.assertFalse(gateway.try_connect_lcnc())
+        self.assertFalse(gw_instance._nml_connectable(), "the host's NML answered — a WS connect in a test would connect")
+        self.assertFalse(gw_instance.try_connect_lcnc())
         self.assertIsNone(gw_link._link)
 
 

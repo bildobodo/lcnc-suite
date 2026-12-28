@@ -24,6 +24,7 @@ import msgspec  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import gateway  # noqa: E402
+import gw_instance  # noqa: E402
 import link_fixture  # noqa: E402
 
 STATUS_FAMILY = {"status", "status_delta", "status_error"}
@@ -88,11 +89,11 @@ class TestHeartbeatTimingNamesItsHeartbeat(unittest.TestCase):
         if not getattr(gateway.linuxcnc, "__lcnc_fake__", False):
             self.skipTest("needs the fake binding (run under pytest)")
         link_fixture.restore_after(self)   # the endpoint connects (pid and NML patched): the Link restored after the test
-        self.addCleanup(setattr, gateway, "_get_lcnc_pid", gateway._get_lcnc_pid)
-        self.addCleanup(setattr, gateway, "_nml_connectable", gateway._nml_connectable)
-        gateway._get_lcnc_pid = lambda: 424242
-        gateway._nml_connectable = lambda: True
-        self.assertTrue(gateway.try_connect_lcnc(), "fake linuxcnc must connect")
+        self.addCleanup(setattr, gw_instance, "_get_lcnc_pid", gw_instance._get_lcnc_pid)
+        self.addCleanup(setattr, gw_instance, "_nml_connectable", gw_instance._nml_connectable)
+        gw_instance._get_lcnc_pid = lambda: 424242
+        gw_instance._nml_connectable = lambda: True
+        self.assertTrue(gw_instance.try_connect_lcnc(), "fake linuxcnc must connect")
 
     def _connected(self, ws):
         """Pump numbered heartbeats until a full status answers the last one:

@@ -27,6 +27,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_machine  # noqa: E402
+import gw_instance  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import settings_store  # noqa: E402
@@ -146,7 +147,7 @@ def a_loaded_machine():
             program = gateway._status_runtime_mod.LoadedProgram()
             load_program(program, os.path.join(d, "a.ngc"))
             run = gateway._status_runtime
-            with patch.object(run, "program", program), patch.object(gateway, "_bound_instance", (424242, 7)), \
+            with patch.object(run, "program", program), patch.object(gw_instance, "_bound_instance", (424242, 7)), \
                     patch.object(run, "_load_record_path", os.path.join(d, "loaded.json")), \
                     patch.object(run, "_recorded", object()), \
                     patch.object(gateway, "_spawn_preview_task", _no_parse):
@@ -359,12 +360,12 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 return real()
             with patch.object(gw_state, "_clients", {1: SimpleNamespace(status_stopped_said=None)}), \
                     patch.object(gateway, "_poll_and_serialize", poll), \
-                    patch.object(gateway, "_instance_look", side_read.SideRead(
-                        "instance", gateway._look_at_instance, refresh_s=0.05)):
+                    patch.object(gw_instance, "_instance_look", side_read.SideRead(
+                        "instance", gw_instance._look_at_instance, refresh_s=0.05)):
                 task = asyncio.create_task(gateway._status_poller())
                 try:
                     self.assertTrue(await until(lambda: len(polls) > 3))
-                    with patch.object(gateway, "_get_lcnc_pid", lambda: None):
+                    with patch.object(gw_instance, "_get_lcnc_pid", lambda: None):
                         self.assertTrue(await until(lambda: gw_link.current_link() is None))
                 finally:
                     gate.set()
@@ -520,14 +521,14 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
 
             def held(key):
                 gate.wait(5)
-                return gateway._look_at_instance(key)
+                return gw_instance._look_at_instance(key)
             look = side_read.SideRead("instance", held)
-            look.ask(gateway._instance_key())
+            look.ask(gw_instance._instance_key())
             swap_connection(FakeConnection())
-            with patch.object(gateway, "_get_lcnc_pid", lambda: None):
+            with patch.object(gw_instance, "_get_lcnc_pid", lambda: None):
                 gate.set()
                 self.assertTrue(ws_worker._until(lambda: not look._out))
-            self.assertEqual(look.ask(gateway._instance_key()), side_read.Answer(False))
+            self.assertEqual(look.ask(gw_instance._instance_key()), side_read.Answer(False))
 
     def test_a_macro_changed_outside_the_suite_is_seen(self):
         with a_loaded_machine() as d, ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws"), \

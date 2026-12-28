@@ -36,6 +36,7 @@ import command_lock  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 import jog_lease  # noqa: E402
 import link_fixture  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
@@ -793,12 +794,12 @@ class _Ws(unittest.TestCase):
         self.enterContext(mock.patch.object(gw_state, "_published", None))
         saved = link_fixture.snapshot()
         self.addCleanup(link_fixture.restore, saved)
-        orig = (gateway._get_lcnc_pid, gateway._nml_connectable, gateway.handle_command)
-        self.addCleanup(lambda: (setattr(gateway, "_get_lcnc_pid", orig[0]),
-                                 setattr(gateway, "_nml_connectable", orig[1]),
+        orig = (gw_instance._get_lcnc_pid, gw_instance._nml_connectable, gateway.handle_command)
+        self.addCleanup(lambda: (setattr(gw_instance, "_get_lcnc_pid", orig[0]),
+                                 setattr(gw_instance, "_nml_connectable", orig[1]),
                                  setattr(gateway, "handle_command", orig[2])))
-        gateway._get_lcnc_pid = lambda: 424242
-        gateway._nml_connectable = lambda: True
+        gw_instance._get_lcnc_pid = lambda: 424242
+        gw_instance._nml_connectable = lambda: True
         # every TestClient runs its own loop: a write lock some earlier test's
         # loop had to wait on is bound to that loop — the stop lane contends
         # for it beside a client's handler (central Abort), so each test
@@ -806,7 +807,7 @@ class _Ws(unittest.TestCase):
         saved_lock = gw_link._cmd_lock
         self.addCleanup(setattr, gw_link, "_cmd_lock", saved_lock)
         gw_link._cmd_lock = None
-        self.assertTrue(gateway.try_connect_lcnc(), "fake linuxcnc must connect")
+        self.assertTrue(gw_instance.try_connect_lcnc(), "fake linuxcnc must connect")
         self.cmd = _RecordingCmd()
         conn = link_fixture.FakeConnection(stat=gw_link._link.stat, cmd=self.cmd, err=gw_link._link.err)
         link_fixture._install(conn)

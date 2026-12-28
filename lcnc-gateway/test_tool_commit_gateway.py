@@ -30,6 +30,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 import link_fixture  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
@@ -102,7 +103,7 @@ class _Commit(_Owner):
 
     def changes(self):
         def rebound():
-            gateway._bound_instance = (222, 222)
+            gw_instance._bound_instance = (222, 222)
 
         def rebound_and_published():
             rebound()
@@ -237,7 +238,7 @@ class TestMTI35TheWriterAfterTheAdmissionsReads(_Commit):
             gateway._status_runtime._changing = True
         for what, do, why in (("a start", claim, "A program or macro is starting or running — wait"),
                               ("a load", loading, "A program is loading — wait"),
-                              ("the owner", lambda: setattr(gateway, "_bound_instance", (5, 5)), gw_link.LINK_CHANGED)):
+                              ("the owner", lambda: setattr(gw_instance, "_bound_instance", (5, 5)), gw_link.LINK_CHANGED)):
             with self.subTest(what):
                 self.fresh()
                 gateway._source_claims.clear()
@@ -608,7 +609,7 @@ class TestMTI41TheReloadIsTheOwners(_Commit):
             stack.append(patch.object(gateway, "get_tool_tbl_path", lambda: str(other)))
             for p in stack:
                 p.start()
-            gateway._bound_instance = (222, 222)
+            gw_instance._bound_instance = (222, 222)
         for run in (self.run_import, self.edit):
             with self.subTest(run.__name__):
                 self.fresh()

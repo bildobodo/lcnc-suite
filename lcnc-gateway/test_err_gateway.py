@@ -22,6 +22,7 @@ import err_client as ec  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 import gateway_source  # noqa: E402
 from cal_runs import DrainRequest  # noqa: E402
 import link_fixture  # noqa: E402
@@ -506,10 +507,10 @@ class TestBannerAndConnect(unittest.TestCase):
 
     def test_connect_opens_no_error_channel(self):
         link_fixture.restore_after(self)
-        with mock.patch.object(gateway, "_get_lcnc_pid", lambda: 424242), \
-                mock.patch.object(gateway, "_nml_connectable", lambda: True), \
+        with mock.patch.object(gw_instance, "_get_lcnc_pid", lambda: 424242), \
+                mock.patch.object(gw_instance, "_nml_connectable", lambda: True), \
                 mock.patch.object(gateway.linuxcnc, "error_channel", side_effect=AssertionError("error_channel()")):
-            self.assertTrue(gateway.try_connect_lcnc())
+            self.assertTrue(gw_instance.try_connect_lcnc())
         self.assertIs(gw_link._link.err, gateway._message_source)
 
 

@@ -24,6 +24,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from unittest.mock import patch  # noqa: E402
@@ -502,7 +503,7 @@ class TestTheWriterAfterTheNewReads(_Guard):
                   "A program or macro is starting or running — wait")
 
     def test_another_link(self):
-        self.lost(lambda: setattr(gateway, "_bound_instance", (9, 9)), gw_link.LINK_CHANGED)
+        self.lost(lambda: setattr(gw_instance, "_bound_instance", (9, 9)), gw_link.LINK_CHANGED)
 
     def test_unchanged_it_commits(self):
         for what, make in self.WRITES.items():

@@ -28,6 +28,7 @@ import coord_basis as cb
 import gateway
 import gw_link
 import gw_state
+import gw_instance
 
 
 def _cfg(delivery: str, conn: Any) -> Dict[str, Any]:
@@ -62,7 +63,7 @@ def path(testcase: unittest.TestCase, p: str, cap: str = cb.CAP_UNTRIED) -> Dict
         f.write(body)
     rec = {"instance": None, "ini": ini, "sha256": hashlib.sha256(body).hexdigest(), "mtime": 0.0,
            "python_toplevel": "t.py" if p == cb.PATH_PYTHON else None, "instance_start": 1.0}
-    inst = {"instance": (tuple(gateway._bound_instance) if gateway._bound_instance else None), "record": rec,
+    inst = {"instance": (tuple(gw_instance._bound_instance) if gw_instance._bound_instance else None), "record": rec,
             "start_path": p, "path_why": "test", "cap": cap, "latched": False, "log_dir": d}
     gateway._coord_inst = inst
     gateway._coord_ledger = cb.Ledger()

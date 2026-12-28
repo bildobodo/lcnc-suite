@@ -9,7 +9,8 @@ from unittest import mock
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 
-import gateway  # noqa: E402
+import gateway  # noqa: E402, F401 — what is asked for stands in its parts
+import gw_instance  # noqa: E402
 from command_policy import COMMAND_GATES, NOT_ARMED  # noqa: E402
 from test_button_gates import _Handlers  # noqa: E402
 
@@ -18,7 +19,7 @@ class TestShutdownNeedsArm(_Handlers):
     def setUp(self):
         super().setUp()
         self.calls = []
-        p = mock.patch.object(gateway, "_request_process_shutdown", lambda why: self.calls.append(why))
+        p = mock.patch.object(gw_instance, "_request_process_shutdown", lambda why: self.calls.append(why))
         p.start()
         self.addCleanup(p.stop)
 

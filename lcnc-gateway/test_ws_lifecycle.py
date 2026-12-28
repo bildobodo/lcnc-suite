@@ -33,6 +33,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from starlette.testclient import WebSocketDenialResponse  # noqa: F401,E402  (import guards starlette API drift)
 
 import gateway  # noqa: E402
+import gw_instance  # noqa: E402
 import link_fixture  # noqa: E402
 
 
@@ -67,13 +68,13 @@ class TestViewerInitSingleSend(unittest.TestCase):
         # and without a running LinuxCNC its stat() constructor raises —
         # there the legacy error-frame stream exercises the drain instead.
         is_fake = getattr(gateway.linuxcnc, "__lcnc_fake__", False)
-        orig_pid, orig_nml = gateway._get_lcnc_pid, gateway._nml_connectable
+        orig_pid, orig_nml = gw_instance._get_lcnc_pid, gw_instance._nml_connectable
         conn = link_fixture.snapshot()   # the connection try_connect_lcnc makes below
         try:
             if is_fake:
-                gateway._get_lcnc_pid = lambda: 424242
-                gateway._nml_connectable = lambda: True
-                self.assertTrue(gateway.try_connect_lcnc(),
+                gw_instance._get_lcnc_pid = lambda: 424242
+                gw_instance._nml_connectable = lambda: True
+                self.assertTrue(gw_instance.try_connect_lcnc(),
                                 "fake linuxcnc must connect")
             with TestClient(gateway.app) as client:
                 with client.websocket_connect("/ws") as ws:
@@ -94,8 +95,8 @@ class TestViewerInitSingleSend(unittest.TestCase):
                             saw_status += 1
                         time.sleep(0.02)
         finally:
-            gateway._get_lcnc_pid = orig_pid
-            gateway._nml_connectable = orig_nml
+            gw_instance._get_lcnc_pid = orig_pid
+            gw_instance._nml_connectable = orig_nml
             link_fixture.restore(conn)
         self.assertEqual(counts, 1, f"viewer_init must be sent exactly once per connect, saw {counts}")
         # the run start guard's wire (plan run-playhead B rule 2): the

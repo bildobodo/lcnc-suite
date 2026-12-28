@@ -34,6 +34,7 @@ import lcnc_trace  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import using  # noqa: E402
@@ -53,7 +54,7 @@ class _Harness:
 
     def __enter__(self):
         self.events = []
-        self._orig = (gateway._get_lcnc_pid, gateway._nml_connectable,
+        self._orig = (gw_instance._get_lcnc_pid, gw_instance._nml_connectable,
                       gateway.handle_command, lcnc_trace.emit, gateway._HB_STALL_SEC, gateway._hb_life)
         gateway._hb_life = gateway.HeartbeatLife(gateway._LAST_SIGN_SEC)   # (a page that left ends this one)
         # each TestClient runs its own loop; the stop lane contends for the
@@ -62,9 +63,9 @@ class _Harness:
         gw_link._cmd_lock = None
         self._conn = link_fixture.snapshot()   # the connection try_connect_lcnc makes below
         if getattr(gateway.linuxcnc, "__lcnc_fake__", False):
-            gateway._get_lcnc_pid = lambda: 424242
-            gateway._nml_connectable = lambda: True
-            assert gateway.try_connect_lcnc(), "fake linuxcnc must connect"
+            gw_instance._get_lcnc_pid = lambda: 424242
+            gw_instance._nml_connectable = lambda: True
+            assert gw_instance.try_connect_lcnc(), "fake linuxcnc must connect"
         events, real = self.events, lcnc_trace.emit
 
         def rec(tag, level="info", msg="", **fields):
@@ -75,7 +76,7 @@ class _Harness:
 
     def __exit__(self, *_a):
         link_fixture.restore(self._conn)
-        (gateway._get_lcnc_pid, gateway._nml_connectable,
+        (gw_instance._get_lcnc_pid, gw_instance._nml_connectable,
          gateway.handle_command, lcnc_trace.emit, gateway._HB_STALL_SEC, gateway._hb_life) = self._orig
         gw_link._cmd_lock = self._lock
         return False

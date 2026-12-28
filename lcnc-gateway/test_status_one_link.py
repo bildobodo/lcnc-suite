@@ -17,6 +17,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_instance  # noqa: E402
 import link_fixture  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 from link_fixture import FakeConnection, raw_status, swap_connection  # noqa: E402
@@ -77,8 +78,8 @@ class TestOneLinkOnePicture(unittest.TestCase):
             self.probed.append(dict(k["probe_updates"]))
             return real(**k)
         with ws_worker._Harness(), patch.object(gateway._ws_fanout_mod, "StatusPublication", publication), \
-                patch.object(gateway, "check_lcnc_instance", lambda *_a: False), \
-                patch.object(gateway, "try_connect_lcnc", lambda: False), \
+                patch.object(gw_instance, "check_lcnc_instance", lambda *_a: False), \
+                patch.object(gw_instance, "try_connect_lcnc", lambda: False), \
                 patch.object(gateway, "_poll_is_active", lambda *_a: True):
             self.swap(0)
             with ws_worker.TestClient(gateway.app) as client, client.websocket_connect("/ws") as self.page:
