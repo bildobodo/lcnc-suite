@@ -762,6 +762,18 @@ class ClaimsOfAnEarlierLink(unittest.TestCase):
                                                  **dict(self.QUIET, echo_serial_number=5)))
         gw_start._release_start_claims(100.000, a)
         self.assertEqual(gw_start._source_claims, [self.claim], "a revoked Link's echo released an earlier claim")
+        self.assertIsNone(self.claim.err_since, "and it starts no window")
+
+    def test_a_finished_start_of_a_link_revoked_meanwhile_stays_claimed(self):
+        """The poll proves the start done; the Link goes before that is booked."""
+        for revoked in (False, True):
+            with self.subTest(revoked=revoked):
+                gw_start._source_claims[:] = [self.claim]
+                a = link_fixture.publish(self._HookStat("exec_state", (lambda: gw_link._revoke_link("test")) if revoked else None,
+                                                        **dict(self.QUIET, echo_serial_number=5)))
+                self.claim.sent_t, self.claim.serial, self.claim.link_seq = 99.0, 5, a.seq
+                gw_start._release_start_claims(100.000, a)
+                self.assertEqual(gw_start._source_claims, [self.claim] if revoked else [])
 
     def test_a_poll_that_read_no_link_proves_nothing(self):
         # Fable's check of 7c16f5e9: no Link at the poll's start, one

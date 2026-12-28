@@ -680,6 +680,35 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
                 self.assertTrue(all(s <= gw_lane._CMD_WAIT_BREATH for s in sleeps), sleeps)
                 self.assertEqual(writes, [1], "the command write is booked exactly once")
 
+    def test_a_stop_during_the_slice_ends_the_wait_without_a_pause(self):
+        """What came while the slice waited is seen before the breath."""
+        for came in (False, True):
+            with self.subTest(came=came):
+                sleeps, waits, stop = [], [], threading.Event()
+
+                async def body(cmd):
+                    class Clock:
+                        def __getattr__(self, name):
+                            return getattr(time, name)
+
+                        def sleep(self, dt):
+                            sleeps.append(dt)
+                            stop.set()
+
+                    def wait_complete(t):
+                        waits.append(t)
+                        if came:
+                            stop.set()
+                        return -1
+                    cmd.wait_complete = wait_complete
+                    async with gw_link._get_cmd_lock():
+                        with unittest.mock.patch.object(gateway, "time", Clock()):
+                            rc = await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
+                                                             wait=30.0, until=stop.is_set)
+                    self.assertEqual(rc, gw_lane._RC_WAIT_CANCELLED)
+                self._run(body)
+                self.assertEqual((len(waits), len(sleeps)), (1, 0 if came else 1))
+
     def test_wait_returns_rc_when_done_and_minus_one_past_deadline(self):
         async def body(cmd):
             lock = gw_link._get_cmd_lock()

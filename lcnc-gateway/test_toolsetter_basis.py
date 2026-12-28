@@ -714,6 +714,27 @@ class TestReadbackEnds(_HoldBase):
         gw_toolsetter._ts_readback_ended(new, "failed")              # nothing overwrites a terminal outcome
         self.assertEqual(gw_toolsetter._ts_readback_outcomes[new], "confirmed")
 
+    def test_every_end_of_the_task_gives_its_attempt_an_outcome(self):
+        """Codex R430 MT-I15: ended without a booking is failed, never still under way."""
+        async def end(how, attempt):
+            async def body():
+                if how == "raised":
+                    raise RuntimeError("the synch")
+                if how == "cancelled":
+                    await asyncio.sleep(60)
+                if how == "booked":
+                    gw_toolsetter._ts_readback_ended(attempt, "confirmed")
+            task = asyncio.ensure_future(body())
+            await asyncio.sleep(0)
+            task.cancel() if how == "cancelled" else None
+            await asyncio.wait([task])
+            gw_toolsetter._ts_readback_task_done(task, attempt)
+        for how, outcome in (("silent", "failed"), ("raised", "failed"), ("cancelled", "aborted"), ("booked", "confirmed")):
+            with self.subTest(how):
+                attempt = (how, 1)
+                _run(end(how, attempt))
+                self.assertEqual(gw_toolsetter._ts_readback_outcomes[attempt], outcome)
+
     def test_every_terminal_outcome_is_traced_with_its_attempt(self):
         self.probe_op()
         self.task.synch_rc = 3
