@@ -280,7 +280,7 @@ class TestASmallMove(unittest.TestCase):
 
 
 class TestTheGraph(unittest.TestCase):
-    MOST = {"ring_names": 425, "ring_lines": 11049, "plain_rings": 3, "values_with_several_writers": 42}
+    MOST = {"ring_names": 50, "ring_lines": 2475, "plain_rings": 3, "values_with_several_writers": 40}
 
     def test_the_knot_only_becomes_smaller(self):
         now = gd.Deps().numbers()

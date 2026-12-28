@@ -2501,6 +2501,35 @@ _last_trip_ack: Optional[dict] = None
 _last_fault_latched: Optional[bool] = None  # webui-hb-latch.fault-out at last poll
 _trip_baseline_seen: bool = False  # have we ever seen the latch clear (FALSE)?
 
+
+def _look_at_the_latch(level: Optional[bool]) -> bool:
+    """The latch's level at this poll; True: a new trip was booked by it."""
+    global _last_fault_latched, _trip_baseline_seen, _unacked_trip, _trip_seq
+    seen = evaluate_trip_latch(level, _last_fault_latched, _trip_baseline_seen)
+    _last_fault_latched, _trip_baseline_seen = seen["last_latched"], seen["baseline_seen"]
+    if seen["faulted_on_connect"]:
+        # First-sight TRUE: boot-in-ESTOP or a trip while the gateway was
+        # absent — ambiguous, so audit it but don't raise the banner (the
+        # real ESTOP state is already shown via STAT).
+        _trace.emit("safety.latch_faulted_on_connect", level="warn")
+    if not seen["tripped"] or _unacked_trip is not None:
+        return False
+    # No timestamp: the level is only read inside the status loop,
+    # which doesn't run when no clients are connected, so "when the
+    # gateway noticed" != "when the trip happened" and would mislead
+    # operators. Drop it; the trace event below carries its own ts.
+    _trip_seq += 1
+    _unacked_trip = {"reason": "hal_heartbeat_timeout", "id": f"{_TRIP_EPOCH}-{_trip_seq}"}
+    _trace.emit("safety.tripped", level="error", trip_id=_unacked_trip["id"])
+    return True
+
+
+def _acknowledge_the_trip() -> None:
+    """The caller named it (its id): it is this one, and no other."""
+    global _unacked_trip, _last_trip_ack
+    assert _unacked_trip is not None
+    _last_trip_ack, _unacked_trip = {"id": _unacked_trip["id"]}, None
+
 # Warn-once flags for STAT field absence — the cascade itself is correct (different
 # LinuxCNC versions expose different fields), but exhausting all candidates without
 # a log leaves the operator staring at a blank DRO with no idea why. Reset on every
@@ -2512,6 +2541,24 @@ _status_poller_task: Optional[asyncio.Task] = None
 # current event and `await event.wait()` instead of tight-polling _status_gen.
 # Lazily allocated on first use so module import doesn't require an event loop.
 _status_event: Optional[asyncio.Event] = None
+
+
+def _publish(status: "StatusPayload", tick: "_ws_fanout_mod.StatusPublication") -> None:
+    """The poller's tick, in one step: the handlers' status and the clients'
+    are the same one. Then its waiters are woken (they run at the caller's
+    next await): a fresh unset event for future ones is swapped in before the
+    old one is set, so a client checking _status_gen between set() and clear()
+    cannot miss the wake-up."""
+    global _shared_status, _published, _status_gen, _status_event
+    _shared_status, _published, _status_gen = status, tick, tick.gen
+    old, _status_event = _status_event, asyncio.Event()
+    if old is not None:
+        old.set()
+
+
+def _the_poller_is(task: "asyncio.Task[None]") -> None:
+    global _status_poller_task
+    _status_poller_task = task
 
 # Serializes all CMD.* access. The LinuxCNC NML command channel is not
 # thread-safe; concurrent handle_command coroutines with >=2 clients
@@ -3652,9 +3699,7 @@ async def _status_poller():
     synchronously. We do the same, yielding to the event loop between
     blocking sections so heartbeats and sends can proceed.
     """
-    global _shared_status, _published, _errors_total
-    global _status_gen, _reconnect_fails, _shared_timing
-    global _status_event, _poll_cycle, _cycle_fault, _cycle_phase
+    global _errors_total, _reconnect_fails, _shared_timing, _cycle_fault, _cycle_phase
     loop = asyncio.get_event_loop()
     _poll_fails = 0
     _looked: Any = None         # the last answer on LinuxCNC's process taken over
@@ -3745,8 +3790,9 @@ async def _status_poller():
             # between GIL switches during that time. asdict() runs in the
             # same hop so StatusPayload serialisation stays off the event
             # loop too.
-            _poll_cycle += 1                 # (P5: a drain request is answered by a cycle that began after it)
-            _cycle_of_poll = _poll_cycle     # (and a show's epoch by a poll that began after it — plan checks v3 §2)
+            # (P5: a drain request is answered by a cycle that began after it,
+            # and a show's epoch by a poll that began after it — plan checks v3 §2)
+            _cycle_of_poll = _next_poll_cycle()
             t0 = time.monotonic()
             polled_link = current_link()     # the Link this poll reads (VM-I09)
             _set_phase("status_poller.poll_and_serialize")
@@ -3853,7 +3899,6 @@ async def _status_poller():
             # is a pure state machine (unit-tested in gateway_util) that edge-
             # detects a clean FALSE→TRUE only after a known-good baseline, so a
             # boot-faulted latch doesn't spuriously banner.
-            global _last_fault_latched, _trip_baseline_seen, _unacked_trip, _trip_seq
             # ONE read of the reader's state, HERE at the evaluation (package 3b
             # latch-sticky contract, Codex R375–R377): the input is exactly what
             # _reader_get("trip_latched") gives (a stale TRUE still trips); the
@@ -3861,24 +3906,7 @@ async def _status_poller():
             # between this read and the publication below (a source guard).
             _latch_in, _trip_basis_in = trip_latch_input(
                 _reader_state_now(), time.monotonic(), _hal_bridge.stale_sec)
-            _tl = evaluate_trip_latch(
-                _latch_in, _last_fault_latched, _trip_baseline_seen
-            )
-            _last_fault_latched = _tl["last_latched"]
-            _trip_baseline_seen = _tl["baseline_seen"]
-            if _tl["faulted_on_connect"]:
-                # First-sight TRUE: boot-in-ESTOP or a trip while the gateway was
-                # absent — ambiguous, so audit it but don't raise the banner (the
-                # real ESTOP state is already shown via STAT).
-                _trace.emit("safety.latch_faulted_on_connect", level="warn")
-            if _tl["tripped"] and _unacked_trip is None:
-                # No timestamp: the level is only read inside the status loop,
-                # which doesn't run when no clients are connected, so "when the
-                # gateway noticed" != "when the trip happened" and would mislead
-                # operators. Drop it; the trace event below carries its own ts.
-                _trip_seq += 1
-                _unacked_trip = {"reason": "hal_heartbeat_timeout", "id": f"{_TRIP_EPOCH}-{_trip_seq}"}
-                _trace.emit("safety.tripped", level="error", trip_id=_unacked_trip["id"])
+            if _look_at_the_latch(_latch_in):
                 # Auto-snapshot the trace bus into a forensic bundle so the trip
                 # is reconstructable end-to-end without operator action. Run in
                 # to_thread so the bundler subprocess can't block the asyncio
@@ -3944,9 +3972,8 @@ async def _status_poller():
             # each tick publishes only its own errors.
             _errors_total += len(errs)
             _gen = _status_gen + 1
-            _shared_status = st        # the handlers' status and the clients' tick: one step
             _t_pub = time.monotonic()
-            _published = _ws_fanout_mod.StatusPublication(
+            _publish(st, _ws_fanout_mod.StatusPublication(
                 gen=_gen, status=st, t_poll=t0, link=polled_link, status_dict=status_dict, data_msgpack=_data_msgpack,
                 errors=errs, clients_list=_clients_list, probe_updates=probe_updates,
                 trip_basis={"gen": _gen, "epoch": _TRIP_EPOCH, **_trip_basis_in, "t_pub": _t_pub},
@@ -3955,16 +3982,7 @@ async def _status_poller():
                 hold_over=_qnow >= _quiet_from, quiet_reason=_qreason,
                 joint_linear=_status_runtime.joint_linear, joint_count=_status_runtime.joint_count,
                 axis_linear=_status_runtime.axis_linear,
-                pos_origin=dict(_status_runtime.pos_origin))
-            # Broadcast: swap in a fresh unset event for future waiters, then
-            # set the old one to wake all current waiters. This avoids the
-            # clear/set race where a client checking _status_gen between set()
-            # and clear() could miss the wake-up.
-            _status_gen += 1
-            old_evt = _status_event
-            _status_event = asyncio.Event()
-            if old_evt is not None:
-                old_evt.set()             # (they run at this cycle's next await: after what follows)
+                pos_origin=dict(_status_runtime.pos_origin)))
             _cycle_fault = None
             # Exclude hidden tabs from expected — they intentionally skip the
             # send loop, so counting them as "expected to finish" would flag
@@ -4053,9 +4071,9 @@ def _end_idle_rest() -> None:
 
 
 def _start_status_poller():
-    global _status_poller_task, _status_watch_task
+    global _status_watch_task
     if _status_poller_task is None or _status_poller_task.done():
-        _status_poller_task = register_bg_task(asyncio.get_event_loop().create_task(_status_poller()))
+        _the_poller_is(register_bg_task(asyncio.get_event_loop().create_task(_status_poller())))
     if _status_watch_task is None or _status_watch_task.done():
         _status_watch_task = register_bg_task(asyncio.get_event_loop().create_task(_status_watch_loop()))
 
@@ -14629,6 +14647,14 @@ _cal_last_reserved = 0          # the last run token this process reserved
 _cal_writing = False            # Apply's / Reset's own #3032 write is under way
 _cal_drains: List[DrainRequest] = []
 _poll_cycle = 0                 # the status poller's cycles
+
+
+def _next_poll_cycle() -> int:
+    global _poll_cycle
+    _poll_cycle += 1
+    return _poll_cycle
+
+
 #: the record as last read, with what it was read under (store version, INI)
 _cal_record_read: Tuple[Optional[Tuple[int, str]], Optional[Dict[str, Any]]] = (None, None)
 _cal_migrated: Dict[str, float] = {}    # INI → when its migration last failed (0: done)
@@ -23157,8 +23183,7 @@ async def ws_endpoint(ws: WebSocket):
             _trace.emit("ws.auth_rejected", level="warn", peer=_peer_of(ws), reason="token")
             await ws.close(code=1008)
             return
-        global _next_client_id, _unacked_trip, _last_trip_ack
-        global _last_fault_latched, _trip_baseline_seen
+        global _next_client_id
         client_id = _next_client_id
         _next_client_id += 1
         client_ip = ws.client.host if ws.client else "unknown"
@@ -24133,8 +24158,7 @@ async def ws_endpoint(ws: WebSocket):
                                                 "No trip to acknowledge" if acked is None
                                                 else "Trip changed — acknowledge again"})
                         continue
-                    _last_trip_ack = {"id": acked}
-                    _unacked_trip = None
+                    _acknowledge_the_trip()
                     # Audit: without this, an acknowledged trip is invisible in the
                     # trace — an armed client after a trip looks like a gate bypass.
                     _trace.emit("safety.trip_acknowledged", client_id=client_id, trip_id=acked)

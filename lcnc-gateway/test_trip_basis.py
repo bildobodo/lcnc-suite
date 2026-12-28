@@ -112,10 +112,12 @@ class ThePollerReadsOnceAndPublishesOnce(unittest.TestCase):
         [call] = _calls(self.fn, "trip_latch_input")
         self.assertIsInstance(call.args[0], ast.Call)
         self.assertEqual(call.args[0].func.id, "_reader_state_now", "ONE read of the reader's state")
-        [ev] = _calls(self.fn, "evaluate_trip_latch")
+        [ev] = _calls(self.fn, "_look_at_the_latch")
         assign = next(n for n in ast.walk(self.fn) if isinstance(n, ast.Assign) and n.value is call)
         self.assertIsInstance(ev.args[0], ast.Name, "the automaton takes a name bound from that read, no new read")
         self.assertEqual(ev.args[0].id, assign.targets[0].elts[0].id, "the automaton takes that read's input")
+        [inner] = _calls(_function(gateway._look_at_the_latch), "evaluate_trip_latch")
+        self.assertEqual(inner.args[0].id, "level", "… and hands on what it was given")
         # every other read of the latch field — by name or as an attribute call —
         # in its function: the ONE named exception is the safety chain's PRESENCE
         # check (is the latch component loaded at all), never a trip decision
@@ -136,10 +138,12 @@ class ThePollerReadsOnceAndPublishesOnce(unittest.TestCase):
 
     def test_no_await_between_the_read_and_the_publication(self):
         [call] = _calls(self.fn, "trip_latch_input")
-        pubs = [n for n in ast.walk(self.fn) if isinstance(n, ast.Assign)
-                and any(isinstance(t, ast.Name) and t.id == "_published" for t in n.targets)]
-        self.assertEqual(len(pubs), 1, "ONE rebind of the publication")
-        start, end = call.lineno, pubs[0].lineno
+        [pub] = _calls(self.fn, "_publish")
+        rebinds = [n for n in ast.walk(gateway_source.tree()) if isinstance(n, ast.Name) and n.id == "_published"
+                   and isinstance(n.ctx, ast.Store)]
+        self.assertEqual(len(rebinds), 2, "ONE rebind of the publication, in _publish (and its first None)")
+        self.assertIsInstance(_function(gateway._publish), ast.FunctionDef, "no await in it")
+        start, end = call.lineno, pub.lineno
         self.assertLess(start, end)
         awaits = [n.lineno for n in ast.walk(self.fn) if isinstance(n, ast.Await) and start <= n.lineno <= end]
         self.assertEqual(awaits, [], "an await here lets a client or the reader interleave")
@@ -147,7 +151,7 @@ class ThePollerReadsOnceAndPublishesOnce(unittest.TestCase):
     def test_t_pub_is_stamped_right_before_the_rebind(self):
         body = [n for n in ast.walk(self.fn) if isinstance(n, ast.Assign)]
         stamp = next(n for n in body if any(isinstance(t, ast.Name) and t.id == "_t_pub" for t in n.targets))
-        pub = next(n for n in body if any(isinstance(t, ast.Name) and t.id == "_published" for t in n.targets))
+        [pub] = _calls(self.fn, "_publish")
         self.assertEqual(pub.lineno - stamp.lineno, 1, "nothing between the stamp and the rebind")
 
 
