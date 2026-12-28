@@ -93,14 +93,14 @@ class _Machine(_Base):
         self.table(0.0)
         self._show()
         self._save()
-        prov, ens = dict(gateway._prov_cache), set(gateway._prov_rows_ensured)
+        prov, ens = dict(gateway._session.prov), set(gateway._session.prov_rows_ensured)
         rows = [dict(r) for r in gateway._wcs_cache]
 
         def restore():
-            gateway._prov_cache.clear()
-            gateway._prov_cache.update(prov)
-            gateway._prov_rows_ensured.clear()
-            gateway._prov_rows_ensured.update(ens)
+            gateway._session.prov.clear()
+            gateway._session.prov.update(prov)
+            gateway._session.prov_rows_ensured.clear()
+            gateway._session.prov_rows_ensured.update(ens)
             for r, old in zip(gateway._wcs_cache, rows):
                 r.clear()
                 r.update(old)
@@ -220,8 +220,8 @@ class _Machine(_Base):
     # --- the gateway ---------------------------------------------------------
     def gateway_starts(self):
         """A gateway without a memory."""
-        gateway._prov_cache.clear()
-        gateway._prov_rows_ensured.clear()
+        gateway._session.prov.clear()
+        gateway._session.prov_rows_ensured.clear()
         for i, r in enumerate(gateway._wcs_cache):
             r.update({k: self.params[5221 + 20 * i + j] for j, k in enumerate("xyz")})
         _run(gateway._ensure_prov_var_rows())
@@ -477,7 +477,7 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
         with mock.patch.object(gateway, "_synch_interp_params", synch):
             r, lines = self.zero()
         self.assertFalse(r["ok"], r)
-        self.assertEqual((lines, gateway._prov_cache), ([], {}))
+        self.assertEqual((lines, gateway._session.prov), ([], {}))
         self.assertReturnsTo(30.0)
 
     def test_a_stop_comes_in_while_the_file_is_read(self):
@@ -843,9 +843,9 @@ class TestTheRowsInTheFile(_Machine):
                 self.lose(*lost)
                 self.linuxcnc_ends_and_starts()
                 self.gateway_starts()
-                self.assertNotIn(self.var, gateway._prov_rows_ensured, "a command heals it, no background task")
+                self.assertNotIn(self.var, gateway._session.prov_rows_ensured, "a command heals it, no background task")
                 self.assertUnknown()
-                self.assertIn(self.var, gateway._prov_rows_ensured)
+                self.assertIn(self.var, gateway._session.prov_rows_ensured)
                 self.linuxcnc_ends_and_starts()
                 self.gateway_starts()
                 self.assertUnknown()
@@ -862,7 +862,7 @@ class TestTheRowsInTheFile(_Machine):
         link_fixture.publish(conn.stat, conn.cmd, link_fixture.source(conn.err))
         with gateway._link_lock:
             gateway._clear_session_caches()
-        self.assertNotIn(self.var, gateway._prov_rows_ensured)
+        self.assertNotIn(self.var, gateway._session.prov_rows_ensured)
         _run(gateway._ensure_prov_var_rows())            # the connect's own look heals nothing
         self.refused = lambda line: line.startswith(STAMP)
         self._send(CLEAR)
@@ -870,7 +870,7 @@ class TestTheRowsInTheFile(_Machine):
         self.assertEqual(twp_prov["read_record"](self.params, 1, (0.0, 0.0, 0.0))[2], "unknown")
 
     def test_a_link_replaced_while_the_rows_are_checked(self):
-        gateway._prov_rows_ensured.clear()
+        gateway._session.prov_rows_ensured.clear()
         real = gateway.read_var_snapshot
 
         def read(path, keys):
@@ -879,7 +879,7 @@ class TestTheRowsInTheFile(_Machine):
             return real(path, keys)
         with mock.patch.object(gateway, "read_var_snapshot", read):
             _run(gateway._ensure_prov_var_rows())
-        self.assertNotIn(self.var, gateway._prov_rows_ensured)
+        self.assertNotIn(self.var, gateway._session.prov_rows_ensured)
 
     def test_it_is_healed_before_the_first_write(self):
         for msg in WRITERS:
@@ -898,7 +898,7 @@ class TestTheRowsInTheFile(_Machine):
         self.params[P1["stamped"]] = self.params[P1["a"]] = 0.0
         self.lose(*P1)
         self.gateway_starts()
-        self.assertIn(self.var, gateway._prov_rows_ensured)
+        self.assertIn(self.var, gateway._session.prov_rows_ensured)
         self.assertReturnsTo(0.0)
         self.assertNotIn("record", self._send(FULL))
 
@@ -965,7 +965,7 @@ class TestPlane(_Machine):
         r = self._touch_off()
         self.assertTrue(r["ok"], r)
         self.assertNotIn("record", r)
-        self.assertEqual(gateway._prov_cache[1], {"kins": 0.0, "a": 0.0, "x": 4.0, "y": 5.0, "z": 6.0})
+        self.assertEqual(gateway._session.prov[1], {"kins": 0.0, "a": 0.0, "x": 4.0, "y": 5.0, "z": 6.0})
         self.assertEqual([gateway._wcs_cache[0][k] for k in "xyz"], [4.0, 5.0, 6.0])
         self.assertReturnsTo(0.0)
 
@@ -1166,7 +1166,7 @@ class TestPlane(_Machine):
             return r
         with mock.patch.object(gateway, "_settle_datum_after_m535", settle):
             self.assertEqual(self._capture(), {"ok": False, "error": gateway.CAPTURE_TXT_LINK_CHANGED})
-        self.assertNotIn(1, gateway._prov_cache)
+        self.assertNotIn(1, gateway._session.prov)
 
     def test_a_remap_sent_whose_handler_is_cancelled(self):
         def send(msg, **state):

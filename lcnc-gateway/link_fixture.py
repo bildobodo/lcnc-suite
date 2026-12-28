@@ -51,7 +51,7 @@ import sys
 import threading
 import time
 import unittest
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 from unittest import mock
@@ -281,6 +281,20 @@ def _at_rest(raw: Any, cmd: Any, name: str) -> Any:
         return tuple({"homing": 0} for _ in range(n if isinstance(n, int) and n > 0 else 3))
     return {"state": linuxcnc.RCS_DONE, "queued_mdi_commands": 0, "inpos": True, "current_vel": 0.0,
             }.get(name, _UNSET)
+
+
+def home(name: str) -> Any:
+    """What holds a fact kept of the Link: the session caches, or the gateway."""
+    return gateway._session if name in gateway._session.__slots__ else gateway
+
+
+@contextlib.contextmanager
+def unread(names: Iterable[str]) -> Iterator[None]:
+    """Those facts not read yet, as after a connect; then as they were."""
+    with contextlib.ExitStack() as stack:
+        for name in names:
+            stack.enter_context(mock.patch.object(home(name), name, None))
+        yield
 
 
 def work_frame(stat, **over):

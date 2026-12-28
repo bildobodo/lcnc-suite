@@ -38,10 +38,7 @@ def _host_nml_unreachable() -> bool:
 #: time it stays quiet for: after a test they are what they were before it. A
 #: limit read under one test's machine refused the jogs of whichever file came
 #: next (test_compensation before test_jog_admission) — by the order alone.
-KEPT_PER_LINK = ("_nc_files_dir", "_linear_units_cache", "_kins_mode_cmd_cache", "_ini_config", "_machine_limits",
-                 "_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache", "_joint_jog_cache",
-                 "_axis_joint_cache", "_coord_inst", "_coord_cfg", "_quiet_from")
-KEPT_CONTENTS = ("_viewer_init_cache", "_prov_cache", "_prov_rows_ensured")     # containers: what is in them
+KEPT_PER_LINK = ("_nc_files_dir", "_coord_inst", "_coord_cfg", "_quiet_from")      # and all of gateway._session
 
 
 class _Held(types.ModuleType):
@@ -97,6 +94,21 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
         gw._write_right.set(_DirectCall())
 
 
+def _session_as_found(caches):
+    """Puts back every value of the Link's caches, and into the containers
+    what was in them (they stay the same objects)."""
+    values = {name: getattr(caches, name) for name in caches.ONE}
+    contents = [(c, c.copy()) for c in (getattr(caches, name) for name in caches.__slots__ if name not in caches.ONE)]
+
+    def back():
+        for name, was in values.items():
+            setattr(caches, name, was)
+        for container, held in contents:
+            container.clear()
+            container.update(held)
+    return back
+
+
 @pytest.fixture(autouse=True)
 def _no_host_nml_and_the_connection_as_found(request):
     """Per test: the host's NML never answers (``gateway._nml_connectable``
@@ -112,7 +124,7 @@ def _no_host_nml_and_the_connection_as_found(request):
     read_ini = stop_limits = status_basis = None
     claims_before: list = []
     kept = {} if gw is None else {name: getattr(gw, name) for name in KEPT_PER_LINK}
-    contents = [] if gw is None else [(c, c.copy()) for c in (getattr(gw, name) for name in KEPT_CONTENTS)]
+    session = None if gw is None else _session_as_found(gw._session)
     if gw is not None:
         saved_probe = gw._nml_connectable
         gw._nml_connectable = _host_nml_unreachable
@@ -160,9 +172,7 @@ def _no_host_nml_and_the_connection_as_found(request):
         gw._kins_are_read = kins_read
         for name, was in kept.items():
             setattr(gw, name, was)
-        for container, held in contents:
-            container.clear()
-            container.update(held)
+        session()
     gw = sys.modules.get("gateway")
     if gw is not None and "link_fixture" in sys.modules:
         import link_fixture

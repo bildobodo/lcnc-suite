@@ -19,6 +19,7 @@ from pathlib import Path
 
 import test_command_dispatch as td   # the fake binding first, then gateway
 import gateway  # noqa: E402
+import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import side_read  # noqa: E402
 import gateway_util  # noqa: E402
@@ -142,8 +143,8 @@ class _Base(unittest.TestCase):
                                 on_old_routine=lambda: gateway._probe_book.invalidate([3032], "old"))),
                             ("_cal_last_reserved", 0), ("_cal_writing", False), ("_cal_drains", []),
                             ("_cal_migrated", {}), ("_cal_record_read", (None, None)), ("_cal_lock", None),
-                            ("_poll_cycle", 0), ("_machine_limits", None), ("CAL_SETTLE_S", 0.4)):
-            p = unittest.mock.patch.object(gateway, name, value)
+                            ("_poll_cycle", 0), ("machine_limits", None), ("CAL_SETTLE_S", 0.4)):
+            p = unittest.mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
         self.traces = []
@@ -1171,7 +1172,7 @@ class TestTheUnits(_Base):
                 def find(self, section, option, raw=raw):
                     return raw if (section, option) == ("TRAJ", "LINEAR_UNITS") else None
             with unittest.mock.patch.object(linuxcnc, "ini", Ini), \
-                    unittest.mock.patch.object(gateway, "_linear_units_cache", None), \
+                    unittest.mock.patch.object(gateway._session, "linear_units", None), \
                     unittest.mock.patch.object(gateway, "_read_linear_unit", READ_UNIT):
                 self.assertEqual(DECLARED(), want, raw)
         self.stat.ini_filename = ""

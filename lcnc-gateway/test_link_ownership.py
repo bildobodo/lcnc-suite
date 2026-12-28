@@ -1309,9 +1309,9 @@ class TheViewerInitCacheIsTheLinks(unittest.TestCase):
     its cache entries belong to the Link read through (VM-I08)."""
 
     def setUp(self):
-        saved = dict(gateway._viewer_init_cache)
-        self.addCleanup(lambda: (gateway._viewer_init_cache.clear(), gateway._viewer_init_cache.update(saved)))
-        gateway._viewer_init_cache.clear()
+        saved = dict(gateway._session.viewer_init)
+        self.addCleanup(lambda: (gateway._session.viewer_init.clear(), gateway._session.viewer_init.update(saved)))
+        gateway._session.viewer_init.clear()
 
     def test_an_old_build_never_publishes_for_the_new_link(self):
         connect_fake(self)
@@ -1324,14 +1324,14 @@ class TheViewerInitCacheIsTheLinks(unittest.TestCase):
         with mock.patch.object(gateway, "get_machine_cfg", cfg_then_reconnect):
             mine = gateway.build_viewer_init("/assets/")
         self.assertIsInstance(mine, dict)                  # its own answer
-        self.assertEqual(gateway._viewer_init_cache, {}, "an old build published for the new Link")
+        self.assertEqual(gateway._session.viewer_init, {}, "an old build published for the new Link")
 
     def test_a_link_change_clears_it_and_a_current_build_stores(self):
         connect_fake(self)
         gateway.build_viewer_init("/assets/")
-        self.assertEqual(len(gateway._viewer_init_cache), 1)
+        self.assertEqual(len(gateway._session.viewer_init), 1)
         link_fixture.publish(linuxcnc.stat())
-        self.assertEqual(gateway._viewer_init_cache, {}, "a Link change left the old Link's entries")
+        self.assertEqual(gateway._session.viewer_init, {}, "a Link change left the old Link's entries")
 
 
 class ReservedRowsOnlyOnATwpMachine(unittest.TestCase):
@@ -1609,12 +1609,12 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
     computes then is its own fallback — never cached for the new Link."""
 
     def setUp(self):
-        for name in ("_machine_limits", "_ini_config", "_joint_jog_cache", "_kins_decl_cache", "_nc_files_dir",
-                     "_coord_without_homing_cache", "_spindle_before_homing_cache"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
-        gateway._machine_limits = None
-        gateway._joint_jog_cache = None
-        gateway._ini_config = {"linear_units": "mm"}    # the INI read; the status is the question
+        for name in ("machine_limits", "ini_config", "joint_jog", "kins_decl", "_nc_files_dir",
+                     "coord_without_homing", "spindle_before_homing"):
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
+        gateway._session.machine_limits = None
+        gateway._session.joint_jog = None
+        gateway._session.ini_config = {"linear_units": "mm"}    # the INI read; the status is the question
 
     def reconnect(self, stat):
         """A reconnect through the real publish (it clears the caches in the
@@ -1626,22 +1626,21 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
         old_stat.axis_mask, old_stat.joints = 0b11111, 5
         new_stat.axis_mask, new_stat.joints = 0b111, 3
         connect_fake(self, stat=old_stat)
-        gateway._ini_config = {"max_jog_velocity": 2.0}          # the old Link's INI
+        gateway._session.ini_config = {"max_jog_velocity": 2.0}          # the old Link's INI
 
         def reconnect_and_a_new_reader():
             self.reconnect(new_stat)
-            gateway._ini_config = {"max_jog_velocity": 100.0}    # a reader of the new Link has its INI
+            gateway._session.ini_config = {"max_jog_velocity": 100.0}    # a reader of the new Link has its INI
         old_stat.on_poll = reconnect_and_a_new_reader
         mine = gateway.get_machine_limits()                      # the old call: its own bounds
         self.assertEqual((mine.n_axes, mine.max_jog_velocity), (5, 2.0))
-        self.assertIsNone(gateway._machine_limits, "the old call's bounds published for the new Link")
+        self.assertIsNone(gateway._session.machine_limits, "the old call's bounds published for the new Link")
         now = gateway.get_machine_limits()
         self.assertEqual((now.n_axes, now.n_joints, now.max_jog_velocity), (3, 3, 100.0))
 
     def test_an_old_ini_read_never_publishes_its_kins_mode_commands_for_the_new_link(self):
-        for name in ("_kins_mode_cmd_cache",):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
-        gateway._kins_mode_cmd_cache = None
+        self.addCleanup(setattr, gateway._session, "kins_mode_commands", gateway._session.kins_mode_commands)
+        gateway._session.kins_mode_commands = None
         conn = connect_fake(self)
         conn.stat.ini_filename = "/old.ini"
         new_stat = linuxcnc.stat()
@@ -1664,7 +1663,7 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
                 mock.patch.object(gateway._trace, "emit", lambda name, **kw: traced.append((name, kw))):
             mine = gateway._kins_mode_commands()
         self.assertEqual(mine, {0: "M428"})               # the old read's own answer
-        self.assertIsNone(gateway._kins_mode_cmd_cache, "the old INI's commands published for the new Link")
+        self.assertIsNone(gateway._session.kins_mode_commands, "the old INI's commands published for the new Link")
         self.assertIn(("lcnc.cache_store_refused", "kins_mode_commands"),
                       [(n, kw.get("cache")) for n, kw in traced], "a refused store is said")
 
@@ -1689,22 +1688,22 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
         with mock.patch.object(gateway.linuxcnc, "ini", _Ini, create=True):
             mine = gateway._joint_jog_facts()
             self.assertTrue(mine["enabled"])               # the old read's own answer
-            self.assertIsNone(gateway._joint_jog_cache, "the old INI's facts published for the new Link")
+            self.assertIsNone(gateway._session.joint_jog, "the old INI's facts published for the new Link")
             now = gateway._joint_jog_facts()
         self.assertFalse(now["enabled"], "the new INI switches the jog before homing off")
-        self.assertIs(gateway._joint_jog_cache, now)
+        self.assertIs(gateway._session.joint_jog, now)
 
     def test_the_payload_bounds_are_not_cached_by_a_pinned_out_caller(self):
         conn = connect_fake(self)
         conn.stat.axis_mask, conn.stat.joints = 7, 3
         with gateway._pinned_link():
             swap_connection(FakeConnection(stat=conn.stat))   # the reconnect ...
-            gateway._machine_limits = None                    # ... cleared the cache
+            gateway._session.machine_limits = None                    # ... cleared the cache
             mine = gateway.get_machine_limits()
         self.assertIsNone(mine.n_axes)
-        self.assertIsNone(gateway._machine_limits, "fallback bounds cached for the new Link")
+        self.assertIsNone(gateway._session.machine_limits, "fallback bounds cached for the new Link")
         self.assertEqual(gateway.get_machine_limits().n_axes, 3)   # read on the new Link: cached
-        self.assertIsNotNone(gateway._machine_limits)
+        self.assertIsNotNone(gateway._session.machine_limits)
 
     def test_the_joint_jog_facts_read_one_status(self):
         conn = connect_fake(self)
@@ -1728,7 +1727,7 @@ class CachesFilledOnTheirOwnLink(unittest.TestCase):
 class TheBootConnectAtImport(unittest.TestCase):
     """The gateway connects AT IMPORT when it finds an instance; the publish
     clears the session caches — every name it touches must exist by then
-    (58010ecb declared _viewer_init_cache below the boot connect: the import-
+    (58010ecb declared the viewer's cache below the boot connect: the import-
     time connect failed with a NameError after publishing, Fable's check of
     fd1153fc). No test saw it: conftest hides the host's instance. This one
     imports the gateway in a fresh process with an instance of its own (the
@@ -1761,7 +1760,7 @@ class TheBootConnectAtImport(unittest.TestCase):
                 "linuxcnc.ini = Ini\n"
                 "linuxcnc.stat.ini_filename, linuxcnc.stat.axis_mask, linuxcnc.stat.joints = '/x/m.ini', 7, 3\n"
                 "import gateway\n"
-                "print('MAP', [r['joint'] for r in (gateway._axis_joint_cache or {'axes': []})['axes']])\n"
+                "print('MAP', [r['joint'] for r in (gateway._session.axis_joint_map or {'axes': []})['axes']])\n"
                 "print('BOOT', gateway._link is not None, gateway._lcnc_pid == os.getpid(), gateway._ever_connected)\n")
             env = dict(os.environ, PYTHONPATH=os.pathsep.join([stub, here]),
                        LCNC_LOG_DIR=os.path.join(tmp, "logs"), LCNC_NO_BINDING="1")
@@ -1861,10 +1860,20 @@ def test_what_the_gateway_keeps_of_a_connection_is_put_back_after_each_test():
     import ast
 
     import conftest
+    import session_caches
     body = ast.parse(gateway_source.source_of("_clear_session_caches")).body[0]
     named = {name for node in ast.walk(body) if isinstance(node, ast.Global) for name in node.names}
-    emptied = {node.func.value.id for node in ast.walk(body) if isinstance(node, ast.Call)
-               and isinstance(node.func, ast.Attribute) and node.func.attr == "clear" and isinstance(node.func.value, ast.Name)}
-    assert named and emptied
+    emptied = {ast.unparse(node.func) for node in ast.walk(body) if isinstance(node, ast.Call)}
     assert named <= set(conftest.KEPT_PER_LINK)
-    assert emptied == set(conftest.KEPT_CONTENTS)
+    assert emptied == {"_session.clear", "_status_runtime.invalidate_var_file_path"}
+    # … and of the caches all, whatever a later one is called
+    caches = session_caches.SessionCaches()
+    back = conftest._session_as_found(caches)
+    objects = {name: getattr(caches, name) for name in caches.__slots__ if name not in caches.ONE}
+    for name in caches.ONE:
+        caches.keep(name, 1)
+    for kept in objects.values():
+        kept.add("x") if isinstance(kept, set) else kept.update(x=1)
+    back()
+    assert {name: getattr(caches, name) for name in caches.ONE} == dict.fromkeys(caches.ONE)
+    assert all(getattr(caches, name) is kept and not kept for name, kept in objects.items())

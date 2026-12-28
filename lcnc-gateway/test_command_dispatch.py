@@ -24,6 +24,7 @@ from types import SimpleNamespace
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402  (import after the fake is installed)
+import link_fixture  # noqa: E402
 import coord_fixture  # noqa: E402
 from link_fixture import (  # noqa: E402
     FakeConnection, connect_fake, current, load_program, swap_connection, use, work_frame)
@@ -296,9 +297,9 @@ class TestHandlerExecution(unittest.TestCase):
         # Payload bounds are cached per session (get_machine_limits); a test
         # that widens axis_mask must not meet an earlier test's XYZ counts
         # (the jog tests failed whenever another test of this class ran first).
-        limits = gateway._machine_limits
-        gateway._machine_limits = None
-        self.addCleanup(lambda: setattr(gateway, "_machine_limits", limits))
+        limits = gateway._session.machine_limits
+        gateway._session.machine_limits = None
+        self.addCleanup(lambda: setattr(gateway._session, "machine_limits", limits))
         saved = (getattr(gateway, "_skip_flag_unknown", None), gateway._rfl_task, gateway._rfl_flag_task)
         self.addCleanup(lambda: setattr(gateway, "_skip_flag_unknown", saved[0]))
         self.addCleanup(lambda: setattr(gateway, "_rfl_task", saved[1]))
@@ -506,7 +507,7 @@ class TestHandlerExecution(unittest.TestCase):
         homed = st.homed
         self.addCleanup(setattr, st, "homed", homed)
         st.ini_filename = "/x/machine.ini"
-        self.addCleanup(setattr, gateway, "_kins_decl_cache", gateway._kins_decl_cache)
+        self.addCleanup(setattr, gateway._session, "kins_decl", gateway._session.kins_decl)
         box = {"changed": False}
 
         class Ini:
@@ -528,7 +529,7 @@ class TestHandlerExecution(unittest.TestCase):
             with self.subTest(change=change):
                 cmd.calls.clear()
                 st.homed = homed
-                gateway._kins_decl_cache = None
+                gateway._session.kins_decl = None
                 box.update(change=change, changed=False)
                 with unittest.mock.patch.object(linuxcnc, "ini", Ini):
                     r = self._send({"cmd": "mdi", "text": "G0 X1"})
@@ -541,8 +542,8 @@ class TestHandlerExecution(unittest.TestCase):
                 self.assertIn("homed", r["error"].lower(), r)
                 self.assertEqual(self._mdis(cmd), [], "no line after the declaration's read")
 
-    _LINK_FACTS = ("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache",
-                   "_joint_jog_cache", "_axis_joint_cache", "_servo_period_cache", "_coord_cfg")
+    _LINK_FACTS = ("kins_decl", "coord_without_homing", "spindle_before_homing",
+                   "joint_jog", "axis_joint_map", "_servo_period_cache", "_coord_cfg")
 
     def _cold(self):
         """The Link's config facts unread, as at a write's first use."""
@@ -550,9 +551,9 @@ class TestHandlerExecution(unittest.TestCase):
             if not hasattr(self, "_facts_kept"):
                 self._facts_kept = {}
             if name not in self._facts_kept:
-                self._facts_kept[name] = getattr(gateway, name)
-                self.addCleanup(setattr, gateway, name, self._facts_kept[name])
-            setattr(gateway, name, None)
+                self._facts_kept[name] = getattr(link_fixture.home(name), name)
+                self.addCleanup(setattr, link_fixture.home(name), name, self._facts_kept[name])
+            setattr(link_fixture.home(name), name, None)
 
     def test_an_ini_that_does_not_open_breaks_no_write(self):
         # 3b-2 B: _write_prework reads the Link's config facts in every
@@ -2709,11 +2710,11 @@ class TestPayloadBoundsReachCmd(unittest.TestCase):
         # task mode stays UNREAD as before — set_mode then sends every switch
         # and cannot verify it, which the tests below count on.
         controller_reads(current().stat, task_mode=None)
-        self._saved_limits = gateway._machine_limits
-        gateway._machine_limits = self.LIMITS
+        self._saved_limits = gateway._session.machine_limits
+        gateway._session.machine_limits = self.LIMITS
 
     def tearDown(self):
-        gateway._machine_limits = self._saved_limits
+        gateway._session.machine_limits = self._saved_limits
 
     def _send(self, msg):
         gateway._shared_status = _payload()   # ready -> passes policy
@@ -2813,9 +2814,9 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         current().stat.inpos, current().stat.current_vel = True, 0.0
         # the payload bounds are cached per session (get_machine_limits): a
         # previous test's XYZ counts would refuse axis 3/4 ("above maximum 2")
-        self._limits = gateway._machine_limits
-        gateway._machine_limits = None
-        self.addCleanup(lambda: setattr(gateway, "_machine_limits", self._limits))
+        self._limits = gateway._session.machine_limits
+        gateway._session.machine_limits = None
+        self.addCleanup(lambda: setattr(gateway._session, "machine_limits", self._limits))
         self.cmd = _RemapCmd(self)
         use(self, cmd=self.cmd)
         self._switchable = gateway._kins_is_switchable
@@ -2823,9 +2824,9 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self._reader_get = gateway._reader_get
         self._reader_is_stale = gateway._reader_is_stale
         self._identity_first = gateway._identity_first
-        self._kins_cmd_cache = gateway._kins_mode_cmd_cache
-        self._prov = dict(gateway._prov_cache)
-        gateway._prov_cache.clear()
+        self._kins_cmd_cache = gateway._session.kins_mode_commands
+        self._prov = dict(gateway._session.prov)
+        gateway._session.prov.clear()
         self._skip_flag = gateway._skip_flag_unknown
         gateway._skip_flag_unknown = False   # these starts are about the mode, not the flag
         # A fresh, empty reader by default (the eoffset pin read off): a stale
@@ -2844,9 +2845,9 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         gateway._reader_get = self._reader_get
         gateway._reader_is_stale = self._reader_is_stale
         gateway._identity_first = self._identity_first
-        gateway._kins_mode_cmd_cache = self._kins_cmd_cache
-        gateway._prov_cache.clear()
-        gateway._prov_cache.update(self._prov)
+        gateway._session.kins_mode_commands = self._kins_cmd_cache
+        gateway._session.prov.clear()
+        gateway._session.prov.update(self._prov)
 
     def _reader(self, **pins):
         """Scripted HAL-reader snapshot — the controller's own answer, as
@@ -2891,7 +2892,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         gateway._kins_is_switchable = lambda: True
         gateway._twp_capable = lambda: twp
         gateway._identity_first = lambda: identity_first
-        gateway._kins_mode_cmd_cache = dict(cmds)
+        gateway._session.kins_mode_commands = dict(cmds)
 
     def _send(self, msg, **state):
         gateway._shared_status = _payload(**state)
@@ -2929,7 +2930,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         """What the machine's own remap does after an M-code that selects a
         switchkins type: the reader's pin follows (the handler reads it back,
         _settle_kins_type) — unless the test scripted the pin itself."""
-        raw = {v: k for k, v in (gateway._kins_mode_cmd_cache or {}).items()}.get(line)
+        raw = {v: k for k, v in (gateway._session.kins_mode_commands or {}).items()}.get(line)
         if raw is not None and "kins_type" not in self._explicit:
             self._held["kins_type"] = raw
 
@@ -2943,7 +2944,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
     def test_machine_frame_calls_the_subroutine_at_the_stamp_angle(self):
         gateway._kins_is_switchable = lambda: True
         gateway._twp_capable = lambda: True   # the TWP stack (trsrn)
-        gateway._prov_cache[1] = {"kins": 0.0, "a": 20.0, "x": 0.0, "y": 0.0, "z": 0.0}
+        gateway._session.prov[1] = {"kins": 0.0, "a": 20.0, "x": 0.0, "y": 0.0, "z": 0.0}
         r = self._send({"cmd": "go_to_zero"}, kins_type=0, twp_active=False, g5x_index=1)
         self.assertTrue(r["ok"], r)
         self.assertEqual(self._mdi_lines(), ["O<go_to_zero> CALL [20.0000]"])

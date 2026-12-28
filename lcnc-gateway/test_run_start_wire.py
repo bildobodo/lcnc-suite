@@ -65,14 +65,14 @@ class TheDeclaredUnit(unittest.TestCase):
     """`linear_unit` in the build: the declared word or None."""
 
     def setUp(self):
-        saved = dict(gateway._viewer_init_cache)
-        self.addCleanup(lambda: (gateway._viewer_init_cache.clear(), gateway._viewer_init_cache.update(saved)))
-        gateway._viewer_init_cache.clear()
+        saved = dict(gateway._session.viewer_init)
+        self.addCleanup(lambda: (gateway._session.viewer_init.clear(), gateway._session.viewer_init.update(saved)))
+        gateway._session.viewer_init.clear()
         link_fixture.connect_fake(self)
 
     def test_mm_inch_and_unknown(self):
         for declared in ("mm", "in", None):
-            gateway._viewer_init_cache.clear()
+            gateway._session.viewer_init.clear()
             with mock.patch.object(gateway, "_declared_linear_unit", lambda *_a, _d=declared: _d):
                 out = gateway.build_viewer_init("/assets/")
             self.assertIn("linear_unit", out)

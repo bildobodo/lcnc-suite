@@ -61,7 +61,7 @@ in the G10's block: a G10 that fails while EXECUTING leaves the parameters set
 and the offset old (unknown is the strict side of that, a finished stamp would
 be a lie). M535 keeps the same order in the remap (`twp_prov.write_unknown`
 before the row, `write_record` after it, the kinematics last).
-- What the gateway last heard of a row (`_prov_cache`): nothing — unknown; `{}` —
+- What the gateway last heard of a row (`_session.prov`): nothing — unknown; `{}` —
   proven never recorded, the A=0 rule; `WCS_REFUTED` — a stamp the X/Y/Z saved
   beside it refute; or its stamp. It serves the display and
   the decision that has just read it, no later one: a program or a typed line
@@ -118,7 +118,7 @@ before the row, `write_record` after it, the kinematics last).
   recorded, appended as zeros. Some missing: a damaged file — the first command
   that needs it makes the row unknown in the INTERPRETER, then in the file.
   Without the rows no offset goes out. That the rows are there is known per Link
-  (`_prov_rows_ensured`, R767 MT-I243): another controller read the file anew.
+  (`_session.prov_rows_ensured`, R767 MT-I243): another controller read the file anew.
 - G68.2 / G68.3 still take A=0 for a refuted stamp and log it (the flow "touch off
   at A0 with a probing routine, then define the plane"); that is not proven, and
   neither → Zero nor a partial touch-off takes it over.
@@ -2280,7 +2280,7 @@ adopted does, an old A verdict under B does not, a new C inherits nothing.
 
 **R521 (MT-I63), closed:** the provenance stamp (machines with an A axis)
 carries the same owner: every stamp MDI goes to the write's Link, and what
-its completion publishes into `_prov_cache` — the stamp, or the
+its completion publishes into `_session.prov` — the stamp, or the
 mixed-angle clear's removal — is admitted under `_link_lock` after the
 MDI's wait (`_owned_store("wcs_provenance")`; the entry is built before,
 the put only assigns or deletes, the lock is never held across the NML

@@ -23,7 +23,7 @@ class TestTableAxes(unittest.TestCase):
         for target, name, value in ((gateway, "_table_joints", rotary_sides.TableJoints()), (gateway, "MACHINE_DIR", self.dir),
                                     (gateway, "_machine_cfg", {}), (gateway, "_machine_cfg_mtime", None),
                                     (gateway, "_config_warning_active", False), (gateway, "_config_warning_reason", ""),
-                                    (gateway, "_axis_joint_cache", None),
+                                    (gateway._session, "axis_joint_map", None),
                                     (gateway._trace, "emit", lambda tag, **kw: self.traces.append((tag, kw)))):
             p = unittest.mock.patch.object(target, name, value)
             p.start()
@@ -44,7 +44,7 @@ class TestTableAxes(unittest.TestCase):
         connect_fake(self)
         st = current().stat
         st.ini_filename, st.joints, st.axis_mask = "/x/mill.ini", 5, XYZAC
-        gateway._axis_joint_cache = None
+        gateway._session.axis_joint_map = None
 
     def loads(self, table="AC", text=None):
         """machine.json, as the viewer's thread reads it."""

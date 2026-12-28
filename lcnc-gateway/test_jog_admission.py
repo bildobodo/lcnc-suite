@@ -796,9 +796,9 @@ class TestAnIniThatDoesNotOpen(_SL):
                 if when == change:
                     st.interp_state = gateway.linuxcnc.INTERP_READING
             raise error("inifile.open failed")
-        for name in ("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache",
-                     "_joint_jog_cache", "_axis_joint_cache", "_servo_period_cache", "_coord_cfg"):
-            p = mock.patch.object(gateway, name, None)
+        for name in ("kins_decl", "coord_without_homing", "spindle_before_homing",
+                     "joint_jog", "axis_joint_map", "_servo_period_cache", "_coord_cfg"):
+            p = mock.patch.object(link_fixture.home(name), name, None)
             p.start()
             self.addCleanup(p.stop)
         with mock.patch.object(gateway.linuxcnc, "ini", ini):

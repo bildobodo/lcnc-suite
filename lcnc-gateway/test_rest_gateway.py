@@ -22,6 +22,7 @@ linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import arming  # noqa: E402
 import command_policy  # noqa: E402
 import gateway  # noqa: E402
+import link_fixture  # noqa: E402
 import gateway_util  # noqa: E402
 from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, MACHINE_BUSY  # noqa: E402
 from link_fixture import connect_fake, current, work_frame  # noqa: E402
@@ -801,7 +802,7 @@ class TestNotDue(unittest.TestCase):
         for name, value in change.items():
             setattr(self.st, name, value)
 
-    HEAL_FACTS = ("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache", "_joint_jog_cache")
+    HEAL_FACTS = ("kins_decl", "coord_without_homing", "spindle_before_homing", "joint_jog")
 
     def test_the_heal(self):
         began = []
@@ -812,7 +813,7 @@ class TestNotDue(unittest.TestCase):
                             ("_reserved_heal_inflight", False), ("_reserved_heal_last_try", 0.0),
                             ("_reserved_heal_task", None), ("_reserved_fixture_heal", heal),
                             *((fact, {}) for fact in self.HEAL_FACTS)):
-            p = mock.patch.object(gateway, name, value)
+            p = mock.patch.object(link_fixture.home(name), name, value)
             p.start()
             self.addCleanup(p.stop)
         st = SimpleNamespace(g5x_index=7, twp_active=False, permissions={"ready": True})
@@ -831,7 +832,7 @@ class TestNotDue(unittest.TestCase):
                     self.assertEqual(began, [])
             self.rest({})
             for fact in self.HEAL_FACTS:        # it would open the INI on the loop for one that is not there
-                with self.subTest(fact), mock.patch.object(gateway, fact, None):
+                with self.subTest(fact), mock.patch.object(link_fixture.home(fact), fact, None):
                     asyncio.run(ticks(0.2))
                     self.assertEqual(began, [])
             asyncio.run(ticks(0.2))

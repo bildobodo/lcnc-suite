@@ -1,0 +1,88 @@
+"""What the gateway keeps of one connection (session_caches; refactoring R2d)."""
+import unittest
+
+import fake_linuxcnc
+fake_linuxcnc.install()
+
+import gateway  # noqa: E402
+import link_fixture  # noqa: E402
+import linuxcnc  # noqa: E402
+from session_caches import VIEWER_INITS_MAX, SessionCaches  # noqa: E402
+
+
+class TestTheCaches(unittest.TestCase):
+    def setUp(self):
+        self.c = SessionCaches()
+
+    def test_nothing_is_kept_at_first_and_after_the_clear(self):
+        held = (self.c.viewer_init, self.c.prov, self.c.prov_rows_ensured)
+        for name in self.c.ONE:
+            self.assertIsNone(getattr(self.c, name))
+            self.c.keep(name, name)
+            self.assertEqual(getattr(self.c, name), name)
+        self.c.keep_viewer_init(("k",), {"a": 1})
+        self.c.prove(1, {})
+        self.c.rows_are_there("/m.var")
+        self.assertEqual(held, ({("k",): {"a": 1}}, {1: {}}, {"/m.var"}))
+        self.c.clear()
+        self.assertEqual({getattr(self.c, name) for name in self.c.ONE}, {None})
+        self.assertEqual(held, ({}, {}, set()), "emptied where they are: a reader may hold one")
+        self.assertTrue(all(a is b for a, b in zip(held, (self.c.viewer_init, self.c.prov, self.c.prov_rows_ensured))))
+
+    def test_only_its_own_names(self):
+        for name in ("limits", "prov", "viewer_init", "clear"):
+            with self.subTest(name), self.assertRaises(AttributeError):
+                self.c.keep(name, 1)
+        with self.assertRaises(AttributeError):
+            self.c.limits = 1
+
+    def test_the_oldest_viewer_data_goes(self):
+        for i in range(VIEWER_INITS_MAX + 1):
+            self.c.keep_viewer_init((i,), {})
+        self.assertEqual(list(self.c.viewer_init), [(i,) for i in range(1, VIEWER_INITS_MAX + 1)])
+
+    def test_an_unknown_record_is_no_entry(self):
+        self.c.prove(2, {"a": 1.0})
+        self.c.prove(2, None)
+        self.c.prove(3, None)
+        self.assertEqual(self.c.prov, {})
+
+
+class TestTheyAreTheLinks(unittest.TestCase):
+    def full(self):
+        for name in gateway._session.ONE:
+            gateway._session.keep(name, {"old": name})
+        gateway._session.keep_viewer_init(("k",), {"old": 1})
+        gateway._session.prove(1, {"a": 1.0})
+        gateway._session.rows_are_there("/old.var")
+
+    def test_what_an_old_link_read_is_kept_by_nobody(self):
+        """A → B with the same INI: the late reader of A stores nothing."""
+        link_fixture.connect_fake(self)
+        old = gateway.current_link()
+        link_fixture.publish(linuxcnc.stat())
+        self.assertIsNot(gateway.current_link(), old)
+        for name in gateway._session.ONE:
+            was = getattr(gateway._session, name)
+            self.assertFalse(gateway._keep(name, old, {"old": name}))
+            self.assertIs(getattr(gateway._session, name), was)
+            self.assertTrue(gateway._keep(name, gateway.current_link(), {"new": name}))
+            self.assertEqual(getattr(gateway._session, name), {"new": name})
+        self.assertFalse(gateway._keep("ini_config", None, {}))
+
+    def test_each_end_of_a_link_empties_them(self):
+        link_fixture.connect_fake(self)
+        self.full()
+        gateway._revoke_link("test")
+        self.assertEqual({getattr(gateway._session, name) for name in gateway._session.ONE}, {None})
+        self.assertEqual((gateway._session.viewer_init, gateway._session.prov, gateway._session.prov_rows_ensured), ({}, {}, set()))
+        self.full()
+        link_fixture.publish(linuxcnc.stat())
+        left = {name for name in gateway._session.ONE if getattr(gateway._session, name) is not None}
+        self.assertLessEqual(left, {"axis_joint_map"}, "the new Link's own mapping, read before anyone can use it")
+        self.assertNotEqual(gateway._session.axis_joint_map, {"old": "axis_joint_map"})
+        self.assertEqual((gateway._session.viewer_init, gateway._session.prov, gateway._session.prov_rows_ensured), ({}, {}, set()))
+
+
+if __name__ == "__main__":
+    unittest.main()

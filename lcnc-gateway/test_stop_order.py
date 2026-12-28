@@ -44,8 +44,8 @@ CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the c
 JOG, JOG_Y = {"cmd": "jog_cont", "axis": 0, "vel": 5.0}, {"cmd": "jog_cont", "axis": 1, "vel": 6.0}
 LEASED = {**JOG, "lease": 3}
 #: what the gateway keeps of the INI per Link
-LINK_FACTS = ("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache", "_joint_jog_cache",
-              "_axis_joint_cache", "_servo_period_cache", "_coord_cfg", "_machine_limits", "_ini_config")
+LINK_FACTS = ("kins_decl", "coord_without_homing", "spindle_before_homing", "joint_jog",
+              "axis_joint_map", "_servo_period_cache", "_coord_cfg", "machine_limits", "ini_config")
 STOP, STOPS = {"cmd": "jog_stop", "axis": 0}, {"cmd": "jog_stop_multi", "axes": [0, 1]}
 WIDENED = {"cmd": "jog_stop", "axis": "x"}                        # a fault: every jog booked
 FWD, OFF = {"cmd": "spindle_forward", "speed": 200}, {"cmd": "spindle_stop"}
@@ -394,7 +394,7 @@ class TestTheQueueBehindAStop(_Arrived):
 
     def test_every_axis_where_the_number_of_axes_is_not_read(self):
         """An axis no machine has names nothing: the stop is for every one."""
-        self.enterContext(mock.patch.object(gateway, "_machine_limits", gateway.MachineLimits()))
+        self.enterContext(mock.patch.object(gateway._session, "machine_limits", gateway.MachineLimits()))
         for stop in ({"cmd": "jog_stop", "axis": 9}, {"cmd": "jog_stop_multi", "axes": [0] * 10}):
             for axis in (0, 8):
                 start = {"cmd": "jog_cont", "axis": axis, "vel": 5.0}
@@ -1236,7 +1236,7 @@ class TestEveryStopHasItsThread(_Right):
                 files["now"] = []
 
                 async def cold(cmd=cmd, more=more):
-                    with mock.patch.multiple(gateway, **dict.fromkeys(LINK_FACTS)), \
+                    with link_fixture.unread(LINK_FACTS), \
                             mock.patch.object(gateway.linuxcnc, "ini", ini), \
                             mock.patch("builtins.open", lambda *a, **k: (note("open"), real_open(*a, **k))[1]), \
                             mock.patch.object(gateway._settings_store, "load_section",
@@ -1294,7 +1294,7 @@ class TestEveryStopHasItsThread(_Right):
         cases = {"mixed": [fast], "missing": None, "a bad entry": [False], "expired": [fast], "nothing new": [],
                  "the speed is known": [fast]}
         for name, axes in cases.items():
-            with self.subTest(name), mock.patch.multiple(gateway, **dict.fromkeys(LINK_FACTS)), \
+            with self.subTest(name), link_fixture.unread(LINK_FACTS), \
                     mock.patch.object(gateway.linuxcnc, "ini", Ini):
                 gateway._shared_status = _payload(inpos=True, current_vel=0.0)
                 gateway._cmd_lock, gateway._jog_leases = None, gateway._LeaseTable()
@@ -1310,7 +1310,7 @@ class TestEveryStopHasItsThread(_Right):
                 self.assertTrue(send(LEASED)["ok"])
                 if name != "the speed is known":
                     for fact in LINK_FACTS:
-                        setattr(gateway, fact, None)
+                        setattr(link_fixture.home(fact), fact, None)
                 opened.clear()
                 self.cmd.calls.clear()
                 r = send({"cmd": "jog_change", "lease": 3, "stop": [0], **({} if axes is None else {"axes": axes})})
@@ -1345,7 +1345,7 @@ class TestEveryStopHasItsThread(_Right):
                                       (fake_linuxcnc.error, "7", None)):
             for msg in ({"cmd": "jog_cont", **fast}, {"cmd": "jog_cont_multi", "axes": [fast]}, FWD):
                 with self.subTest(error=error, declared=declared, cmd=msg["cmd"]), \
-                        mock.patch.multiple(gateway, **dict.fromkeys(LINK_FACTS)), \
+                        link_fixture.unread(LINK_FACTS), \
                         mock.patch.object(gateway.linuxcnc, "ini", Ini):
                     gateway._shared_status = _payload(inpos=True, current_vel=0.0)
                     gateway._cmd_lock = None
@@ -1354,7 +1354,7 @@ class TestEveryStopHasItsThread(_Right):
                     r = asyncio.run(gateway.handle_command(msg, True, self.ck))
                     got = [a[1 if n == "spindle" else 3] for n, a, _k in self.cmd.calls if n in ("jog", "spindle")]
                     self.assertEqual(got, [] if sent is None else [FWD["speed"] if msg is FWD else sent])
-                    self.assertEqual(gateway._machine_limits is None, error is not None)
+                    self.assertEqual(gateway._session.machine_limits is None, error is not None)
                     self.assertEqual(r.get("error"), command_policy.SPEED_LIMIT_UNREAD if sent is None else None)
 
     def test_a_speed_bound_the_ini_does_not_answer_with_a_usable_number(self):
@@ -1394,7 +1394,7 @@ class TestEveryStopHasItsThread(_Right):
                                 ({"cmd": "jog_cont", "axis": 1, "vel": -50.0}, None if jog is None else -jog),
                                 ({"cmd": "jog_cont_multi", "axes": [{"axis": 1, "vel": 50.0}]}, jog), (FWD, speed)):
                 with self.subTest(declared=declared, fails=fails, cmd=msg["cmd"], vel=msg.get("vel")), \
-                        mock.patch.multiple(gateway, **dict.fromkeys(LINK_FACTS)), \
+                        link_fixture.unread(LINK_FACTS), \
                         mock.patch.object(gateway.linuxcnc, "ini", Ini):
                     gateway._shared_status = _payload(inpos=True, current_vel=0.0)
                     gateway._cmd_lock = None
@@ -1416,7 +1416,7 @@ class TestEveryStopHasItsThread(_Right):
 
         def cold(msg, error):
             async def send():
-                with mock.patch.multiple(gateway, _machine_limits=None, _ini_config=None, _coord_cfg=None), \
+                with link_fixture.unread(("machine_limits", "ini_config", "_coord_cfg")), \
                         mock.patch.object(gateway.linuxcnc, "ini", side_effect=error("inifile.open failed")):
                     return await gateway.handle_command(msg, msg["cmd"] in ("machine_off", "jog_cont"), self.ck)
             return send

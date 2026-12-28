@@ -17,6 +17,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 
 import gateway  # noqa: E402
+import link_fixture  # noqa: E402
 import soft_limit as sl  # noqa: E402
 from link_fixture import current  # noqa: E402
 from test_button_gates import _RecordingCmd, _payload, controller_reads  # noqa: E402
@@ -110,9 +111,9 @@ class _SL(_Lease):
         os.write(fd, INI.encode())
         os.close(fd)
         self.addCleanup(os.unlink, self.ini)
-        for name in ("_axis_joint_cache", "_servo_period_cache", "_joint_acc_cache", "_move_off", "_sl_latch",
+        for name in ("axis_joint_map", "_servo_period_cache", "_joint_acc_cache", "_move_off", "_sl_latch",
                      "_servo_latest"):
-            p = mock.patch.object(gateway, name, None)
+            p = mock.patch.object(link_fixture.home(name), name, None)
             p.start()
             self.addCleanup(p.stop)
         p = mock.patch.object(gateway, "_servo_hist", gateway.collections.deque(maxlen=64))

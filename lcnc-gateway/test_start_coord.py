@@ -21,6 +21,7 @@ from pathlib import Path
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import settings_store  # noqa: E402
 from coord_fixture import with_poller  # noqa: E402
@@ -662,10 +663,10 @@ class TestAnIniThatDoesNotOpenBeforeAStart(_StartCoord):
             def findall(self, *_a):
                 self.find()
                 return []
-        facts = dict.fromkeys(("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache",
-                               "_joint_jog_cache", "_axis_joint_cache", "_servo_period_cache", "_coord_cfg"))
+        facts = (("kins_decl", "coord_without_homing", "spindle_before_homing",
+                               "joint_jog", "axis_joint_map", "_servo_period_cache", "_coord_cfg"))
         with um.patch.multiple(gateway, **self.gates), \
-                um.patch.multiple(gateway, _machine_limits=gateway.MachineLimits(), **facts), \
+                um.patch.object(gateway._session, "machine_limits", gateway.MachineLimits()), link_fixture.unread(facts), \
                 um.patch.object(linuxcnc, "ini", Ini):
             reply = self.send(self.start(action))
         self.assertTrue(opened["before"], f"the case did not happen: {reply}")

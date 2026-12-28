@@ -75,17 +75,17 @@ class _Base(unittest.TestCase):
         st.g5x_index = 1
         st.rotation_xy = 0.0
         st.actual_position = (0.0,) * 9
-        self._limits = gateway._machine_limits
-        gateway._machine_limits = None
-        self.addCleanup(lambda: setattr(gateway, "_machine_limits", self._limits))
+        self._limits = gateway._session.machine_limits
+        gateway._session.machine_limits = None
+        self.addCleanup(lambda: setattr(gateway._session, "machine_limits", self._limits))
         self.cmd = _RecordingCmd()
         use(self, cmd=self.cmd)
-        for name in ("_kins_is_switchable", "_twp_capable", "_identity_first", "_kins_mode_cmd_cache",
+        for name in ("_kins_is_switchable", "_twp_capable", "_identity_first", "kins_mode_commands",
                      "_skip_flag_unknown", "_tool_change_confirmed", "_run_basis"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
-        prov = dict(gateway._prov_cache)
-        gateway._prov_cache.clear()
-        self.addCleanup(lambda: (gateway._prov_cache.clear(), gateway._prov_cache.update(prov)))
+            self.addCleanup(setattr, link_fixture.home(name), name, getattr(link_fixture.home(name), name))
+        prov = dict(gateway._session.prov)
+        gateway._session.prov.clear()
+        self.addCleanup(lambda: (gateway._session.prov.clear(), gateway._session.prov.update(prov)))
         gateway._skip_flag_unknown = False
         self.reader = ReaderStandIn(self, gateway, COMP_OFF)
         # a complete scan's map is there (test_surface_gateway.py: without)
@@ -149,7 +149,7 @@ class _Base(unittest.TestCase):
         gateway._twp_capable = lambda: twp
         gateway._identity_first = lambda: identity_first
         if cmds is not None:
-            gateway._kins_mode_cmd_cache = dict(cmds)
+            gateway._session.kins_mode_commands = dict(cmds)
 
 
 # ---------------------------------------------------------------------------
@@ -299,10 +299,9 @@ class TestControllerRead(_Base):
         # them (_gate_on).
         raw = link_fixture.raw_status(current().stat)
         raw.ini_filename = "/x/machine.ini"
-        for name in ("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache",
-                     "_joint_jog_cache", "_axis_joint_cache"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
-            setattr(gateway, name, None)
+        for name in ("kins_decl", "coord_without_homing", "spindle_before_homing",
+                     "joint_jog", "axis_joint_map"):
+            self.enterContext(mock.patch.object(link_fixture.home(name), name, None))
         order = []
 
         def unreadable(path):
@@ -335,10 +334,9 @@ class TestControllerRead(_Base):
         # (_NO_KINS_DECL; 3b-2 B, Codex R749 MT-I209 — found by R750's mutant)
         raw = link_fixture.raw_status(current().stat)
         raw.ini_filename = "/x/machine.ini"
-        for name in ("_kins_decl_cache", "_coord_without_homing_cache", "_spindle_before_homing_cache",
-                     "_joint_jog_cache", "_axis_joint_cache"):
-            self.addCleanup(setattr, gateway, name, getattr(gateway, name))
-            setattr(gateway, name, None)
+        for name in ("kins_decl", "coord_without_homing", "spindle_before_homing",
+                     "joint_jog", "axis_joint_map"):
+            self.enterContext(mock.patch.object(link_fixture.home(name), name, None))
         opened = []
 
         class WithoutKins:
@@ -370,8 +368,8 @@ class TestGoToZero(_Base):
     def setUp(self):
         super().setUp()
         self._switchable(twp=True)
-        gateway._prov_cache[1] = {"kins": 0.0, "a": 10.0, "x": 0.0, "y": 0.0, "z": 0.0}
-        gateway._prov_cache[2] = {"kins": 0.0, "a": 20.0, "x": 0.0, "y": 0.0, "z": 0.0}
+        gateway._session.prov[1] = {"kins": 0.0, "a": 10.0, "x": 0.0, "y": 0.0, "z": 0.0}
+        gateway._session.prov[2] = {"kins": 0.0, "a": 20.0, "x": 0.0, "y": 0.0, "z": 0.0}
         self.reader.snapshot(kins_type=0, z_eoffset_enable=False)
         current().stat.task_mode = linuxcnc.MODE_MDI
 
@@ -401,7 +399,7 @@ class TestGoToZero(_Base):
 
     def test_the_same_fixture_with_another_stamp(self):
         # the index stands, the plan does not: a touch-off at 30 deg since
-        self._change_at_read(2, lambda: gateway._prov_cache.__setitem__(
+        self._change_at_read(2, lambda: gateway._session.prov.__setitem__(
             1, {"kins": 0.0, "a": 30.0, "x": 0.0, "y": 0.0, "z": 0.0}))
         r = self._zero()
         self.assertEqual(r, {"ok": False, "error": gateway._ZERO_BASIS_CHANGED})
@@ -414,7 +412,7 @@ class TestGoToZero(_Base):
         st.axis_mask, st.joints, st.homed = 0b111, 3, (1, 1, 1) + (0,) * 6
         gateway._kins_is_switchable = lambda: False
         gateway._twp_capable = lambda: False
-        gateway._prov_cache.clear()
+        gateway._session.prov.clear()
         self._mode_follows()
         st.task_mode, st.g5x_index, st.g5x_offset = mode, 1, (0.0,) * 9
 
@@ -615,7 +613,7 @@ class TestTheDeclarationIsRead(unittest.TestCase):
 
     def test_it(self):
         for held, want in ((None, False), (gateway._NO_KINS_DECL, True), ({"type": "trivkins"}, True)):
-            with mock.patch.object(gateway, "_kins_decl_cache", held), mock.patch.object(gateway, "_link_const", lambda *_a: None):
+            with mock.patch.object(gateway._session, "kins_decl", held), mock.patch.object(gateway, "_link_const", lambda *_a: None):
                 self.assertIs(KINS_ARE_READ(), want)
 
     def test_a_read_that_comes_between_the_two_questions_opens_nothing(self):
@@ -714,7 +712,7 @@ class TestCompensation(_Base):
         R827 MT-I322)."""
         as_read = gateway._hal_pin_vars
         calls = self._hal_calls()
-        with mock.patch.object(gateway, "_hal_pin_vars", as_read), mock.patch.object(gateway, "_ini_config", None), \
+        with mock.patch.object(gateway, "_hal_pin_vars", as_read), mock.patch.object(gateway._session, "ini_config", None), \
                 mock.patch.object(gateway, "_ini_open", side_effect=OSError("unreadable")), \
                 mock.patch.object(current().stat, "ini_filename", "/missing/this.ini", create=True):
             self.assertEqual(self._send(self.ON), {"ok": False, "error": gateway._COMP_INI_UNREAD})
@@ -796,7 +794,7 @@ class TestCompensation(_Base):
         raw = link_fixture.raw_status(current().stat)
         enabled, homed = raw.enabled, raw.homed
         raw.ini_filename = "/x/machine.ini"
-        self.addCleanup(setattr, gateway, "_kins_decl_cache", gateway._kins_decl_cache)
+        self.addCleanup(setattr, gateway._session, "kins_decl", gateway._session.kins_decl)
         calls = self._hal_calls()
         box = {"change": None, "changed": False}
 
@@ -821,7 +819,7 @@ class TestCompensation(_Base):
             with self.subTest(what):
                 calls.clear()
                 raw.enabled, raw.homed = enabled, homed
-                gateway._kins_decl_cache = None
+                gateway._session.kins_decl = None
                 gateway._comp_open = gateway._comp_owed = None
                 self.reader.snapshot(**COMP_OFF)
                 box.update(change=change, changed=False)

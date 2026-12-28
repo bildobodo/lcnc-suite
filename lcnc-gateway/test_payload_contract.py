@@ -283,9 +283,9 @@ class _Dispatch(unittest.TestCase):
         self.cmd = _RecordingCmd()
         connect_fake(self, cmd=self.cmd)
         controller_reads(current().stat, task_mode=None)
-        saved = gateway._machine_limits
-        gateway._machine_limits = LIMITS
-        self.addCleanup(lambda: setattr(gateway, "_machine_limits", saved))
+        saved = gateway._session.machine_limits
+        gateway._session.machine_limits = LIMITS
+        self.addCleanup(lambda: setattr(gateway._session, "machine_limits", saved))
         jogs = dict(gateway._active_jogs)
         self.addCleanup(lambda: (gateway._active_jogs.clear(), gateway._active_jogs.update(jogs)))
         gateway._active_jogs.clear()

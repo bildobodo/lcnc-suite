@@ -830,9 +830,9 @@ class TestIniFacts(unittest.TestCase):
     """The two INI facts: exactly "1" switches on; anything else is off."""
 
     def setUp(self):
-        saved = (gateway._spindle_before_homing_cache, gateway._coord_without_homing_cache)
-        self.addCleanup(lambda: (setattr(gateway, "_spindle_before_homing_cache", saved[0]),
-                                 setattr(gateway, "_coord_without_homing_cache", saved[1])))
+        saved = (gateway._session.spindle_before_homing, gateway._session.coord_without_homing)
+        self.addCleanup(lambda: (setattr(gateway._session, "spindle_before_homing", saved[0]),
+                                 setattr(gateway._session, "coord_without_homing", saved[1])))
         connect_fake(self)
         current().stat.ini_filename = "/x/machine.ini"
         p = mock.patch.object(gateway.linuxcnc, "ini", _Ini)
@@ -841,7 +841,7 @@ class TestIniFacts(unittest.TestCase):
 
     def _spindle(self, raw):
         _Ini.values = {} if raw is None else {("DISPLAY", "WEBUI_SPINDLE_BEFORE_HOMING"): raw}
-        gateway._spindle_before_homing_cache = None
+        gateway._session.spindle_before_homing = None
         return gateway._spindle_before_homing()
 
     def test_spindle_switch(self):
@@ -859,7 +859,7 @@ class TestIniFacts(unittest.TestCase):
     def _coord(self, kins_type, nfh):
         _Ini.values = {} if nfh is None else {("TRAJ", "NO_FORCE_HOMING"): nfh}
         current().stat.kinematics_type = kins_type
-        gateway._coord_without_homing_cache = None
+        gateway._session.coord_without_homing = None
         return gateway._coord_without_homing()
 
     def test_coord_without_homing(self):

@@ -530,7 +530,7 @@ class TestG30Exclusive(_G30Case):
         entered, release = threading.Event(), threading.Event()
         self.task.block = ("synch", entered, release)
         current().stat.axis_mask = XYZAC      # A present: the seed runs
-        gateway._prov_rows_ensured.discard(self.path)
+        gateway._session.prov_rows_ensured.discard(self.path)
 
         async def scenario():
             from test_command_dispatch import _payload

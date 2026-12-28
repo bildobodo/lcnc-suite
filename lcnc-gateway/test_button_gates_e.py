@@ -282,7 +282,7 @@ class TestAJogThatIsOver(_Stops):
         def teleop():
             st.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
         self.addCleanup(setattr, st, "poll", st.poll)
-        self.enterContext(mock.patch.multiple(gateway, _axis_joint_cache=None, _joint_jog_cache=None))
+        self.enterContext(mock.patch.multiple(gateway._session, axis_joint_map=None, joint_jog=None))
         jog_stop = [(linuxcnc.JOG_STOP, 1, 1)]
         with mock.patch.object(gateway.linuxcnc, "ini", Ini):
             self.assertEqual(stop(), (True, jog_stop, False, []))
@@ -367,9 +367,9 @@ class TestAStopAddressesTheJogAsStarted(_Stops):
     a target recomputed from the motion mode read at the stop."""
 
     def test_a_teleop_jog_stops_as_teleop(self):
-        limits = gateway._machine_limits      # the payload bounds per axis count
-        gateway._machine_limits = None
-        self.addCleanup(lambda: setattr(gateway, "_machine_limits", limits))
+        limits = gateway._session.machine_limits      # the payload bounds per axis count
+        gateway._session.machine_limits = None
+        self.addCleanup(lambda: setattr(gateway._session, "machine_limits", limits))
         current().stat.motion_mode = linuxcnc.TRAJ_MODE_TELEOP
         current().stat.axis_mask = 0b101111                 # XYZAC: C is wire 4, canonical 5
         r = self.send({"cmd": "jog_cont", "axis": 4, "vel": 1.0})
@@ -577,9 +577,9 @@ class TestTheJointJogFacts(unittest.TestCase):
     """The switch, the cap and the joint order from the INI (operator E1/E2)."""
 
     def setUp(self):
-        saved = (gateway._joint_jog_cache, gateway._axis_joint_cache)
-        self.addCleanup(lambda: (setattr(gateway, "_joint_jog_cache", saved[0]),
-                                 setattr(gateway, "_axis_joint_cache", saved[1])))
+        saved = (gateway._session.joint_jog, gateway._session.axis_joint_map)
+        self.addCleanup(lambda: (setattr(gateway._session, "joint_jog", saved[0]),
+                                 setattr(gateway._session, "axis_joint_map", saved[1])))
         connect_fake(self)
         current().stat.ini_filename = "/x/machine.ini"
         current().stat.joints = 3
@@ -597,8 +597,8 @@ class TestTheJointJogFacts(unittest.TestCase):
                 v[("DISPLAY", key)] = val
         _Ini.values = v
         current().stat.joints = joints
-        gateway._joint_jog_cache = None
-        gateway._axis_joint_cache = None      # the pure mapping (package 3a) is read from the same INI
+        gateway._session.joint_jog = None
+        gateway._session.axis_joint_map = None      # the pure mapping (package 3a) is read from the same INI
         return gateway._joint_jog_facts()
 
     def test_the_switch(self):
@@ -635,10 +635,10 @@ class TestTheJointJogFacts(unittest.TestCase):
 
     def test_unread_before_the_connect(self):
         current().stat.ini_filename = None
-        gateway._joint_jog_cache = None
-        gateway._axis_joint_cache = None
+        gateway._session.joint_jog = None
+        gateway._session.axis_joint_map = None
         self.assertFalse(gateway._joint_jog_facts()["enabled"])
-        self.assertIsNone(gateway._joint_jog_cache, "not cached")
+        self.assertIsNone(gateway._session.joint_jog, "not cached")
 
 
 class TestJoggingBeforeHoming(_Writer):

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import asyncio
+import functools
 import collections
 import gzip
 import hashlib
@@ -46,6 +47,7 @@ _trace.install_crash_hooks("gateway")
 
 import session_bind as _session_bind
 import side_read                      # stage 3 (G2): what the status cycle needs from a file
+from session_caches import SessionCaches
 from side_read import SideRead
 import err_client as _errc            # F-FLOOD: the message reader's stream (the gateway reads no NML errors)
 import coord_basis as _cb             # F-G5X step 1: the coordinate basis (pure)
@@ -783,9 +785,9 @@ def _facts_in_memory() -> bool:
     """What _command_facts reads, all of it kept?"""
     seq = _link.seq if _link is not None else None
     configured = os.environ.get("LCNC_INI_FILE")
-    return (None not in (_machine_limits, _ini_config, _kins_decl_cache, _coord_without_homing_cache,
-                         _spindle_before_homing_cache, _joint_jog_cache, _axis_joint_cache, _coord_inst,
-                         _linear_units_cache, _kins_mode_cmd_cache)
+    return (None not in (_session.machine_limits, _session.ini_config, _session.kins_decl, _session.coord_without_homing,
+                         _session.spindle_before_homing, _session.joint_jog, _session.axis_joint_map, _coord_inst,
+                         _session.linear_units, _session.kins_mode_commands)
             and _coord_cfg is not None and _coord_cfg["seq"] == seq
             and (not configured or (_tool_scope_cache is not None and _tool_scope_cache[0] == configured
                                     and _macro_dir_cache[0] == configured)))
@@ -908,25 +910,11 @@ async def _in_write_status(conn: Optional[Link], fn: Callable[..., _T], *args: A
 
 
 _link: Optional[Link] = None
-#: the viewer-init cache (build_viewer_init) — declared HERE, above the boot
-#: connect: _clear_session_caches clears it on every publish, the boot
-#: publish included (58010ecb declared it 6000 lines further down, and the
-#: import-time connect failed with a NameError after publishing)
-_viewer_init_cache: Dict[Tuple, Dict[str, Any]] = {}
-#: Declared here for the same reason. Fixture index -> its touch-off record,
-#: PROVEN on this Link: {} never recorded (the A=0 rule), WCS_REFUTED (the
-#: offset saved beside the stamp is another one), else the stamp {"kins","a","x","y","z"}; NO entry:
-#: unknown. Proven is what a fresh parameter file showed (_wcs_records_read)
-#: or a stamp line of the gateway's own that LinuxCNC took — each adopted only
-#: while its Link is the published one (R521 MT-I63). An entry goes the moment
-#: a write to its row begins (_wcs_row_began) and with the Link. Shown, and
-#: what a stamp decision was just told: whoever turns the table or keeps axes
-#: of a row reads it anew (_wcs_records_ready) - a program or a typed line
-#: writes these rows too, and the gateway does not see it.
-_prov_cache: Dict[int, Dict[str, float]] = {}
-#: parameter files whose record rows are all there, as THIS Link's controller
-#: read them: only then is what a line writes into them saved with the offset
-_prov_rows_ensured: Set[str] = set()
+#: What is kept of the published Link (session_caches.py). Made HERE, above the
+#: boot connect: _clear_session_caches clears it on every publish, the boot
+#: publish included (58010ecb declared the viewer's 6000 lines further down,
+#: and the import-time connect failed with a NameError after publishing)
+_session = SessionCaches()
 _link_lock = threading.Lock()
 _link_seq = 0
 _lcnc_pid: Optional[int] = None  # tracks linuxcncsvr PID
@@ -1062,8 +1050,8 @@ def _read_link_facts(seq: int) -> _LinkFacts:
         _sl_target_tol(j, period or 1.0)
     unit = _read_linear_unit(_ini_of(owner))
     unread = [name for name, kept in (
-        ("kinematics", _kins_decl_cache), ("joints", _axis_joint_cache), ("NO_FORCE_HOMING", _coord_without_homing_cache),
-        ("spindle before homing", _spindle_before_homing_cache), ("jog before homing", _joint_jog_cache),
+        ("kinematics", _session.kins_decl), ("joints", _session.axis_joint_map), ("NO_FORCE_HOMING", _session.coord_without_homing),
+        ("spindle before homing", _session.spindle_before_homing), ("jog before homing", _session.joint_jog),
         ("servo period", _servo_period_cache if _servo_period_cache and _servo_period_cache[0] is owner else None),
         ("joint accelerations", None if joints and (_joint_acc_cache is None or _joint_acc_cache[0] is not owner
                                                     or not _joint_acc_cache[1].keys() >= set(joints)) else ()),
@@ -1187,10 +1175,6 @@ def _link_is_current(candidate: Link) -> bool:
         return _link is candidate
 
 
-# Above the boot connect (import time): _publish_link reads and keeps the
-# mapping — a name it needs, or a declaration that resets it, further down
-# lost it (the class of _viewer_init_cache, TheBootConnectAtImport).
-_axis_joint_cache: Optional[dict] = None
 _AXIS_LETTERS = "XYZABCUVW"
 
 
@@ -1267,7 +1251,7 @@ def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, watch_stat
     None, nothing published, once the bound instance ENDED: the end and the
     publish decide under the same lock (Codex R359 VM-I07 — a connect that
     began before the end must not publish after it)."""
-    global _link, _link_seq, _axis_joint_cache
+    global _link, _link_seq
     new: Optional[Link] = None
     # its axis→joint mapping, read before anyone can use it: a stop through
     # this Link of a joint jog booked on a former one finds the joint in
@@ -1281,7 +1265,7 @@ def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, watch_stat
                        cmd=cmd, err=err, pid=pid, seq=_link_seq)
             _link = new
             _clear_session_caches()
-            _axis_joint_cache = joint_map
+            _session.keep("axis_joint_map", joint_map)
     if new is None:
         _trace.emit("lcnc.link_publish_refused", level="warn", reason="the bound instance ended", pid=pid)
         return None
@@ -1308,22 +1292,9 @@ def _clear_session_caches() -> None:
     holds _link_lock — and filled only through _owned_store (Codex R360
     VM-I08: an old reader published its result into the new Link's caches).
     Reference assignments only, no I/O."""
-    global _nc_files_dir, _ini_config, _machine_limits, _kins_decl_cache, _kins_mode_cmd_cache
-    global _coord_without_homing_cache, _spindle_before_homing_cache, _joint_jog_cache, _axis_joint_cache
-    global _linear_units_cache
-    _prov_cache.clear()
-    _prov_rows_ensured.clear()
+    global _nc_files_dir
+    _session.clear()
     _nc_files_dir = None
-    _linear_units_cache = None
-    _kins_mode_cmd_cache = None
-    _viewer_init_cache.clear()
-    _ini_config = None
-    _machine_limits = None
-    _kins_decl_cache = None
-    _coord_without_homing_cache = None
-    _spindle_before_homing_cache = None
-    _joint_jog_cache = None
-    _axis_joint_cache = None
     _status_runtime.invalidate_var_file_path()
 
 
@@ -1340,6 +1311,11 @@ def _owned_store(what: str, owner: Optional[Link], store: Callable[[], None]) ->
     if not stored:
         _trace.emit("lcnc.cache_store_refused", cache=what, seq=owner.seq if owner is not None else None)
     return stored
+
+
+def _keep(what: str, owner: Optional[Link], value: Any) -> bool:
+    """`value`, read through `owner`, into `_session` under _owned_store's rule."""
+    return _owned_store(what, owner, lambda: _session.keep(what, value))
 
 
 def _store_polled(stat: Any, store: Callable[[], None]) -> None:
@@ -4703,7 +4679,7 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
     get_soft_limit=lambda pstate: _sl_status_now(pstate),
     # the touch-off angles; a stamp the row's own X/Y/Z refute is unknown
     # (late-bound: _wcs_angle_shown is defined below)
-    get_prov_a=lambda: [(_prov_cache.get(i) or {}).get("a") if _wcs_angle_shown(i) else None for i in range(1, 10)],
+    get_prov_a=lambda: [(_session.prov.get(i) or {}).get("a") if _wcs_angle_shown(i) else None for i in range(1, 10)],
     get_prov_open=lambda: [not _wcs_angle_shown(i) for i in range(1, 10)] if _records_an_angle() else None,
     # The loaded program's proof across a gateway restart (Codex R16 XZ-08):
     # the gateway's own record, per LinuxCNC instance, in the suite's dir.
@@ -4767,7 +4743,6 @@ MAX_UPLOAD_SIZE = 50 * 1024 * 1024  # 50 MB (G-code can legitimately be this lar
 MAX_TOOL_LIBRARY_SIZE = 16 * 1024 * 1024  # 16 MB
 _nc_files_dir: Optional[str] = None
 _nc_files_ini: Optional[str] = None   # INI identity the _nc_files_dir cache is keyed to
-_ini_config: Optional[dict] = None
 
 
 def get_max_jog_velocity() -> Optional[float]:
@@ -4775,7 +4750,6 @@ def get_max_jog_velocity() -> Optional[float]:
     return get_ini_config().get("max_jog_velocity")
 
 
-_kins_decl_cache: Optional[dict] = None
 #: the INI was READ and declares no kinematics: kept like a declaration (an
 #: unread INI is not — None in the cache), so a decision never reads it again
 _NO_KINS_DECL: dict = {}
@@ -4790,7 +4764,7 @@ def _parse_kins_decl() -> Optional[dict]:
     so the first post-connect call parses for real. A READ INI without a
     declaration is kept too (_NO_KINS_DECL): it read the file again on every
     call, six times per controller read (3b-2 B, Codex R749 MT-I209)."""
-    cached = _kins_decl_cache    # ONE read (a Link change may clear it meanwhile)
+    cached = _session.kins_decl    # ONE read (a Link change may clear it meanwhile)
     if cached is _NO_KINS_DECL:
         return None
     if cached is not None:
@@ -4809,14 +4783,10 @@ def _parse_kins_decl() -> Optional[dict]:
         _trace.emit_exc("viewer_init.kins_parse_failed", e)
         return None
 
-    def put() -> None:
-        global _kins_decl_cache
-        _kins_decl_cache = _NO_KINS_DECL if decl is None else decl
-    _owned_store("kins_decl", owner, put)
+    _keep("kins_decl", owner, _NO_KINS_DECL if decl is None else decl)
     return decl
 
 
-_machine_limits: Optional[MachineLimits] = None
 _var_numbers_cache: tuple = (None, None)   # (mtime, frozenset)
 
 # Ceilings used when the INI declares none. These are exactly the literals the
@@ -4874,7 +4844,7 @@ def get_machine_limits() -> MachineLimits:
     package 2b, Codex R360 VM-I08): a caller without a connection, or one
     whose Link a reconnect replaced, gets its bounds for itself; they never
     stick to the new Link."""
-    cached = _machine_limits
+    cached = _session.machine_limits
     if cached is not None:
         return cached
     owner = current_link()
@@ -4914,10 +4884,7 @@ def get_machine_limits() -> MachineLimits:
         unread=SPEED_LIMITS - cfg.keys(),
     )
     if read and ini_read:
-        def put() -> None:
-            global _machine_limits
-            _machine_limits = limits
-        _owned_store("machine_limits", owner, put)
+        _keep("machine_limits", owner, limits)
     return limits
 
 
@@ -4928,7 +4895,7 @@ def _stop_limits() -> MachineLimits:
     comes between it and its write (Codex R750 MT-I210). The one stop that
     starts something, a `jog_change` with new axes, needs their speed bound:
     not in memory, the change ends its gesture (Codex R751 MT-I213)."""
-    cached = _machine_limits
+    cached = _session.machine_limits
     if cached is not None:
         return cached
     owner = current_link()
@@ -4939,7 +4906,7 @@ def _stop_limits() -> MachineLimits:
 
 def get_ini_config() -> dict:
     """Read static INI settings for the UI, cached until reconnect."""
-    cached = _ini_config
+    cached = _session.ini_config
     if cached is not None:
         return cached
     config, _read = _read_ini_config(current_link())
@@ -4952,7 +4919,7 @@ def _ini_config_of(owner: Optional[Link]) -> Tuple[dict, bool]:
     fresh read. (config, read): read False = the status or the INI was not
     read (config empty or partial, never cached)."""
     with _link_lock:
-        cached = _ini_config if owner is not None and owner is _link else None
+        cached = _session.ini_config if owner is not None and owner is _link else None
     if cached is not None:
         return cached, True
     return _read_ini_config(owner)
@@ -5066,10 +5033,7 @@ def _read_ini_config(owner: Optional[Link]) -> Tuple[dict, bool]:
                     sub_dirs.append(p)
             config["subroutine_paths"] = sub_dirs
 
-        def put() -> None:
-            global _ini_config
-            _ini_config = config
-        _owned_store("ini_config", owner, put)
+        _keep("ini_config", owner, config)
         return config, True
     except Exception as e:
         _trace.emit("ini.parse_failed", level="warn",
@@ -14693,21 +14657,16 @@ def _read_linear_unit(path: str) -> Optional[str]:
 def _linear_units_word(path: str) -> Optional[str]:
     """[TRAJ] LINEAR_UNITS as it stands in the INI `path`, read once per Link
     (LinuxCNC reads it at its start only)."""
-    kept = _linear_units_cache
+    kept = _session.linear_units
     if kept is not None and kept[0] == path:
         return kept[1]
     owner = current_link()
     raw = _ini_open(path).find("TRAJ", "LINEAR_UNITS")
     word = str(raw) if raw else None
     if path == _link_const(owner, "ini_filename"):
-        def put() -> None:
-            global _linear_units_cache
-            _linear_units_cache = (path, word)
-        _owned_store("linear_units", owner, put)
+        _keep("linear_units", owner, (path, word))
     return word
 
-
-_linear_units_cache: Optional[Tuple[str, Optional[str]]] = None     # (INI path, the word)
 
 #: _probe_unit_refusal's default: the declared unit is read there
 _UNIT_READ_HERE = object()
@@ -16005,7 +15964,7 @@ async def _cmds_mdi_and_frames(cmd: str, msg: Dict[str, Any], armed: bool,
             # The active fixture's W1 stamp: Machine frame returns the table
             # to the touch-off angle before X/Y (goto_zero_plan).
             fixture = finite_int(st.g5x_index, lo=1)
-            return goto_zero_plan(st, None, clearance, stamp=_prov_cache.get(fixture), metric=_metric,
+            return goto_zero_plan(st, None, clearance, stamp=_session.prov.get(fixture), metric=_metric,
                                   record_why=unread or _wcs_record_why(fixture))
         read0 = _controller_read(armed)
 
@@ -18229,7 +18188,7 @@ def _reserved_fixture_heal_tick(st, polled_link: Optional["Link"] = None) -> Non
     # the heal judges on them, on this Link and in no thread: asked for beside
     # the cycle here, and not begun before they are all in memory
     _decl_facts()
-    if None in (_kins_decl_cache, _coord_without_homing_cache, _spindle_before_homing_cache, _joint_jog_cache):
+    if None in (_session.kins_decl, _session.coord_without_homing, _session.spindle_before_homing, _session.joint_jog):
         return
     try:
         _reserved_heal_task = asyncio.get_running_loop().create_task(_reserved_fixture_heal(current_link()))
@@ -18514,7 +18473,7 @@ async def _stamp_wcs_provenance(indices, values_by_index,
 
     `owner` — the Link the offset's write went through (default: the
     command's Link now): every stamp MDI goes to it, and what a completed
-    MDI publishes into _prov_cache is re-admitted under _link_lock against it
+    MDI publishes into _session.prov is re-admitted under _link_lock against it
     (_owned_store, Codex R521 MT-I63). A completion whose Link was revoked or
     replaced publishes nothing and is "unconfirmed" — the MDI may have taken
     effect on the old Link; the row is unknown until it is read again.
@@ -18574,7 +18533,7 @@ async def _stamp_wcs_rows(indices, values_by_index, named: AbstractSet[str],
     """The shared stamp row loop for _stamp_wcs_provenance — one
     implementation for both pose sources (live sample vs pose_override),
     so the mixed-angle decision can never diverge between them. Each MDI
-    goes to `owner`; its _prov_cache publish is admitted against it AFTER
+    goes to `owner`; its _session.prov publish is admitted against it AFTER
     the MDI's wait (_owned_store — the lock is never held across the NML
     wait; the entry is built before, the put only assigns)."""
     try:
@@ -18614,9 +18573,7 @@ async def _stamp_wcs_rows(indices, values_by_index, named: AbstractSet[str],
                      "x": float(xyz[0]), "y": float(xyz[1]),
                      "z": float(xyz[2])}
 
-            def put_stamp(i: int = p, e: Dict[str, float] = entry) -> None:
-                _prov_cache[i] = e
-            if not _owned_store("wcs_provenance", owner, put_stamp):
+            if not _owned_store("wcs_provenance", owner, functools.partial(_session.prove, p, entry)):
                 # written on a Link that is gone: not the current provenance
                 out[p] = "unconfirmed"
                 _trace.emit("wcs.provenance_link_changed", level="warn", index=p, seq=owner.seq)
@@ -18661,7 +18618,7 @@ def _wcs_row_line(g10: str, p: int) -> Tuple[str, Optional[_OwnParamWrite]]:
 def _wcs_row_began(p: int) -> Callable[[], None]:
     """The write to row `p` begins: what was proven of it counts no more."""
     def began() -> None:
-        _prov_cache.pop(p, None)
+        _session.prove(p, None)
     return began
 
 
@@ -18671,7 +18628,7 @@ def _wcs_record_why(p: int, compare: bool = True) -> Optional[str]:
     fixture — asked right after a _controller_read, of the same poll."""
     if not _records_an_angle():
         return None
-    rec = _prov_cache.get(p)
+    rec = _session.prov.get(p)
     if rec is None:
         return WCS_RECORD_UNKNOWN
     if rec is WCS_REFUTED and compare:     # by the offset saved beside it, whatever STAT shows
@@ -18688,14 +18645,14 @@ def _wcs_record_why(p: int, compare: bool = True) -> Optional[str]:
 def _wcs_angle_shown(p: int) -> bool:
     """The status: is the touch-off angle of fixture `p` known? Not read yet,
     unknown, or a stamp the row's own X/Y/Z refute: no."""
-    rec = _prov_cache.get(p)
+    rec = _session.prov.get(p)
     return rec is not None and rec is not WCS_REFUTED and (not rec or wcs_record_fits(
         rec, {k: finite_float(_wcs_cache[p - 1].get(k)) for k in ("x", "y", "z")}))
 
 
 def _wcs_record_note(rows: Sequence[int]) -> Dict[str, Any]:
     """The reply's word on rows whose record is unknown (none: nothing)."""
-    left = [_WCS_NAMES[r - 1] for r in rows if _prov_cache.get(r) in (None, WCS_REFUTED)] if _records_an_angle() else []
+    left = [_WCS_NAMES[r - 1] for r in rows if _session.prov.get(r) in (None, WCS_REFUTED)] if _records_an_angle() else []
     return {"record": f"{', '.join(left)}: record not confirmed"} if left else {}
 
 
@@ -18716,9 +18673,9 @@ async def _wcs_records_ready(owner: Link, rows: Sequence[int],
     if not _records_an_angle():
         return {}
     path = await _beside(_resolve_var_file_path)
-    if path and path not in _prov_rows_ensured:
+    if path and path not in _session.prov_rows_ensured:
         await _ensure_prov_var_rows(owner, admit)
-    if not path or path not in _prov_rows_ensured:
+    if not path or path not in _session.prov_rows_ensured:
         raise _WriteRefused(WCS_RECORD_NO_ROWS)
     got: Optional[_WcsRecords] = None
     try:
@@ -18727,7 +18684,7 @@ async def _wcs_records_ready(owner: Link, rows: Sequence[int],
     finally:
         if got is None:                # refused, cancelled: nothing older answers this question;
             for r in rows:             # until then the page keeps what it showed
-                _prov_cache.pop(r, None)
+                _session.prove(r, None)
 
 
 async def _wcs_record_after_remap(owner: Link) -> None:
@@ -18759,10 +18716,7 @@ def _wcs_records_adopt(owner: Link, rows: Iterable[int],
 
     def put() -> None:
         for r, rec in got.items():
-            if rec is None:
-                _prov_cache.pop(r, None)
-            else:
-                _prov_cache[r] = rec
+            _session.prove(r, rec)
     return got if _owned_store("wcs_provenance", owner, put) else None
 
 
@@ -18802,7 +18756,7 @@ async def _ensure_prov_var_rows(owner: Optional[Link] = None, admit: Optional[Ca
     file — an MDI `#5231=...` writes interp memory, but the value survives a
     restart only if the row exists on disk. The shipped var templates carry
     the rows; a var file from before this feature (or another config's) does
-    not. Memoized per Link and path (_prov_rows_ensured); without it no offset
+    not. Memoized per Link and path (_session.prov_rows_ensured); without it no offset
     goes out (_wcs_records_ready).
 
     A fixture with NONE of its six rows was never recorded: appended as zeros
@@ -18820,7 +18774,7 @@ async def _ensure_prov_var_rows(owner: Optional[Link] = None, admit: Optional[Ca
         conn = owner if owner is not None else link()
         conn.stat.poll()
         path = await _beside(_resolve_var_file_path)
-        if not _records_an_angle() or not path or path in _prov_rows_ensured:
+        if not _records_an_angle() or not path or path in _session.prov_rows_ensured:
             return
         slots = {i: [str(n) for n in wcs_prov_params(i).values()] for i in range(1, 10)}
         keys = {k for ks in slots.values() for k in ks}
@@ -18851,9 +18805,7 @@ async def _ensure_prov_var_rows(owner: Optional[Link] = None, admit: Optional[Ca
         _trace.emit("wcs.provenance_rows_seeded" if put else "wcs.provenance_rows_ok", path=path, count=len(put),
                     damaged=damaged)
 
-        def put_path() -> None:
-            _prov_rows_ensured.add(path)
-        _owned_store("wcs_record_rows", conn, put_path)      # another controller read the file anew (R767 MT-I243)
+        _owned_store("wcs_record_rows", conn, lambda: _session.rows_are_there(path))      # another controller read the file anew (R767 MT-I243)
     except _NOT_WRITTEN:
         raise
     except Exception as exc:  # noqa: BLE001 - a failed check must be loud, not fatal
@@ -18944,7 +18896,7 @@ def _adopt_m535_datum(datum, proven: bool, *, whole: bool, owner: Optional[Link]
     def adopt_datum() -> None:
         _status_runtime.adopt_wcs_row(0, row, file_at)
         if row and proven and whole:
-            _prov_cache[1] = stamp
+            _session.prove(1, stamp)
     if not _owned_store("m535_datum", owner, adopt_datum):
         return False
     if row:
@@ -18982,7 +18934,7 @@ def _kins_are_read() -> bool:
     """Was the INI's kinematics declaration read (none declared counts)? An
     unread one leaves _kins_is_switchable at False; can_tilt asks for both."""
     _parse_kins_decl()
-    return _kins_decl_cache is not None
+    return _session.kins_decl is not None
 
 
 def _twp_capable() -> bool:
@@ -19027,10 +18979,6 @@ def _identity_first() -> bool:
         return False
 
 
-_coord_without_homing_cache: Optional[bool] = None
-_spindle_before_homing_cache: Optional[bool] = None
-
-
 def _coord_without_homing() -> bool:
     """MDI / AUTO reachable without homing (button gates BG-04): motion's
     kinType is KINEMATICS_IDENTITY — EMCMOT_COORD refuses an unhomed switch
@@ -19039,7 +18987,7 @@ def _coord_without_homing() -> bool:
     coordinated move anyway. Both are fixed for the session; unreadable
     (before the first NML connect, an INI that cannot be read) is False, the
     closed reading, and is not cached."""
-    cached = _coord_without_homing_cache
+    cached = _session.coord_without_homing
     if cached is not None:
         return cached
     owner = current_link()      # stored only while its Link is current (VM-I08)
@@ -19054,10 +19002,7 @@ def _coord_without_homing() -> bool:
         return False
     result = kt == getattr(linuxcnc, "KINEMATICS_IDENTITY", 1) and nfh == "1"
 
-    def put() -> None:
-        global _coord_without_homing_cache
-        _coord_without_homing_cache = result
-    _owned_store("coord_without_homing", owner, put)
+    _keep("coord_without_homing", owner, result)
     return result
 
 
@@ -19067,7 +19012,7 @@ def _spindle_before_homing() -> bool:
     "1" switches it on; absent or "0" is off; any other value is off AND said
     once in the trace (an invalid value must never switch the exception on).
     Unreadable before the first NML connect: False, not cached."""
-    cached = _spindle_before_homing_cache
+    cached = _session.spindle_before_homing
     if cached is not None:
         return cached
     owner = current_link()      # stored only while its Link is current (VM-I08)
@@ -19084,14 +19029,10 @@ def _spindle_before_homing() -> bool:
         _trace.emit("policy.spindle_before_homing_invalid", level="warn", value=value[:40])
     on = value == "1"
 
-    def put() -> None:
-        global _spindle_before_homing_cache
-        _spindle_before_homing_cache = on
-    _owned_store("spindle_before_homing", owner, put)
+    _keep("spindle_before_homing", owner, on)
     return on
 
 
-_joint_jog_cache: Optional[dict] = None
 _JOINT_JOG_OFF = {"enabled": False, "fraction": None, "axes": [], "reason": None}
 #: The cap before homing without a declaration (operator E2, 2026-10-28).
 _JOINT_JOG_DEFAULT_FRACTION = 0.1
@@ -19103,7 +19044,7 @@ _AXIS_JOINT_UNREAD = {"axes": [], "reason": "Machine configuration not read — 
 def _axis_joint_kept(lk: Link) -> Optional[dict]:
     """`lk`'s axis→joint mapping if it is in memory — a stop asks no file."""
     with _link_lock:
-        return _axis_joint_cache if lk is _link else None
+        return _session.axis_joint_map if lk is _link else None
 
 
 def _axis_joint_map(owner: Optional["Link"] = None) -> dict:
@@ -19115,7 +19056,7 @@ def _axis_joint_map(owner: Optional["Link"] = None) -> dict:
     `owner`: a caller's Link — _joint_jog_facts reads the switch and this
     mapping through ONE status (package 2b VM-I08); stored only while it is
     the published Link."""
-    cached = _axis_joint_cache
+    cached = _session.axis_joint_map
     if cached is not None and (owner is None or owner is current_link()):
         return cached
     if owner is None:
@@ -19127,10 +19068,7 @@ def _axis_joint_map(owner: Optional["Link"] = None) -> dict:
     if amap is None:
         return _AXIS_JOINT_UNREAD
 
-    def put() -> None:
-        global _axis_joint_cache
-        _axis_joint_cache = amap
-    _owned_store("axis_joint_map", owner, put)
+    _keep("axis_joint_map", owner, amap)
     return amap
 
 
@@ -19164,17 +19102,14 @@ def _joint_jog_facts() -> dict:
       a share of it).
     `enabled` = switch on, a valid cap, a valid map with at least one axis
     that can jog. Unreadable before the first NML connect: off, not cached."""
-    cached = _joint_jog_cache
+    cached = _session.joint_jog
     if cached is not None:
         return cached
     owner = current_link()  # ONE Link for the INI path (package 2b); every result
     # stored only while its Link is current (VM-I08)
 
     def keep(facts: dict) -> dict:
-        def put() -> None:
-            global _joint_jog_cache
-            _joint_jog_cache = facts
-        _owned_store("joint_jog", owner, put)
+        _keep("joint_jog", owner, facts)
         return facts
     ini_filename = _link_const(owner, "ini_filename")
     if not ini_filename or not _reads_ini_here():
@@ -19231,9 +19166,6 @@ def _joint_jog_public() -> dict:
 #: deliberately absent: it is a per-configuration fact resolved at run time.
 _KINS_MODE_NAMES = {0: "Machine (identity)", 1: "TCP (world)", 2: "Plane (TOOL)"}
 
-_kins_mode_cmd_cache: Optional[Dict[int, str]] = None
-
-
 def _kins_mode_commands() -> Dict[int, str]:
     """{raw switchkins type: M-code word} for the running configuration.
 
@@ -19244,7 +19176,7 @@ def _kins_mode_commands() -> Dict[int, str]:
     a running LinuxCNC without a restart. Empty when nothing could be read —
     the handler refuses rather than falling back to a guessed table (R-01:
     the guess was reversed on the shipped TCP trunnion)."""
-    cached = _kins_mode_cmd_cache
+    cached = _session.kins_mode_commands
     if cached is not None:
         return cached
     cmds: Dict[int, str] = {}
@@ -19264,10 +19196,7 @@ def _kins_mode_commands() -> Dict[int, str]:
 
             found = kins_mode_commands(_ini.findall("RS274NGC", "REMAP") or [], _source)
 
-            def put() -> None:
-                global _kins_mode_cmd_cache
-                _kins_mode_cmd_cache = found
-            _owned_store("kins_mode_commands", owner, put)
+            _keep("kins_mode_commands", owner, found)
             cmds = found
             _trace.emit("kins_mode.commands", level="info", commands=cmds)
     except Exception as e:  # noqa: BLE001 - an unreadable INI leaves the map empty (refusal)
@@ -19697,7 +19626,7 @@ async def _comp_send(on: bool, admit: Callable[[], Optional[str]], want: Optiona
 def _hal_pin_vars() -> Optional[bool]:
     """May a routine read a HAL pin? As the INI was read, from memory; None:
     it was not. LinuxCNC's default (on) is one of an INI that says nothing."""
-    config = _ini_config
+    config = _session.ini_config
     return None if config is None else config.get("hal_pin_vars")
 
 
@@ -20204,7 +20133,7 @@ def build_viewer_init(stl_base_url: str) -> Dict[str, Any]:
     vi_owner = current_link()
     cfg = get_machine_cfg()
     _cache_key = _viewer_init_cache_key(stl_base_url, cfg, _machine_cfg_mtime or 0.0)
-    _cached = _viewer_init_cache.get(_cache_key)
+    _cached = _session.viewer_init.get(_cache_key)
     if _cached is not None:
         _trace.emit("viewer_init.cache_hit", dt_ms=0)
         return _cached
@@ -20340,13 +20269,7 @@ def build_viewer_init(stl_base_url: str) -> Dict[str, Any]:
     )
     # Store under the same key we looked up with at the top — only while
     # the Link it was read through is the published one.
-    def put() -> None:
-        _viewer_init_cache[_cache_key] = out
-        # Bounded cache — if a fleet of clients with distinct host headers
-        # connects, evict oldest (insertion-order) so we don't grow forever.
-        if len(_viewer_init_cache) > 16:
-            _viewer_init_cache.pop(next(iter(_viewer_init_cache)))
-    _owned_store("viewer_init", vi_owner, put)
+    _owned_store("viewer_init", vi_owner, lambda: _session.keep_viewer_init(_cache_key, out))
     return out
 
 

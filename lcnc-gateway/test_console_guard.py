@@ -400,9 +400,9 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
     #: the calls a _link_lock body may make (each: reference assignments only;
     #: `_actions.apply` — the action observers' marks, P2b-3: in-memory under
     #: the ledger's own lock, which never calls out and never takes _link_lock)
-    ALLOWED = {"Link", "_clear_session_caches", "_arm_shutdown_deadline", "store", "_actions.apply"}
+    ALLOWED = {"Link", "_session.keep", "_clear_session_caches", "_arm_shutdown_deadline", "store", "_actions.apply"}
     #: what _clear_session_caches itself calls
-    CLEAR_CALLS = {"_viewer_init_cache.clear", "_prov_cache.clear", "_prov_rows_ensured.clear", "_status_runtime.invalidate_var_file_path"}
+    CLEAR_CALLS = {"_session.clear", "_status_runtime.invalidate_var_file_path"}
 
     def setUp(self):
         self.tree = gateway_source.tree()
@@ -423,20 +423,36 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
     def test_every_store_passed_under_the_lock_only_assigns(self):
         stores = [n.args[2] for n in ast.walk(self.tree) if isinstance(n, ast.Call)
                   and getattr(n.func, "id", "") == "_owned_store" and len(n.args) == 3]
-        self.assertGreaterEqual(len(stores), 9, "fewer _owned_store calls than known")
+        self.assertGreaterEqual(len(stores), 8, "fewer _owned_store calls than known")
         funcs = {f.name: f for f in ast.walk(self.tree) if isinstance(f, ast.FunctionDef)}
+        ours = {"_session.keep", "_session.keep_viewer_init", "_session.prove", "_session.rows_are_there"}
         for arg in stores:
+            if isinstance(arg, ast.Lambda):
+                self.assertLessEqual({ast.unparse(c.func) for c in ast.walk(arg) if isinstance(c, ast.Call)}, ours, arg.lineno)
+                continue
+            if isinstance(arg, ast.Call):
+                self.assertEqual(ast.unparse(arg.func), "functools.partial")
+                self.assertIn(ast.unparse(arg.args[0]), ours)
+                continue
             self.assertIsInstance(arg, ast.Name)
             # the nearest def of that name is a nested put(): only assignments,
-            # a dict pop / len for the viewer cache's bound, the records' own
-            # dict and the rows just read; adopt_wcs_row: its own lock, under
-            # which nothing else is called (the test below)
+            # the caches' own steps (the test below) and the rows just read;
+            # adopt_wcs_row: its own lock, under which nothing else is called
             for put in [f for f in ast.walk(self.tree) if isinstance(f, ast.FunctionDef) and f.name == arg.id]:
                 calls = {ast.unparse(c.func) for c in ast.walk(put) if isinstance(c, ast.Call)}
-                self.assertLessEqual(calls, {"_viewer_init_cache.pop", "len", "next", "iter",
-                                             "_prov_cache.pop", "got.items", "_prov_rows_ensured.add",
-                                             "_status_runtime.adopt_wcs_row"}, (put.lineno, calls))
+                self.assertLessEqual(calls, ours | {"got.items", "_status_runtime.adopt_wcs_row"}, (put.lineno, calls))
         self.assertIn("_owned_store", funcs)
+
+    def test_the_caches_own_steps_are_in_memory(self):
+        """session_caches runs under the lock, whole: no import but its types,
+        no lock, no word, only its containers' own steps."""
+        tree = ast.parse((HERE / "session_caches.py").read_text(), "session_caches.py")
+        self.assertEqual({n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}, {"__future__", "typing", "command_policy"})
+        self.assertFalse([n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.With, ast.AsyncWith, ast.Await)) ])
+        calls = {ast.unparse(c.func) for c in ast.walk(tree) if isinstance(c, ast.Call)}
+        self.assertEqual(calls, {
+            "frozenset", "sorted", "set", "setattr", "len", "next", "iter", "AttributeError", "self.clear", "self.viewer_init.clear",
+            "self.viewer_init.pop", "self.prov.clear", "self.prov.pop", "self.prov_rows_ensured.clear", "self.prov_rows_ensured.add"})
 
     def test_what_a_poll_keeps_only_assigns(self):
         """gateway._store_polled runs it under the lock too."""

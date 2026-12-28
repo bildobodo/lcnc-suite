@@ -581,8 +581,8 @@ class TestASequenceCutShort(_Right):
                                 ("_controller_read", lambda _a: gateway._ControllerRead(fstate, {}, None)),
                                 ("_gate_on", lambda *_a: None),   # MT-I202: the one read's class
                                 ("_coord_touchoff_admission", admitted), ("_reader_get", pins.get),
-                                ("_wcs_cache", rows), ("_prov_cache", prov)):
-                stack.enter_context(mock.patch.object(gateway, name, value))
+                                ("_wcs_cache", rows), ("prov", prov)):
+                stack.enter_context(mock.patch.object(link_fixture.home(name), name, value))
             # (the parameter file's time: asked once the line is out)
             for name, value in (("wcs_cache", rows), ("_var_ahead", None),
                                 ("var_file_time", lambda: 42.0 if self.lines() else 1.0)):
@@ -742,7 +742,7 @@ class TestASequenceCutShort(_Right):
         self.writer.armed, self.writer.armed_link = True, gateway.link()
         with mock.patch.object(gateway, "_settle_datum_after_m535", settles), \
                 mock.patch.object(gateway, "_adopt_m535_datum", adopt), \
-                mock.patch.object(gateway, "_wcs_cache", rows), mock.patch.object(gateway._status_runtime, "wcs_cache", rows), mock.patch.object(gateway, "_prov_cache", prov):
+                mock.patch.object(gateway, "_wcs_cache", rows), mock.patch.object(gateway._status_runtime, "wcs_cache", rows), mock.patch.object(gateway._session, "prov", prov):
             r = self.act({"cmd": "twp_capture"})
         self.assertEqual(r, {"ok": False, "error": "Plane captured — connection changed, offset not read back"})
         self.assertEqual((rows[0]["x"], prov), (0.0, {}))
