@@ -14,11 +14,15 @@ Two questions:
 - `edges`: which part uses which.
 - `across`: no ring reaches from one subject into another — the goal of the
   whole refactoring (Codex R866). `SUBJECTS` says what belongs together; a
-  part of its own is a subject.
+  part of its own is a subject. None is no proof that nothing is shared: see
+  below for what it does not see.
 
 It sees names. A value changed under another name (`box = x; box[k] = …`), by
 a method of its own class, a function handed over as a value, and what a
-string names it does not see.
+string names it does not see. So a value wrapped in an object with methods
+(`_arrivals.estop_came()`) has no writers here: whose it is, its owner's file
+says; and a hook handed down (`_hal_bridge.tell(…)`) is a call upward this
+does not count.
 
     python3 -I scripts/gateway_deps.py            # the numbers, the knot
 """

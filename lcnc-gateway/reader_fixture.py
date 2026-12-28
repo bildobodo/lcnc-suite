@@ -8,7 +8,7 @@ connection's first snapshot (Codex R547). What a display reads is the
 cached history: `reader_state` / `reader_get` / `reader_is_stale`, which
 keep the last snapshot through a loss.
 
-A test that scripts only `gateway._reader_get` and `gateway._reader_is_stale`
+A test that scripts only `gateway._reader_get` and `gw_state._reader_is_stale`
 leaves the admission view on the real (empty) bridge, so an admission would
 see nothing while the test believes it set the pins. This stand-in serves
 both views from ONE script, and lets a test make them disagree the way the

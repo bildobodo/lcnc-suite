@@ -38,7 +38,7 @@ def _host_nml_unreachable() -> bool:
 #: time it stays quiet for: after a test they are what they were before it. A
 #: limit read under one test's machine refused the jogs of whichever file came
 #: next (test_compensation before test_jog_admission) — by the order alone.
-KEPT_PER_LINK = ("_nc_files_dir", "_coord_inst", "_coord_cfg", "_quiet_from")      # and all of gateway._session
+KEPT_PER_LINK = ("_nc_files_dir", "_coord_inst", "_coord_cfg", "_quiet_from")      # and all of gw_facts._session
 
 
 class _Held(types.ModuleType):

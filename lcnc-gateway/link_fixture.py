@@ -412,7 +412,7 @@ def stop_limits_unbounded(limits: Any) -> Any:
 
 
 def basis_by_hand(basis: Any) -> Any:
-    """A test that sets `gateway._shared_status` itself set it now, of the
+    """A test that sets `gw_state._shared_status` itself set it now, of the
     current Link (status truth stage 3, G3). A status the poller published
     keeps its own age and Link."""
     def now() -> Any:

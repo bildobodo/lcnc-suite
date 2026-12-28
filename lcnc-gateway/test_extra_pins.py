@@ -14,6 +14,7 @@ bridge's reader_connected, _reader_request), restore in finally.
 """
 import asyncio
 import unittest
+import unittest.mock
 
 import fake_linuxcnc
 
@@ -171,6 +172,27 @@ class TestExtraPinsKinsGating(unittest.TestCase):
         order = list(pins)
         for f in ("twp_ox", "twp_oy", "twp_oz"):
             self.assertLess(order.index("twp_datum_seq"), order.index(f), order)
+
+
+class TestTheBridgeKnowsWhoItIsFor(unittest.IsolatedAsyncioTestCase):
+    """The HAL bridge stands below the gateway, which tells it once, while it
+    is imported, who says hello and hears of a connection or a refusal."""
+
+    async def test_the_gateway_made_itself_known(self):
+        bridge, asked, heard = gw_state._hal_bridge, asyncio.Event(), []
+
+        async def pins():
+            asked.set()
+        with unittest.mock.patch.object(gateway, "_bound_instance", (4711, 12)), \
+                unittest.mock.patch.object(gateway, "_reader_configure_extra_pins", pins), \
+                unittest.mock.patch.object(gateway, "_request_process_shutdown", heard.append), \
+                unittest.mock.patch.object(gateway, "_arm_shutdown_deadline"), \
+                unittest.mock.patch.object(gateway, "_bind_once_enabled", lambda: True):
+            self.assertEqual(bridge._hello()["instance"], {"pid": 4711, "start": 12})
+            bridge._on_reader_connect()
+            await asyncio.wait_for(asked.wait(), 5)
+            bridge._on_rejected("reader", "stale_instance")
+        self.assertEqual(heard, ["HAL reader rejected this gateway as stale"])
 
 
 class TestHealthArmedClients(unittest.TestCase):
