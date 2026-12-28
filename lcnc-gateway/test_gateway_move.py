@@ -458,7 +458,7 @@ class TestASmallMove(unittest.TestCase):
     def test_a_string_nobody_can_read_is_refused_and_named(self):
         """A class of one's own may take it for a type or for a word."""
         before = self.typed('Mine["Link"]', "class Mine:\n    def __class_getitem__(cls, k):\n        return k\n")
-        with self.assertRaisesRegex(gm.Refused, "type or a value: Link"):
+        with self.assertRaisesRegex(gm.Refused, "quotes that cannot go .*: Link"):
             gm.move(before, ["Link"], CORE)
         after = files(gateway="import gw_core\nclass Mine:\n    def __class_getitem__(cls, k):\n        return k\n"
                               "def ask(x: Mine[\"Link\"]):\n    pass\n", gw_core="class Link:\n    pass\n")
@@ -478,6 +478,39 @@ class TestASmallMove(unittest.TestCase):
         for how in ('"list[Link]"', '"list[\'Link\']"', 'Optional["Link"]'):
             with self.subTest(how), self.assertRaisesRegex(gm.Refused, "needs what stays in gateway.py: Link"):
                 gm.move(self.typed(how), ["ask"], CORE)
+
+    MARKS = ("from typing import Annotated\ncalls = []\ndef mark():\n    calls.append(1)\n    return 1\n"
+             "class Mine:\n    def __class_getitem__(cls, k):\n        calls.append(k)\n        return k\n")
+
+    def test_what_ran_when_asked_does_not_run_at_the_import(self):
+        """Codex R867 MT-I387: out of its quotes a type is worked out at once."""
+        for how in ('"Annotated[Link, mark()]"', "\"Annotated['Link', mark()]\"", '"Mine[Link]"'):
+            with self.subTest(how):
+                before = self.typed(how, self.MARKS)
+                with self.assertRaisesRegex(gm.Refused, "quotes that cannot go .*: Link"):
+                    gm.move(before, ["Link"], CORE)
+                self.assertIn("changed: ask", gm.proof(before, self.typed(how[1:-1].replace("'", ""), self.MARKS), {}))
+        before = self.typed('Annotated["Link", mark()]', self.MARKS)       # ran at the import before as well
+        self.assertEqual(gm.proof(before, gm.move(before, ["Link"], CORE), {}), [])
+
+    def test_an_import_inside_a_function_is_no_import_of_the_file(self):
+        """Codex R867 MT-I386."""
+        ends = 'def ends(task: "asyncio.Task[Any]") -> str:\n    return ""\n'
+        head = "import gw_core\nimport asyncio\nfrom typing import Any\n"
+        for core, brings in (("def helper():\n    import asyncio\n    return asyncio\n", ["import asyncio", "from typing import Any"]),
+                             ("import asyncio\ndef helper():\n    return asyncio\n", ["from typing import Any"]),
+                             ("import asyncio\nfrom typing import Any, Dict\nx: Dict[str, Any] = {}\n", [])):
+            with self.subTest(core):
+                before = files(gateway=head + ends, gw_core=core)
+                after = gm.move(before, ["ends"], CORE)
+                self.assertEqual(after[CORE].splitlines()[:len(brings)] if brings else [], brings)
+                self.assertEqual(after[CORE].count("import asyncio"), core.count("import asyncio") + ("import asyncio" in brings))
+                self.assertEqual(gm.proof(before, after, {}), [])
+                bare = {**after, CORE: "\n".join(x for x in after[CORE].splitlines() if not x.startswith("import asyncio"))}
+                self.assertIn("type unknown: gw_core.py: ends says asyncio", gm.proof(before, bare, {}))
+        before = files(gateway=head + ends, gw_core="Any = 3\n")
+        with self.assertRaisesRegex(gm.Refused, "gw_core.py has another: Any"):
+            gm.move(before, ["ends"], CORE)
 
     def test_a_value_taken_at_the_import_is_named(self):
         before = files(gateway="now = 1\ndef tick():\n    global now\n    now = 2\ndef ask(x=now):\n    return x\n")

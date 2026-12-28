@@ -110,6 +110,18 @@ def _quoted(tree: ast.AST, means: Dict[str, str]) -> Iterator[Tuple[ast.Constant
                 yield from _strings(a, means)
 
 
+def _only_names(says: ast.expr, means: Dict[str, str]) -> bool:
+    """Nothing in it does anything when it is worked out: out of its quotes a
+    type is worked out at the import, not when somebody asks for it."""
+    if isinstance(says, ast.Subscript) and _generic(says.value, means) == "unclear":
+        return False
+    if isinstance(says, ast.UnaryOp) and not isinstance(says.operand, ast.Constant):
+        return False
+    return isinstance(says, (ast.Name, ast.Attribute, ast.Subscript, ast.BinOp, ast.UnaryOp, ast.Tuple, ast.List,
+                             ast.Constant)) and all(
+        _only_names(x, means) for x in ast.iter_child_nodes(says) if isinstance(x, ast.expr))
+
+
 def _named(says: ast.expr, means: Dict[str, str]) -> Set[str]:
     """The names a quoted type needs, those of a type quoted in it as well."""
     return {n.id for n in ast.walk(says) if isinstance(n, ast.Name)}.union(
@@ -126,7 +138,7 @@ def _unquoted(text: str, names: Set[str], means: Dict[str, str]) -> str:
     while True:
         lines = text.splitlines(keepends=True)
         for c, says, sure in sorted(_quoted(ast.parse(text), means), key=lambda q: -q[0].col_offset):
-            if sure and _named(says, means) & names and c.lineno == c.end_lineno:
+            if sure and _named(says, means) & names and c.lineno == c.end_lineno and _only_names(says, means):
                 raw = lines[c.lineno - 1].encode()
                 lines[c.lineno - 1] = (raw[:c.col_offset] + str(c.value).encode() + raw[c.end_col_offset:]).decode()
         now = "".join(lines)
@@ -135,7 +147,7 @@ def _unquoted(text: str, names: Set[str], means: Dict[str, str]) -> str:
         text = now                      # a type quoted in a quoted type
     left = _type_names(ast.parse(text), means) & names
     if left:
-        raise Refused(f"in quotes where it may be a type or a value: {', '.join(sorted(left))}")
+        raise Refused(f"in quotes that cannot go (perhaps a value, or something that would run at the import): {', '.join(sorted(left))}")
     return text
 
 
@@ -168,9 +180,15 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     rest = _qualified(rest, ast.parse(rest), want, part)
     # what the moved text takes from elsewhere
     used = {n.id for n in gs.of_the_module(ast.parse(moved))} | typed
-    imports = [_only(s, used) for s in tree.body if isinstance(s, (ast.Import, ast.ImportFrom)) and set(gs.imported(s)) & used]
     old = files.get(to, "")
-    head = "\n".join(i for i in imports if i not in old)
+    there = ast.parse(old)
+    has = {(k, *_what(a, s)) for s in there.body if isinstance(s, (ast.Import, ast.ImportFrom)) for a in s.names for k in [_as(a)]}
+    imports = [i for s in tree.body if isinstance(s, (ast.Import, ast.ImportFrom)) for i in [_only(s, used, has)] if i]
+    other = {n for s in tree.body for n in gs.imported(s)} & used & {n for s in there.body for n in (*gs.bound(s), *gs.imported(s))}
+    other -= {n for n in other if _same_import(n, tree, there)}
+    if other:
+        raise Refused(f"{to} has another: {', '.join(sorted(other))}")
+    head = "\n".join(imports)
     # its import stands where the first of them stood (or right after the import
     # before that): whoever asked for them while the file is imported, seen by
     # `_Import` or not, stands below, as before
@@ -192,14 +210,30 @@ def move(files: Dict[str, str], names: List[str], to: str, frm: str = "gateway.p
     return {**files, frm: "".join(out), to: body}
 
 
-def _only(stmt: ast.stmt, used: Set[str]) -> str:
-    """The import with what is used of it."""
-    gs = gd._source()
+def _as(a: ast.alias) -> str:
+    return a.asname or a.name.split(".")[0]
+
+
+def _what(a: ast.alias, stmt: ast.stmt) -> Tuple[str, str]:
+    """What an import brings under that name: (from where, what)."""
+    return (f"{'.' * stmt.level}{stmt.module or ''}" if isinstance(stmt, ast.ImportFrom) else "", a.name)
+
+
+def _same_import(name: str, one: ast.Module, two: ast.Module) -> bool:
+    """`name` is the same import on both files' own level."""
+    a, b = _meanings(one).get(name), _meanings(two).get(name)
+    return a is not None and a == b
+
+
+def _only(stmt: ast.stmt, used: Set[str], has: Set[Tuple[str, str, str]]) -> str:
+    """The import with what is used of it and not there yet ("" — nothing).
+    There is what stands on the file's own level: an import inside one of its
+    functions is that function's (Codex R867 MT-I386)."""
     assert isinstance(stmt, (ast.Import, ast.ImportFrom))
-    names = [a for a in stmt.names if (a.asname or a.name.split(".")[0]) in used]
-    kept = ast.Import(names) if isinstance(stmt, ast.Import) else ast.ImportFrom(stmt.module, names, stmt.level)
-    assert gs.imported(kept)
-    return ast.unparse(kept)
+    names = [a for a in stmt.names if _as(a) in used and (_as(a), *_what(a, stmt)) not in has]
+    if not names:
+        return ""
+    return ast.unparse(ast.Import(names) if isinstance(stmt, ast.Import) else ast.ImportFrom(stmt.module, names, stmt.level))
 
 
 def _after_docstring(old: str, head: str) -> str:
@@ -324,19 +358,19 @@ class _Said(ast.NodeTransformer):
 
 
 def _plain(stmt: ast.stmt, means: Dict[str, str]) -> str:
-    """Its tree; a type in quotes is the type it says. What may be a value
-    stays the string it is."""
+    """Its tree; a type in quotes is the type it says. What may be a value, or
+    does something when it is worked out, stays the string it is."""
     stmt = copy.deepcopy(stmt)
-    while says := {id(c): said for c, said, sure in _quoted(stmt, means) if sure}:
+    while says := {id(c): said for c, said, sure in _quoted(stmt, means) if sure and _only_names(said, means)}:
         _Said(says).visit(stmt)
     return ast.dump(stmt)
 
 
 def _unknown_types(text: str) -> Set[Tuple[str, str]]:
-    """{(who, the name)}: a quoted type names what its file does not have."""
+    """{(who, the name)}: a quoted type names what its file does not have on
+    its own level (`if TYPE_CHECKING:` is that level)."""
     gs, tree = gd._source(), ast.parse(text)
     have, means = gs._binds(tree)[0] | set(dir(builtins)), _meanings(tree)
-    have |= {n for s in ast.walk(tree) for n in gs.imported(s)}      # … under TYPE_CHECKING too
     return {((gs.bound(s) or [_short(s)])[0], n) for s in tree.body for n in _type_names(s, means) - have}
 
 
