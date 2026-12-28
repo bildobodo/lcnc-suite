@@ -4,6 +4,7 @@ the guards that must go on seeing what they saw (Codex R857 MT857-01, R858).
 Every guard here is the real one, run against the gateway's real source with a
 part moved out of it: as moved it is as before, and what comes in beside the
 move is found."""
+import fnmatch
 import sys
 import textwrap
 import types
@@ -581,6 +582,11 @@ class TestTheGraph(unittest.TestCase):
         """All rings and every value with its writers, in both counts: the
         biggest alone would hide a small one beside it."""
         self.assertEqual(gd.Deps().across(), self.ACROSS)
+
+    def test_the_subjects_name_what_is_still_in_the_edge(self):
+        """A name that moved is its part's; its word here would say nothing."""
+        here = [n for n, part in gd.Deps().part.items() if part == "gateway.py"]
+        self.assertEqual([w for words in gd.SUBJECTS.values() for w in words.split() if not fnmatch.filter(here, w)], [])
 
     def across(self, body, **parts):
         return gd.Deps(files(gateway=body, **parts)).across()

@@ -20,10 +20,10 @@ Two questions:
 It sees names. A value changed under another name (`box = x; box[k] = …`), by
 a method of its own class, a function handed over as a value, and what a
 string names it does not see; nor one that somebody else's function changes
-(`heapq.heappush(x, …)`), nor state kept on a class by its name. So a value wrapped in an object with methods
-(`_arrivals.estop_came()`) has no writers here: whose it is, its owner's file
-says; and a hook handed down (`_hal_bridge.tell(…)`) is a call upward this
-does not count.
+(`heapq.heappush(x, …)`), nor state kept on a class by its name. So a value
+wrapped in an object with methods (`_arrivals.estop_came()`) has no writers
+here: whose it is, its owner's file says; and a hook handed down
+(`_hal_bridge.tell(…)`) is a call upward this does not count.
 
     python3 -I scripts/gateway_deps.py            # the numbers, the knot
 """
@@ -50,10 +50,9 @@ _CHANGES = {"add", "append", "appendleft", "clear", "difference_update", "discar
 #: the others by name. Only a name that shares a value with a writer, or a
 #: ring, needs its place here (`subject` says which one has none).
 SUBJECTS: Dict[str, str] = {
-    "the command lane and the stops": "_cmd_blocking set_mode _send_jog_stop _begins _settling _settling_ends _cmds_machine_state "
-                                      "_estop_hold _estop_holds_hal _hal_connected _arm_lease_timer _on_lease_timer _mode_ignored_seq "
-                                      "_note_mode_ignored",
-    "the soft limits": "_sl_* _move_off _servo_hist _servo_latest",
+    "the command lane and the stops": "_begins _settling _settling_ends _cmds_machine_state _estop_hold _estop_holds_hal _hal_connected "
+                                      "_arm_lease_timer _on_lease_timer _mode_ignored_seq _note_mode_ignored",
+    "the soft limits": "_sl_* _servo_hist _servo_latest",
     "the status cycle": "_start_status_poller _status_watch_loop _status_watch_task _status_awaited _status_stands _watch_status "
                         "_status_poller _cycle_fault _reconnect_fails _shared_timing _idle_rest _poll_rest _next_poll_cycle "
                         "_poll_cycle _note_poll _poll_record",
@@ -64,16 +63,15 @@ SUBJECTS: Dict[str, str] = {
                    "_rss_read_warned _last_proc_stat _proc_stat_delta _message_task _start_message_reader _reader_task "
                    "_start_reader_recv_loop _estop_loop_* _devices_presence _note_device_presence",
     "the camera": "_camera_*",
-    "work zeros": "_coord_* _take_coord_instance _reserved_*",
-    "files and macros": "_nc_files_* get_nc_files_dir _forget_the_program_folder _source_lock _get_source_lock _macro_* _macros_* "
-                        "_check_macro_folder _var_file_lock _get_var_file_lock",
+    "work zeros": "_coord_* _reserved_*",
+    "files and macros": "_nc_files_* get_nc_files_dir _forget_the_program_folder _macro_* _macros_* _check_macro_folder "
+                        "_var_file_lock _get_var_file_lock",
     "tools": "_tool_* get_tool_tbl_path _forget_the_tool_table _reload_tool_table _book_tool_*",
     "the toolsetter's values": "_ts_*",
     "run from line": "_rfl_* _skip_flag_unknown _apply_probe_vars_detail",
-    "the start": "_start_guard _cmds_mdi_and_frames _claim_start _keep_claims _release_start_claims _source_claims _asks _void_start_asks "
-                 "_begin_run_basis _run_basis _run_seq _unverified_run_basis _load_proof_withdrawn _record_withdrawal",
+    "the start": "_start_guard _cmds_mdi_and_frames",
     "the preview": "_dd_* _drift_decision _preview_*",
-    "probing": "_scan_* _look_at_scan _map_session _surface_* _homing_sent _homings _was_homed _probe_turn* _cal_* _calibration_job "
+    "probing": "_scan_* _look_at_scan _map_session _surface_* _homing_sent _homings _was_homed _cal_* _calibration_job "
                "_get_cal_lock _comp_answer _comp_halt_on",
 }
 
