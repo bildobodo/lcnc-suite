@@ -157,6 +157,11 @@ def _no_host_nml_and_the_connection_as_found(request):
         known._kins_are_read = lambda: True
         # a consumer failure a test caused never reaches another test's settle (MT-I67)
         gw._err_notes.failed.clear()
+        # an action one test began and no status ended runs out later — and would
+        # open a drift decision in the middle of another test
+        gw._actions = type(gw._actions)()
+        gw._drift_decision = {"state": "none", "gen": [0, 0], "round": gw._dd_round, "why": "start"}
+        gw._dd_prev_idle = None
         # an ON one test sent is no ON of the next, nor is a scan it let end
         gw._comp_open = gw._comp_owed = None
         gw._scan_looks, gw._scan_owed, gw._scan_waits = False, None, None
