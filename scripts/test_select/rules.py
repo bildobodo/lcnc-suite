@@ -227,6 +227,12 @@ def src(*names: str) -> tuple[str, ...]:
 # every file it exempts is a file the runtime walk must not reach.
 TEST_ONLY_GLOBS = src("inventory/**", "controlScan.ts", "controlInventory.ts")
 
+# Taken out of the gateway under names of their own: what they decide runs in
+# the status cycle and in every start, so they owe what gateway.py owes (Codex
+# R863 MT-I383, R864 Q864-1; err_notes.py has its second rule by `err_*.py`)
+GATEWAY_CORE = tuple(f"lcnc-gateway/{name}.py" for name in (
+    "session_caches", "jog_book", "cycle_parts", "side_read", "start_ask", "coord_basis"))
+
 RULES: tuple[Rule, ...] = (
     # ── No product code: decides alone ───────────────────────────────────
     # (this one first: a page of the docs a test reads)
@@ -415,12 +421,11 @@ RULES: tuple[Rule, ...] = (
     Rule(("lcnc-gateway/command_policy.py", "lcnc-gateway/gateway.py", "lcnc-gateway/features.py",
           "lcnc-gateway/arming.py", "lcnc-gateway/jog_lease.py", "lcnc-gateway/soft_limit.py",
           "lcnc-gateway/command_lock.py", "lcnc-gateway/rotary_sides.py", "lcnc-gateway/gw_*.py",
-          "lcnc-gateway/session_caches.py", "lcnc-gateway/jog_book.py", "lcnc-gateway/err_notes.py"),
+          "lcnc-gateway/err_notes.py", *GATEWAY_CORE),
          "command admission: the motion buttons (a write's right, the command lock, the jog lease and the "
          "soft-limit move-off too)",
          live=("twp-buttons",)),
-    Rule(("lcnc-gateway/gateway.py", "lcnc-gateway/gw_*.py", "lcnc-gateway/session_caches.py",
-          "lcnc-gateway/jog_book.py",
+    Rule(("lcnc-gateway/gateway.py", "lcnc-gateway/gw_*.py", *GATEWAY_CORE,
           "lcnc-gateway/status_runtime.py",
           "lcnc-gateway/ws_fanout.py", "lcnc-gateway/hal_*.py", "lcnc-gateway/session_bind.py",
           "lcnc-gateway/lcnc_trace.py", "lcnc-gateway/err_*.py", "lcnc-gateway/stallnote.py",
