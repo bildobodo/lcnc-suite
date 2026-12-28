@@ -21,7 +21,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, Iterator, List, Set, Tuple
+from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gateway_deps as gd  # noqa: E402
@@ -183,13 +183,53 @@ def _plain(stmt: ast.stmt) -> str:
     return ast.dump(stmt)
 
 
-def _runs(stmt: ast.stmt) -> bool:
-    """Does something of its own while the gateway is imported."""
-    if isinstance(stmt, (*_Fn, ast.ClassDef)):
-        return bool(stmt.decorator_list)
-    if isinstance(stmt, ast.Expr):
-        return not isinstance(stmt.value, ast.Constant)
-    return isinstance(stmt, (ast.If, ast.For, ast.While, ast.With, ast.Try, ast.AugAssign, ast.Delete))
+#: makes something new of what it is given, whenever it is asked
+_MAKERS = {"set", "dict", "list", "tuple", "frozenset", "object", "int", "float", "re.compile", "threading.Lock",
+           "threading.RLock", "threading.Event", "asyncio.Lock", "asyncio.Event", "collections.deque", "deque",
+           "ContextVar", "contextvars.ContextVar", "Path"}
+
+
+def _fixed(e: Optional[ast.expr], names: Set[str]) -> bool:
+    """The same whenever it is worked out: constants, new containers of them,
+    and `names` that are such constants themselves."""
+    if e is None or isinstance(e, (ast.Constant, ast.Lambda)):
+        return True
+    if isinstance(e, ast.Name):
+        return e.id in names
+    if isinstance(e, ast.Call):
+        return ast.unparse(e.func) in _MAKERS and all(_fixed(x, names) for x in [*e.args, *[k.value for k in e.keywords]])
+    if isinstance(e, (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.BinOp, ast.UnaryOp, ast.BoolOp, ast.Compare, ast.IfExp)):
+        return all(_fixed(x, names) for x in ast.iter_child_nodes(e) if isinstance(x, ast.expr))
+    return False
+
+
+def _running(body: List[ast.stmt], gs) -> List[ast.stmt]:
+    """What does something, or asks something, while the gateway is imported."""
+    out, names = [], set()
+    times = collections.Counter(n for s in body for n in gs.bound(s))
+    again = {g for s in body for x in ast.walk(s) if isinstance(x, ast.Global) for g in x.names}
+    for s in body:
+        if isinstance(s, (ast.Import, ast.ImportFrom)):
+            continue
+        if isinstance(s, (*_Fn, ast.ClassDef)):
+            if s.decorator_list or isinstance(s, ast.ClassDef) and not all(
+                    isinstance(x, (*_Fn, ast.Pass)) or _fixed(getattr(x, "value", s), names) for x in s.body):   # type: ignore[arg-type]
+                out.append(s)
+        elif isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant):
+            continue
+        elif isinstance(s, (ast.Assign, ast.AnnAssign)) and _fixed(s.value, names) and not any(
+                isinstance(x, (ast.Subscript, ast.Attribute)) for t in getattr(s, "targets", ()) for x in ast.walk(t)):
+            lasting = s.value is not None and not any(isinstance(x, (ast.List, ast.Set, ast.Dict, ast.Call)) for x in ast.walk(s.value))
+            names |= {n for n in gs.bound(s) if lasting and times[n] == 1 and n not in again}
+        else:
+            out.append(s)
+    return out
+
+
+def _imports(j, gs) -> List[Tuple[str, str]]:
+    """[(name, what it means)] of every import from outside, each once, as they run."""
+    out = [(k, v) for s in j.tree.body for k, v in gs.imported(s).items() if f"{v}.py" not in j.parts]
+    return list(dict.fromkeys(out))
 
 
 def _short(stmt: ast.stmt) -> str:
@@ -223,11 +263,19 @@ def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) 
     out += [f"changed: {n}" for n in sorted(set(na) & set(nb)) if na[n] != nb[n]]
     out += [f"statement gone: {sb[k]}" for k in (ob - oa)] + [f"statement new: {sa[k]}" for k in (oa - ob)]
     # what runs at the import, in its order
-    order = [[_plain(s) for s in j.tree.body if _runs(s)] for j in (b, a)]
-    text = {_plain(s): _short(s) for j in (b, a) for s in j.tree.body if _runs(s)}
+    runs = [_running(j.tree.body, gs) for j in (b, a)]
+    order = [[_plain(s) for s in r] for r in runs]
+    text = {_plain(s): _short(s) for r in runs for s in r}
     if collections.Counter(order[0]) == collections.Counter(order[1]) and order[0] != order[1]:
         m = difflib.SequenceMatcher(None, order[0], order[1], autojunk=False)
         out += [f"import order: {text[x]}" for tag, i, k, _p, _q in m.get_opcodes() if tag != "equal" for x in order[0][i:k]]
+    # what is imported from outside: the same names for the same things, and each module still is
+    ib, ia = _imports(b, gs), _imports(a, gs)
+    out += [f"import gone: {k} ({v})" for k, v in ib if (k, v) not in ia] + [f"import new: {k} ({v})" for k, v in ia if (k, v) not in ib]
+    ours = [[v for v in dict.fromkeys(re.split(r"[.:]", v)[0] for _k, v in i) if v not in sys.stdlib_module_names] for i in (ib, ia)]
+    if sorted(ours[0]) == sorted(ours[1]) and ours[0] != ours[1]:
+        m = difflib.SequenceMatcher(None, ours[0], ours[1], autojunk=False)
+        out += [f"import order: import {x}" for tag, i, k, _p, _q in m.get_opcodes() if tag != "equal" for x in ours[0][i:k]]
     was, now = b.owners(), a.owners()
     moved = {n for n in now if n in was and now[n] != was[n]}
     deps = gd.Deps(after)
@@ -245,15 +293,11 @@ def proof(before: Dict[str, str], after: Dict[str, str], tests: Dict[str, str]) 
             words = {n.value for n in ast.walk(s) if isinstance(n, ast.Constant) and isinstance(n.value, str)} & set(now)
             out += [f"named in a string: {names[0]} says {w!r}" for w in sorted(words)]
     # what the tests put in its place
-    outside = {k for p in a.parts.values() for k in p.outside}
-    used = {n.id for m in moved for n in ast.walk(deps.at[m]) if isinstance(n, ast.Name)} & outside
     for file, src in sorted(tests.items()):
         for part, name in sorted(set(_replaced(src))):
             home = now.get(name, [])
             if name in moved and f"{part}.py" not in home:
                 out.append(f"{file}: {part}.{name} lives in {home[0][:-3]}")
-            elif name in used and part == "gateway":
-                out.append(f"{file}: replaces {part}.{name}, which moved code takes from elsewhere")
     return out
 
 

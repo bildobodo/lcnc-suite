@@ -79,7 +79,12 @@ class TestAPartMoved(unittest.TestCase):
         for line, word in (("from gw_core import lock", "a copy no test's replacement reaches"),
                            ("import gw_core\nx = gw_core", "handed on"),
                            ("import gw_core\ny = getattr(gw_core, 'lock')()", "handed on"),
-                           ("import importlib\nz = importlib.import_module('gw_core')", "by its name in a string"),
+                           ("import importlib\nz = importlib.import_module('gw_core')", "a part named in a string"),
+                           ("import gw_core, sys\nz = sys.modules['gw_core'].lock", "a part named in a string"),
+                           ("import gw_core\ndef f(x: 'gw_core.T'): pass", "a part named in a string"),
+                           ("import gw_core\ngw_core.LIMIT = 4", "`gw_core.LIMIT` set from outside"),
+                           ("import gw_core\ndef f():\n    gw_core.LIMIT += 1", "`gw_core.LIMIT` set from outside"),
+                           ("import gw_core\ndel gw_core.LIMIT", "`gw_core.LIMIT` set from outside"),
                            ("import gw_core\ndef lock(): pass", "defined by gateway.py and gw_core.py"),
                            ("import gw_core\nq = gw_core.nothing", "defines no `nothing`"),
                            ("import os", "no part imports it")):

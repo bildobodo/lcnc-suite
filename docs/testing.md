@@ -781,8 +781,9 @@ import name`: such a copy is what a test's replacement does not reach.
   written as `name`. A guard that reads the gateway's source reads it here
   (`text()`, `tree()`), never `gateway.py` by its path: a moved function would
   leave its sight without a word. `faults()` is empty or says why the view or
-  the hierarchy does not hold (an import from above, a name in two parts, a
-  part not in LAYERS, a `global` away from its value, a route in a part).
+  the hierarchy does not hold (an import from above, a name in two parts —
+  private helpers too —, a part not in LAYERS, a value set from outside its
+  part, a local beside a part's own name, a route in a part).
 - **`scripts/gateway_deps.py`** — the names as a graph, and the knot: the
   names that hang together once every value lives with the functions that
   rebind it. `test_gateway_move.py` pins the numbers; they only become
@@ -792,7 +793,8 @@ import name`: such a copy is what a test's replacement does not reach.
   import kept, no default taken from a value that changes later, and every
   test that still replaces a name at its old place.
 - **The tests' side** — `conftest._Held`: a name SET on a gateway part that
-  does not have it raises. `test_gateway_move.py` runs the real guards on the
+  does not have it raises; what the parts import (`_trace`, `asyncio`) is
+  replaced in all of them at once, as in one file. `test_gateway_move.py` runs the real guards on the
   real source with the command lock moved out, then with something wrong put
   beside it in either file.
 

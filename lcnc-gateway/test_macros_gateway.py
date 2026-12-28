@@ -20,6 +20,7 @@ import httpx
 import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()   # MUST precede `import gateway`
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 from link_fixture import connect_fake, current, use  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
 import macro_files  # noqa: E402
@@ -219,7 +220,7 @@ class StartClaims(_Base):
         self.assertIn("runs", gateway._write_admission_refusal(self.conn_key))
 
     def test_no_command_reaches_the_controller_around_the_start_hook(self):
-        src = Path(gateway.__file__).read_text()
+        src = gateway_source.text()
         self.assertEqual(re.findall(r"CMD\.(?:mdi|auto)\s*\(", src), [],
                          "every MDI/AUTO goes through _cmd_blocking, where the start is claimed")
 

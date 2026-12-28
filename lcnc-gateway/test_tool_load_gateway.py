@@ -5,6 +5,7 @@ request and what LinuxCNC's values showed, never that it loaded the file.
 
 The four sequences after the same request (Codex R478) run against an io
 whose load, put and save are separate steps (tool_io_fixture.SplitIo)."""
+import ast
 import asyncio
 import contextlib
 import json
@@ -19,6 +20,7 @@ import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
+import gateway_source  # noqa: E402
 import tool_proof  # noqa: E402
 from command_policy import (COMMAND_GATES, COMMAND_SCHEMA, NOT_ARMED, READ_ONLY_COMMANDS, REASON_MAX_CHARS,  # noqa: E402
                             command_effect)
@@ -1147,11 +1149,12 @@ class TestTheVocabulary(unittest.TestCase):
     OUTCOME = re.compile(r"\b(loaded|confirmed)\b", re.I)
 
     def test_the_gateways_words(self):
-        src = Path(gateway.__file__).read_text()
+        src = gateway_source.text()
         names = sorted(set(re.findall(r'"(tools\.load_[a-z_]+)"', src)))
         self.assertEqual(names, ["tools.load_observation_failed", "tools.load_refused", "tools.load_requested",
                                  "tools.load_values_not_shown", "tools.load_values_shown"])
-        words = [v for k, v in vars(gateway).items() if k.startswith("TOOL_LOAD_") and isinstance(v, str)]
+        words = [st.value.value for st in gateway_source.tree().body if isinstance(st, ast.Assign) and isinstance(st.value, ast.Constant)
+                 and isinstance(st.value.value, str) and gateway_source.bound(st)[0].startswith("TOOL_LOAD_")]
         words += [v for k, v in vars(tool_proof).items() if k.startswith(("LOAD_", "REMOVAL_")) and isinstance(v, str)]
         self.assertGreater(len(words), 14)
         for w in [*names, *words]:
@@ -1171,7 +1174,7 @@ class TestTheVocabulary(unittest.TestCase):
                 out = gateway._tool_load_outcome(gateway._ToolLoad("0" * 64, "partial", values, why))
                 for k, v in out.items():
                     self.assertIn(v, allowed[k])
-        src = Path(gateway.__file__).read_text()
+        src = gateway_source.text()
         body = src[src.index("async def _observe_tool_load"):src.index("def _tool_load_outcome")]
         self.assertEqual(set(re.findall(r'load\.why = "([a-z ]+)"', body)) - {"not shown"}, allowed["why"])
 

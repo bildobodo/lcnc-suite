@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ast
 import bisect
+import re
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Set, Tuple, Union
 
@@ -29,6 +30,7 @@ PREFIX = "gw_"
 LAYERS: Tuple[str, ...] = ()
 
 _Fn = (ast.FunctionDef, ast.AsyncFunctionDef)
+_IN_A_STRING = re.compile(r"\w+(\.\w+)*$")
 
 
 def is_part(filename: str) -> bool:
@@ -60,14 +62,15 @@ class _Part:
         #: `alias.name` that stands for a part's own name
         self.uses: List[Tuple[ast.Attribute, str]] = []
         self._parts = parts
-        self._look(self.tree, {}, top=True)
+        self._look(self.tree, {}, set(), top=True)
 
     def _module(self, dotted: str) -> Optional[str]:
         return f"{dotted}.py" if f"{dotted}.py" in self._parts else None
 
-    def _look(self, scope: ast.AST, outer: Dict[str, str], top: bool = False) -> None:
+    def _look(self, scope: ast.AST, outer: Dict[str, str], locals_: Set[str], top: bool = False) -> None:
         """`scope`'s own statements, then the functions inside it. A name
-        bound here to anything else hides the module of an outer scope."""
+        bound here to anything else hides the module of an outer scope;
+        `locals_` are the names the functions around it bind."""
         own: List[ast.AST] = []
         inner: List[ast.AST] = []
         todo = list(ast.iter_child_nodes(scope))
@@ -116,21 +119,26 @@ class _Part:
             self._fault(scope, f"`{name}` is a part and something else in one scope")
         here = {**{k: v for k, v in outer.items() if k not in others}, **modules}
         taken = set()
+        locals_ = locals_ if top else locals_ | others
         for n in own:
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in here:
                 taken.add(id(n.value))
                 self.uses.append((n, here[n.value.id]))
+                if n.attr in locals_:
+                    self._fault(n, f"`{n.value.id}.{n.attr}` beside a local `{n.attr}`: as one text they are the same")
+                if not isinstance(n.ctx, ast.Load):
+                    self._fault(n, f"`{n.value.id}.{n.attr}` set from outside: a value is rebound where it lives")
         for n in own:
             if isinstance(n, ast.Name) and n.id in here and id(n) not in taken and isinstance(n.ctx, ast.Load):
                 self._fault(n, f"`{n.id}` itself handed on: whose name is asked there is not to be seen")
-            if isinstance(n, ast.Call) and _called(n) in ("import_module", "__import__") and any(
-                    isinstance(x, ast.Constant) and isinstance(x.value, str) and self._module(x.value) for x in n.args):
-                self._fault(n, "a part imported by its name in a string")
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and _IN_A_STRING.match(n.value) and self._module(
+                    n.value.split(".")[0]) not in (None, ROOT_PART):
+                self._fault(n, "a part named in a string")
         for n in inner:
             within: Any = n.body  # type: ignore[attr-defined]  # a lambda's is one expression
             body = ast.Module(body=within if isinstance(within, list) else [ast.Expr(within)], type_ignores=[])
             holder = _Scope(n, body)
-            self._look(holder, here)
+            self._look(holder, here, locals_)
 
     def _fault(self, n: ast.AST, what: str) -> None:
         self.faults.append(f"{self.name}:{getattr(n, 'lineno', 1)}: {what}")
@@ -147,11 +155,6 @@ class _Scope(ast.AST):
 
 def _word(n: Union[ast.Name, ast.Attribute, ast.alias]) -> str:
     return n.id if isinstance(n, ast.Name) else n.attr if isinstance(n, ast.Attribute) else n.name
-
-
-def _called(n: ast.Call) -> Optional[str]:
-    f = n.func
-    return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
 
 
 def imported(stmt: ast.stmt) -> Dict[str, str]:

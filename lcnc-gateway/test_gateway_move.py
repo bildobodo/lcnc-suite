@@ -132,6 +132,21 @@ class TestAReplacementGoesWhereTheNameLives(unittest.TestCase):
             gateway._a_name_that_moved = None
 
 
+    def test_an_import_replaced_in_one_part_is_replaced_in_all(self):
+        """`_trace`, `asyncio` …: one thing under one name, as in one file."""
+        part = types.ModuleType("gw_core")
+        part._trace, part.own = gateway._trace, 1
+        with mock.patch.dict(sys.modules, gw_core=part):
+            conftest.hold(part)
+            for where in (gateway, part):
+                with mock.patch.object(where, "_trace", 5):
+                    self.assertEqual((gateway._trace, part._trace), (5, 5))
+                self.assertIs(part._trace, gateway._trace)
+                self.assertIsInstance(part._trace, types.ModuleType)
+            with mock.patch.object(part, "own", 2):
+                self.assertFalse(hasattr(gateway, "own"))
+
+
 class TestTheMove(_Moved):
     def test_a_move_is_nothing_but_a_move(self):
         self.assertEqual(gm.proof(self.before, self.after, {}), [])
@@ -143,10 +158,14 @@ class TestTheMove(_Moved):
 
     def test_a_test_that_replaces_it_at_the_old_place_is_named(self):
         tests = {"t.py": "gateway._cmd_lock = None\nmock.patch.object(gateway, '_get_cmd_lock', f)\n"
-                         "gw_core._cmd_lock = None\nmock.patch.object(gateway, 'CommandLock', f)\n"}
+                         "gw_core._cmd_lock = None\n"}
         self.assertEqual(gm.proof(self.before, self.after, tests),
-                         ["t.py: replaces gateway.CommandLock, which moved code takes from elsewhere",
-                          "t.py: gateway._cmd_lock lives in gw_core", "t.py: gateway._get_cmd_lock lives in gw_core"])
+                         ["t.py: gateway._cmd_lock lives in gw_core", "t.py: gateway._get_cmd_lock lives in gw_core"])
+
+
+class TestASmallMove(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.object(gs, "LAYERS", (CORE,)))
 
     SMALL = files(gateway='''
         """The edge."""
@@ -201,6 +220,39 @@ class TestTheMove(_Moved):
         before = files(gateway="def a():\n    pass\ndef b():\n    pass\na()\nb()\n")
         after = files(gateway="import gw_core\ndef a():\n    pass\na()\n", gw_core="def b():\n    pass\nb()\n")
         self.assertEqual([f for f in gm.proof(before, after, {}) if f.startswith("import order")], ["import order: b()"])
+
+    def finds(self, before, after, *want):
+        """`before` as one file, `after` with what stands behind the line in the part."""
+        edge, core = after.split("----\n")
+        found = gm.proof(files(gateway=before), files(gateway="import gw_core\n" + edge, gw_core=core), {})
+        for w in want:
+            self.assertTrue([f for f in found if w in f], (w, found))
+        if not want:
+            self.assertEqual(found, [])
+
+    def test_a_local_of_the_moved_name_is_no_moved_name(self):
+        """As one text both read `return _x` (Fable's look at R0)."""
+        self.finds("_x = 1\ndef f(_x=None):\n    return _x\n", "def f(_x=None):\n    return gw_core._x\n----\n_x = 1\n",
+                   "`gw_core._x` beside a local `_x`")
+        self.finds("_x = 1\ndef f():\n    _x = 5\n    def g():\n        return _x\n",
+                   "def f():\n    _x = 5\n    def g():\n        return gw_core._x\n----\n_x = 1\n", "beside a local `_x`")
+
+    def test_another_import_is_no_move(self):
+        base = "import lcnc_trace\nimport json\nfrom os import path\ndef f():\n    return json, path\nX = 1\n"
+        self.finds(base, base.replace("X = 1\n", "----\nX = 1\n"))
+        self.finds(base, base.replace("os import", "ntpath import").replace("X = 1\n", "----\nX = 1\n"),
+                   "import gone: path (os:path)", "import new: path (ntpath:path)")
+        self.finds(base, base.replace("import lcnc_trace\n", "").replace("X = 1\n", "----\nX = 1\n"), "import gone: lcnc_trace")
+        self.finds("import lcnc_trace\nimport features\nX = 1\n", "import lcnc_trace\n----\nimport features\nX = 1\n",
+                   "import order: import")
+
+    def test_a_value_asked_at_another_time_is_no_move(self):
+        base = "import os\nR = []\n@R.append\ndef a():\n    pass\nN = len(R)\n"
+        self.finds(base, "import os\n@gw_core.R.append\ndef a():\n    pass\n----\nR = []\nN = len(R)\n", "import order:")
+        self.finds("import os\nos.environ['A'] = '1'\nV = os.environ.get('A')\n",
+                   "import os\nos.environ['A'] = '1'\n----\nimport os\nV = os.environ.get('A')\n", "import order:")
+        self.finds("import re\nA = 2\nprint(1)\nB = A * 60\nC = re.compile('x')\nD = {}\n",
+                   "print(1)\n----\nimport re\nA = 2\nB = A * 60\nC = re.compile('x')\nD = {}\n")
 
     def test_a_value_taken_at_the_import_is_named(self):
         before = files(gateway="now = 1\ndef tick():\n    global now\n    now = 2\ndef ask(x=now):\n    return x\n")
