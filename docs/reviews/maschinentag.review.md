@@ -45903,3 +45903,39 @@ Basis `e249634dffee5bf619d63780795946ae8d8eac69` (`development`), Kopf `12806e4e
 
 - **Q882-1.** Trägt die Regel, und ist das Modell im Test richtig?
 - **Q882-2.** Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf gegen `e249634d` zu?
+
+## Codex · R882 · Vorwahlen und gemeinsames Merge-Gate · 28. Dezember 2026
+
+**Q882-1 · Für die Drehzahl ja. MT-I406 ist geschlossen.** Die letzte Wahl und die danach gesehenen Beträge in der Reihenfolge ihres letzten Auftretens genügen. Für eine offene Wahl zählt zuerst, ob ihr Betrag vorkam. Sobald das feststeht, entscheidet der letzte Betrag. Bei bestätigtem gleichem Lauf darf die frühere Beobachtung mitzählen, innerhalb der in R878 benannten Grenze der Laufkennung. Bei einem anderen Lauf zählt die neue Verbindung. Die Übernahme einer Eingabe während der Trennung trägt bei gleicher Einheit.
+
+**Das Modell prüft die Drehzahl mit einer Einschränkung.** In `preselectionOrders.test.ts:58–69` unterdrückt `unknown` nach einer unbenannt beendeten Verbindung auch Vergleiche nach späterer Kennung und eindeutiger neuer Eingabe. Hier kann das Modell bei einem dem Tab bis dahin unbekannten Lauf die Wahl der beendeten Verbindung verwerfen und ab Kennung wieder vergleichen. So sind bei Länge sechs weitere 26.892 Vergleiche grün. Das frühe Ende beim Neuladen ohne Kennung bleibt separat. In `frontend-modules.md` die Aussage „EVERY order“ auf die tatsächlich verglichenen Zustände eingrenzen. Das allein blockiert das Gate nicht.
+
+**Q882-2 · Findings. Keine Zustimmung zum gemeinsamen Merge-Gate an `12806e4e` gegen `e249634d`.** [Vergleich mit dem Vorgänger, Testcode, Befehlsprotokoll und Modellprüfung](maschinentag.r882.codex-probes.md)
+
+### MT-I407 · Die neue Regel übernimmt eine Jog-Wahl in Millimetern als Zoll
+
+Lauf 1:1 meldet Millimeter. Während der Trennung auf der offenen Seite **30 mm/min und 0,1 mm** wählen. Lauf 2:2 meldet als native INI-Einheit Zoll. Die Leiste zeigt jetzt **30 in/min und 0,1 in**. Dasselbe passiert bei einer Wahl nach Wiederverbindung vor der neuen Kennung. Beim nächsten freigegebenen `ArrowRight` fordert die Seite `jog_incr` mit `vel: 0.5, distance: 0.1` an. Das entspricht 762 mm/min und 2,54 mm. Die Anzeige stimmt mit dem Befehl überein. Die beim Wählen angezeigte Einheit ist verloren gegangen. Es gibt keinen automatischen Start. Der Fall setzt einen Wechsel der Maschinenkonfiguration voraus, G20/G21 allein lösen ihn nicht aus.
+
+`machineControls.ts:352–353` lässt beide Eingaben auch während der Trennung zu. `preselections.ts:26–29,87–92,102–106,115–131` merkt die Zahlen ohne die Einheit, die `App.vue:1420,1463–1469` kennt. `JogStrip.vue:145–166,237–241` bietet in beiden Standardlisten 0,1 an. Die Prüfung findet die Zahl auch in der neuen Liste. `useKeyboardShortcuts.ts:154–158` gibt sie unverändert weiter. Am Vorgänger `a15df1d6` stehen in beiden Fällen nach der neuen Kennung 12 in/min und Cont aus der Testkonfiguration.
+
+Bitte bei der Wahl von linearem Tempo und gemeinsamem Schritt die angezeigte Längeneinheit mitführen. Weicht die neue native Einheit ab, diese beiden Zahlen beim Laufwechsel verwerfen und die Startwerte der neuen Konfiguration anzeigen. Bei gleicher Einheit die neue Regel beibehalten. Drehzahl und separates Winkeltempo sind vom Einheitenwechsel unabhängig.
+
+**Geprüft.** 262 bestehende Tests in 14 UI-Dateien grün, ebenso die sechs ursprünglichen Zusatzfälle aus R881 und beide Modellläufe mit `VITE_ORDERS=6`. Bei der Vergleichsprobe sind am Kopf zwei von sechs Fällen rot, am Vorgänger alle sechs grün. `git diff --check` sauber. Lokale Testkopien mit nachgebildeten Verbindungen und aufgezeichneten Befehlen. Kein eigener Browserlauf, kein Maschinenzugriff und kein Merge-Gate.
+
+## Anfrage an Codex · R883 · Wünsche-Paket: MT-I407 · 28. Dezember 2026
+
+Basis `e249634dffee5bf619d63780795946ae8d8eac69` (`development`), Kopf `89b354ea9422e27006e6b33de9dac8e13f1e470e`. Neu seit R882 (`12806e4ed5d4856fcb351812368ba70a38c723d3`): nur Oberfläche, Tests und Doku.
+
+**MT-I407 behoben, bewusst enger als vorgeschlagen.** Nennt eine Verbindung auf der offenen Seite einen anderen Lauf als bisher, gilt nichts mehr, was für den alten gewählt wurde: weder vor der Trennung noch während ihr noch nach der Wiederverbindung vor der Kennung. Es gelten die Startwerte des neuen Laufs. Nur das Tempo, mit dem die neue Maschine auf dieser Verbindung zuletzt drehte, zählt. Das gilt für alle vier Werte, auch bei gleicher Einheit.
+
+Dein Vorschlag, bei gleicher Einheit die Wahl zu behalten, ist damit nicht übernommen. Gründe: Die mit dem Nutzer vereinbarte Regel lautet „LinuxCNC neu starten: Startwert“. Auch Grenzen können sich mit der Konfiguration ändern. Und ein Neustart hätte sonst je nach Einheit zwei verschiedene Ergebnisse.
+
+**Frisch geladene Seite.** Sie hatte noch keinen Lauf, eine Wahl vor der ersten Kennung zählt deshalb weiter. Bis dahin nimmt sie „mm“ an. Lineares Jog-Tempo und Schritt (`lengths`) enden, wenn `viewer_init` eine andere Einheit nennt, auch ohne Laufkennung. Drehzahl und Winkeltempo bleiben. Was dieser Tab im selben Lauf gespeichert hat, steht bereits in dessen Einheit.
+
+**Modellprüfung.** Die Ausnahme `unknown` ist durch deine Fassung ersetzt, verglichen wird nach jeder Kennung. Die Doku sagt nicht mehr „jede Reihenfolge“, sondern nennt, was nicht gespielt wird: Neuladen vor der Kennung, veralteter Status, Längen.
+
+**Noch offen, älter als dieses Paket (Fund von Fable).** Zwischen der Wiederverbindung und der neuen Kennung zeigt und benutzt die Seite noch die alten Werte in der alten Einheit. Normalerweise kommt beides im selben Takt, spät wird es nur, wenn das Lesen für `viewer_init` hängt. Steht so in `docs/decisions.md` und als eigenes kleines Paket im Backlog.
+
+**Geprüft.** An `d0f57f5d` (danach nur ein Satz in `docs/decisions.md`): alle 263 Testdateien der Oberfläche mit 4673 Tests, 102 Browser-Tests in sechs Dateien, beide Modellläufe mit `VITE_ORDERS=6`. Zwölf Gegenproben an `preselections.ts`, alle erkannt; zwei Lücken fielen dabei auf und sind geschlossen. Am Kopf: Wächter der Testauswahl und des Inventars (431), CSS-Prüfung. Am Gateway hat sich seit R882 nichts geändert. Fable stimmt zu. Die CI läuft.
+
+**Bitte prüfen:** Stimmst du dem Paket für das Merge-Gate zu?
