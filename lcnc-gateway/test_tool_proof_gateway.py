@@ -30,7 +30,7 @@ import gw_tools  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
-from link_fixture import FakeConnection, current, swap_connection, use  # noqa: E402
+from link_fixture import FakeConnection, current, replaced, swap_connection, use  # noqa: E402
 from test_button_gates import _payload  # noqa: E402
 from test_button_gates_b import _Admission  # noqa: E402
 from tool_expect_fixture import row_expect  # noqa: E402
@@ -1213,6 +1213,62 @@ class TestTheScopeFromTheIni(unittest.TestCase):
         gw_sources._tool_scope_cache = None
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(gw_sources._tool_table_scope(), tool_proof.SCOPE_UNKNOWN)
+
+    def test_the_ini_is_asked_once(self):
+        asked = []
+
+        class Ini:
+            def __init__(self, path):
+                asked.append(path)
+
+            def find(self, section, key):
+                return None
+        self.enterContext(replaced(_tool_scope_cache=None))
+        with patch.dict(os.environ, {"LCNC_INI_FILE": "/cfg/m.ini"}), patch.object(gateway.linuxcnc, "ini", Ini):
+            self.assertIsNone(gw_sources._tool_table_scope())
+            self.assertIsNone(gw_sources._tool_table_scope())
+            self.assertEqual(asked, ["/cfg/m.ini"])
+            os.environ["LCNC_INI_FILE"] = "/cfg/other.ini"
+            gw_sources._tool_table_scope()
+        self.assertEqual(asked, ["/cfg/m.ini", "/cfg/other.ini"])
+
+
+class TestTheTablesPathFromTheIni(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(replaced(_tool_tbl_path=None, _tool_tbl_ini=None))
+        self.dir = os.path.realpath(self.enterContext(tempfile.TemporaryDirectory()))
+        self.said = []
+        self.enterContext(patch.object(gateway._trace, "emit_exc", lambda tag, *a, **k: self.said.append(tag)))
+
+    def ini(self, name, line):
+        path = os.path.join(self.dir, name)
+        with open(path, "w") as f:
+            f.write(line)
+        return path
+
+    def asked(self, path):
+        class Ini:
+            def __init__(self, p):
+                with open(p) as f:
+                    self.table = f.read() or None
+
+            def find(self, section, key):
+                return self.table if (section, key) == ("EMCIO", "TOOL_TABLE") else None
+        with patch.dict(os.environ, {"LCNC_INI_FILE": path} if path else {}, clear=not path), \
+                patch.object(gateway.linuxcnc, "ini", Ini):
+            return gw_sources.get_tool_tbl_path()
+
+    def test_nothing_named_is_no_table_and_no_fault(self):
+        self.assertIsNone(self.asked(None))
+        self.assertIsNone(self.asked(self.ini("none.ini", "")))
+        self.assertEqual(self.said, [])
+
+    def test_another_ini_is_another_table(self):
+        for name in ("a.tbl", "b.tbl"):
+            self.ini(name, "")
+        a, b = self.ini("a.ini", "a.tbl"), self.ini("b.ini", "b.tbl")
+        self.assertEqual(self.asked(a), os.path.join(self.dir, "a.tbl"))
+        self.assertEqual(self.asked(b), os.path.join(self.dir, "b.tbl"))
 
 
 if __name__ == "__main__":
