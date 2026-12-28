@@ -115,5 +115,37 @@ class TestTheTripAndItsAcknowledgementAreTraced(unittest.TestCase):
             self.assertEqual(len(self.bundles), 1)
 
 
+class TestOneTripAtATime(unittest.TestCase):
+    """What a level makes of the trip standing: booked at a rising edge after
+    a level seen clear, kept until its own acknowledgement."""
+
+    def setUp(self):
+        for name, value in (("_unacked_trip", None), ("_last_trip_ack", None), ("_last_fault_latched", None),
+                            ("_trip_baseline_seen", False), ("_trip_seq", gateway._trip_seq)):
+            self.enterContext(unittest.mock.patch.object(gateway, name, value))
+        self.enterContext(unittest.mock.patch.object(gateway._trace, "emit"))
+
+    def _look(self, *levels):
+        return [gateway._look_at_the_latch(level) for level in levels]
+
+    def test_a_latch_found_set_is_no_trip(self):
+        self.assertEqual(self._look(None, True, True), [False] * 3)
+        self.assertIsNone(gateway._unacked_trip)
+
+    def test_a_second_edge_leaves_the_trip_that_waits(self):
+        self.assertEqual(self._look(False, True, True), [False, True, False])
+        first = dict(gateway._unacked_trip)
+        self.assertEqual(self._look(False, True), [False, False])
+        self.assertEqual(gateway._unacked_trip, first)
+
+    def test_an_acknowledged_trip_is_over_and_the_next_is_another(self):
+        self._look(False, True)
+        first = gateway._unacked_trip["id"]
+        gateway._acknowledge_the_trip()
+        self.assertEqual((gateway._unacked_trip, gateway._last_trip_ack), (None, {"id": first}))
+        self.assertEqual(self._look(True, False, True), [False, False, True])
+        self.assertNotEqual(gateway._unacked_trip["id"], first)
+
+
 if __name__ == "__main__":
     unittest.main()
