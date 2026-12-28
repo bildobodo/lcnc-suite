@@ -241,22 +241,31 @@ const stood = (page: Page) => page.locator(".hudWork[data-pos-axis='0']").evalua
 });
 const stoodFor = (page: Page) => page.evaluate(() => (window as unknown as { __stood: () => number }).__stood());
 
-test("a moving axis on a live display: held for six seconds, nothing ends it", async ({ page }) => {
-  // A computer that stands still for half a second ends the jog, rightly (the
-  // CI's stood for 3.7 s, 2026-12-28): such a round had no live display and
-  // says nothing. A page that does not keep up by itself fails all three.
+test("a moving axis on a live display: held for six seconds, nothing ends it", async ({ page }, info) => {
+  // Values that stop coming for half a second end the jog, rightly (the CI's
+  // did, 2026-12-28): such a round had no live display and is held again. That
+  // excuse is the source's alone — a page that stands while it is fed fails,
+  // and every round sends one start and one end, nothing else.
   test.setTimeout(60_000);
   for (let round = 1; ; round++) {
     await open(page);
     await press(page, "X+"); await started();
     await stood(page);
     const until = Date.now() + 6_000;
-    for (let x = 0; Date.now() < until; x += 0.137) await move(x);
+    let fed = 0;
+    for (let x = 0, last = Date.now(); Date.now() < until; x += 0.137) {
+      await move(x);
+      fed = Math.max(fed, Date.now() - last); last = Date.now();
+    }
     const sent = await names(), still = await stoodFor(page);
-    await page.mouse.up();
-    if (still > 350 && round < 3) continue;
-    expect(sent, `the X on screen stood for at most ${Math.round(still)} ms`).toEqual(["jog_cont"]);
-    await ended();
+    await page.mouse.up(); await ended();
+    if (fed > 250) {
+      info.annotations.push({ type: "round without a live display", description: `${round}: no value for ${fed} ms` });
+      expect(round, "three rounds, none with values that kept coming").toBeLessThan(3);
+      continue;
+    }
+    expect(still, "the X on screen follows what it is fed").toBeLessThan(450);
+    expect(sent).toEqual(["jog_cont"]);
     return;
   }
 });
