@@ -231,21 +231,30 @@ for (const [what, sel] of [["the viewer's card", ".hudWork[data-pos-axis='0']"],
     await page.mouse.up();
   });
 
-/** The longest time, in ms, the page's X stood still from now on. */
+/** From now on, in ms: the longest time the page's X stood still, and the
+ *  longest its own 20 ms tick did not come — the whole page stood. */
+interface Stood { x: number; page: number }
 const stood = (page: Page) => page.locator(".hudWork[data-pos-axis='0']").evaluate(el => {
-  const w = window as unknown as { __stood: () => number };
-  let last = performance.now(), most = 0;
-  new MutationObserver(() => { const now = performance.now(); most = Math.max(most, now - last); last = now; })
-    .observe(el, { childList: true, characterData: true, subtree: true });
-  w.__stood = () => Math.max(most, performance.now() - last);
+  const w = window as unknown as { __stood: () => Stood };
+  const longest = () => {
+    let last = performance.now(), most = 0;
+    return { came: () => { const now = performance.now(); most = Math.max(most, now - last); last = now; },
+      most: () => Math.max(most, performance.now() - last) };
+  };
+  const x = longest(), tick = longest();
+  new MutationObserver(x.came).observe(el, { childList: true, characterData: true, subtree: true });
+  setInterval(tick.came, 20);
+  w.__stood = () => ({ x: x.most(), page: tick.most() });
 });
-const stoodFor = (page: Page) => page.evaluate(() => (window as unknown as { __stood: () => number }).__stood());
+const stoodFor = (page: Page) => page.evaluate(() => (window as unknown as { __stood: () => Stood }).__stood());
 
 test("a moving axis on a live display: held for six seconds, nothing ends it", async ({ page }, info) => {
   // Values that stop coming for half a second end the jog, rightly (the CI's
-  // did, 2026-12-28): such a round had no live display and is held again. That
-  // excuse is the source's alone — a page that stands while it is fed fails,
-  // and every round sends one start and one end, nothing else.
+  // did, 2026-12-28), and so does a page that stands as a whole (once 572 ms
+  // in a merge gate, 2026-12-28): such a round had no live display and is held
+  // again. A display that stands while the page's own tick runs fails at once,
+  // a page that stands in every round at the third — and every round sends one
+  // start and one end, nothing else.
   test.setTimeout(60_000);
   for (let round = 1; ; round++) {
     await open(page);
@@ -259,12 +268,12 @@ test("a moving axis on a live display: held for six seconds, nothing ends it", a
     }
     const sent = await names(), still = await stoodFor(page);
     await page.mouse.up(); await ended();
-    if (fed > 250) {
-      info.annotations.push({ type: "round without a live display", description: `${round}: no value for ${fed} ms` });
-      expect(round, "three rounds, none with values that kept coming").toBeLessThan(3);
+    if (fed > 250 || still.page > 250) {
+      info.annotations.push({ type: "round without a live display", description: `${round}: no value for ${fed} ms, the page stood ${Math.round(still.page)} ms, X ${Math.round(still.x)} ms` });
+      expect(round, "three rounds, none with values that kept coming to a page that ran").toBeLessThan(3);
       continue;
     }
-    expect(still, "the X on screen follows what it is fed").toBeLessThan(450);
+    expect(still.x, "the X on screen follows what it is fed").toBeLessThan(450);
     expect(sent).toEqual(["jog_cont"]);
     return;
   }
