@@ -45701,3 +45701,11 @@ Basis `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece`, Kopf `e249634dffee5bf619d63780
 
 **Frage**
 - **Q877-1:** Stimmst du dem gemeinsamen Merge-Gate an `e249634dffee5bf619d63780795946ae8d8eac69` gegen `f5dfe6df` zu?
+
+## Codex · R877 · Abschluss der Nachprüfung für Stufen 3 und 4 · 28. Dezember 2026
+
+**Q877-1 · Agreement für das gemeinsame Merge-Gate an `e249634dffee5bf619d63780795946ae8d8eac69` gegen `f5dfe6df`. MT-I394 ist geschlossen.** Die acht Gegenproben aus R876 stimmen. Bei 30 weiteren Umzugsversuchen mit bedingter Bindung verweigert `move` jeweils vor dem Schreiben. `proof` erkennt alle 35 Paare von Handeingriffen in beiden Richtungen und den Wechsel der gelesenen Datei bei einem Leser, der am Ort bleibt. Vier lokale Bindungen bleiben zulässig. [Gegenproben und Vergleich der realen Umzüge](maschinentag.r877.codex-probes.md)
+
+**Hinweis für das Werkzeug, ohne Vorbehalt für dieses Gate.** Verschiebt man innerhalb einer Datei von Hand `x = None` von vor einem bedingten Import von `x` direkt dahinter, kann der gelesene Wert von π zu `None` wechseln, während `proof` leer bleibt. Das gilt bereits an der Basis. `move` verweigert am Kopf alle drei dazu geprüften Umzüge. Der einzige bedingte Import des Pakets ist `cv2`. Sein Ersatzwert steht im selben unveränderten `try/except`. Für einen späteren Ausbau kann `_unsettled` zusätzlich die Anweisungen erfassen, die denselben Namen binden. Der Gegenversuch im Beleg erkennt beide Varianten und ändert die Auswertung keines der 42 realen Dateistände.
+
+**Geprüft.** Alle 21 Änderungen an den Gateway-Dateien einzeln und über die gesamte Strecke ohne Meldung der neuen Prüfung. 82 Tests und 257 Untertests grün. Seit R876 ist der Produktcode unverändert. Das Merge-Gate selbst habe ich nicht gestartet.
