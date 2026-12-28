@@ -20,6 +20,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_lane  # noqa: E402
 import link_fixture  # noqa: E402
 import soft_limit as sl  # noqa: E402
 from link_fixture import current  # noqa: E402
@@ -275,7 +276,7 @@ class TheHeldMoveOff(_SL):
         [w] = self.incr_writes()
         self.assertEqual(w[:4], (JI, 1, 0, sl.MOVE_OFF_CREEP_MM_S), "at most the creep (M6), not the slider's 5")
         self.assertAlmostEqual(w[4], 1.4)                 # -0.5 → T = -0.1 + 1.0
-        rec = gateway._move_off
+        rec = gw_lane._move_off
         self.assertEqual((rec.phase, rec.jog_serial, rec.kind), ("running", self.cmd.serial, "held"))
         self.assertAlmostEqual(rec.target, 0.9)
         self.assertEqual(self.owner(0), (self.ck, 1), "the lease rides the booking (v2 §2.5)")
@@ -289,7 +290,7 @@ class TheHeldMoveOff(_SL):
         self.assertEqual(self.send_as({"cmd": "jog_cont", "axis": 0, "vel": 5.0}),
                          {"ok": False, "error": sl.NEEDS_LEASE})
         self.assertEqual(self.incr_writes(), [])
-        self.assertIsNone(gateway._move_off)
+        self.assertIsNone(gw_lane._move_off)
 
     def test_follow_ups_of_the_gesture_add_no_travel(self):
         """R539 MT539-02: the gamepad's speed updates under the same lease."""
@@ -298,14 +299,14 @@ class TheHeldMoveOff(_SL):
         for v in (3.0, 7.0, 5.0):
             self.assertEqual(self.jog(1, axis=0, vel=v), {"ok": True})
         self.assertEqual(len(self.incr_writes()), 1, "ONE motion write per gesture")
-        self.assertAlmostEqual(gateway._move_off.target, 0.9, msg="the first target is kept")
+        self.assertAlmostEqual(gw_lane._move_off.target, 0.9, msg="the first target is kept")
 
     def test_a_reversal_stops_spends_and_refuses(self):
         self.jog(1, axis=0, vel=5.0)
         r = self.jog(1, axis=0, vel=-5.0)
         self.assertEqual(r, {"ok": False, "error": "Release first, then jog again"})
         self.assertEqual([a[0] for a in self.jog_writes()], [JI, JS])
-        self.assertFalse(gateway._move_off.gesture_alive)
+        self.assertFalse(gw_lane._move_off.gesture_alive)
 
     def test_a_competing_start_is_refused(self):
         self.jog(1, axis=0, vel=5.0)
@@ -323,7 +324,7 @@ class TheHeldMoveOff(_SL):
         self.assertEqual(self.jog(2, axis=1, vel=4.0), {"ok": False, "error": sl.RELEASE_FIRST})
         self.end(1)                                       # the release: lease end + its stop
         self.tick()
-        self.assertIsNone(gateway._move_off, "both halves finished: the record ends")
+        self.assertIsNone(gw_lane._move_off, "both halves finished: the record ends")
 
     def test_a_fresh_echo_with_frozen_motion_never_releases(self):
         """R542 Rest B / R544: the stop's exact DONE while the controller has
@@ -331,7 +332,7 @@ class TheHeldMoveOff(_SL):
         rest — proves nothing."""
         self.jog(1, axis=0, vel=5.0)
         self.end(1)                                       # release mid-way: the stop
-        rec = gateway._move_off
+        rec = gw_lane._move_off
         stop_serial = rec.stop.serial
         self.assertIsNotNone(stop_serial)
         self.clock_runs = False                           # the servo clock FROZEN
@@ -345,20 +346,20 @@ class TheHeldMoveOff(_SL):
         for _ in range(4):
             self.tick(echo=stop_serial, done=True)
         self.assertEqual(rec.result, "stopped")
-        self.assertIsNone(gateway._move_off)
+        self.assertIsNone(gw_lane._move_off)
 
     def test_an_unchanged_serial_is_never_a_jog(self):
         self.cmd.broken.add("jog")       # the channel write fails silently, the start's and its stop's
         self.assertEqual(self.jog(1, axis=0, vel=5.0),
                          {"ok": False, "error": gateway.JOG_LEASE_STOP_FAILED, "stop_failed": [0]})
-        rec = gateway._move_off
+        rec = gw_lane._move_off
         self.assertEqual(rec.phase, "unclear")
         self.assertEqual(self.jog(2, axis=0, vel=5.0), {"ok": False, "error": sl.UNCLEAR})
 
     def test_the_latch_holds_own_non_stop_writes_and_never_a_stop(self):
         self.jog(1, axis=0, vel=5.0)
         self.end(1)
-        self.assertTrue(gateway._sl_latch_holds())
+        self.assertTrue(gw_lane._sl_latch_holds())
         r = self.send_as({"cmd": "set_mode", "mode": linuxcnc.MODE_MDI})
         self.assertFalse(r["ok"])
         self.assertIn(sl.FENCE_PENDING, r["error"])
@@ -367,7 +368,7 @@ class TheHeldMoveOff(_SL):
     def test_an_abort_ends_it_only_once_proven(self):
         self.jog(1, axis=0, vel=5.0)
         self.assertEqual(self.send_as({"cmd": "abort"}), {"ok": True})
-        rec = gateway._move_off
+        rec = gw_lane._move_off
         ab = rec.stop
         self.assertEqual(ab.kind, "abort")
         self.at(-0.2, 0.0, -1.0)
@@ -446,7 +447,7 @@ class TheWriteBoundary(_SL):
         r = self.at_the_write(self.held(), starts_moving)
         self.assertFalse(r["ok"], r)
         self.assertEqual(self.incr_writes(), [])
-        self.assertIsNone(gateway._move_off, "nothing reserved")
+        self.assertIsNone(gw_lane._move_off, "nothing reserved")
 
     def test_hal_moving_under_a_stale_stat_refuses(self):
         r = self.at_the_write(self.held(), self.moving_hal)
@@ -492,10 +493,10 @@ class TheWriteBoundary(_SL):
     def test_a_step_whose_write_gave_no_serial_is_ended_by_off(self):
         self.cmd.broken.add("jog")
         self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 1.0})
-        rec = gateway._move_off
+        rec = gw_lane._move_off
         self.assertEqual((rec.phase, rec.gesture_alive), ("unclear", False))
         self.tick(task_state=linuxcnc.STATE_OFF)
-        self.assertIsNone(gateway._move_off)
+        self.assertIsNone(gw_lane._move_off)
         self.assertEqual(rec.result, "machine_off")
 
 
@@ -634,7 +635,7 @@ class TheTeleopReturn(_SL):
                            sign=1, p0=-0.7, target=0.9, lo=-0.1, hi=705.0, prev_serial=40)
 
         def a_record():
-            gateway._move_off = other
+            gw_lane._move_off = other
         r = self.at_the_write(self.held(), a_record)
         self.assertEqual(r, {"ok": False, "error": other.reason()})
         self.assertEqual((self.switches(), self.jog_writes()), ([], []))
@@ -685,8 +686,8 @@ class TheLeaseIsTheLastTerm(_SL):
                 r, at = self.ends_in_the_read(write, name, self.receive(msg))
                 self.assertFalse(r["ok"], r)
                 self.assertEqual((at, self.calls()), ([], []))
-                self.assertIsNone(gateway._move_off, "nothing reserved")
-                self.assertEqual(gateway._jogs.rows, {})
+                self.assertIsNone(gw_lane._move_off, "nothing reserved")
+                self.assertEqual(gw_lane._jogs.rows, {})
 
     def test_the_return_to_teleop(self):
         self.at(1.0, 0.0, -1.0)
@@ -718,12 +719,12 @@ class TheStepMoveOff(_SL):
         self.assertEqual(self.send_as({"cmd": "jog_incr", "axis": 0, "vel": 5.0, "distance": 1.0}), {"ok": True})
         [w] = self.incr_writes()
         self.assertEqual(w, (JI, 1, 0, sl.MOVE_OFF_CREEP_MM_S, 1.0))
-        rec = gateway._move_off
+        rec = gw_lane._move_off
         self.assertFalse(rec.gesture_alive, "its gesture is spent at acceptance")
         self.at(0.5, 0.0, -1.0)
         self.warm()
         self.tick()
-        self.assertIsNone(gateway._move_off, "done, no release packet needed")
+        self.assertIsNone(gw_lane._move_off, "done, no release packet needed")
 
     def test_a_step_off_a_max_limit_goes_by_its_distances_sign(self):
         """jog_incr carries its direction in the distance's sign (|vel|): a

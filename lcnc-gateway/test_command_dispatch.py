@@ -29,6 +29,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_fixture  # noqa: E402
 from link_fixture import (  # noqa: E402
@@ -624,7 +625,7 @@ class TestHandlerExecution(unittest.TestCase):
                     async def write(way=way, admit=admit):
                         lk = gw_link.link()
                         if way == "nml":
-                            await gateway._cmd_blocking(lk, gw_link.op(linuxcnc.command.flood, linuxcnc.FLOOD_OFF),
+                            await gw_lane._cmd_blocking(lk, gw_link.op(linuxcnc.command.flood, linuxcnc.FLOOD_OFF),
                                                         wait=None, admit=admit)
                         else:
                             await gw_link._in_write_status(lk, gw_state._admitted_hal_call, lk, {"x": 1}, admit, None)
@@ -1214,7 +1215,7 @@ class TestHandlerExecution(unittest.TestCase):
         async def _refuse(mode, **_kw):
             raise RuntimeError("Task refused the mode switch — release the jog")
         import unittest.mock
-        with unittest.mock.patch.object(gateway, "set_mode", _refuse):
+        with unittest.mock.patch.object(gw_lane, "set_mode", _refuse):
             r = self._send({"cmd": "cycle_start"})
         self.assertFalse(r["ok"], r)
         self.assertIn("release the jog", r["error"])
@@ -1296,9 +1297,9 @@ class TestHandlerExecution(unittest.TestCase):
         self.addCleanup(_own.stop)
         cmd = self._rcs()
         at_send = []
-        remap_env = gateway._remap_env
-        self.addCleanup(lambda: setattr(gateway, "_remap_env", remap_env))
-        gateway._remap_env = lambda: gateway.RemapEnv([], [])   # a configuration without remaps
+        remap_env = gw_lane._remap_env
+        self.addCleanup(lambda: setattr(gw_lane, "_remap_env", remap_env))
+        gw_lane._remap_env = lambda: gw_lane.RemapEnv([], [])   # a configuration without remaps
         claims = list(gw_start._source_claims)
         self.addCleanup(lambda: gw_start._source_claims.__setitem__(slice(None), claims))
         for name in ("auto", "mdi"):
@@ -1408,7 +1409,7 @@ class TestHandlerExecution(unittest.TestCase):
                 if kind == "auto_run":
                     r = self._auto_run(line=2)[0]
                 elif kind == "rfl_write":
-                    asyncio.run(gateway._cmd_blocking(gw_link.link(),
+                    asyncio.run(gw_lane._cmd_blocking(gw_link.link(),
                                 gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 13), wait=None))
                     r = {"ok": True}
                 else:
@@ -1428,7 +1429,7 @@ class TestHandlerExecution(unittest.TestCase):
         # its record keeps 13 — never a step's 0 (Codex R464)
         _cmd, seen = self._run_basis_setup()
         self._idle_auto()
-        asyncio.run(gateway._cmd_blocking(gw_link.link(),
+        asyncio.run(gw_lane._cmd_blocking(gw_link.link(),
                     gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 13), wait=None))
         first = gw_start._run_basis
         self.assertEqual((first["start_line"], first["state"]), (13, "sent"))
@@ -1471,7 +1472,7 @@ class TestHandlerExecution(unittest.TestCase):
                     else:
                         gw_state._bulk.start_ctx = lambda f: 1 / 0
                     a = (code,) if line is None else (code, line)
-                    asyncio.run(gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, *a), wait=None))
+                    asyncio.run(gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, *a), wait=None))
                 finally:
                     current().stat.poll = poll
                     gw_state._bulk.start_ctx = saved_ctx
@@ -1486,7 +1487,7 @@ class TestHandlerExecution(unittest.TestCase):
                            ((A.AUTO_RUN,), None), ((A.AUTO_RUN, True), None), ((A.AUTO_RUN, False), None),
                            ((A.AUTO_RUN, -1), None), ((A.AUTO_RUN, 2.0), None), ((A.AUTO_RUN, "3"), None),
                            ((A.AUTO_RUN, None), None), ((A.AUTO_RESUME,), None), ((), None)):
-            self.assertEqual(gateway._auto_start_line(args), want, args)
+            self.assertEqual(gw_lane._auto_start_line(args), want, args)
 
     def test_a_write_that_fails_is_no_run(self):
         _cmd, seen = self._run_basis_setup()
@@ -1505,15 +1506,15 @@ class TestHandlerExecution(unittest.TestCase):
         _cmd, seen = self._run_basis_setup()
         self._idle_auto()
 
-        saved_lock = gateway._source_lock
-        self.addCleanup(lambda: setattr(gateway, "_source_lock", saved_lock))
-        gateway._source_lock = None   # a lock of this test's loop
+        saved_lock = gw_lane._source_lock
+        self.addCleanup(lambda: setattr(gw_lane, "_source_lock", saved_lock))
+        gw_lane._source_lock = None   # a lock of this test's loop
 
         async def go():
-            lock = gateway._get_source_lock()
+            lock = gw_lane._get_source_lock()
             await lock.acquire()
             try:
-                t = asyncio.ensure_future(gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 0), wait=None))
+                t = asyncio.ensure_future(gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.auto, linuxcnc.AUTO_RUN, 0), wait=None))
                 for _ in range(400):
                     await asyncio.sleep(0.005)
                     if gw_start._run_basis is not None and gw_start._run_basis.get("state") == "sending":
@@ -3243,10 +3244,10 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         # answers DONE; task stays MANUAL. The MDI must NOT be issued and the
         # reply must carry the reason (it used to be ok:true + "Must be in MDI
         # mode" in the trace, → Zero pressed while the A jog was held).
-        gateway._jogs.rows.clear()
+        gw_lane._jogs.rows.clear()
         r = self._send({"cmd": "jog_cont", "axis": 3, "vel": 2.0})   # a jog the gateway started
         self.assertTrue(r["ok"], r)
-        self.assertIn(3, gateway._jogs.rows)
+        self.assertIn(3, gw_lane._jogs.rows)
         current().stat.task_mode = linuxcnc.MODE_MANUAL   # the fake never changes it
         r = self._send({"cmd": "mdi", "text": "G0 X1"})
         self.assertFalse(r["ok"])
@@ -3257,7 +3258,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         # Codex R62: restoring the XYZAC sim, an UNHOMED machine's ignored
         # switch to AUTO said "a jog is still active — release the jog". The
         # reply names what is seen: here the unhomed joints, no jog.
-        gateway._jogs.rows.clear()
+        gw_lane._jogs.rows.clear()
         current().stat.task_mode = linuxcnc.MODE_MANUAL
         current().stat.joints = 5                      # setUp's STAT is this test's own
         current().stat.homed = (1, 1, 0, 1, 1) + (0,) * 4
@@ -3276,7 +3277,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
     def test_jog_stop_without_an_active_jog_is_a_noop(self):
         # A late release with nothing the gateway started still moving: no
         # mode switch (that aborted a fresh MDI), no CMD.jog.
-        gateway._jogs.rows.clear()
+        gw_lane._jogs.rows.clear()
         current().stat.task_mode = linuxcnc.MODE_MANUAL
         r = self._send({"cmd": "jog_stop", "axis": 3})
         self.assertTrue(r["ok"])
@@ -3287,11 +3288,11 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self.assertIsNone(self.cmd.args_of("jog"))
 
     def test_mdi_clears_active_jogs_so_a_late_stop_cannot_abort_it(self):
-        gateway._jogs.rows.clear()
+        gw_lane._jogs.rows.clear()
         self._send({"cmd": "jog_cont", "axis": 3, "vel": 2.0})
-        self.assertIn(3, gateway._jogs.rows)
+        self.assertIn(3, gw_lane._jogs.rows)
         self._send({"cmd": "mdi", "text": "G0 X1"})       # a switch to MDI means no jog is active
-        self.assertEqual(gateway._jogs.rows, {})
+        self.assertEqual(gw_lane._jogs.rows, {})
         self.cmd.calls.clear()
         r = self._send({"cmd": "jog_stop", "axis": 3})
         self.assertTrue(r["ok"])
@@ -3299,7 +3300,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         self.assertIsNone(self.cmd.args_of("jog"))
 
     def test_jog_stop_still_stops_a_real_jog_in_manual(self):
-        gateway._jogs.rows.clear()
+        gw_lane._jogs.rows.clear()
         self._send({"cmd": "jog_cont", "axis": 3, "vel": 1.0})
         self.cmd.calls.clear()
         current().stat.task_mode = linuxcnc.MODE_MANUAL

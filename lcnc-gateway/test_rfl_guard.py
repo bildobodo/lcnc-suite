@@ -20,6 +20,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_util  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
@@ -54,8 +55,8 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
         self.auto_run_calls = []
         self._orig = {
             "_rfl_mdi_step": gateway._rfl_mdi_step,
-            "set_mode": gateway.set_mode,
-            "_cmd_blocking": gateway._cmd_blocking,
+            "set_mode": gw_lane.set_mode,
+            "_cmd_blocking": gw_lane._cmd_blocking,
             "_rfl_task": gateway._rfl_task,
             "_rfl_flag_task": gateway._rfl_flag_task,
             "_rfl_status": gateway._rfl_status,
@@ -105,8 +106,8 @@ class _SeqHarness(unittest.IsolatedAsyncioTestCase):
         gw_start._start_admit = lambda gate, armed, **_kw: (lambda: None)
 
         gateway._rfl_mdi_step = _fake_mdi_step
-        gateway.set_mode = _fake_set_mode
-        gateway._cmd_blocking = _fake_cmd_blocking
+        gw_lane.set_mode = _fake_set_mode
+        gw_lane._cmd_blocking = _fake_cmd_blocking
 
     def tearDown(self):
         for k, v in self._orig.items():
@@ -173,7 +174,7 @@ class TestRflSequence(_SeqHarness):
                 raise RuntimeError("NML rejected")
             return 0
 
-        gateway._cmd_blocking = _cmd_blocking_boom
+        gw_lane._cmd_blocking = _cmd_blocking_boom
         await gateway._rfl_sequence(120, pre_tool=5, safe_z=False,
                                     spindle_dir=None, spindle_speed=0)
         # Flag was armed, AUTO_RUN failed → finally MUST clear the flag (its

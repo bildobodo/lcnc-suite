@@ -27,6 +27,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 import gateway_util  # noqa: E402
 import status_runtime  # noqa: E402
 import coord_fixture  # noqa: E402
@@ -561,7 +562,7 @@ class TestAForeignOnOnAMachineThatTilts(_Base):
         current().stat.linear_units = 1.0
         for z, flat in ((0.0, True), (0.0001, True), (-0.4, False), (0.0011, False), (None, False), (float("nan"), False)):
             for msg, linear in (({"cmd": "mdi", "text": "G0 A1"}, False), *self.JOGS):
-                with self.subTest(z=z, msg=msg), mock.patch.object(gateway._jogs, "rows", {}):
+                with self.subTest(z=z, msg=msg), mock.patch.object(gw_lane._jogs, "rows", {}):
                     self.cmd.calls.clear()
                     self.reader.snapshot(kins_type=0, z_eoffset_enable=False, z_eoffset=z)
                     r = self._send(msg, kins_type=0, axis_mask=0b101111)
@@ -1094,7 +1095,7 @@ class TestServerSideEnd(unittest.TestCase):
         the commands begun, the traces)."""
         entered, release, ended, waited = (threading.Event() for _ in range(4))
         sent, begun, at, holds = [], [], [], []
-        call, close, hold = gw_state._admitted_hal_call, gateway.WebSocket.close, gateway._actions.hold
+        call, close, hold = gw_state._admitted_hal_call, gateway.WebSocket.close, gw_lane._actions.hold
 
         def held():
             entered.set()
@@ -1132,7 +1133,7 @@ class TestServerSideEnd(unittest.TestCase):
             client.portal.call(go)
         with ws_worker._Harness() as h, mock.patch.object(gateway.WebSocket, "close", at_close), \
                 mock.patch.object(gw_state, "_admitted_hal_call", call_to_end), \
-                mock.patch.object(gateway._actions, "hold",
+                mock.patch.object(gw_lane._actions, "hold",
                                   lambda *a, **kw: (holds.append(hold(*a, **kw)), holds[-1])[1]), \
                 mock.patch.object(gw_state, "_hal_write", lambda req: (sent.append(req["n"]), True)[1]):
             gateway.handle_command = handler
@@ -1818,13 +1819,13 @@ class TestCalibrationReset(cal._Base):
         self.assertEqual(self.cmd.mdis(), [])
 
     def test_compensation_on_before_the_line(self):
-        real = gateway._cmd_blocking
+        real = gw_lane._cmd_blocking
 
         async def before(conn, command, *a, **kw):
             if command.name == "mdi":
                 self.reader.snapshot(z_eoffset_enable=True)
             return await real(conn, command, *a, **kw)
-        with mock.patch.object(gateway, "_cmd_blocking", before):
+        with mock.patch.object(gw_lane, "_cmd_blocking", before):
             machine = self._reset()
         self.assertEqual(self.cmd.mdis(), [])
         self.assertNotEqual(machine["outcome"], "taken", machine)

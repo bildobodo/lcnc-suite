@@ -24,6 +24,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 import command_policy as cp  # noqa: E402
 from gateway_util import step_span_refusal, STEP_TRAVEL_UNKNOWN, axis_joint_rows, limit_span  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
@@ -291,9 +292,9 @@ class _Dispatch(unittest.TestCase):
         saved = gw_facts._session.machine_limits
         gw_facts._session.machine_limits = LIMITS
         self.addCleanup(lambda: setattr(gw_facts._session, "machine_limits", saved))
-        jogs = dict(gateway._jogs.rows)
-        self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(jogs)))
-        gateway._jogs.rows.clear()
+        jogs = dict(gw_lane._jogs.rows)
+        self.addCleanup(lambda: (gw_lane._jogs.rows.clear(), gw_lane._jogs.rows.update(jogs)))
+        gw_lane._jogs.rows.clear()
         claims = list(gw_start._source_claims)
         self.addCleanup(lambda: gw_start._source_claims.__setitem__(slice(None), claims))
         gw_start._source_claims.clear()
@@ -305,7 +306,7 @@ class _Dispatch(unittest.TestCase):
         return _run(gateway.handle_command(msg, armed))
 
     def booked(self):
-        return (dict(gateway._jogs.rows), list(gw_start._source_claims))
+        return (dict(gw_lane._jogs.rows), list(gw_start._source_claims))
 
 
 class TestRefusedBeforeAnyWrite(_Dispatch):
@@ -388,14 +389,14 @@ class TestStopsThroughTheDispatch(_Dispatch):
 
         async def stop(axis, conn=None):
             sent.append(axis)
-            gateway._jogs.rows.pop(axis, None)
-        with unittest.mock.patch.object(gateway, "_send_jog_stop", stop):
-            gateway._jogs.rows.update({0: (0, 0), 2: (0, 2)})
+            gw_lane._jogs.rows.pop(axis, None)
+        with unittest.mock.patch.object(gw_lane, "_send_jog_stop", stop):
+            gw_lane._jogs.rows.update({0: (0, 0), 2: (0, 2)})
             r = self.send({"cmd": "jog_stop"}, armed=False)
             self.assertTrue(r["ok"], r)
             self.assertEqual(sorted(sent), [0, 2])
             sent.clear()
-            gateway._jogs.rows.update({1: (0, 1)})
+            gw_lane._jogs.rows.update({1: (0, 1)})
             r = self.send({"cmd": "jog_stop_multi", "axes": [1, None]}, armed=False)
             self.assertTrue(r["ok"], r)
             self.assertEqual(sent, [1])
@@ -405,13 +406,13 @@ class TestStopsThroughTheDispatch(_Dispatch):
 
         async def stop(axis, conn=None):
             sent.append(axis)
-            gateway._jogs.rows.pop(axis, None)
-        with unittest.mock.patch.object(gateway, "_send_jog_stop", stop):
-            gateway._jogs.rows.update({0: (0, 0), 2: (0, 2)})
+            gw_lane._jogs.rows.pop(axis, None)
+        with unittest.mock.patch.object(gw_lane, "_send_jog_stop", stop):
+            gw_lane._jogs.rows.update({0: (0, 0), 2: (0, 2)})
             r = self.send({"cmd": "jog_stop", "axis": 2}, armed=False)
             self.assertTrue(r["ok"], r)
             self.assertEqual(sent, [2])
-            self.assertIn(0, gateway._jogs.rows)
+            self.assertIn(0, gw_lane._jogs.rows)
 
 
 class TestTheStepJogSpan(unittest.TestCase):
@@ -690,7 +691,7 @@ class TestTheMdiLine(_Dispatch):
             with self.subTest(n=len(p.encode())):
                 self.cmd.calls.clear()
                 with self.assertRaises(gw_state._WriteRefused):
-                    _run(gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.program_open, p), wait=None))
+                    _run(gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.program_open, p), wait=None))
                 self.assertEqual(self.cmd.calls, [])
 
     def _with_reader(self, msg, z_eoffset=0):
@@ -813,5 +814,5 @@ class TestTheMdiLine(_Dispatch):
             with self.subTest(line=line[:12]):
                 self.cmd.calls.clear()
                 with self.assertRaises(gw_state._WriteRefused):
-                    _run(gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, line), wait=None))
+                    _run(gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, line), wait=None))
                 self.assertEqual(self.cmd.calls, [])

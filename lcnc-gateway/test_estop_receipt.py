@@ -17,6 +17,7 @@ import arming  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_lane  # noqa: E402
 import link_fixture  # noqa: E402
 from gateway_util import HeartbeatLife  # noqa: E402
 from test_button_gates import _payload  # noqa: E402
@@ -216,7 +217,7 @@ class TestTheReset(_Estop):
 
     def test_one_whose_thread_runs_already_writes_nothing(self):
         """R809 B2: past its admission, not yet at the binding."""
-        self.assertEqual(self.cut((gateway, "_probe_turn_tick")), ([PULSE, DOWN, ESTOP, DOWN], [REFUSED]))
+        self.assertEqual(self.cut((gw_lane, "_probe_turn_tick")), ([PULSE, DOWN, ESTOP, DOWN], [REFUSED]))
         self.assertTrue(gateway._estop_hold)
 
     def test_one_at_the_binding_goes_out_and_takes_nothing_up(self):

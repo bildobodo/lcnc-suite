@@ -25,6 +25,7 @@ import gateway
 import gw_link
 import gw_facts
 import gw_state
+import gw_lane
 import link_fixture
 from command_policy import WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN
 from link_fixture import current
@@ -44,13 +45,13 @@ Z_ALONE = {"cmd": "touchoff", "axes": {"Z": 1.0}}
 @contextlib.contextmanager
 def _refusing(prefix):
     """The write's own admit closes at each line that begins with `prefix`."""
-    real = gateway._cmd_blocking
+    real = gw_lane._cmd_blocking
 
     async def refuse(conn, command, *a, **k):
         if command.name == "mdi" and command.args[0].startswith(prefix):
             raise gw_state._WriteRefused("closed meanwhile")
         return await real(conn, command, *a, **k)
-    with mock.patch.object(gateway, "_cmd_blocking", refuse):
+    with mock.patch.object(gw_lane, "_cmd_blocking", refuse):
         yield
 
 
@@ -108,8 +109,7 @@ class _Machine(_Base):
                 r.clear()
                 r.update(old)
         self.addCleanup(restore)
-        for target in (gateway, gw_state._status_runtime):
-            name = "_resolve_var_file_path" if target is gateway else "resolve_var_file_path"
+        for target, name in ((gw_state, "_resolve_var_file_path"), (gw_state._status_runtime, "resolve_var_file_path")):
             p = mock.patch.object(target, name, lambda: self.var)
             p.start()
             self.addCleanup(p.stop)
@@ -126,8 +126,8 @@ class _Machine(_Base):
         """`msg`, its handler cancelled while `at` (a patch of the gateway's
         own function: name, replacement given the real one) holds it."""
         async def go():
-            reached, real = asyncio.Event(), getattr(gateway, at[0])
-            with mock.patch.object(gateway, at[0], at[1](real, reached)):
+            reached, home = asyncio.Event(), link_fixture.home(at[0])
+            with mock.patch.object(home, at[0], at[1](getattr(home, at[0]), reached)):
                 gw_state._shared_status = _payload(**{"g5x_index": 1, "kins_type": 0, **state})
                 task = asyncio.ensure_future(gateway.handle_command(msg, True))
                 await asyncio.wait_for(reached.wait(), 5)
@@ -447,14 +447,14 @@ class TestTheOldAngleDoesNotComeBack(_Machine):
                 self.assertEqual((r, lines), ({"ok": False, "error": gateway._ZERO_BASIS_CHANGED}, []))
 
     def test_the_fixture_changes_before_the_switch(self):
-        st, real = current().stat, gateway.set_mode
+        st, real = current().stat, gw_lane.set_mode
         st.task_mode = linuxcnc.MODE_AUTO
 
         async def switch(*a, **k):
             st.g5x_index = 2
             self._show()
             return await real(*a, **k)
-        with mock.patch.object(gateway, "set_mode", switch):
+        with mock.patch.object(gw_lane, "set_mode", switch):
             r = self._send({"cmd": "go_to_zero"}, task_mode=linuxcnc.MODE_AUTO)
         self.assertEqual(r, {"ok": False, "error": gateway._ZERO_BASIS_CHANGED})
         self.assertNotIn("mode", self._names())

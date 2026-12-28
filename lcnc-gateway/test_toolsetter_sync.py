@@ -17,6 +17,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 from link_fixture import connect_fake, current, load_program, use, work_frame  # noqa: E402
 from linuxcnc import AUTO_RUN, AUTO_STEP, INTERP_IDLE, INTERP_PAUSED, INTERP_READING, MODE_AUTO  # noqa: E402
 from linuxcnc import MODE_MANUAL, MODE_MDI  # noqa: E402
@@ -225,14 +226,14 @@ class TestProgramStartSync(unittest.TestCase):
         # a program known to write no toolsetter key (Codex R105: a start
         # books what the program may write as assumed — unknown, every key,
         # and the next start would sync again, rightly)
-        saved = (gw_state._bulk.last_file, gw_state._bulk.published_toolsetter, gateway._remap_env)
+        saved = (gw_state._bulk.last_file, gw_state._bulk.published_toolsetter, gw_lane._remap_env)
         self.addCleanup(lambda: (setattr(gw_state._bulk, "last_file", saved[0]),
                                  setattr(gw_state._bulk, "published_toolsetter", saved[1]),
-                                 setattr(gateway, "_remap_env", saved[2])))
+                                 setattr(gw_lane, "_remap_env", saved[2])))
         self._with_program()
         gw_state._bulk.last_file = self.prog
         gw_state._bulk.published_toolsetter = {"routine": False, "writes": []}
-        gateway._remap_env = lambda: gateway.RemapEnv([], [])
+        gw_lane._remap_env = lambda: gw_lane.RemapEnv([], [])
         # the published payload is the loaded program's own (P2b-F1-1: by identity)
         _own = unittest.mock.patch.object(gw_state._bulk, "published_is_active", return_value=True)
         _own.start()

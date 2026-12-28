@@ -29,6 +29,7 @@ linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_lane  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import current, without_connection  # noqa: E402
 from command_policy import NOT_ARMED, STATE_UNKNOWN  # noqa: E402
@@ -124,7 +125,7 @@ class TestNoControllerStatusIsNoKnownIdle(_Admission):
         with tempfile.TemporaryDirectory() as d, without_connection(), \
                 patch.object(gateway, "get_nc_files_dir", lambda: d), \
                 patch.object(gateway, "_program_name_refusal", lambda _: None):
-            gateway._source_lock = None
+            gw_lane._source_lock = None
 
             async def run():
                 try:

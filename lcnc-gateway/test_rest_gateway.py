@@ -1,5 +1,5 @@
 """3b-2 A: an MDI line, a parameter synch and a mode switch go out only to a
-controller at REST (gateway._rest_refusal), judged in the write's thread on
+controller at REST (gw_lane._rest_refusal), judged in the write's thread on
 the decision's one image — through the real handlers, asserting what reaches
 the fake controller. The rule itself: test_controller_rest.py.
 
@@ -26,6 +26,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_util  # noqa: E402
 from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, MACHINE_BUSY  # noqa: E402
@@ -118,7 +119,7 @@ class TestAGesture(fields._Base):
                     self.assertIn(why, r["error"])
         self.assertLessEqual(len(at_limit), 60)
         for homed, held in (((1,) + (0,) * 8, True), ((0,) + (1,) * 8, False), (None, False)):     # joint by joint
-            self.assertEqual(gateway._held_by_a_limit(SimpleNamespace(**joints(-100.5), homed=homed)), held)
+            self.assertEqual(gw_lane._held_by_a_limit(SimpleNamespace(**joints(-100.5), homed=homed)), held)
 
     def test_at_rest_each_goes_out(self):
         # the other side: the same gestures, the controller at rest
@@ -146,7 +147,7 @@ class TestAGesture(fields._Base):
     def test_a_jog_still_moving_is_named(self):
         # the operator's own hand, not "busy" (twp_buttons_check: → Zero under a held jog)
         for jogs, why in (({}, MACHINE_BUSY), ({0: (1, 0, None, 1, None)}, JOG_MOVING)):
-            with self.subTest(why), mock.patch.object(gateway._jogs, "rows", jogs):
+            with self.subTest(why), mock.patch.object(gw_lane._jogs, "rows", jogs):
                 self.at({"inpos": False, "current_vel": 5.0}, MANUAL)
                 r = self._send({"cmd": "go_to_zero"}, kins_type=0, g5x_index=1, task_mode=MANUAL)
                 self.assertEqual((r["ok"], self.cmd.calls), (False, []))
@@ -218,11 +219,11 @@ class TestAGesture(fields._Base):
                 self.at({"state": ERROR, "queued_mdi_commands": 1}, MANUAL)
                 token = gw_state._stop_write.set(stop)
                 self.addCleanup(gw_state._stop_write.reset, token)
-                write = gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mode, MANUAL), wait=None)
+                write = gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mode, MANUAL), wait=None)
                 if stop:
                     fields._run(write)
                 else:
-                    with self.assertRaises(gateway._NotAtRest):
+                    with self.assertRaises(gw_lane._NotAtRest):
                         fields._run(write)
                 self.assertEqual(self._names(), ["mode"] if stop else [])
 
@@ -519,8 +520,8 @@ class TestAMacro(macros._Base):
             with self.subTest(state=state, queued=queued):
                 self.cmd.calls.clear()
                 current().stat.state, current().stat.queued_mdi_commands = state, queued
-                with self.assertRaises(gateway._NotAtRest) as e:
-                    macros._run(gateway.set_mode(MDI, force=True))
+                with self.assertRaises(gw_lane._NotAtRest) as e:
+                    macros._run(gw_lane.set_mode(MDI, force=True))
                 self.assertEqual(str(e.exception), WHY_ERROR if state == ERROR else WHY_BUSY)
                 self.assertEqual(self.cmd.calls, [])
 
@@ -634,7 +635,7 @@ class TestReselect(fields._Base):
     def test_from_joint_mode_an_unread_homing_refuses(self):
         """Codex R757 MT-I221: not read is not "not homed" — at either look."""
         self.st.motion_mode = linuxcnc.TRAJ_MODE_FREE
-        real = gateway.set_mode
+        real = gw_lane.set_mode
 
         async def unread_since(*a, **k):
             self.st.homed = None
@@ -643,7 +644,7 @@ class TestReselect(fields._Base):
             with self.subTest(look=look):
                 self.st.homed = homed
                 self.cmd.calls.clear()
-                with mock.patch.object(gateway, "set_mode", switch):
+                with mock.patch.object(gw_lane, "set_mode", switch):
                     r = self.reselect()
                 self.assertEqual((r["ok"], r["error"], self.sent()), (False, gateway.HOMING_UNKNOWN, []))
 
@@ -850,7 +851,7 @@ class TestNotDue(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         with link_fixture.replaced(_ts_readback_tried=None, _ts_readback_task=None,
-                                   _jogs=gateway.JogBook(), toolsetter_basis_view=lambda b: {"state": "assumed"},
+                                   _jogs=gw_lane.JogBook(), toolsetter_basis_view=lambda b: {"state": "assumed"},
                                    _ts_attempt_key=lambda: (1, "p"), _rfl_busy=lambda: False), \
                 mock.patch.object(gw_link, "_cmd_lock", None):
             for name, change, _why in self.UNREST:

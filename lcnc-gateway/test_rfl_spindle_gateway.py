@@ -23,6 +23,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 import gateway_source  # noqa: E402
 import rfl_spindle  # noqa: E402
 import test_start_coord as start  # noqa: E402
@@ -79,8 +80,8 @@ class _Spin(start._StartCoord):
             self.sent.append(line)
             real_mdi(line)
         self.cmd.spindle, self.cmd.auto, self.cmd.mdi = spindle, auto, mdi
-        self.book = gateway.SpindleBook()
-        for target, name, value in ((gateway, "_rfl_spindles", self.book), (gateway, "_stop_lane", gateway._StopLaneState()),
+        self.book = gw_lane.SpindleBook()
+        for target, name, value in ((gw_lane, "_rfl_spindles", self.book), (gateway, "_stop_lane", gateway._StopLaneState()),
                                     (rfl_spindle, "GRACE_S", self.GRACE), (gateway, "_rfl_status", None),
                                     (gw_state, "_shared_status", _payload(task_mode=linuxcnc.MODE_MANUAL))):
             p = mock.patch.object(target, name, value)
@@ -144,7 +145,7 @@ class _Spin(start._StartCoord):
         """What comes up behind the spindle start refuses the switch to AUTO."""
         self.at_spindle = lambda: setattr(self.st, "paused", True) or self.closed.append(1)
         self.closed = []
-        p = mock.patch.object(gateway, "set_mode", self._mode_refuses(gateway.set_mode))
+        p = mock.patch.object(gw_lane, "set_mode", self._mode_refuses(gw_lane.set_mode))
         p.start()
         self.addCleanup(p.stop)
 
@@ -371,10 +372,10 @@ class TestNotProvablyOurs(_Spin):
 
             async def later(rec):
                 async with gw_link._get_cmd_lock():
-                    await gateway._cmd_blocking(gw_link.link(), command(), wait=None)
+                    await gw_lane._cmd_blocking(gw_link.link(), command(), wait=None)
                 return await real(rec)
             with mock.patch.object(gateway, "_rfl_spindle_off", later), \
-                    mock.patch.object(gateway, "_rest_refusal", lambda *a, **k: None):
+                    mock.patch.object(gw_lane, "_rest_refusal", lambda *a, **k: None):
                 self.go(way, after=2 * self.GRACE)
             self.open_and_said()
 
@@ -385,7 +386,7 @@ class TestNotProvablyOurs(_Spin):
         self.taken_by(lambda: gw_link.op(linuxcnc.command.mdi, "M3 S1000"))
 
     def test_the_gateways_own_skip_flag_clear_takes_nothing(self):
-        may = gateway._may_take_spindle
+        may = gw_lane._may_take_spindle
         for command, kind, takes in ((gw_link.op(linuxcnc.command.mdi, "#3116=0"), "mdi", False),
                                      (gw_link.op(linuxcnc.command.mdi, "#3116=5"), "mdi", True),
                                      (gw_link.op(linuxcnc.command.mdi, "M3 S1000"), "mdi", True),
@@ -781,7 +782,7 @@ class TestTheLastPagesSocket(wire._Wire):
 
     def test_the_socket_closes_while_the_spindle_starts(self):
         waiting, on = threading.Event(), threading.Event()
-        book, st = gateway.SpindleBook(), link_fixture.current().stat
+        book, st = gw_lane.SpindleBook(), link_fixture.current().stat
         st.task_mode, st.spindle = linuxcnc.MODE_MANUAL, STANDS
 
         def wait(*_a):
@@ -803,7 +804,7 @@ class TestTheLastPagesSocket(wire._Wire):
             while not cond() and time.monotonic() < end:
                 time.sleep(0.005)
             self.assertTrue(cond())
-        with mock.patch.object(gateway, "_rfl_spindles", book), mock.patch.object(gateway, "handle_command", begin), \
+        with mock.patch.object(gw_lane, "_rfl_spindles", book), mock.patch.object(gateway, "handle_command", begin), \
                 self.http() as http:
             with self.page(http) as ws:
                 ws.send_json({"cmd": "auto_run", "line": 2, "spindle_dir": "forward", "spindle_speed": 1000})
@@ -842,7 +843,7 @@ class TestAPageEndsThePauseWithoutOne(wire._Wire):
             end()
             woke.set()
         with mock.patch.object(gateway, "_WATCH_WITHOUT_A_PAGE_S", 60.0), \
-                mock.patch.object(gateway._rfl_spindles, "stopping", lambda: True), \
+                mock.patch.object(gw_lane._rfl_spindles, "stopping", lambda: True), \
                 mock.patch.object(gateway, "_rfl_spindle_seen", look), \
                 mock.patch.object(gateway, "_end_idle_rest", wake), self.http() as http:
             self.addCleanup(on.set)
@@ -864,7 +865,7 @@ class TestAPageEndsThePauseWithoutOne(wire._Wire):
                     mock.patch.object(gateway, "_POLLER_WITHOUT_A_PAGE_S", 0.02 if owed else 60.0), \
                     mock.patch.object(gateway, "_WATCH_WITHOUT_A_PAGE_S", 60.0 if owed else 0.02), \
                     mock.patch.object(gateway, "_watch_without_a_page", mock.AsyncMock()), \
-                    mock.patch.object(gateway._rfl_spindles, "stopping", lambda: owed), self.http() as http:
+                    mock.patch.object(gw_lane._rfl_spindles, "stopping", lambda: owed), self.http() as http:
                 with self.page(http):
                     pass
                 soon(lambda: not gw_state._clients and gateway._poll_rest is not None)
@@ -1261,7 +1262,7 @@ class TestTheMachineAtEachStep(_Spin):
         self.at_entry, self.at_measure = at_entry or {}, at_measure or {}
         for name, value in (first or {}).items():
             setattr(self.st, name, value)
-        real, seen = gateway._cmd_blocking, []
+        real, seen = gw_lane._cmd_blocking, []
 
         async def blocking(conn, command, **kw):
             if write in (command.name, *command.args) and not seen:
@@ -1273,7 +1274,7 @@ class TestTheMachineAtEachStep(_Spin):
                 self.reader.ticks = "z_place" not in pins    # a place said here stays
                 self.pins(**pins)
             return await real(conn, command, **kw)
-        with mock.patch.object(gateway, "_cmd_blocking", blocking):
+        with mock.patch.object(gw_lane, "_cmd_blocking", blocking):
             r = self.run_with(way)
         self.assertEqual(seen, [1])
         return r

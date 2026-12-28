@@ -21,6 +21,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 import gateway_source  # noqa: E402
 import jog_lease  # noqa: E402
 import lcnc_trace  # noqa: E402
@@ -102,7 +103,7 @@ class _Lane(unittest.TestCase):
     def queue(c, *msgs, hold=False):
         acts = []
         for m in msgs:
-            a = gateway._actions.hold(str(m.get("cmd")), "t") if hold else None
+            a = gw_lane._actions.hold(str(m.get("cmd")), "t") if hold else None
             acts.append(a)
             c.cmd_queue.put_nowait((m, time.monotonic(), a, gateway._receipt_right(c)))
         return acts

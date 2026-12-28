@@ -14,6 +14,7 @@ from pathlib import Path
 import comp_proof
 import gateway
 import gw_state
+import gw_lane
 import link_fixture
 import linuxcnc
 import test_button_gates as base
@@ -473,12 +474,12 @@ class TestTheAnswer(base._Handlers):
         for spoil in ({"z_eoffset_enable": False, "z_eoffset": 0.0, "comp_map_on": 0}, {"z_eoffset": -0.2}, {"comp_on_done": 99}, {"comp_go": 0}):
             self.out.clear()
             self.halt(HALT2)
-            plain = gateway._cmd_blocking
+            plain = gw_lane._cmd_blocking
 
             async def late(*a, **kw):
                 self.hal.update(spoil)
                 return await plain(*a, **kw)
-            with unittest.mock.patch.object(gateway, "_cmd_blocking", late):
+            with unittest.mock.patch.object(gw_lane, "_cmd_blocking", late):
                 self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_MOVED}, spoil)
             self.assertEqual(self.out, [ON, GO_ON, GO_BACK], "the word with it: no resume passes the stop on it")
             self.assertEqual(self.hal["comp_go"], 0)
@@ -490,7 +491,7 @@ class TestTheAnswer(base._Handlers):
         for held in ("the resume", "the word"):
             self.out.clear()
             self.halt(HALT2)
-            plain, stopped = gateway._cmd_blocking if held == "the resume" else gw_state._admitted_hal_write, [None]
+            plain, stopped = gw_lane._cmd_blocking if held == "the resume" else gw_state._admitted_hal_write, [None]
 
             def frame():
                 return dict(self.hal), stopped[0] or time.monotonic()
@@ -514,7 +515,7 @@ class TestTheAnswer(base._Handlers):
         then as it was."""
         self.out.clear()
         self.halt(HALT2)
-        bridge, send, resume, feeder = gw_state._hal_bridge, gw_state._admitted_hal_write, gateway._cmd_blocking, []
+        bridge, send, resume, feeder = gw_state._hal_bridge, gw_state._admitted_hal_write, gw_lane._cmd_blocking, []
 
         def frame(over=None):
             bridge._reader_dispatch({**self.hal, "type": "snapshot", **(over or {})})
@@ -563,7 +564,7 @@ class TestTheAnswer(base._Handlers):
     def test_the_proof_and_the_word_are_of_one_frame(self):
         """Codex R828 MT-I324: Z moves between two looks of the write's thread."""
         self.halt(HALT2)
-        plain, looks = gateway._cmd_blocking, []
+        plain, looks = gw_lane._cmd_blocking, []
 
         def frame():
             snap = dict(self.hal)
@@ -576,7 +577,7 @@ class TestTheAnswer(base._Handlers):
         async def late(*a, **kw):
             with unittest.mock.patch.object(gw_state, "_reader_current_now", frame):
                 return await plain(*a, **kw)
-        with unittest.mock.patch.object(gateway, "_cmd_blocking", late):
+        with unittest.mock.patch.object(gw_lane, "_cmd_blocking", late):
             self.assertTrue(self.say("on")["ok"])
         self.assertEqual(len(looks), 1)
 
@@ -585,7 +586,7 @@ class TestTheAnswer(base._Handlers):
         the routine's own blocks."""
         import test_tool_touch_off_paths as routes
         self.halt(HALT2)
-        plain, pins = gateway._cmd_blocking, []
+        plain, pins = gw_lane._cmd_blocking, []
 
         def as_pins(**over):
             h = {**self.hal, **over}
@@ -596,7 +597,7 @@ class TestTheAnswer(base._Handlers):
             pins.append(as_pins())
             self.hal["z_eoffset"] = -0.45
             return await plain(*a, **kw)
-        with unittest.mock.patch.object(gateway, "_cmd_blocking", moved):
+        with unittest.mock.patch.object(gw_lane, "_cmd_blocking", moved):
             self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_MOVED})
         for now, goes in ((pins[0], True), (as_pins(), False)):
             r = routes._Routine(routes._pins(**dict(routes.ON_NOW, map=7)), at_m0=lambda p: (p.clear(), p.update(routes._pins())))
@@ -700,7 +701,7 @@ class TestTheAnswer(base._Handlers):
 
         async def cancelled(*_a, **_kw):
             raise asyncio.CancelledError
-        with unittest.mock.patch.object(gateway, "_cmd_blocking", cancelled), self.assertRaises(asyncio.CancelledError):
+        with unittest.mock.patch.object(gw_lane, "_cmd_blocking", cancelled), self.assertRaises(asyncio.CancelledError):
             self.say("on")
         self.assertEqual(self.out, [ON, GO_ON, GO_BACK])
 
@@ -710,13 +711,13 @@ class TestTheAnswer(base._Handlers):
         for sent in (False, True):
             self.out.clear()
             self.halt(HALT2)
-            plain = gateway._cmd_blocking
+            plain = gw_lane._cmd_blocking
 
             async def broken(*a, sent=sent, plain=plain, **kw):
                 if sent:
                     await plain(*a, **kw)
                 raise OSError("no answer")
-            with unittest.mock.patch.object(gateway, "_cmd_blocking", broken):
+            with unittest.mock.patch.object(gw_lane, "_cmd_blocking", broken):
                 try:
                     self.assertFalse(self.say("on")["ok"])
                 except OSError:
@@ -727,24 +728,24 @@ class TestTheAnswer(base._Handlers):
     def test_a_write_that_waits_for_its_turn_is_not_a_hole(self):
         """The frames go on meanwhile, and somebody looks at each."""
         self.halt(HALT2)
-        plain = gateway._cmd_blocking
+        plain = gw_lane._cmd_blocking
 
         async def late(*a, **kw):
             await asyncio.sleep(0.4)
             return await plain(*a, **kw)
-        with unittest.mock.patch.object(gateway, "_cmd_blocking", late):
+        with unittest.mock.patch.object(gw_lane, "_cmd_blocking", late):
             self.assertEqual(self.say("on"), {"ok": True})
         self.assertEqual(self.out, [ON, GO_ON, self.RESUME])
 
     def test_a_switch_from_elsewhere_after_the_proof_goes_nowhere(self):
         """Another client's OFF, sent and not answered yet."""
         self.halt(HALT2)
-        plain = gateway._cmd_blocking
+        plain = gw_lane._cmd_blocking
 
         async def late(*a, **kw):
             gw_state._comp_open = 4242
             return await plain(*a, **kw)
-        with unittest.mock.patch.object(gateway, "_cmd_blocking", late):
+        with unittest.mock.patch.object(gw_lane, "_cmd_blocking", late):
             self.assertEqual(self.say("on"), {"ok": False, "error": gateway._COMP_MOVED})
         self.assertNotIn(self.RESUME, self.out)
 

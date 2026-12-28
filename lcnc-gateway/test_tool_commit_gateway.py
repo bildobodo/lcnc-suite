@@ -32,6 +32,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 import link_fixture  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
@@ -176,7 +177,7 @@ class TestMTI35TheWriterAfterTheAdmissionsReads(_Commit):
         reached, release, admissions, patches = _held_poll(self, nth)
 
         async def run():
-            gw_link._cmd_lock = gateway._source_lock = None
+            gw_link._cmd_lock = gw_lane._source_lock = None
             task = asyncio.ensure_future(job())
             try:
                 self.assertTrue(await asyncio.to_thread(reached.wait, 5), "the final admission's poll")
@@ -317,7 +318,7 @@ class TestMTI35ProgramsAndMacros(_Folder):
 
     def run_job(self, name):
         async def run():
-            gateway._source_lock = None
+            gw_lane._source_lock = None
             try:
                 return await getattr(self, name)()
             except HTTPException as e:
@@ -469,13 +470,13 @@ class TestMTI41TheReloadIsTheOwners(_Commit):
     def before_the_nml(self, do, cut=None):
         """`do` right before the reload reaches its write thread (after its
         Link was taken); `cut` = inside the thread, at its admission."""
-        real = gateway._cmd_blocking
+        real = gw_lane._cmd_blocking
 
         async def cmd(conn, command, *a, **kw):
             if command.name == "load_tool_table":
                 do()
             return await real(conn, command, *a, **kw)
-        return patch.object(gateway, "_cmd_blocking", cmd)
+        return patch.object(gw_lane, "_cmd_blocking", cmd)
 
     def confirming(self, do):
         """`do` while the reload is being confirmed."""
@@ -655,14 +656,14 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
 
     def failures(self):
         """What a reload can end as: (its patch, the outcome's word, sent)."""
-        real = gateway._cmd_blocking
+        real = gw_lane._cmd_blocking
 
         def lost(do):
             async def cmd(conn, command, *a, **kw):
                 if command.name == "load_tool_table":
                     do()
                 return await real(conn, command, *a, **kw)
-            return lambda: patch.object(gateway, "_cmd_blocking", cmd)
+            return lambda: patch.object(gw_lane, "_cmd_blocking", cmd)
 
         async def no_thread(conn, command, *a, **kw):
             if command.name == "load_tool_table":
@@ -676,7 +677,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
             return patch.object(self.io, "serial", 40, create=True)
         return {"refused: the Link went before the NML write": (lost(lambda: swap_connection(None)), "reload not sent"),
                 "refused: another Link": (lost(self.another), "reload not sent"),
-                "an error before the NML write": (lambda: patch.object(gateway, "_cmd_blocking", no_thread),
+                "an error before the NML write": (lambda: patch.object(gw_lane, "_cmd_blocking", no_thread),
                                                   "reload not sent"),
                 "the call sent nothing": (not_sent, "reload not sent"),
                 "the NML write raised": (raising(linuxcnc.error("reload write failed")), "reload failed"),

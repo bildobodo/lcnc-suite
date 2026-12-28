@@ -24,6 +24,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import side_read  # noqa: E402
@@ -141,11 +142,11 @@ class _Base(unittest.TestCase):
                             ("_link_facts", _FactsRead()),
                             ("get_probe_macros", lambda: list(self.macros)),
                             ("_resolve_var_file_path", lambda: str(self.var)),
-                            ("_remap_env", lambda: gateway.RemapEnv([], [], keys=gateway._REMAP_KEYS)),
+                            ("_remap_env", lambda: gw_lane.RemapEnv([], [], keys=gw_lane._REMAP_KEYS)),
                             ("_probe_book", ProbeBook()), ("_cal", CalState(
                                 emit=lambda *a, **k: self.traces.append((a[0], k)), proof_window_s=0.02,
-                                consts=gateway._CONTROLLER_CONSTS,
-                                on_old_routine=lambda: gateway._probe_book.invalidate([3032], "old"))),
+                                consts=gw_lane._CONTROLLER_CONSTS,
+                                on_old_routine=lambda: gw_lane._probe_book.invalidate([3032], "old"))),
                             ("_cal_last_reserved", 0), ("_cal_writing", False), ("_cal_drains", []),
                             ("_cal_migrated", {}), ("_cal_record_read", (None, None)), ("_cal_lock", None),
                             ("_poll_cycle", 0), ("machine_limits", None), ("CAL_SETTLE_S", 0.4)):
@@ -176,7 +177,7 @@ class _Base(unittest.TestCase):
         return self.wire()["probe_calibration"]["machine"]["outcome"]
 
     def booked(self, key=3032):
-        e = gateway._probe_book.entry(key, gw_link.current_link().seq)
+        e = gw_lane._probe_book.entry(key, gw_link.current_link().seq)
         return None if e is None else (e["outcome"], e["value"])
 
     # ── the status poller's step, by its own functions ──
@@ -196,7 +197,7 @@ class _Base(unittest.TestCase):
     def run_async(self, coro):
         """`coro` beside a status poller cycling every few ms."""
         async def both():
-            gw_link._cmd_lock = gateway._source_lock = gateway._var_file_lock = gateway._cal_lock = None
+            gw_link._cmd_lock = gw_lane._source_lock = gateway._var_file_lock = gateway._cal_lock = None
             gw_state._shared_status = td._payload()
 
             async def poller():
@@ -363,7 +364,7 @@ class TestTheCall(_Base):
         self.assertEqual(self.cmd.mdis(), [])
 
     def test_what_falls_during_the_admissions_own_poll_starts_nothing(self):
-        real = gateway._interp_idle_refusal
+        real = gw_lane._interp_idle_refusal
         for how, why in (("disarm", "Not armed"), ("gone", "Connection unknown")):
             at = 0
             while True:
@@ -380,7 +381,7 @@ class TestTheCall(_Base):
                         else:
                             gw_state._clients.pop(911)
                     return r
-                with unittest.mock.patch.object(gateway, "_interp_idle_refusal", idle):
+                with unittest.mock.patch.object(gw_lane, "_interp_idle_refusal", idle):
                     r = self.start()
                 gw_state._clients[911] = writer
                 writer.armed = True
@@ -481,7 +482,7 @@ class TestTheRunInTheGateway(_Base):
             self.assertEqual(gateway._cal.candidate.why, why)
 
     def test_the_old_routine_s_warning_and_the_booking(self):
-        gateway._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
+        gw_lane._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
         out = self.cycle((13, ' EVAL[vcp.getWidget{"calibration_offset_3032"}.setValue{0.0}]'))
         self.assertEqual(out, [(12, "Calibration routine is not the suite's — no result offered")])
         self.assertEqual(self.booked(), ("unknown", None))
@@ -499,7 +500,7 @@ class TestTheRunInTheGateway(_Base):
     def test_calibrate_then_abort_leaves_controller_and_record(self):
         # Codex' case: stored 0.20, controller 0.20, the local draft 0.05 —
         # the calibration sends no 3032 and changes nothing
-        gateway._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
+        gw_lane._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
         self.start()
         self.send({"cmd": "abort"})
         self.cycle()
@@ -542,7 +543,7 @@ class TestApply(_Base):
 
     def test_stored_then_not_ready_is_saved_not_written(self):
         run = self.offered()
-        gateway._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
+        gw_lane._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
         n = len(self.cmd.mdis())
         with unittest.mock.patch.object(gateway, "_controller_gate_refusal", lambda g, a: "Machine off"):
             r = self.apply(run)
@@ -631,7 +632,7 @@ class TestApply(_Base):
                 at += 1
                 run, writer, calls = self.offered(), gw_state._clients[911], []
                 # what the machine holds: another value (an earlier pass took 0.0712)
-                gateway._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
+                gw_lane._probe_book.book({3032: 0.2}, "applied", gw_link.current_link().seq, "probe")
 
                 def gate(g, a, how=how, at=at, calls=calls):
                     why = real(g, a)
@@ -1004,7 +1005,7 @@ class TestAStoppedAngleProbe(_Base):
         conn, t = gw_link.link(), gateway.time.monotonic()
         gateway._release_after_poll(t, conn)
         gateway._note_poll(t, conn)
-        gateway._probe_turn_tick(conn, t)
+        gw_lane._probe_turn_tick(conn, t)
 
     IDLE = {"interp_state": linuxcnc.INTERP_IDLE, "state": linuxcnc.RCS_DONE}
 
@@ -1086,7 +1087,7 @@ class TestAStoppedAngleProbe(_Base):
                 self.stat.rotation_xy, self.stat.g5x_offset, self.stat.g5x_index = 17.0, (5.0, 6.0, 7.0), 1
                 gw_state._err_notes.words.clear()
                 self.assertEqual(self.case(stop, job=job, then=then), said)
-                self.assertIsNone(gateway._probe_turn)
+                self.assertIsNone(gw_lane._probe_turn)
 
     def test_the_end_with_both_switches_is_none(self):
         self.assertEqual(self.case(job="angle", end={"rotation_xy": 0.0, "g5x_offset": (5.5, 6.5, 7.0)}), [])
@@ -1096,11 +1097,11 @@ class TestAStoppedAngleProbe(_Base):
         self.macros.append(job["routine"])
         for zero, turn, measures in ((0, 1, True), (0, 0, False), (1, 1, False), (1, 0, False)):
             self.assertTrue(self.send({**job, "vars": {**job["vars"], "3030": zero, "3031": turn}})["ok"])
-            self.assertIs(gateway._probe_turn.measures, measures, (zero, turn))
+            self.assertIs(gw_lane._probe_turn.measures, measures, (zero, turn))
 
     def test_a_scan_is_not_watched(self):
         self.assertTrue(self.send({"cmd": "surface_scan_run", "vars": {"3050": 0}})["ok"])
-        self.assertIsNone(gateway._probe_turn)
+        self.assertIsNone(gw_lane._probe_turn)
 
     def test_a_call_that_raised_and_never_ran_is_let_go(self):
         job = self.JOBS["angle_measure"]["job"]
@@ -1115,7 +1116,7 @@ class TestAStoppedAngleProbe(_Base):
         except linuxcnc.error:
             pass
         self.poll(**self.IDLE)
-        self.assertEqual((list(gw_state._err_notes.words), gateway._probe_turn), ([], None))
+        self.assertEqual((list(gw_state._err_notes.words), gw_lane._probe_turn), ([], None))
 
     def test_the_poller_asks_after_every_poll(self):
         text = gateway_source.text()
@@ -1132,7 +1133,7 @@ class TestAStoppedAngleProbe(_Base):
         r = asyncio.run(gateway.handle_command({"cmd": "machine_off"}, False, self.key))
         self.assertFalse(r["ok"], r)
         self.poll(**self.IDLE, rotation_xy=17.0)
-        self.assertEqual((list(gw_state._err_notes.words), gateway._probe_turn), ([], None))
+        self.assertEqual((list(gw_state._err_notes.words), gw_lane._probe_turn), ([], None))
 
 
 class TestTheUnits(_Base):
@@ -1218,8 +1219,8 @@ class TestTheChunkStates(_Base):
         self.stat.task_mode = linuxcnc.MODE_MANUAL
         states, r = self.apply(admit=lambda: "refused here")
         self.assertEqual((states, self.mdi_count(), r["mdi_set"], r["refused"]), (["not_written"], 0, False, None))
-        self.assertIsNone(self.booked() if gateway._probe_book.entry(3032, 1) is None else None)
-        self.assertEqual(gateway._probe_book.entry(3032, gw_link.current_link().seq)["refused"]["why"], "refused here")
+        self.assertIsNone(self.booked() if gw_lane._probe_book.entry(3032, 1) is None else None)
+        self.assertEqual(gw_lane._probe_book.entry(3032, gw_link.current_link().seq)["refused"]["why"], "refused here")
 
     def test_refused_right_before_the_write(self):
         states, _r = self.apply(admit=lambda: "refused here")       # already in MDI: no switch
@@ -1250,7 +1251,7 @@ class TestTheChunkStates(_Base):
         self.stat.enabled = False
         states, r = self.apply()
         self.assertEqual((states, r["mdi_set"], self.cmd.calls), (["not_written"], False, []))
-        self.assertEqual(gateway._probe_book.entry(3032, 1)["refused"], {"value": 0.2, "why": "machine not ready"})
+        self.assertEqual(gw_lane._probe_book.entry(3032, 1)["refused"], {"value": 0.2, "why": "machine not ready"})
 
     def test_a_link_change_after_the_write_is_unknown(self):
         orig = self.cmd.wait_complete
@@ -1279,7 +1280,7 @@ class TestTheChunkStates(_Base):
 
 class TestTheBookingInTheGateway(_Base):
     def book(self, *keys):
-        gateway._probe_book.book({k: 25.0 for k in keys}, "applied", gw_link.current_link().seq, "probe")
+        gw_lane._probe_book.book({k: 25.0 for k in keys}, "applied", gw_link.current_link().seq, "probe")
 
     def test_an_mdi_line_s_direct_setting(self):
         self.book(3015, 3016)
@@ -1302,7 +1303,7 @@ class TestTheBookingInTheGateway(_Base):
 
     def test_a_refused_line_changes_nothing(self):
         self.book(3015)
-        with unittest.mock.patch.object(gateway, "_interp_idle_refusal", lambda: "busy"):
+        with unittest.mock.patch.object(gw_lane, "_interp_idle_refusal", lambda: "busy"):
             self.stat.interp_state = linuxcnc.INTERP_READING
             self.send({"cmd": "mdi", "text": "#3015=30"})
         self.assertEqual(self.booked(3015), ("applied", 25.0))
@@ -1312,7 +1313,7 @@ class TestTheBookingInTheGateway(_Base):
 
         async def go():
             async with gw_link._get_cmd_lock():
-                await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.reset_interpreter))
+                await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.reset_interpreter))
         gw_link._cmd_lock = None
         asyncio.run(go())
         self.assertEqual(self.booked(3015), ("unknown", None))
@@ -1736,8 +1737,8 @@ class TestTheRealRoutineFacts(unittest.TestCase):
 
     def facts(self, name, *dirs):
         with unittest.mock.patch.object(gateway, "_oword_search", lambda: (None, "", [str(d) for d in dirs])), \
-                unittest.mock.patch.object(gateway, "_remap_env", lambda: gateway.RemapEnv(
-                    [], [str(d) for d in dirs], keys=gateway._REMAP_KEYS)):
+                unittest.mock.patch.object(gw_lane, "_remap_env", lambda: gw_lane.RemapEnv(
+                    [], [str(d) for d in dirs], keys=gw_lane._REMAP_KEYS)):
             return gateway._routine_facts(name)
 
     def test_the_bundled_one_is_proven(self):
@@ -1753,7 +1754,7 @@ class TestTheRealRoutineFacts(unittest.TestCase):
 
     def test_nothing_resolved_is_not_proven(self):
         with unittest.mock.patch.object(gateway, "_oword_search", lambda: None), \
-                unittest.mock.patch.object(gateway, "_remap_env", lambda: gateway.RemapEnv.unknown()):
+                unittest.mock.patch.object(gw_lane, "_remap_env", lambda: gw_lane.RemapEnv.unknown()):
             self.assertEqual(gateway._routine_facts("probe_round_boss"), (None, True))
 
 

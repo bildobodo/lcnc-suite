@@ -24,6 +24,7 @@ import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 import gateway_source  # noqa: E402
 import tool_proof  # noqa: E402
 from command_policy import (COMMAND_GATES, COMMAND_SCHEMA, NOT_ARMED, READ_ONLY_COMMANDS, REASON_MAX_CHARS,  # noqa: E402
@@ -551,7 +552,7 @@ class TestWhatEndsTheObservation(_Load):
         v0, seq0 = gateway._tool_table_version, gateway._tool_write_seq
         with patch.object(self.io, "serial", 40, create=True):
             r = self.load()
-        self.assertEqual((r["ok"], r["error"]), (False, gateway.NOT_SENT))
+        self.assertEqual((r["ok"], r["error"]), (False, gw_lane.NOT_SENT))
         self.assertEqual((gateway._tool_write_seq - seq0, gateway._tool_table_version - v0), (0, 0))
         self.assertTrue(self.load()["ok"], "asked again")
 
@@ -722,7 +723,7 @@ class TestTheGuardsReads(_Load):
 
     def run_held(self, msg, reached, release, hook):
         async def run():
-            gw_link._cmd_lock = gateway._source_lock = None
+            gw_link._cmd_lock = gw_lane._source_lock = None
             self.replies.clear()
             task = asyncio.ensure_future(gateway._execute_client_command(901, self.writer, None, dict(msg)))
             try:
@@ -955,7 +956,7 @@ class TestTheOwnersLink(_Load):
         self.assertEqual((r["values"], spy.loads, calls), ("shown", 1, []), "load_tool_table and nothing else")
 
     def test_a_link_replaced_before_the_write_is_never_asked(self):
-        real = gateway._cmd_blocking
+        real = gw_lane._cmd_blocking
         for what, do in self.changes().items():
             with self.subTest(what):
                 self.fresh()
@@ -967,7 +968,7 @@ class TestTheOwnersLink(_Load):
                         self.assertIs(conn, self.link0)
                         do()
                     return await real(conn, command, *a, **kw)
-                with patch.object(gateway, "_cmd_blocking", cmd):
+                with patch.object(gw_lane, "_cmd_blocking", cmd):
                     r = self.send(msg)
                 self.not_requested(r, gw_link.LINK_CHANGED)
 

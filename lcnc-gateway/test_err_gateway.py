@@ -24,6 +24,7 @@ import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_coords  # noqa: E402
+import gw_lane  # noqa: E402
 import gateway_source  # noqa: E402
 from cal_runs import DrainRequest  # noqa: E402
 import link_fixture  # noqa: E402
@@ -48,15 +49,15 @@ class _Source(link_fixture.PollSource):
 
 def _run(coro):
     async def main():
-        gw_link._cmd_lock = gateway._source_lock = None
+        gw_link._cmd_lock = gw_lane._source_lock = None
         return await coro
     return asyncio.run(main())
 
 
 class TestWriteAdmission(unittest.TestCase):
     def setUp(self):
-        saved = gw_link._cmd_lock, gateway._source_lock
-        self.addCleanup(lambda: (setattr(gw_link, "_cmd_lock", saved[0]), setattr(gateway, "_source_lock", saved[1])))
+        saved = gw_link._cmd_lock, gw_lane._source_lock
+        self.addCleanup(lambda: (setattr(gw_link, "_cmd_lock", saved[0]), setattr(gw_lane, "_source_lock", saved[1])))
 
     def install(self, src):
         conn = connect_fake(self)
@@ -69,7 +70,7 @@ class TestWriteAdmission(unittest.TestCase):
         conn = self.install(_Source(ec.WRITES_PAUSED))
         with mock.patch.object(gateway._trace, "emit") as said:
             with self.assertRaises(gw_state._WriteRefused) as e:
-                _run(gateway._cmd_blocking(gw_link._link, gw_link.op(linuxcnc.command.abort), wait=None))
+                _run(gw_lane._cmd_blocking(gw_link._link, gw_link.op(linuxcnc.command.abort), wait=None))
         self.assertEqual(str(e.exception), ec.WRITES_PAUSED)
         self.assertEqual(conn.cmd.serial, 0)
         refused = [c for c in said.call_args_list if c.args[0] == "errsrc.write_refused"]
@@ -82,7 +83,7 @@ class TestWriteAdmission(unittest.TestCase):
         conn = self.install(src)
         with mock.patch.object(gateway._trace, "emit") as said:
             with self.assertRaises(gw_state._WriteRefused):
-                _run(gateway._cmd_blocking(gw_link._link, gw_link.op(linuxcnc.command.abort), wait=None))
+                _run(gw_lane._cmd_blocking(gw_link._link, gw_link.op(linuxcnc.command.abort), wait=None))
         self.assertEqual(conn.cmd.serial, 0)
         self.assertEqual(src.asked, 2)
         refused = [c for c in said.call_args_list if c.args[0] == "errsrc.write_refused"]
@@ -90,13 +91,13 @@ class TestWriteAdmission(unittest.TestCase):
 
     def test_a_ready_source_admits(self):
         conn = self.install(_Source(None))
-        _run(gateway._cmd_blocking(gw_link._link, gw_link.op(linuxcnc.command.abort), wait=None))
+        _run(gw_lane._cmd_blocking(gw_link._link, gw_link.op(linuxcnc.command.abort), wait=None))
         self.assertEqual(conn.cmd.serial, 1)
 
     def test_a_link_without_a_source_is_refused(self):
         conn = self.install(object())
         with self.assertRaises(gw_state._WriteRefused):
-            _run(gateway._cmd_blocking(gw_link._link, gw_link.op(linuxcnc.command.abort), wait=None))
+            _run(gw_lane._cmd_blocking(gw_link._link, gw_link.op(linuxcnc.command.abort), wait=None))
         self.assertEqual(conn.cmd.serial, 0)
 
     def test_the_stop_commands_pass(self):
@@ -108,17 +109,17 @@ class TestWriteAdmission(unittest.TestCase):
 
     def test_a_jog_stop_passes_whoever_asks(self):
         conn = self.install(_Source(ec.WRITES_PAUSED))
-        jogs = dict(gateway._jogs.rows)
-        self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(jogs)))
-        gateway._jogs.rows[0] = (0, 0, None, 1, gw_link.link())
-        _run(gateway._send_jog_stop(0))
+        jogs = dict(gw_lane._jogs.rows)
+        self.addCleanup(lambda: (gw_lane._jogs.rows.clear(), gw_lane._jogs.rows.update(jogs)))
+        gw_lane._jogs.rows[0] = (0, 0, None, 1, gw_link.link())
+        _run(gw_lane._send_jog_stop(0))
         self.assertEqual(conn.cmd.serial, 1)
 
     def test_an_ordinary_command_is_refused_with_the_reason(self):
         conn = self.install(_Source(ec.WRITES_PAUSED))
-        with mock.patch.object(gateway, "_cmd_blocking", wraps=gateway._cmd_blocking):
+        with mock.patch.object(gw_lane, "_cmd_blocking", wraps=gw_lane._cmd_blocking):
             with self.assertRaises(gw_state._WriteRefused):
-                _run(gateway._cmd_blocking(gw_link._link, gw_link.op(linuxcnc.command.feedrate, 1.0), wait=None))
+                _run(gw_lane._cmd_blocking(gw_link._link, gw_link.op(linuxcnc.command.feedrate, 1.0), wait=None))
         self.assertEqual(conn.cmd.serial, 0)
 
     def test_the_stop_class_ends_with_the_stop(self):

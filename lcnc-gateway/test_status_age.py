@@ -14,6 +14,7 @@ import command_policy  # noqa: E402
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_lane  # noqa: E402
 import test_ws_command_worker as ws_worker  # noqa: E402
 import ws_fanout  # noqa: E402
 from link_fixture import connect_fake, current, publish, raw_status  # noqa: E402
@@ -205,12 +206,12 @@ class TestAStopThatAsksAState(_Aged):
     def test_a_program_that_ended_while_the_pause_waited_is_not_paused_at_rest(self):
         self.published(**self.RUNS)
         self.controller(**self.RUNS)
-        blocking = gateway._cmd_blocking
+        blocking = gw_lane._cmd_blocking
 
         async def late(*a, **kw):
             self.controller(interp_state=linuxcnc.INTERP_IDLE)
             return await blocking(*a, **kw)
-        with mock.patch.object(gateway, "_cmd_blocking", late):
+        with mock.patch.object(gw_lane, "_cmd_blocking", late):
             self.assertFalse(self.send(self.PAUSE)["ok"])
         self.assertEqual(self.cmd.calls, [])
 

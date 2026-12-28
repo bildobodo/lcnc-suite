@@ -25,6 +25,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_state  # noqa: E402
+import gw_lane  # noqa: E402
 import gateway_source  # noqa: E402
 from bulk_pipeline import BulkPipeline  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -392,7 +393,7 @@ class TheRestoredProgramIsARestart(unittest.TestCase):
         prog.update("/a.ngc", False, 0.0)
         from calc_lifetime import ActionLedger
         with patch.object(gw_state._status_runtime, "program", prog), \
-             patch.object(gateway, "_actions", ActionLedger()), \
+             patch.object(gw_lane, "_actions", ActionLedger()), \
              patch.object(gw_state._bulk, "spawned_program_gen", None), \
              patch.object(gw_state._bulk, "unloading", False):
             self.assertFalse(gateway._own_load_unparsed(), "restored: no own load")

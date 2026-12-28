@@ -22,6 +22,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import test_cal_gateway as cal  # noqa: E402
@@ -131,7 +132,7 @@ class TestAStopAtEveryDoor(unittest.TestCase):
         def aborted():
             cmd.serial += 1
         calls = {n: seen(n, getattr(cmd, n)) for n in STARTS if hasattr(cmd, n)}
-        gw_link._cmd_lock = gateway._var_file_lock = gateway._source_lock = None
+        gw_link._cmd_lock = gateway._var_file_lock = gw_lane._source_lock = None
         gw_state._shared_status = starts._payload(**{"inpos": True, "current_vel": 0.0, **getattr(case, "status", {})})
         with mock.patch.dict(gw_state._clients, {811: page, 812: other}), mock.patch.object(CommandLock, "lent", lent), \
                 mock.patch.multiple(cmd, create=True, abort=getattr(cmd, "abort", aborted), **calls):
@@ -791,7 +792,7 @@ class TestTheStops(unittest.TestCase):
             page.armed_link = gw_link.link()
 
             async def go():
-                gw_link._cmd_lock = gateway._var_file_lock = gateway._source_lock = None
+                gw_link._cmd_lock = gateway._var_file_lock = gw_lane._source_lock = None
                 files, lock = gateway._get_var_file_lock(), gw_link._get_cmd_lock()
                 await files.acquire()
 
@@ -824,8 +825,8 @@ class TestTheStops(unittest.TestCase):
                 client.armed_link = gw_link.link()
 
                 async def go(cmd=stop, page=client):
-                    gw_link._cmd_lock = gateway._var_file_lock = gateway._source_lock = gateway._cal_lock = None
-                    held = (gateway._get_var_file_lock(), gateway._get_source_lock(), gateway._get_cal_lock())
+                    gw_link._cmd_lock = gateway._var_file_lock = gw_lane._source_lock = gateway._cal_lock = None
+                    held = (gateway._get_var_file_lock(), gw_lane._get_source_lock(), gateway._get_cal_lock())
                     for one in held:
                         await one.acquire()
                     lock = gw_link._get_cmd_lock()

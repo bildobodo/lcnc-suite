@@ -18,6 +18,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
+import gw_lane  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from command_policy import evaluate_permissions, permission_reasons  # noqa: E402
@@ -42,13 +43,13 @@ class _Stops(_Writer):
     def setUp(self):
         super().setUp()
         self.takes_the_mode()
-        gateway._jogs.rows.clear()
+        gw_lane._jogs.rows.clear()
 
     def jogs(self, **booked):
         """Jogs the gateway started on the connection of now: wire axis →
         (joint_flag, CMD.jog index), without a lease."""
-        gateway._jogs.rows.clear()
-        gateway._jogs.rows.update({int(k[1:]): (*v, None, next(gateway._jogs._generation), gw_link.current_link())
+        gw_lane._jogs.rows.clear()
+        gw_lane._jogs.rows.update({int(k[1:]): (*v, None, next(gw_lane._jogs._generation), gw_link.current_link())
                                      for k, v in booked.items()})
 
     def stops(self):
@@ -75,7 +76,7 @@ class TestAStopNeedsNoSwitch(_Stops):
                 self.assertEqual(r, {"ok": True})
                 self.assertEqual(self.stops(), [(linuxcnc.JOG_STOP, 1, 2)])
                 self.assertNotIn("mode", self.cmd.names())
-                self.assertEqual(gateway._jogs.rows, {})
+                self.assertEqual(gw_lane._jogs.rows, {})
 
     def test_jog_stop_multi(self):
         self.jogs(a0=(1, 0), a2=(1, 2))
@@ -90,7 +91,7 @@ class TestAStopNeedsNoSwitch(_Stops):
         self.disarm_stop()
         self.assertEqual(self.stops(), [(linuxcnc.JOG_STOP, 1, 1)])
         self.assertNotIn("mode", self.cmd.names())
-        self.assertEqual(gateway._jogs.rows, {})
+        self.assertEqual(gw_lane._jogs.rows, {})
 
 
 class TestAJogThatIsOver(_Stops):
@@ -126,20 +127,20 @@ class TestAJogThatIsOver(_Stops):
             "a disarm": (None, under_the_lock(lambda: gateway._jog_stop_for_client(gw_link.current_link()))),
             "a lease's end": (key, under_the_lock(lambda: gateway._stop_owned_axes(key))),
             "a cut start": (None, under_the_lock(lambda: gateway._stop_cut_start(
-                "jog_cont_multi", dict(gateway._jogs.rows), RuntimeError("cut")))),
+                "jog_cont_multi", dict(gw_lane._jogs.rows), RuntimeError("cut")))),
         }
 
     def outcome(self, jog, lease, stop, **controller):
         """(was its stop written, is it still booked) and what the caller got."""
         self.controller(**controller)
-        gateway._jogs.failed.clear()
-        gateway._jogs.rows.clear()
-        gateway._jogs.rows[1] = (*jog, lease, next(gateway._jogs._generation), gw_link.current_link())
+        gw_lane._jogs.failed.clear()
+        gw_lane._jogs.rows.clear()
+        gw_lane._jogs.rows[1] = (*jog, lease, next(gw_lane._jogs._generation), gw_link.current_link())
         self.cmd.calls.clear()
         said = stop()
         self.assertIn(self.stops(), ([], [(linuxcnc.JOG_STOP, *jog)]))
         self.assertNotIn("mode", self.cmd.names())
-        return (bool(self.stops()), 1 in gateway._jogs.rows), said
+        return (bool(self.stops()), 1 in gw_lane._jogs.rows), said
 
     def test_only_what_the_controller_shows_holds_a_stop_back(self):
         one_homing = tuple({"homing": int(j == 1)} for j in range(16))
@@ -186,9 +187,9 @@ class TestAJogThatIsOver(_Stops):
             raise asyncio.CancelledError
         self.jogs(a1=self.AXIS)
         self.controller(enabled=False)
-        with mock.patch.object(gateway, "_cmd_blocking", cancelled), self.assertRaises(asyncio.CancelledError):
-            asyncio.run(gateway._send_jog_stop(1))
-        self.assertIn(1, gateway._jogs.rows)
+        with mock.patch.object(gw_lane, "_cmd_blocking", cancelled), self.assertRaises(asyncio.CancelledError):
+            asyncio.run(gw_lane._send_jog_stop(1))
+        self.assertIn(1, gw_lane._jogs.rows)
 
     def test_the_stop_of_a_former_connections_jog(self):
         """The operator's own stop acts through the connection there is — where
@@ -219,15 +220,15 @@ class TestAJogThatIsOver(_Stops):
                 self.controller()
                 current().stat.axis_mask = 0b111
                 former = object()
-                gateway._jogs.rows.clear()
-                gateway._jogs.rows[axis] = (*jog, None, next(gateway._jogs._generation), former)
+                gw_lane._jogs.rows.clear()
+                gw_lane._jogs.rows[axis] = (*jog, None, next(gw_lane._jogs._generation), former)
                 self.cmd.calls.clear()
                 for k, v in (now or {}).items():
                     setattr(current().stat, k, v)
                 gw_link._cmd_lock = None
                 with mock.patch.object(current().stat, "poll", side_effect=None if now else linuxcnc.error("no status")):
                     r = _run(gateway.handle_command({"cmd": "jog_stop", "axis": axis}, True, self.writer.conn_key))
-                self.assertEqual((r["ok"], self.stops(), axis in gateway._jogs.rows),
+                self.assertEqual((r["ok"], self.stops(), axis in gw_lane._jogs.rows),
                                  (True, [(linuxcnc.JOG_STOP, *jog)], False) if goes_out else
                                  (True, [], False) if goes_out is None else (False, [], True), r)
 
@@ -260,8 +261,8 @@ class TestAJogThatIsOver(_Stops):
                 values[("DISPLAY", "WEBUI_JOINT_AXES")] = "XYZ"
             former = gw_link.link()
             self.assertIsNot(link_fixture.publish(st, self.cmd, former.err), former)
-            gateway._jogs.rows.clear()
-            gateway._jogs.rows[1] = (1, 1, None, next(gateway._jogs._generation), former)
+            gw_lane._jogs.rows.clear()
+            gw_lane._jogs.rows[1] = (1, 1, None, next(gw_lane._jogs._generation), former)
             self.cmd.calls.clear()
             opened.clear()
             return again(before)
@@ -277,7 +278,7 @@ class TestAJogThatIsOver(_Stops):
             gw_link._cmd_lock = None
             with mock.patch.object(st, "poll", poll):
                 r = _run(gateway.handle_command({"cmd": "jog_stop", "axis": 1}, True, self.writer.conn_key))
-            return r["ok"], self.stops(), 1 in gateway._jogs.rows, opened[:]
+            return r["ok"], self.stops(), 1 in gw_lane._jogs.rows, opened[:]
 
         def homing():
             st.joint = ({"homing": 0}, {"homing": 1}, {"homing": 0})
@@ -323,7 +324,7 @@ class TestABookingEndsBeforeHoming(_Stops):
                 self.assertEqual(self.home(msg), {"ok": True})
                 self.assertEqual(self.written(), [("jog", linuxcnc.JOG_STOP, 1, 0), ("jog", linuxcnc.JOG_STOP, 1, 2),
                                                   ("home", target)])
-                self.assertEqual(gateway._jogs.rows, {})
+                self.assertEqual(gw_lane._jogs.rows, {})
                 # a late stop while the joints home, even unread: nothing to address
                 self.cmd.calls.clear()
                 self.controller(homed=False, homing=True)
@@ -340,14 +341,14 @@ class TestABookingEndsBeforeHoming(_Stops):
         for msg in self.HOMES:
             with self.subTest(msg["cmd"]):
                 self.jogs(a0=(1, 0), a2=(1, 2))
-                gateway._jogs.rows[0] = (*gateway._jogs.rows[0][:4], object())     # a former connection's …
+                gw_lane._jogs.rows[0] = (*gw_lane._jogs.rows[0][:4], object())     # a former connection's …
                 current().stat.axis_mask = 0                                           # … and no mapping found
                 r = self.home(msg)
                 self.assertEqual(r, {"ok": False, "error": gateway.JOG_STOP_BEFORE_HOMING})
-                self.assertEqual((self.written(), list(gateway._jogs.rows)), ([("jog", linuxcnc.JOG_STOP, 1, 2)], [0]))
+                self.assertEqual((self.written(), list(gw_lane._jogs.rows)), ([("jog", linuxcnc.JOG_STOP, 1, 2)], [0]))
                 # the way out its words name: an Abort ends every jog there is
                 self.assertEqual(self.send({"cmd": "abort"}), {"ok": True})
-                self.assertEqual(gateway._jogs.rows, {})
+                self.assertEqual(gw_lane._jogs.rows, {})
                 self.assertEqual(self.home(msg), {"ok": True})
                 self.assertEqual([w[0] for w in self.written()], ["home"])
 
@@ -356,13 +357,13 @@ class TestABookingEndsBeforeHoming(_Stops):
         self.cmd.abort = mock.Mock(side_effect=RuntimeError("no channel"))
         r = self.send({"cmd": "abort"})
         self.assertFalse(r["ok"], r)
-        self.assertEqual(list(gateway._jogs.rows), [0])
+        self.assertEqual(list(gw_lane._jogs.rows), [0])
 
     def test_unhoming_stops_no_jog(self):
         self.jogs(a0=(1, 0))
         self.cmd.calls.clear()
         self.send({"cmd": "unhome_all"})
-        self.assertEqual((self.written(), list(gateway._jogs.rows)), ([], [0]))
+        self.assertEqual((self.written(), list(gw_lane._jogs.rows)), ([], [0]))
 
 
 class TestAStopAddressesTheJogAsStarted(_Stops):
@@ -377,7 +378,7 @@ class TestAStopAddressesTheJogAsStarted(_Stops):
         current().stat.axis_mask = 0b101111                 # XYZAC: C is wire 4, canonical 5
         r = self.send({"cmd": "jog_cont", "axis": 4, "vel": 1.0})
         self.assertTrue(r["ok"], r)
-        self.assertEqual(_targets(gateway._jogs.rows), {4: (0, 5)})
+        self.assertEqual(_targets(gw_lane._jogs.rows), {4: (0, 5)})
         current().stat.motion_mode = None   # read later: not teleop → joint flag 1
         self.cmd.calls.clear()
         self.send({"cmd": "jog_stop", "axis": 4}, controller={})
@@ -402,7 +403,7 @@ class TestAStopIsBookedOnlyOnceWritten(_Stops):
         self.failing_stop(2)
         r = self.send({"cmd": "jog_stop", "axis": 2})
         self.assertFalse(r["ok"], r)
-        self.assertEqual(_targets(gateway._jogs.rows), {2: (1, 2)})
+        self.assertEqual(_targets(gw_lane._jogs.rows), {2: (1, 2)})
 
     def test_jog_stop_multi(self):
         self.jogs(a0=(1, 0), a2=(1, 2))
@@ -410,14 +411,14 @@ class TestAStopIsBookedOnlyOnceWritten(_Stops):
         r = self.send({"cmd": "jog_stop_multi", "axes": [0, 2]})
         self.assertFalse(r["ok"], r)
         self.assertIn("[0]", r["error"])
-        self.assertEqual(_targets(gateway._jogs.rows), {0: (1, 0)})
+        self.assertEqual(_targets(gw_lane._jogs.rows), {0: (1, 0)})
         self.assertEqual(self.stops(), [(linuxcnc.JOG_STOP, 1, 2)])
 
     def test_the_disarm_stop(self):
         self.jogs(a0=(1, 0), a2=(1, 2))
         self.failing_stop(0)
         self.disarm_stop()
-        self.assertEqual(_targets(gateway._jogs.rows), {0: (1, 0)})
+        self.assertEqual(_targets(gw_lane._jogs.rows), {0: (1, 0)})
         self.assertEqual(self.stops(), [(linuxcnc.JOG_STOP, 1, 2)])
 
 
@@ -653,7 +654,7 @@ class TestJoggingBeforeHoming(_Writer):
         super().setUp()
         self.takes_the_mode()
         self.cmd.wait_complete = lambda *a: linuxcnc.RCS_DONE
-        gateway._jogs.rows.clear()
+        gw_lane._jogs.rows.clear()
         self.order(list("XYZ"))
 
     def order(self, letters, axes="XYZ", fraction=0.1, max_vel=20.0, enabled=True):
@@ -678,7 +679,7 @@ class TestJoggingBeforeHoming(_Writer):
         r = self.unhomed({"cmd": "jog_cont", "axis": 1, "vel": -5.0})
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.jogs(), [(linuxcnc.JOG_CONTINUOUS, 1, 1, -2.0)])   # 10 % of 20
-        self.assertEqual(_targets(gateway._jogs.rows), {1: (1, 1)})
+        self.assertEqual(_targets(gw_lane._jogs.rows), {1: (1, 1)})
         self.cmd.calls.clear()
         self.unhomed({"cmd": "jog_cont", "axis": 0, "vel": 1.5})               # below the cap
         self.assertEqual(self.jogs(), [(linuxcnc.JOG_CONTINUOUS, 1, 0, 1.5)])
@@ -777,7 +778,7 @@ class TestTheJogHoldsAtItsWrite(_Writer):
         super().setUp()
         self.takes_the_mode()
         self.cmd.wait_complete = lambda *a: linuxcnc.RCS_DONE
-        gateway._jogs.rows.clear()
+        gw_lane._jogs.rows.clear()
         self.order("XYZ")
 
     def order(self, letters, joints=None):
@@ -829,7 +830,7 @@ class TestTheJogHoldsAtItsWrite(_Writer):
         self.assertEqual(r, {"ok": False, "error": self.LOST})
         self.assertEqual([(a[0], a[2]) for a in self.jogs()], [(linuxcnc.JOG_CONTINUOUS, 0), (linuxcnc.JOG_STOP, 0)],
                          "only the first axis was written, and no lease ends it: stopped (R702 MT-I157)")
-        self.assertEqual(gateway._jogs.rows, {})
+        self.assertEqual(gw_lane._jogs.rows, {})
 
     def test_no_new_jog_while_homing_runs(self):
         self.controller(homed=False, homing=True)
@@ -837,7 +838,7 @@ class TestTheJogHoldsAtItsWrite(_Writer):
                       controller={"homed": False, "homing": True}, homed=False, homing_active=True)
         self.assertEqual(r, {"ok": False, "error": "Homing in progress — wait until it ends"})
         self.assertEqual(self.jogs(), [])
-        self.assertEqual(gateway._jogs.rows, {})
+        self.assertEqual(gw_lane._jogs.rows, {})
 
     def test_no_jog_when_homing_starts_in_the_queue(self):
         self.controller(homed=False)
@@ -887,7 +888,7 @@ class TestTheJogHoldsAtItsWrite(_Writer):
                     await blocker
                     result = await asyncio.gather(task, return_exceptions=True)
                 self.assertIsInstance(result[0], asyncio.CancelledError)
-                booked = dict(gateway._jogs.rows)
+                booked = dict(gw_lane._jogs.rows)
                 async with gw_link._get_cmd_lock():
                     await gateway._jog_stop_for_client(gw_link.current_link())
                 return booked
@@ -910,7 +911,7 @@ class TestAWriteOutlastsEveryCancel(_Writer):
     def setUp(self):
         super().setUp()
         self.takes_the_mode()
-        gateway._jogs.rows.clear()
+        gw_lane._jogs.rows.clear()
         rows, why = joint_jog_map(list("XYZ"), 3, list("XYZ"), [20.0] * 3)
         facts = {"enabled": True, "fraction": 0.1, "axes": rows, "reason": why}
         p = mock.patch.object(gw_facts, "_joint_jog_facts", lambda: facts)
@@ -953,7 +954,7 @@ class TestAWriteOutlastsEveryCancel(_Writer):
                     release.set()
                     await blocker
                     result = await asyncio.gather(task, return_exceptions=True)
-                booked = dict(gateway._jogs.rows)
+                booked = dict(gw_lane._jogs.rows)
                 async with gw_link._get_cmd_lock():
                     await gateway._jog_stop_for_client(gw_link.current_link())
                 return held, result[0], booked

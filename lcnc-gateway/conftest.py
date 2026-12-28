@@ -128,8 +128,8 @@ def _no_host_nml_and_the_connection_as_found(request):
     itself. A start's claim on the program source ends only on a status that
     proves the command done; a test that starts something ends without one, so
     the claims after a test are the ones before it."""
-    gw, known, gw_state, gw_instance, gw_start = (
-        sys.modules.get(name) for name in ("gateway", "gw_facts", "gw_state", "gw_instance", "gw_start"))
+    gw, known, gw_state, gw_instance, gw_start, gw_lane = (
+        sys.modules.get(name) for name in ("gateway", "gw_facts", "gw_state", "gw_instance", "gw_start", "gw_lane"))
     saved_probe = before = source_before = trip_before = None
     read_ini = stop_limits = status_basis = None
     claims_before: list = []
@@ -169,7 +169,7 @@ def _no_host_nml_and_the_connection_as_found(request):
         gw_state._err_notes.failed.clear()
         # an action one test began and no status ended runs out later — and would
         # open a drift decision in the middle of another test
-        gw._actions = type(gw._actions)()
+        gw_lane._actions = type(gw_lane._actions)()
         gw._drift_decision = {"state": "none", "gen": [0, 0], "round": gw._dd_round, "why": "start"}
         gw._dd_prev_idle = None
         # an ON one test sent is no ON of the next, nor is a scan it let end

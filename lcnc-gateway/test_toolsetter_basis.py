@@ -24,6 +24,7 @@ import gateway  # noqa: E402  (test_g30 installed the fake binding first)
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
+import gw_lane  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import FakeConnection, current, load_program, swap_connection  # noqa: E402
 from gateway_util import (TOOLSETTER_BASIS_KEYS, RemapEnv, toolsetter_basis_view,  # noqa: E402
@@ -51,10 +52,10 @@ class _BasisCase(_G30Case):
         current().stat.enabled = True
         # a configuration without remaps (the double has no INI: unknown —
         # every line may write anything; TestRemapBodies covers both)
-        remap_env = gateway._remap_env
+        remap_env = gw_lane._remap_env
         self._real_remap_env = remap_env
-        self.addCleanup(lambda: setattr(gateway, "_remap_env", remap_env))
-        gateway._remap_env = lambda: RemapEnv([], [])
+        self.addCleanup(lambda: setattr(gw_lane, "_remap_env", remap_env))
+        gw_lane._remap_env = lambda: RemapEnv([], [])
         # an MDI line of any text: the interpreter assigns its `#N = v` words
         task = self.task
 
@@ -816,7 +817,7 @@ class TestRemapBodies(_BasisCase):
         return _run(gateway.handle_command({"cmd": "mdi", "text": text}, True))
 
     def test_a_remapped_code_books_what_its_body_writes(self):
-        gateway._remap_env = lambda: self._env("o<setter_write> sub\n#3009=4\no<setter_write> endsub\n")
+        gw_lane._remap_env = lambda: self._env("o<setter_write> sub\n#3009=4\no<setter_write> endsub\n")
         gw_toolsetter._ts_book({**FILE}, "read")
         self.assertTrue(self._mdi("M200")["ok"])
         self.assertEqual(self.origin(3009), "assumed")
@@ -824,7 +825,7 @@ class TestRemapBodies(_BasisCase):
         self.assertEqual(toolsetter_basis_view(gw_toolsetter._ts_basis)["state"], "assumed")
 
     def test_a_body_that_writes_nothing_keeps_the_basis(self):
-        gateway._remap_env = lambda: self._env("o<setter_write> sub\n#<_x>=4\nG0 X1\no<setter_write> endsub\n")
+        gw_lane._remap_env = lambda: self._env("o<setter_write> sub\n#<_x>=4\nG0 X1\no<setter_write> endsub\n")
         gw_toolsetter._ts_book({**FILE}, "read")
         self.assertTrue(self._mdi("M200")["ok"])
         self.assertEqual({self.origin(k) for k in TOOLSETTER_BASIS_KEYS}, {"read"})
@@ -864,7 +865,7 @@ class TestRemapBodies(_BasisCase):
 
     def test_remaps_not_read_make_every_line_a_writer(self):
         # the gateway could not read the INI: any word may be a remapped code
-        gateway._remap_env = RemapEnv.unknown
+        gw_lane._remap_env = RemapEnv.unknown
         gw_toolsetter._ts_book({**FILE}, "read")
         self.assertTrue(self._mdi("G0 X1")["ok"])
         self.assertEqual({self.origin(k) for k in TOOLSETTER_BASIS_KEYS}, {"assumed"})

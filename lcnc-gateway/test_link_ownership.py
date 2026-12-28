@@ -35,6 +35,7 @@ import gw_machine  # noqa: E402
 import gw_instance  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 import gateway_source  # noqa: E402
 import linuxcnc  # noqa: E402
 import link_fixture  # noqa: E402
@@ -95,7 +96,7 @@ class LinkOwnership(unittest.TestCase):
     def _write(self, claim, wait=1.0):
         async def go():
             async with gw_link._get_cmd_lock():
-                return await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G4 P0"), wait=wait,
+                return await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G4 P0"), wait=wait,
                                                    claim=claim, admit=self._admit)
         return asyncio.run(go())
 
@@ -146,11 +147,11 @@ class EntryPathsWithoutConnection(unittest.TestCase):
 
     def test_the_disconnect_jog_stop_does_nothing_without_a_connection(self):
         disconnect(self)
-        saved = dict(gateway._jogs.rows)
-        gateway._jogs.rows[0] = (0, 0)
-        self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(saved)))
+        saved = dict(gw_lane._jogs.rows)
+        gw_lane._jogs.rows[0] = (0, 0)
+        self.addCleanup(lambda: (gw_lane._jogs.rows.clear(), gw_lane._jogs.rows.update(saved)))
         asyncio.run(gateway._jog_stop_for_client(gw_link.current_link()))   # no exception, nothing sent
-        self.assertEqual(gateway._jogs.rows, {0: (0, 0)})
+        self.assertEqual(gw_lane._jogs.rows, {0: (0, 0)})
 
     def test_a_write_whose_connection_is_gone_before_the_thread_is_refused(self):
         events: list = []
@@ -164,7 +165,7 @@ class EntryPathsWithoutConnection(unittest.TestCase):
 
         async def go():
             async with gw_link._get_cmd_lock():
-                return await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G4 P0"), wait=1.0, claim=_claim())
+                return await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G4 P0"), wait=1.0, claim=_claim())
         with mock.patch.object(gw_link, "_in_command_thread", gone_at_dispatch):
             with self.assertRaises(PermissionError):
                 asyncio.run(go())
@@ -208,7 +209,7 @@ class TheLinkContracts(unittest.TestCase):
 
         async def go():
             async with gw_link._get_cmd_lock():
-                return await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G4 P0"),
+                return await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G4 P0"),
                                                    wait=1.0, claim=_claim())
         self.assertEqual(asyncio.run(go()), linuxcnc.RCS_DONE)
         self.assertEqual(held, [("write", False), ("wait", False)])
@@ -515,12 +516,12 @@ class TheWritersOwnStatus(unittest.TestCase):
         async def both():
             stop = gw_state._stop_write.set(True)
             try:
-                await gateway._cmd_blocking(conn, gw_link.op(linuxcnc.command.abort), wait=None)
+                await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.abort), wait=None)
             finally:
                 gw_state._stop_write.reset(stop)
             with self.assertRaises(gw_state._WriteRefused) as e:
-                await gateway._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, "G4 P0"), wait=None,
-                                            admit=gateway._interp_idle_refusal)
+                await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, "G4 P0"), wait=None,
+                                            admit=gw_lane._interp_idle_refusal)
             return str(e.exception)
         gw_state._shared_status = None
         with conn.write_status_lock, mock.patch.object(gateway._trace, "emit") as said:
@@ -867,14 +868,14 @@ class SetModeReadsItsOwnLink(unittest.TestCase):
 
     def setUp(self):
         self.events = []
-        saved = dict(gateway._jogs.rows)
-        self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(saved)))
-        gateway._jogs.rows.clear()
+        saved = dict(gw_lane._jogs.rows)
+        self.addCleanup(lambda: (gw_lane._jogs.rows.clear(), gw_lane._jogs.rows.update(saved)))
+        gw_lane._jogs.rows.clear()
 
     def run_set_mode(self, mode=linuxcnc.MODE_MDI):
         async def go():
             async with gw_link._get_cmd_lock():
-                await gateway.set_mode(mode)
+                await gw_lane.set_mode(mode)
         asyncio.run(go())
 
     def test_an_ignored_switch_on_the_old_link_is_not_confirmed_by_the_new(self):
@@ -897,13 +898,13 @@ class SetModeReadsItsOwnLink(unittest.TestCase):
     def test_a_replacement_before_the_early_return_books_nothing(self):
         stat = _ModeStat(linuxcnc.MODE_MDI)       # already in MDI: the early return
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
-        gateway._jogs.rows[0] = (0, 0)
+        gw_lane._jogs.rows[0] = (0, 0)
         # the new Link shows MDI too: before VM-I05 its status confirmed the
         # early return for the OLD Link and cleared that Link's jogs
         stat.on_poll = lambda: swap_connection(FakeConnection(stat=_ModeStat(linuxcnc.MODE_MDI)))
         with self.assertRaises(PermissionError):
             self.run_set_mode()
-        self.assertEqual(gateway._jogs.rows, {0: (0, 0)}, "a replaced Link must not clear this one's jogs")
+        self.assertEqual(gw_lane._jogs.rows, {0: (0, 0)}, "a replaced Link must not clear this one's jogs")
 
     def test_a_mode_there_already_ends_the_jogs_task_cannot_have(self):
         """No switch is written: MDI and AUTO refuse to run beside a jog, so a
@@ -912,9 +913,9 @@ class SetModeReadsItsOwnLink(unittest.TestCase):
             with self.subTest(mode):
                 stat = _ModeStat(mode)
                 connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
-                gateway._jogs.rows[0] = (0, 0)
+                gw_lane._jogs.rows[0] = (0, 0)
                 self.run_set_mode(mode)
-                self.assertEqual((gateway._jogs.rows, self.events), (left, []))
+                self.assertEqual((gw_lane._jogs.rows, self.events), (left, []))
 
     def test_the_switch_on_an_unchanged_link_goes_through(self):
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
@@ -954,8 +955,8 @@ class MultiStepCommandsKeepTheirLink(unittest.TestCase):
         async def go():
             async with gw_link._get_cmd_lock():
                 with gw_link._pinned_link():
-                    await gateway.set_mode(linuxcnc.MODE_MDI)
-                    await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=None)
+                    await gw_lane.set_mode(linuxcnc.MODE_MDI)
+                    await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=None)
         with self.assertRaises((PermissionError, gw_link.NotConnected)):
             asyncio.run(go())
         self.assertEqual([e[1] for e in self.events], [("mode", linuxcnc.MODE_MDI)], "the MDI text went to the new Link")
@@ -1021,12 +1022,12 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
         stat = _ModeStat(linuxcnc.MODE_MANUAL)
         connect_fake(self, stat=stat, cmd=_ModeCmd(stat, "old", self.events))
         new_stat = _ModeStat(linuxcnc.MODE_MDI)
-        real_set_mode = gateway.set_mode
+        real_set_mode = gw_lane.set_mode
 
         async def then_reconnect(*a, **k):
             await real_set_mode(*a, **k)
             swap_connection(FakeConnection(stat=new_stat, cmd=_ModeCmd(new_stat, "new", self.events)))
-        with mock.patch.object(gateway, "set_mode", then_reconnect):
+        with mock.patch.object(gw_lane, "set_mode", then_reconnect):
             asyncio.run(gateway._reserved_fixture_heal(gw_link.current_link()))
         self.assertEqual(self.events, [("old", ("mode", linuxcnc.MODE_MDI), 41)], "G54 went to the new Link")
         self.assertEqual(gateway._reserved_heal_pending, 7, "a refused heal is not healed")

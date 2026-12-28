@@ -35,6 +35,7 @@ import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
+import gw_lane  # noqa: E402
 import gateway_source  # noqa: E402
 import link_fixture  # noqa: E402
 from link_fixture import using  # noqa: E402
@@ -380,7 +381,7 @@ class TestCmdBlockingHoldsLockThroughCancel(unittest.TestCase):
                 async def holder():
                     async with lock:
                         with using(cmd=channel):
-                            await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
+                            await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
                                                         wait=None)
                 t = asyncio.create_task(holder())
                 await asyncio.to_thread(started.wait, 2.0)
@@ -568,13 +569,13 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
 
             async def holder():
                 async with lock:
-                    return await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
+                    return await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
                                                        wait=30.0)
             t = asyncio.create_task(holder())
             await asyncio.to_thread(started.wait, 2.0)
             await asyncio.sleep(0.2)
             self.assertGreaterEqual(len(cmd.calls), 2, "the wait was not sliced")
-            self.assertTrue(all(c <= gateway._CMD_WAIT_SLICE + 1e-9 for c in cmd.calls), cmd.calls)
+            self.assertTrue(all(c <= gw_lane._CMD_WAIT_SLICE + 1e-9 for c in cmd.calls), cmd.calls)
             self.assertTrue(lock.locked())
             t0 = time.monotonic()
             t.cancel()
@@ -611,7 +612,7 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
                     await asyncio.sleep(0)
             spinner = asyncio.create_task(spin())
             async with gw_link._get_cmd_lock():
-                rc = await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort), wait=5.0)
+                rc = await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort), wait=5.0)
             spinner.cancel()
             self.assertEqual(rc, 1)
             between = sorted(b - a for a, b in zip(seen, seen[1:]))
@@ -658,7 +659,7 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
 
                     async def holder():
                         async with gw_link._get_cmd_lock():
-                            return await gateway._cmd_blocking(
+                            return await gw_lane._cmd_blocking(
                                 gw_link.link(), gw_link.op(linuxcnc.command.abort),
                                 wait=0.02 if kind == "deadline" else 30.0,
                                 written=lambda: writes.append(1),
@@ -671,12 +672,12 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
                                 await task
                         else:
                             rc = await task
-                            self.assertEqual(rc, gateway._RC_WAIT_CANCELLED if kind == "until" else -1)
+                            self.assertEqual(rc, gw_lane._RC_WAIT_CANCELLED if kind == "until" else -1)
                     self.assertFalse(gw_link._get_cmd_lock().locked())
                 self._run(body)
                 self.assertEqual(len(waits), 1, "one more slice was waited after the stop")
                 self.assertEqual(len(sleeps), 0 if kind == "deadline" else 1, sleeps)
-                self.assertTrue(all(s <= gateway._CMD_WAIT_BREATH for s in sleeps), sleeps)
+                self.assertTrue(all(s <= gw_lane._CMD_WAIT_BREATH for s in sleeps), sleeps)
                 self.assertEqual(writes, [1], "the command write is booked exactly once")
 
     def test_wait_returns_rc_when_done_and_minus_one_past_deadline(self):
@@ -684,15 +685,15 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
             lock = gw_link._get_cmd_lock()
             cmd.release.set()
             async with lock:
-                self.assertEqual(await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
+                self.assertEqual(await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
                                                              wait=5.0), 1)
             cmd.release.clear()
             t0 = time.monotonic()
             async with lock:
-                self.assertEqual(await gateway._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
+                self.assertEqual(await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.abort),
                                                              wait=0.12), -1)
             self.assertLess(time.monotonic() - t0, 0.5)
-            self.assertTrue(gateway._cmd_rc_failed(gateway._RC_WAIT_CANCELLED))
+            self.assertTrue(gw_lane._cmd_rc_failed(gw_lane._RC_WAIT_CANCELLED))
         self._run(body)
 
 

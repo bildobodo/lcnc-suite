@@ -13,6 +13,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_state  # noqa: E402
 import gw_instance  # noqa: E402
+import gw_lane  # noqa: E402
 import stallnote  # noqa: E402
 import test_stop_order as so  # noqa: E402
 
@@ -48,13 +49,13 @@ class TestAWrite(so._Right):
         self.assertTrue(self.send({"cmd": "machine_off"})["ok"])
         self.assertIn(("begin", "state off"), self.notes.rows)
         for value, kind in ((linuxcnc.STATE_ESTOP_RESET, "state reset"), (99, "state"), ([], "state")):
-            self.assertEqual(gateway._note_kind("state", (value,)), kind)
-        self.assertEqual(gateway._note_kind("state", ()), "state", "a name never stops a send")
-        self.assertEqual(gateway._note_kind("mdi", (linuxcnc.STATE_ON,)), "mdi")
+            self.assertEqual(gw_lane._note_kind("state", (value,)), kind)
+        self.assertEqual(gw_lane._note_kind("state", ()), "state", "a name never stops a send")
+        self.assertEqual(gw_lane._note_kind("mdi", (linuxcnc.STATE_ON,)), "mdi")
 
     def test_one_that_was_not_sent(self):
         self.cmd.broken.add("abort")
-        self.assertEqual(self.send({"cmd": "abort"}), {"ok": False, "error": gateway.NOT_SENT})
+        self.assertEqual(self.send({"cmd": "abort"}), {"ok": False, "error": gw_lane.NOT_SENT})
         self.assertEqual(self.notes.rows, [("begin", "abort"), ("end", stallnote.NOT_SENT)])
 
     def test_one_that_raises(self):

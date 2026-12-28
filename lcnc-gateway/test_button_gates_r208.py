@@ -18,6 +18,7 @@ import gw_link
 import gw_state
 import gw_toolsetter
 import gw_start
+import gw_lane
 import test_button_gates as base
 from hal_bridge import HalBridge
 from link_fixture import using
@@ -100,12 +101,12 @@ class TestStartClaimBookkeeping(base._Handlers):
         channel=type('C',(),{'auto':staticmethod(auto),'serial':0})()
         with using(cmd=channel), \
              patch.object(gw_start,'_source_claims',claims), \
-             patch.object(gateway,'_source_lock',None), \
+             patch.object(gw_lane,'_source_lock',None), \
              patch.object(gw_start,'_begin_run_basis',begin), \
              patch.object(gw_toolsetter,'_ts_program_writes',lambda:set()), \
              patch.object(gw_toolsetter,'_ts_mark_assumed',AsyncMock()):
             with self.assertRaises(gw_state._WriteRefused):
-                base._run(gateway._cmd_blocking(gw_link.link(),gw_link.op(linuxcnc.command.auto,linuxcnc.AUTO_RUN,0),
+                base._run(gw_lane._cmd_blocking(gw_link.link(),gw_link.op(linuxcnc.command.auto,linuxcnc.AUTO_RUN,0),
                                                wait=None,admit=lambda:'refused by probe'))
         self.assertEqual(writes,[])
         self.assertEqual(basis['state'],'unsent')

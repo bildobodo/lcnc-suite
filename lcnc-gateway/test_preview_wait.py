@@ -22,6 +22,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_state  # noqa: E402
+import gw_lane  # noqa: E402
 import gateway_source  # noqa: E402
 from bulk_pipeline import BulkPipeline  # noqa: E402
 from calc_lifetime import OBSERVER_LIMIT_S, ActionLedger, Generation  # noqa: E402
@@ -100,7 +101,7 @@ class TheRecordLivesWithItsProgram(unittest.TestCase):
                               build_wcs_rotation_patches=lambda: {})
         self.b.epoch = "E"
         self.b.published_program = "E.1"          # program A2's publication
-        for target, name, value in ((gateway, "_actions", self.ledger), (gw_state, "_bulk", self.b),
+        for target, name, value in ((gw_lane, "_actions", self.ledger), (gw_state, "_bulk", self.b),
                                     (gateway, "_preview_wait", None),
                                     (gateway, "_own_load_unparsed", lambda: False)):
             p = patch.object(target, name, value)

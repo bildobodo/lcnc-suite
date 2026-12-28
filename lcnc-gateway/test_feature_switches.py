@@ -23,6 +23,7 @@ import gw_link  # noqa: E402
 import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 from link_fixture import current  # noqa: E402
 import features  # noqa: E402
 from linuxcnc import INTERP_READING  # noqa: E402
@@ -101,9 +102,9 @@ class TestTheChangeIsAdmitted(_Store, unittest.TestCase):
         p = unittest.mock.patch.object(gateway, "_reader_fresh_get", lambda k: self.reader.get(k))
         p.start()
         self.addCleanup(p.stop)
-        jogs = dict(gateway._jogs.rows)
-        self.addCleanup(lambda: (gateway._jogs.rows.clear(), gateway._jogs.rows.update(jogs)))
-        gateway._jogs.rows.clear()
+        jogs = dict(gw_lane._jogs.rows)
+        self.addCleanup(lambda: (gw_lane._jogs.rows.clear(), gw_lane._jogs.rows.update(jogs)))
+        gw_lane._jogs.rows.clear()
 
     def save(self, section, data, key=None):
         key = self.key if key is None else key
@@ -141,7 +142,7 @@ class TestTheChangeIsAdmitted(_Store, unittest.TestCase):
         self.assertIn("Motion state unknown", self.refused("features", off("gamepad")))
 
     def test_a_booked_jog_refused(self):
-        gateway._jogs.rows[0] = ("x", 0)
+        gw_lane._jogs.rows[0] = ("x", 0)
         self.assertIn("jog is active", self.refused("features", off("gamepad")))
 
     def test_an_open_start_claim_refused(self):

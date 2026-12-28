@@ -17,6 +17,7 @@ import gw_state  # noqa: E402
 import gw_coords  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 import link_fixture  # noqa: E402
 import coord_basis as cb  # noqa: E402
 import coord_fixture  # noqa: E402
@@ -67,7 +68,7 @@ class TestBooking(_Base):
         self.ctl.conn.cmd.mdi = spy
         self.read()
         self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "G10 L2 P3 X5"), wait=1))
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "G10 L2 P3 X5"), wait=1))
         self.assertIn(cb.row(3), seen[-1], "booked before the NML call (MF19)")
         self.assertEqual(self.cls({cb.INDEX}), cb.CONFIRMED)
         self.assertEqual(self.cls(cb.need_start([3])), cb.UNCONFIRMED)
@@ -76,50 +77,50 @@ class TestBooking(_Base):
         self.read()
         rev = self.snap().rev
         with self.assertRaises(gw_state._WriteRefused):
-            _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "G55"), wait=1,
+            _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "G55"), wait=1,
                                        admit=lambda: "no"))
         self.assertEqual(self.snap().rev, rev)
 
     def test_a_jog_books_nothing(self):
         self.read()
         rev = self.snap().rev
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.jog, linuxcnc.JOG_STOP, 0, 0), wait=None))
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.jog, linuxcnc.JOG_STOP, 0, 0), wait=None))
         self.assertEqual(self.snap().rev, rev)
 
     def test_switch_to_auto_after_a_read_books_nothing(self):
         """§2.3 (NR7): the queue proven empty in the write thread."""
         self.read()
         rev = self.snap().rev
-        _run(gateway.set_mode(linuxcnc.MODE_AUTO, conn=self.link))
+        _run(gw_lane.set_mode(linuxcnc.MODE_AUTO, conn=self.link))
         self.assertEqual(self.snap().rev, rev)
         self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
 
     def test_switch_to_mdi_with_a_booking_since_books_all(self):
         """G2 / MF33: the exception only with nothing booked since the read."""
         self.read()
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "G43 H1"), wait=1))
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "G43 H1"), wait=1))
         self.ctl.conn.stat.task_mode = linuxcnc.MODE_MANUAL
-        _run(gateway.set_mode(linuxcnc.MODE_MDI, conn=self.link))
+        _run(gw_lane.set_mode(linuxcnc.MODE_MDI, conn=self.link))
         self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
 
     def test_abort_books_all_even_when_confirmed(self):
         """G1 / MF32: the hook runs whatever the queue held."""
         self.read()
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.abort), wait=1))
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.abort), wait=1))
         self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
 
     def test_own_error_books_all(self):
         """§2.4 (d): an own write ending in ERROR ran the error path."""
         self.read()
         self.ctl.force_rc = linuxcnc.RCS_ERROR
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=1))
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=1))
         self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
 
     def test_a_foreign_serial_gap_books_all(self):
         """§2.4 (a): a write between two own serials not ours."""
         self.read()
         self.ctl.foreign()
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=1))
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=1))
         self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
 
     def test_a_program_open_is_two_own_serials_not_a_foreign_gap(self):
@@ -134,15 +135,15 @@ class TestBooking(_Base):
             orig(path)               # PLAN_OPEN
         cmd.program_open = program_open
         with um.patch.object(gateway._trace, "emit") as emit:
-            _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.program_open, "/x.ngc"), wait=1))
+            _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.program_open, "/x.ngc"), wait=1))
             self.assertNotIn("coord.foreign_gap", [c.args[0] for c in emit.call_args_list])
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=1))
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=1))
         self.assertEqual(gw_coords._coord_own[self.link.seq]["last"], cmd.serial)
 
     def test_a_tool_table_write_never_books_tlo(self):
         """G14: `load_tool_table` books the table, never the applied TLO."""
         self.read()
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.load_tool_table), wait=1))
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.load_tool_table), wait=1))
         self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
         self.assertEqual(self.cls({cb.TOOLTABLE}), cb.UNCONFIRMED)
 
@@ -178,8 +179,8 @@ class TestPollerObservations(_Base):
         """§2.4 (d) for a write sent without a wait: its observer's error."""
         import unittest.mock as um
         self.read()
-        with um.patch.object(gateway._actions, "decide", lambda *a, **k: [(object(), "error", (None, None))]), \
-                um.patch.object(gateway._actions, "apply", lambda d: None):
+        with um.patch.object(gw_lane._actions, "decide", lambda *a, **k: [(object(), "error", (None, None))]), \
+                um.patch.object(gw_lane._actions, "apply", lambda d: None):
             gateway._observe_actions(0.0, self.link)
         self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
 
@@ -220,7 +221,7 @@ class TestRead(_Base):
         """G5 / MF35: the exemption belongs to the job object."""
         self.read()
         line = [c[1][0] for c in self.ctl.calls if c[0] == "mdi"][0]
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, line), wait=1))
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, line), wait=1))
         self.assertEqual(self.cls({cb.INDEX}), cb.UNCONFIRMED)
 
     def test_finds_the_native_stale_row(self):
@@ -370,7 +371,7 @@ class TestStart(_Base):
 
         async def start():
             why = await gateway._coord_start_read("test")
-            await gateway.set_mode(linuxcnc.MODE_AUTO, conn=self.link)
+            await gw_lane.set_mode(linuxcnc.MODE_AUTO, conn=self.link)
             return why
         why = _run(with_poller(self.ctl, start()))
         self.assertIsNone(why)
@@ -488,7 +489,7 @@ class TestStart(_Base):
         async def start():
             why = await gateway._coord_start_read("test")
             rev = gw_coords._coord_ledger.snapshot().rev
-            await gateway.set_mode(linuxcnc.MODE_AUTO, conn=self.link)
+            await gw_lane.set_mode(linuxcnc.MODE_AUTO, conn=self.link)
             return why, rev
         why, rev = _run(with_poller(self.ctl, start()))
         self.assertIsNone(why)
@@ -725,9 +726,9 @@ class TestR518(_Base):
         saved = gw_state._coord_config
         gw_state._coord_config = lambda conn: {**saved(conn), "remapped": frozenset({"F"})}
         self.addCleanup(setattr, gw_state, "_coord_config", saved)
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "S100"), wait=1))
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "S100"), wait=1))
         self.assertEqual(self.cls(cb.need_display()), cb.CONFIRMED, "S is not remapped here: no invalidation")
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "F100"), wait=1))
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "F100"), wait=1))
         self.assertEqual(self.cls(cb.need_display()), cb.UNCONFIRMED)
 
     def test_mt_i58_a_complete_reply_is_no_empty_drain(self):
@@ -974,6 +975,9 @@ class TestR518NamedRows(_Base):
                 new.replace(p)
             self.ctl.conn.cmd.task_plan_synch = synch
         saved = gw_state._status_runtime.resolve_var_file_path
+        # the table's read-back alone has this file; the angle records' own look
+        # at it (`_resolve_var_file_path`) is test_wcs_records_gateway's
+        self.enterContext(unittest.mock.patch.object(gw_state, "_resolve_var_file_path", saved))
         gw_state._status_runtime.resolve_var_file_path = lambda: str(p)
         self.addCleanup(setattr, gw_state._status_runtime, "resolve_var_file_path", saved)
 
@@ -1403,7 +1407,7 @@ class TestF1OwnParamWrites(_Base):
 
     def test_a_user_mdi_of_the_same_text_books_all(self):
         self.read()
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "#3116=0.000000"), wait=1))
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "#3116=0.000000"), wait=1))
         self.assertEqual(self.cls(cb.need_start([1])), cb.UNCONFIRMED)
 
     def test_a_user_mdi_through_the_command_books_all(self):
@@ -1419,13 +1423,13 @@ class TestF1OwnParamWrites(_Base):
     def test_a_mixed_own_write_books_all(self):
         self.read()
         line = "#5231=1.000000 #5221=7.000000"            # a stamp row + a coordinate row
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, line), wait=1,
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, line), wait=1,
                                    coord_own=gw_coords._OwnParamWrite(line)))
         self.assertEqual(self.cls(cb.need_start([1])), cb.UNCONFIRMED)
 
     def test_an_own_write_object_owns_only_its_text(self):
         self.read()
-        _run(gateway._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "#3116=0.000000"), wait=1,
+        _run(gw_lane._cmd_blocking(self.link, gw_link.op(linuxcnc.command.mdi, "#3116=0.000000"), wait=1,
                                    coord_own=gw_coords._OwnParamWrite("#3117=0.000000")))
         self.assertEqual(self.cls(cb.need_start([1])), cb.UNCONFIRMED)
 

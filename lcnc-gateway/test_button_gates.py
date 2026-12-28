@@ -26,6 +26,7 @@ import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_toolsetter  # noqa: E402
 import gw_start  # noqa: E402
+import gw_lane  # noqa: E402
 from link_fixture import connect_fake, current  # noqa: E402
 from tool_io_fixture import publish_reader  # noqa: E402
 from command_policy import (  # noqa: E402
@@ -356,7 +357,7 @@ class _Handlers(unittest.TestCase):
         publish_reader(self, gateway, {"z_eoffset_enable": False})
         saved = dict(shared=gw_state._shared_status, reader_get=gw_state._reader_get,
                      stale=gw_state._reader_is_stale, switchable=gw_facts._kins_is_switchable,
-                     capable=gw_facts._twp_capable, jogs=dict(gateway._jogs.rows),
+                     capable=gw_facts._twp_capable, jogs=dict(gw_lane._jogs.rows),
                      skip=gateway._skip_flag_unknown)
         gw_facts._kins_is_switchable = lambda: False
         gateway._skip_flag_unknown = False
@@ -367,8 +368,8 @@ class _Handlers(unittest.TestCase):
             gw_state._reader_is_stale = saved["stale"]
             gw_facts._kins_is_switchable = saved["switchable"]
             gw_facts._twp_capable = saved["capable"]
-            gateway._jogs.rows.clear()
-            gateway._jogs.rows.update(saved["jogs"])
+            gw_lane._jogs.rows.clear()
+            gw_lane._jogs.rows.update(saved["jogs"])
             gateway._skip_flag_unknown = saved["skip"]
         self.addCleanup(restore)
 
@@ -553,7 +554,7 @@ class TestStartChecksTheControllerNow(_Handlers):
         old = dict(kins_type=0.0, twp_active=False, g5x_index=1, reader_fresh=True)
         old.update(snapshot)
         import unittest.mock
-        with unittest.mock.patch.object(gateway, "set_mode", mode):
+        with unittest.mock.patch.object(gw_lane, "set_mode", mode):
             return self._send({"cmd": cmd}, **old)
 
     def refused(self, cmd, stale, current_kins, **snapshot):
@@ -619,9 +620,9 @@ class TestDisarmJogStopUnhomed(_Handlers):
     def test_an_unhomed_machine_s_jog_is_stopped(self):
         current().stat.homed = [0, 0, 0]
         current().stat.joints = 3
-        gateway._jogs.rows.clear()
+        gw_lane._jogs.rows.clear()
         # a joint jog of joint 1, as started on this connection
-        gateway._jogs.rows[1] = (1, 1, None, next(gateway._jogs._generation), gw_link.current_link())
+        gw_lane._jogs.rows[1] = (1, 1, None, next(gw_lane._jogs._generation), gw_link.current_link())
 
         async def go():
             async with gw_link._get_cmd_lock():
@@ -630,7 +631,7 @@ class TestDisarmJogStopUnhomed(_Handlers):
         args = self.cmd.args_of("jog")
         self.assertIsNotNone(args, "the jog was never stopped")
         self.assertEqual(args[0], linuxcnc.JOG_STOP)
-        self.assertEqual(gateway._jogs.rows, {})
+        self.assertEqual(gw_lane._jogs.rows, {})
 
 
 # ---- R206 (Codex): the start's last check at the command write; an unread
@@ -851,7 +852,7 @@ class TestStartWriteQueue(_Handlers):
             while not entered.is_set():
                 await asyncio.sleep(0)
             executor.observe=True
-            actual=gateway._cmd_blocking
+            actual=gw_lane._cmd_blocking
             async def observe(fn,*args,**kwargs):
                 check=kwargs.get('admit')
                 if check:
@@ -862,7 +863,7 @@ class TestStartWriteQueue(_Handlers):
                         return reason
                     kwargs['admit']=observed_check
                 return await actual(fn,*args,**kwargs)
-            with patch.object(gateway,'_cmd_blocking',observe),patch.object(gw_link, '_command_pool',executor):
+            with patch.object(gw_lane,'_cmd_blocking',observe),patch.object(gw_link, '_command_pool',executor):
                 task=asyncio.create_task(gateway.handle_command({'cmd':command},True))
                 try:
                     await asyncio.wait_for(submitted.wait(),2)

@@ -24,6 +24,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import gw_lane  # noqa: E402
 import link_fixture  # noqa: E402
 import gateway_source  # noqa: E402
 import ws_fanout  # noqa: E402
@@ -529,7 +530,7 @@ class TestTheLatchIsSecured(_Screens):
 
         async def outcome(*_a):
             return {"ok": True}
-        with unittest.mock.patch.object(gateway, "_cmd_blocking", blocking), \
+        with unittest.mock.patch.object(gw_lane, "_cmd_blocking", blocking), \
                 unittest.mock.patch.object(gateway, "_estop_reset_outcome", outcome), \
                 unittest.mock.patch.object(gw_state, "_unacked_trip", None):
             self.assertEqual(reset(), {"ok": True})
