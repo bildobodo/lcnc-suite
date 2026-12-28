@@ -79,7 +79,7 @@ export async function listFiles(subdir: string = "", signal?: AbortSignal, deep 
   const url = new URL(`${getBaseUrl()}/files`);
   if (subdir) url.searchParams.set("subdir", subdir);
   if (deep) url.searchParams.set("deep", "true");
-  const resp = await fetch(url.toString(), { signal });
+  const resp = await fetch(url.toString(), deep ? { headers: authHeaders(), signal } : { signal });
   if (!resp.ok) await throwHttpError(resp);
   return resp.json();
 }

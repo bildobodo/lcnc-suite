@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import fake_linuxcnc
+from fastapi.testclient import TestClient
 fake_linuxcnc.install()
 import file_listing
 import gateway
@@ -111,13 +112,25 @@ class ProgramFilesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             nc = self._tree(directory)
             with patch.object(gateway, "get_nc_files_dir", return_value=str(nc)):
-                for name, value, found in [("FOUND_MAX", 2, 2), ("DEPTH_MAX", 1, 2), ("SEEN_MAX", 3, 1)]:
+                for name, value, found in [("FOUND_MAX", 2, 2), ("DEPTH_MAX", 1, 2), ("SEEN_MAX", 2, 1)]:
                     with self.subTest(bound=name), patch.object(file_listing, name, value):
                         got = gateway.list_files(deep=True)
                         self.assertFalse(got["whole"])
                         self.assertEqual(len(got["entries"]), found)
                 with patch.object(file_listing, "FOUND_MAX", 3):
                     self.assertTrue(gateway.list_files(deep=True)["whole"], "exactly as many as there are")
+                # names nobody is offered count too (Fable F1): a tree of other
+                # files is not walked to its end
+                other = nc / "jobs" / "a-other"
+                other.mkdir()
+                for n in range(30):
+                    (other / f"{n}.pdf").write_text("")
+                with patch.object(file_listing, "SEEN_MAX", 20), \
+                        patch.object(gateway, "validate_path_within", wraps=gateway.validate_path_within) as looked:
+                    got = gateway.list_files(deep=True)
+                self.assertFalse(got["whole"])
+                self.assertLessEqual(looked.call_count, 22, "the folder itself and at most one name more than may be")
+                self.assertTrue(gateway.list_files(deep=True)["whole"])
                 scandir = os.scandir
 
                 def closed(path):
@@ -127,6 +140,17 @@ class ProgramFilesTest(unittest.TestCase):
                 with patch.object(file_listing.os, "scandir", closed):
                     got = gateway.list_files(deep=True)
                 self.assertEqual([len(got["entries"]), got["whole"]], [2, False])
+
+    def test_a_search_needs_the_token_a_folder_does_not(self):
+        with tempfile.TemporaryDirectory() as directory:
+            nc = self._tree(directory)
+            with patch.object(gateway, "get_nc_files_dir", return_value=str(nc)), \
+                    patch.object(gateway, "WEBUI_TOKEN", "the-token"):
+                page = TestClient(gateway.app)
+                self.assertEqual(page.get("/files").status_code, 200)
+                self.assertEqual(page.get("/files?deep=true").status_code, 401)
+                got = page.get("/files?deep=true", headers={"X-Auth-Token": "the-token"})
+                self.assertEqual([got.status_code, len(got.json()["entries"])], [200, 3])
 
     def test_a_file_gone_while_the_folder_is_read_is_left_out(self):
         with tempfile.TemporaryDirectory() as directory:

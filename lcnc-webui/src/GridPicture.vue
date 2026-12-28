@@ -146,7 +146,8 @@ const ends = computed(() => {
   // beside the frame's corners; dragged to the picture's edge: over the lines
   const far = b.r + 17 > W.value - END_W;
   const x = far ? W.value - END_W : b.r + 17;
-  return { x0: xAt(b.l), x1: xAt(b.r), y0: { x, y: b.b + (far ? -14 : 4) }, y1: { x, y: b.t + (far ? -14 : 4) } };
+  const yAt = (y: number) => ({ x, y: Math.min(Math.max(y + (far ? -14 : 4), 16), H.value - 5) });
+  return { x0: xAt(b.l), x1: xAt(b.r), y0: yAt(b.b), y1: yAt(b.t) };
 });
 
 function at(e: PointerEvent): [number, number] {

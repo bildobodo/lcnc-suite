@@ -16812,7 +16812,13 @@ def get_tool_library_file(path: str):
         raise HTTPException(status_code=403, detail='Permission denied')
 
 
-@app.get("/files")
+async def _search_token(request: Request, deep: bool = False) -> None:
+    """A search walks a tree: it is not open to every page on the network."""
+    if deep:
+        await require_token(request)
+
+
+@app.get("/files", dependencies=[Depends(_search_token)])
 def list_files(subdir: str = "", deep: bool = False):
     """The G-code files of a folder in the program folder; `deep`: also of
     every folder under it (the browser's search), `whole` = that is all."""
