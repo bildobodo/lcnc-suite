@@ -1305,12 +1305,9 @@ def _on_helper_rejected(role: str, reason: str) -> None:
         _request_process_shutdown(f"HAL {role} rejected this gateway as stale")
 
 
-_hal_bridge = _hal_bridge_mod.HalBridge(
-    set_phase=_set_phase,
-    on_reader_connect=lambda: asyncio.create_task(_reader_configure_extra_pins()),
-    hello=lambda: _session_bind.make_hello(_bound_instance),
-    on_rejected=_on_helper_rejected,
-)
+_hal_bridge = _hal_bridge_mod.HalBridge(set_phase=_set_phase)
+_hal_bridge.tell(on_reader_connect=lambda: asyncio.create_task(_reader_configure_extra_pins()),
+                 hello=lambda: _session_bind.make_hello(_bound_instance), on_rejected=_on_helper_rejected)
 # F-FLOOD (plans v1–v5, Codex R528–R532): THE message source. err_reader.py
 # is LinuxCNC's only error-channel reader; this is the gateway's one
 # connection to it. Every Link carries it; a write is admitted only while
@@ -2166,9 +2163,9 @@ def _scan_run_step(polled_at: float, polled_link: Optional[gw_link.Link]) -> Non
         _scan_run = None        # nobody saw how it went on
         return
     if (run.state == "running" and polled_link is lk and polled_at > run.sent_t
-            and serial_reached(safe_get("echo_serial_number", None), run.serial)
-            and safe_get("interp_state", None) == linuxcnc.INTERP_IDLE
-            and safe_get("state", None) in (linuxcnc.RCS_DONE, linuxcnc.RCS_ERROR)):
+            and serial_reached(gw_link.safe_get("echo_serial_number", None), run.serial)
+            and gw_link.safe_get("interp_state", None) == linuxcnc.INTERP_IDLE
+            and gw_link.safe_get("state", None) in (linuxcnc.RCS_DONE, linuxcnc.RCS_ERROR)):
         # what became of it is said by a look of AFTER its rest: one still
         # running, or done, may have found the scan before it, or half of this one
         run.rests(_scan_look_count)
@@ -2236,7 +2233,7 @@ async def _look_at_scan(lk: gw_link.Link, folder: str, idle: bool) -> None:
         look = _scan_look_count = _scan_look_count + 1      # with the owed one taken: an end owed from here on gets a look of its own
         session = waited[1] if waited is not None else owed if owed is not None else ""
         silent = waited is None and owed is None
-        unit = safe_get("linear_units", None)
+        unit = gw_link.safe_get("linear_units", None)
         if not unit:
             raise RuntimeError("machine unit not read")
         got = await asyncio.to_thread(_surface_map.take_scan, folder, float(unit), session, _scan_seen, time.time(),
@@ -2393,7 +2390,7 @@ def _comp_overtaken(number: int) -> int:
 def _comp_none() -> float:
     """What counts as no offset in Z, in machine units (STAT.linear_units:
     units per mm); not read: the smaller of the two."""
-    return _comp_proof.none_in(safe_get("linear_units", None))
+    return _comp_proof.none_in(gw_link.safe_get("linear_units", None))
 
 
 def _comp_is_off() -> bool:
@@ -2896,9 +2893,9 @@ def _tick_outlier_print(poll_ms: float, errors_ms: float, parse_ms: float, overh
             )
 
 
-def _quiet_step(st: Any) -> Tuple[Optional[str], float]:
+def _quiet_step(st: Any, queued_mdi: Optional[int]) -> Tuple[Optional[str], float]:
     """Whether this cycle's frame may be sent quietly: the reason against it
-    (None: none), and the time it was decided at."""
+    (None: none), and the time it was decided at. `queued_mdi`: this poll's."""
     global _quiet_from, _quiet_eoffset, _quiet_tol, _quiet_tol_read, _quiet_held_start
     # The quiet send's basis (Q-F16-1 v3.1 A, v3.2 §7): ONE decision
     # per cycle. The bound (0.5 µm in machine units) is read once per
@@ -2922,7 +2919,7 @@ def _quiet_step(st: Any) -> Tuple[Optional[str], float]:
         _quiet_tol, _quiet_tol_read = (_qseq, _qtol), _qnow if _qread.ready else -math.inf
     _qreason, _qref = _status_runtime_mod.quiet_reason(
         st, _reader_is_stale(), _quiet_eoffset[1] if _quiet_eoffset[0] == _qseq else None,
-        _quiet_tol[1], _status_runtime.queued_mdi)
+        _quiet_tol[1], queued_mdi)
     _quiet_eoffset = (_qseq, _qref)
     if _qreason is not None or len(_jog_leases) > 0:   # a held jog lives on new pictures (S4b)
         _quiet_from = max(_quiet_from, _qnow + _ws_fanout_mod.QUIET_HOLD_S)
@@ -3219,7 +3216,7 @@ async def _status_poller():
             # lower bound of a fresh display's delay (R376 Q-L4).
             _qreason, _qnow = "decision_failed", time.monotonic()   # (never quiet on a decision that failed)
             with _PARTS.part("quiet send"):
-                _qreason, _qnow = _quiet_step(st)
+                _qreason, _qnow = _quiet_step(st, _status_runtime.queued_mdi)
             if gw_link.current_link() is not polled_link:
                 # asked last: whatever this cycle read of the connection, it
                 # read before. Its messages go out with the next picture.
@@ -3980,7 +3977,6 @@ _status_runtime = _status_runtime_mod.StatusRuntime(
 )
 # run from line's open spindle looks behind each poll, in its thread (3b-2 C)
 _status_runtime.on_poll = lambda stat: _rfl_spindle_seen(stat)
-safe_get = _status_runtime.safe_get
 normalize_homed = _status_runtime.normalize_homed
 get_spindle_override = _status_runtime.get_spindle_override
 poll_status = _status_runtime.poll_status
@@ -5287,7 +5283,7 @@ def _features_change_refusal(conn_key, old: Dict[str, bool], new: Dict[str, bool
         return "A command is running — try again"
     if _jogs.rows:
         return "A jog is active — release it"
-    still = motion_still_of(safe_get("inpos", None), safe_get("current_vel", None))
+    still = motion_still_of(gw_link.safe_get("inpos", None), gw_link.safe_get("current_vel", None))
     if still is None:
         return MOTION_UNKNOWN
     if not still:
@@ -5848,8 +5844,8 @@ def _parse_begin_refusal() -> Optional[str]:
     except Exception as e:  # noqa: BLE001 - no poll: no begin
         _trace.emit_exc("gcode.begin_poll_failed", e)
         return "unread"
-    interp = safe_get("interp_state", None)
-    still = motion_still_of(safe_get("inpos", None), safe_get("current_vel", None))
+    interp = gw_link.safe_get("interp_state", None)
+    still = motion_still_of(gw_link.safe_get("inpos", None), gw_link.safe_get("current_vel", None))
     if interp is None or still is None:
         return "unread"
     if interp != linuxcnc.INTERP_IDLE:
@@ -6182,12 +6178,12 @@ async def _begin_run_basis(start_line: Optional[int], step: bool = False,
             raise _WriteRefused(_STATUS_NOT_READ) from e
         return _unverified_run_basis("controller status not read", None if step else start_line)
     if intent == "start":
-        t = _status_runtime_mod.interp_terms(safe_get("interp_state", None), safe_get("paused", None))
+        t = _status_runtime_mod.interp_terms(gw_link.safe_get("interp_state", None), gw_link.safe_get("paused", None))
         if not (t["is_idle"] and not t["is_paused"]):
             _trace.emit("run_basis.branch_changed", level="warn", intent=intent,
-                        interp_state=safe_get("interp_state", None), paused=safe_get("paused", None))
+                        interp_state=gw_link.safe_get("interp_state", None), paused=gw_link.safe_get("paused", None))
             raise _WriteRefused(_STEP_STATE_CHANGED)
-    elif safe_get("interp_state", None) != linuxcnc.INTERP_IDLE:
+    elif gw_link.safe_get("interp_state", None) != linuxcnc.INTERP_IDLE:
         return None
     # The start's joints from THIS poll, copied before any await (parity-ef
     # plan E5, Codex R122 answer 2): the start a run check binds the
@@ -9063,8 +9059,8 @@ def _sl_status_now(pstate: Any = None) -> Tuple[Optional[List[Dict[str, Any]]], 
     `pstate`: the policy the status build made from THIS poll (its
     kinematics, MT648-04)."""
     kins = _sl_kins_class(pstate)
-    homed = _status_runtime_mod.homed_of(safe_get("homed", None), safe_get("joints", 0))
-    states = _sl_states(lambda k: safe_get(k, None), kins, homed)
+    homed = _status_runtime_mod.homed_of(gw_link.safe_get("homed", None), gw_link.safe_get("joints", 0))
+    states = _sl_states(lambda k: gw_link.safe_get(k, None), kins, homed)
     if kins == 0 and states is not None and _sl_mapping() is not None:
         return states, [s["letter"] for s in states if "joint" in (s.get("windows") or [])]
     return states, None
@@ -9095,7 +9091,7 @@ def _jog_basis(state: Any) -> _JogBasis:
     from command_policy import semantic_kins
 
     def stat_read(k: str) -> Any:
-        return safe_get(k, None)
+        return gw_link.safe_get(k, None)
     kins = semantic_kins(state)
     states = _sl_states(stat_read, kins, True)
     if kins == 0 and _sl_mapping() is not None:
@@ -9177,9 +9173,9 @@ def _sl_tick(polled_link: Any) -> Optional[Dict[str, Any]]:
         _trace.emit("sl.move_off_link_changed", level="warn", axis=rec.axis)
     if rec.kind == "held" and rec.gesture_alive and not _jog_leases.is_live(rec.owner, now):
         rec.end_gesture("lease ended")
-    echo = safe_get("echo_serial_number", None)
-    done = safe_get("state", None) == linuxcnc.RCS_DONE
-    ts = safe_get("task_state", None)
+    echo = gw_link.safe_get("echo_serial_number", None)
+    done = gw_link.safe_get("state", None) == linuxcnc.RCS_DONE
+    ts = gw_link.safe_get("task_state", None)
     off = ts in (linuxcnc.STATE_ESTOP, linuxcnc.STATE_OFF)
     period = gw_facts._servo_period()
     tol = gw_facts._sl_target_tol(rec.joint, period)
@@ -9285,7 +9281,7 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
         if basis.beyond and kins == 0:
             # an identity machine without a proven mapping: no move-off and
             # no guessed joint-mode fallback (plan v2 §1.1)
-            letters, j = gw_facts._axes_from_mask(int(safe_get("axis_mask", 0) or 0)), min(basis.beyond)
+            letters, j = gw_facts._axes_from_mask(int(gw_link.safe_get("axis_mask", 0) or 0)), min(basis.beyond)
             return {"ok": False, "error": _sl.NO_MAPPING.format(L=letters[j] if j < len(letters) else f"J{j}")}
         return None
     if states is None:
@@ -9331,7 +9327,7 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
     joint, letter = flagged["joint"], flagged["letter"]
     # the synchronized home group: from ONE fresh reader snapshot (v2 §3)
     snap = _reader_fresh_snapshot()
-    njoints = safe_get("joints", 0) or 0
+    njoints = gw_link.safe_get("joints", 0) or 0
     seqs: List[Optional[int]] = [None] * int(njoints)
     if snap is not None:
         for j in range(int(njoints)):
@@ -9348,7 +9344,7 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
         return {"ok": False, "error": _sl.NO_SPEED.format(L=letter)}
     # M6: at most the creep speed — the slider's speed made the step a jerk
     speed = _sl.creep_speed(abs(vel), letter in _sl.ANGULAR_LETTERS,
-                            safe_get("linear_units", None), safe_get("angular_units", None))
+                            gw_link.safe_get("linear_units", None), gw_link.safe_get("angular_units", None))
     if speed is None:
         return {"ok": False, "error": _sl.UNITS_UNREAD.format(L=letter)}
     return await _sl_write(axis, joint, letter, sign, speed, dist, lease_key, admit)
@@ -9356,7 +9352,7 @@ async def _sl_start(cmd: str, entries: Sequence[Tuple[int, float, Optional[float
 
 def _sl_pair_now(axis: int) -> Optional[Dict[str, Any]]:
     """The axis' row of _sl_pairs on the poll just taken; None unread or unmapped."""
-    pairs = _sl_pairs(lambda k: safe_get(k, None)) or []
+    pairs = _sl_pairs(lambda k: gw_link.safe_get(k, None)) or []
     return next((x for x in pairs if x["axis"] == axis), None)
 
 
@@ -9397,14 +9393,14 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
     try:
         await set_mode(linuxcnc.MODE_MANUAL, admit=finding_admit)
         lk.stat.poll()
-        if safe_get("motion_mode", None) == linuxcnc.TRAJ_MODE_TELEOP:
+        if gw_link.safe_get("motion_mode", None) == linuxcnc.TRAJ_MODE_TELEOP:
             rc = await _cmd_blocking(lk, op(linuxcnc.command.teleop_enable, 0), wait=2, admit=finding_admit)
             _trace.emit("jog.joint_mode_beyond_limit", level="warn", joints=[letter], rc=rc,
                         msg="soft-limit move-off — joint mode")
     except _NOT_WRITTEN as refused:
         return {"ok": False, "error": str(refused)}
     lk.stat.poll()
-    if safe_get("motion_mode", None) != linuxcnc.TRAJ_MODE_FREE:
+    if gw_link.safe_get("motion_mode", None) != linuxcnc.TRAJ_MODE_FREE:
         return {"ok": False, "error": _sl.WAIT_STANDSTILL}
     wit, why = _sl_witness(joint)
     if wit is None:
@@ -9413,15 +9409,15 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
     if pr is None or pr["p"] is None or pr["bounds"] is None or not pr["bounds"].known():
         return {"ok": False, "error": _sl.LIMITS_UNREAD.format(L=letter)}
     p, bounds, angular = pr["p"], pr["bounds"], pr["angular"]
-    cv = safe_get("current_vel", None)
-    if not (wit.at_rest() and wit.pos == p and safe_get("inpos", None) is True
+    cv = gw_link.safe_get("current_vel", None)
+    if not (wit.at_rest() and wit.pos == p and gw_link.safe_get("inpos", None) is True
             and isinstance(cv, (int, float)) and abs(cv) <= 0.001):
         return {"ok": False, "error": _sl.WAIT_STANDSTILL}
     c = _sl.classify(letter, p, bounds)
     if c["kind"] != "past" or c["away"] != sign:
         return {"ok": False, "error": _sl.LIMITS_CHANGED}
     if held:
-        target, why = _sl.move_off_target(letter, p, bounds, angular, safe_get("linear_units", None))
+        target, why = _sl.move_off_target(letter, p, bounds, angular, gw_link.safe_get("linear_units", None))
         if target is None:
             return {"ok": False, "error": why or _sl.LIMITS_CHANGED}
         end, distance = target, abs(target - p)
@@ -9438,7 +9434,7 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
         why = finding_admit()
         if why:
             return why
-        if safe_get("motion_mode", None) != linuxcnc.TRAJ_MODE_FREE:
+        if gw_link.safe_get("motion_mode", None) != linuxcnc.TRAJ_MODE_FREE:
             return JOG_MODE_CHANGED
         pr_now = _sl_pair_now(axis)
         if pr_now is None or pr_now["p"] != p:
@@ -9450,8 +9446,8 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
         # MT-I71): standstill on the controller read admit() took, a
         # current, fresh, advancing HAL witness at rest, its position equal
         # to the controller's exactly — else nothing is reserved or written
-        cv_now = safe_get("current_vel", None)
-        if not (safe_get("inpos", None) is True and isinstance(cv_now, (int, float)) and abs(cv_now) <= 0.001):
+        cv_now = gw_link.safe_get("current_vel", None)
+        if not (gw_link.safe_get("inpos", None) is True and isinstance(cv_now, (int, float)) and abs(cv_now) <= 0.001):
             return _sl.WAIT_STANDSTILL
         wit_now, why = _sl_witness(joint)
         if wit_now is None:
@@ -9510,7 +9506,7 @@ def _turn_refusal(state: Any, axes: AbstractSet[int]) -> Optional[str]:
     """No rotary axis turns under a compensation not known to be off (the jog
     class leaves X, Y and Z open there: command_policy _R_JOG_COMP). `axes`:
     as the page counts them, by their place among the axes there are."""
-    letters = gw_facts._axes_from_mask(int(safe_get("axis_mask", 0) or 0))
+    letters = gw_facts._axes_from_mask(int(gw_link.safe_get("axis_mask", 0) or 0))
     turns = any(not 0 <= a < len(letters) or letters[a] in "ABC" for a in axes)
     return tilt_comp_refusal(state) if turns else None
 
@@ -9638,11 +9634,11 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
         why = admit()
         if why:
             return why
-        if safe_get("motion_mode", None) == _jog_motion_mode(expected_jf):
+        if gw_link.safe_get("motion_mode", None) == _jog_motion_mode(expected_jf):
             return None
-        _trace.emit("jog.motion_mode_changed", level="info", jf=expected_jf, motion_mode=safe_get("motion_mode", None))
+        _trace.emit("jog.motion_mode_changed", level="info", jf=expected_jf, motion_mode=gw_link.safe_get("motion_mode", None))
         return JOG_MODE_CHANGED
-    letters = gw_facts._axes_from_mask(int(safe_get("axis_mask", 0) or 0))
+    letters = gw_facts._axes_from_mask(int(gw_link.safe_get("axis_mask", 0) or 0))
     steps_sent: List[int] = []
     unleased: Dict[int, Tuple[Any, ...]] = {}      # the continuous jogs begun here that no lease ends
     unclear: Optional[int] = None                  # the axis whose write raised: whether it jogs is not known
@@ -9741,8 +9737,8 @@ async def _stop_cut_start(cmd: str, begun: Dict[int, Tuple[Any, ...]], cut: Exce
 
 def reject_if_auto_running() -> Optional[Dict[str, Any]]:
     gw_link.link().stat.poll()
-    mode = safe_get("task_mode", None)
-    interp = safe_get("interp_state", None)
+    mode = gw_link.safe_get("task_mode", None)
+    interp = gw_link.safe_get("interp_state", None)
 
     # If we're in AUTO and interpreter isn't idle, don't allow mode switches / jog / mdi
     if mode == linuxcnc.MODE_AUTO and interp != linuxcnc.INTERP_IDLE:
@@ -9792,8 +9788,8 @@ def _trace_jog(cmd: str, axis: int, jf: int, arg: int, **extra) -> None:
     is undiagnosable without it."""
     gw_link.link().stat.poll()
     _trace.emit("jog.cmd", level="info", cmd=cmd, axis=axis, jf=jf, arg=arg,
-                task_mode=safe_get("task_mode", None), motion_mode=safe_get("motion_mode", None),
-                interp=safe_get("interp_state", None), **extra)
+                task_mode=gw_link.safe_get("task_mode", None), motion_mode=gw_link.safe_get("motion_mode", None),
+                interp=gw_link.safe_get("interp_state", None), **extra)
 
 
 def _teleop_return_refusal(identity: bool) -> Optional[str]:
@@ -9804,12 +9800,12 @@ def _teleop_return_refusal(identity: bool) -> Optional[str]:
     rec = _move_off
     if rec is not None:
         return rec.reason()
-    cv = safe_get("current_vel", None)
-    if not (safe_get("inpos", None) is True and isinstance(cv, (int, float)) and abs(cv) <= 0.001):
+    cv = gw_link.safe_get("current_vel", None)
+    if not (gw_link.safe_get("inpos", None) is True and isinstance(cv, (int, float)) and abs(cv) <= 0.001):
         return _sl.WAIT_STANDSTILL
     if identity:
-        homed = _status_runtime_mod.homed_of(safe_get("homed", None), safe_get("joints", 0))
-        states = _sl_states(lambda k: safe_get(k, None), 0, homed)
+        homed = _status_runtime_mod.homed_of(gw_link.safe_get("homed", None), gw_link.safe_get("joints", 0))
+        states = _sl_states(lambda k: gw_link.safe_get(k, None), 0, homed)
         if states is None:
             return _sl.LIMITS_UNREAD.format(L="Axis")
         if states:
@@ -9858,7 +9854,7 @@ async def _jog_take_mode(jf: int, identity: bool, beyond: List[int], admit: Call
     switches are writes of their own, admitted like the jog, and traced. A
     stop never comes here: it addresses the jog that is running."""
     gw_link.link().stat.poll()
-    if safe_get("motion_mode", None) == _jog_motion_mode(jf):
+    if gw_link.safe_get("motion_mode", None) == _jog_motion_mode(jf):
         return
     if jf:
         rc = await _cmd_blocking(gw_link.link(), op(linuxcnc.command.teleop_enable, 0), wait=2, admit=admit)
@@ -9895,7 +9891,7 @@ def _jog_axis_arg(idx: int, jf: int) -> int:
         if 0 <= idx < len(rows) and rows[idx]["joint"] is not None:
             return rows[idx]["joint"]
         return idx
-    letters = gw_facts._axes_from_mask(int(safe_get("axis_mask", 0) or 0))
+    letters = gw_facts._axes_from_mask(int(gw_link.safe_get("axis_mask", 0) or 0))
     if 0 <= idx < len(letters):
         canonical = gw_facts._AXIS_LETTERS.find(letters[idx])
         if canonical >= 0:
@@ -10337,7 +10333,7 @@ def require_no_eoffset():
     snap = _reader_fresh_snapshot()   # ONE read: the pin and whether the reader answered (MT684-03)
     on = _status_runtime_mod.eoffset_state(
         None if snap is None else snap.get("z_eoffset_enable"), snap is not None,
-        safe_get("axis_mask", None))
+        gw_link.safe_get("axis_mask", None))
     if on is None:
         raise PermissionError("Surface compensation state unknown — HAL reader stale")
     if on:
@@ -10457,7 +10453,7 @@ def _write_admission_refusal(conn_key=None, *, tool_table: bool = False,
     except Exception as e:  # noqa: BLE001 - no fresh read, no write
         _trace.emit_exc("write.stat_poll_failed", e)
         return "Machine status not read — try again"
-    interp = safe_get("interp_state", None)
+    interp = gw_link.safe_get("interp_state", None)
     if interp is None:
         return STATE_UNKNOWN
     if interp != linuxcnc.INTERP_IDLE:
@@ -11806,7 +11802,7 @@ def _program_start_refusal(armed: bool) -> Optional[str]:
     except Exception as e:  # noqa: BLE001 - no poll, no start
         _trace.emit_exc("start.stat_poll_failed", e)
         return "Machine status not read — start again"
-    g5x = safe_get("g5x_index", None)
+    g5x = gw_link.safe_get("g5x_index", None)
     hal = _reader_fresh_snapshot() or {}
     kins, active = hal.get("kins_type"), hal.get("twp_active")
     return kins_runnable(_dc_replace(
@@ -11870,7 +11866,7 @@ def _rfl_clear_flag() -> None:
         try:
             while time.monotonic() < deadline:
                 gw_link.link().stat.poll()
-                if safe_get("task_state", None) != linuxcnc.STATE_ON:
+                if gw_link.safe_get("task_state", None) != linuxcnc.STATE_ON:
                     ok, why = False, "machine not on"
                     break
                 if _rfl_spindles.stopping():   # the spindle's stop first: this line would close its class
@@ -11954,12 +11950,12 @@ async def _rfl_wait_interp_idle(timeout_s: float, grace_s: float = 2.0):
             gw_link.link().stat.poll()
         except Exception as e:
             return False, f"STAT.poll failed: {e}"
-        if safe_get("task_state", None) != linuxcnc.STATE_ON:
+        if gw_link.safe_get("task_state", None) != linuxcnc.STATE_ON:
             return False, "machine left ON state (estop/off)"
         rest = _due_refusal(gw_link.link())
         if rest is not None and rest != CONTROLLER_BUSY:
             return False, rest          # an error, seen once; a state not read proves nothing
-        if safe_get("interp_state", None) != linuxcnc.INTERP_IDLE:
+        if gw_link.safe_get("interp_state", None) != linuxcnc.INTERP_IDLE:
             started = True
         elif rest is None and (started or (time.monotonic() - t0) > grace_s):
             return True, ""
@@ -12024,7 +12020,7 @@ _RFL_Z_TOP_TOL = 0.5
 
 def _rfl_no_z() -> bool:
     """A machine without a Z (its axes read): nothing to lift."""
-    mask = safe_get("axis_mask", None)
+    mask = gw_link.safe_get("axis_mask", None)
     return bool(mask) and not mask & 4
 
 
@@ -12093,7 +12089,7 @@ class _RflFrame(NamedTuple):
 def _finite_vector(name: str, at_least: int) -> Optional[Tuple[float, ...]]:
     """A STAT vector, every value a number — or None."""
     try:
-        v = tuple(float(x) for x in safe_get(name, None) or ())
+        v = tuple(float(x) for x in gw_link.safe_get(name, None) or ())
     except (TypeError, ValueError):
         return None
     return v if len(v) >= at_least and all(map(math.isfinite, v)) else None
@@ -12102,7 +12098,7 @@ def _finite_vector(name: str, at_least: int) -> Optional[Tuple[float, ...]]:
 def _rfl_frame() -> Optional[_RflFrame]:
     """The work frame on the caller's read; None: a part of it is not read —
     never a zero in its place."""
-    fixture, turn, spindle, raw = (safe_get(n, None) for n in ("g5x_index", "rotation_xy", "tool_in_spindle", "program_units"))
+    fixture, turn, spindle, raw = (gw_link.safe_get(n, None) for n in ("g5x_index", "rotation_xy", "tool_in_spindle", "program_units"))
     unit = _PROGRAM_UNITS.get(raw) if isinstance(raw, int) else None
     g5x, g92, tool = (_finite_vector(n, 2) for n in ("g5x_offset", "g92_offset", "tool_offset"))
     if (fixture is None or turn is None or not math.isfinite(turn) or spindle is None or not _spindle_read(spindle)
@@ -12168,7 +12164,7 @@ def _rfl_tool_measured(tool: int) -> Tuple[bool, Optional[Tuple[float, ...]]]:
     """Is `tool` in the spindle with a length in effect — on the poll the
     caller made —, and the offset."""
     now = _finite_vector("tool_offset", 3)
-    return safe_get("tool_in_spindle", None) == tool and now is not None and abs(now[2]) > 1e-9, now
+    return gw_link.safe_get("tool_in_spindle", None) == tool and now is not None and abs(now[2]) > 1e-9, now
 
 
 #: run from line's spindle start is taken before its switch to AUTO asks for
@@ -12475,7 +12471,7 @@ async def _rfl_sequence(start_line: int, pre_tool: int, safe_z: bool,
             measured, applied = _rfl_tool_measured(pre_tool)
             if not measured:
                 _rfl_phase("measure_failed", False,
-                           f"verification failed (tool={safe_get('tool_in_spindle', None)}, applied Z={'not read' if applied is None else format(applied[2], '.4f')})")
+                           f"verification failed (tool={gw_link.safe_get('tool_in_spindle', None)}, applied Z={'not read' if applied is None else format(applied[2], '.4f')})")
                 return
             if _err_notes.total != err_mark:
                 # An error (or operator abort → probe-interrupted error) surfaced
@@ -13121,7 +13117,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
     not_written: Optional[str] = None  # its admission's reason: nothing went out (_NOT_WRITTEN)
     chunk_vals: List[Dict[int, float]] = []
     gw_link.link().stat.poll()
-    if not (armed and bool(safe_get("enabled", False)) and not reject_if_auto_running()):
+    if not (armed and bool(gw_link.safe_get("enabled", False)) and not reject_if_auto_running()):
         states.append({"keys": sorted(vals), "state": "not_written"})
         _probe_book.refused({int(k): v for k, v in vals.items()}, "machine not ready")
     else:
@@ -13514,7 +13510,7 @@ def _probe_unit_refusal(form: Any = _UNIT_READ_HERE) -> Optional[str]:
         form = gw_facts._declared_linear_unit()
     if form is None:
         return "Machine unit not read — set [TRAJ] LINEAR_UNITS"
-    raw = safe_get("program_units", None)
+    raw = gw_link.safe_get("program_units", None)
     unit = _PROGRAM_UNITS.get(raw) if isinstance(raw, int) else None
     if unit is None:
         return "Program unit not read — try again"
@@ -14325,8 +14321,8 @@ async def _reselect_manual(mode: int, admit: Callable[[], Optional[str]]) -> Dic
         if (getattr(st, "task_mode", None) != linuxcnc.MODE_MANUAL
                 or getattr(st, "state", None) != _CONTROLLER_CONSTS["RCS_ERROR"]):
             return MODE_CHANGED
-        motion, homed = safe_get("motion_mode", None), _status_runtime_mod.homed_of(
-            safe_get("homed", None), safe_get("joints", 0))
+        motion, homed = gw_link.safe_get("motion_mode", None), _status_runtime_mod.homed_of(
+            gw_link.safe_get("homed", None), gw_link.safe_get("joints", 0))
         if motion is None:
             return MOTION_UNKNOWN
         if motion == linuxcnc.TRAJ_MODE_FREE and homed is None:
@@ -14437,7 +14433,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         require_armed(armed)
         # Optional but nice: avoid guaranteed-fail calls
         gw_link.link().stat.poll()
-        if safe_get("estop", True):
+        if gw_link.safe_get("estop", True):
             return {"ok": False, "error": "Cannot Machine On while in E-stop"}
         # Same edge-detection defense as estop_reset (issue #14).
         if _reader_get("emc_enable_in") is False:
@@ -14944,7 +14940,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
 
         # Don't delete the currently loaded tool
         gw_link.link().stat.poll()
-        current = safe_get("tool_in_spindle", None)
+        current = gw_link.safe_get("tool_in_spindle", None)
         try:
             current = int(current) if current is not None else None
         except (ValueError, TypeError):
@@ -14996,7 +14992,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         # Don't renumber the tool in the spindle — its active offset would
         # shift under it.
         gw_link.link().stat.poll()
-        current = safe_get("tool_in_spindle", None)
+        current = gw_link.safe_get("tool_in_spindle", None)
         try:
             current = int(current) if current is not None else None
         except (ValueError, TypeError):
@@ -15079,11 +15075,11 @@ async def _cmds_program_run(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "auto_step":
         require_armed(armed)
         gw_link.link().stat.poll()
-        interp = safe_get("interp_state", None)
-        mode = safe_get("task_mode", None)
+        interp = gw_link.safe_get("interp_state", None)
+        mode = gw_link.safe_get("task_mode", None)
         # ONE pause definition (admission package stage 1, Codex R683
         # MT683-03): the flag OR INTERP_PAUSED, as every gate reads it
-        paused = _status_runtime_mod.interp_terms(interp, safe_get("paused", None))["is_paused"]
+        paused = _status_runtime_mod.interp_terms(interp, gw_link.safe_get("paused", None))["is_paused"]
 
         if paused:
             # Already paused → advance one block (no mode change). Admitted
@@ -17451,7 +17447,7 @@ def _wcs_record_why(p: int, compare: bool = True) -> Optional[str]:
     if rec is WCS_REFUTED and compare:     # by the offset saved beside it, whatever STAT shows
         return WCS_RECORD_REFUTED
     if rec and compare:
-        off = _status_runtime_mod.to_float_list(safe_get("g5x_offset", None))
+        off = _status_runtime_mod.to_float_list(gw_link.safe_get("g5x_offset", None))
         if off is None or len(off) < 3:
             return WCS_RECORD_UNKNOWN
         if not wcs_record_fits(rec, dict(zip("xyz", off))):
@@ -17825,15 +17821,15 @@ def _controller_capture_state(armed: bool):
         _trace.emit_exc("g30.capture_poll_failed", e)
         return None, _G30_NO_STATUS
     kins = _reader_fresh_get("kins_type")   # the live connection's (admission package stage 1)
-    interp = safe_get("interp_state", None)
-    task_mode = safe_get("task_mode", None)
+    interp = gw_link.safe_get("interp_state", None)
+    task_mode = gw_link.safe_get("task_mode", None)
     return _dc_replace(
         base,
         kins_type=None if kins is None else int(round(float(kins))),
         is_idle=base.is_idle if interp is None else interp == linuxcnc.INTERP_IDLE,
         # the synch rule (button gates BG-13): the mode NOW
         task_mode=base.task_mode if task_mode is None else task_mode,
-        motion_still=motion_still_of(safe_get("inpos", None), safe_get("current_vel", None))), None
+        motion_still=motion_still_of(gw_link.safe_get("inpos", None), gw_link.safe_get("current_vel", None))), None
 
 
 _STATUS_NOT_READ = "Machine status not read — try again"
@@ -17903,39 +17899,39 @@ def _controller_read(armed: bool, facts: Optional[Dict[str, Any]] = None, stop: 
         # away before the axis moved is known here (Codex R853 MT-I372)
         facts = {**facts, "table_axes": facts["table_axes"] & gw_facts._tables_of(table_map)}
     hal = _reader_fresh_snapshot()
-    joints = safe_get("joints", 0)
+    joints = gw_link.safe_get("joints", 0)
     try:
-        homing = _status_runtime_mod.homing_active_of(safe_get("joint", None), joints)
+        homing = _status_runtime_mod.homing_active_of(gw_link.safe_get("joint", None), joints)
     except (TypeError, ValueError, AttributeError) as e:
         _trace.emit_exc("policy.controller_homing_unreadable", e)
         homing = None
-    axis_mask = safe_get("axis_mask", None)
-    pos = _status_runtime_mod.to_float_list(safe_get("actual_position", None))
-    g5x = safe_get("g5x_index", None)
-    g5x_off = _status_runtime_mod.to_float_list(safe_get("g5x_offset", None))
+    axis_mask = gw_link.safe_get("axis_mask", None)
+    pos = _status_runtime_mod.to_float_list(gw_link.safe_get("actual_position", None))
+    g5x = gw_link.safe_get("g5x_index", None)
+    g5x_off = _status_runtime_mod.to_float_list(gw_link.safe_get("g5x_offset", None))
     # G54's rotary row for the capture rule — the active fixture's offsets
     # are STAT's own only while G54 is active; another fixture reads closed
     g54_row = ([{"a": g5x_off[3], "b": g5x_off[4], "c": g5x_off[5]}]
                if g5x == 1 and g5x_off is not None and len(g5x_off) >= 6 else None)
     # a value the poll did not bring is unknown, never the open one: E-Stop
     # counts as on, and without the pause flag running and paused are one
-    estop, paused = safe_get("estop", None), safe_get("paused", None)
+    estop, paused = gw_link.safe_get("estop", None), gw_link.safe_get("paused", None)
     now = SimpleNamespace(
-        estop=estop is None or bool(estop), enabled=bool(safe_get("enabled", False)),
-        homed=bool(_status_runtime_mod.homed_of(safe_get("homed", None), joints)),
-        interp_state=None if paused is None else safe_get("interp_state", None), paused=paused,
+        estop=estop is None or bool(estop), enabled=bool(gw_link.safe_get("enabled", False)),
+        homed=bool(_status_runtime_mod.homed_of(gw_link.safe_get("homed", None), joints)),
+        interp_state=None if paused is None else gw_link.safe_get("interp_state", None), paused=paused,
         axis_mask=axis_mask,
         rotary_at_zero=None if axis_mask is None else _status_runtime_mod.rotary_at_zero(pos, axis_mask),
         rotary_abc=pos[3:6] if pos is not None and len(pos) >= 6 else None,
-        g5x_index=g5x, wcs_table=g54_row, g92_offset=safe_get("g92_offset", None),
-        inpos=safe_get("inpos", None), current_vel=safe_get("current_vel", None),
-        task_mode=safe_get("task_mode", None), homing_active=homing,
+        g5x_index=g5x, wcs_table=g54_row, g92_offset=gw_link.safe_get("g92_offset", None),
+        inpos=gw_link.safe_get("inpos", None), current_vel=gw_link.safe_get("current_vel", None),
+        task_mode=gw_link.safe_get("task_mode", None), homing_active=homing,
         **_status_runtime_mod.policy_reader_fields(hal))
     state = _policy_state_from_payload(
         # payload-shaped, not the wire struct: exactly the fields the rule
         # reads (test_admission_fields holds the two together)
         cast("StatusPayload", now), armed, trip_unacked=_unacked_trip is not None,
-        comp_ask=_comp_ask_kind(), comp_coming=_comp_coming(), per_mm=safe_get("linear_units", None), **facts)
+        comp_ask=_comp_ask_kind(), comp_coming=_comp_coming(), per_mm=gw_link.safe_get("linear_units", None), **facts)
     if base is not None:
         state = _dc_replace(state, is_estop=base.is_estop or state.is_estop,
                             is_enabled=base.is_enabled and state.is_enabled)
@@ -18139,7 +18135,7 @@ def _comp_on_refusal(armed: bool, the_map: Callable[[], Optional[str]]) -> Optio
     why = _no_map_here(read) or _gate_on("ready", read, armed)
     if why:
         return why
-    if _source_claims or not serial_reached(safe_get("echo_serial_number", None), _cmd_serial(gw_link.link().cmd)):
+    if _source_claims or not serial_reached(gw_link.safe_get("echo_serial_number", None), _cmd_serial(gw_link.link().cmd)):
         return _COMP_STARTING
     return the_map()
 
@@ -18465,7 +18461,7 @@ def _interp_idle_refusal() -> Optional[str]:
     except Exception as e:  # noqa: BLE001 - no poll, no write
         _trace.emit_exc("policy.idle_poll_failed", e)
         return _STATUS_NOT_READ
-    t = _status_runtime_mod.interp_terms(safe_get("interp_state", None), safe_get("paused", None))
+    t = _status_runtime_mod.interp_terms(gw_link.safe_get("interp_state", None), gw_link.safe_get("paused", None))
     if not t["interp_known"]:
         return STATE_UNKNOWN
     return None if t["is_idle"] else MACHINE_BUSY
@@ -18632,7 +18628,7 @@ def _live_policy_state(armed: bool, facts: Optional[Dict[str, Any]] = None):
         raise PermissionError(STATE_UNKNOWN)
     return _policy_state_from_payload(status, armed, trip_unacked=_unacked_trip is not None,
                                       comp_ask=_comp_ask_kind(), comp_coming=_comp_coming(),
-                                      per_mm=safe_get("linear_units", None),
+                                      per_mm=gw_link.safe_get("linear_units"),
                                       **(gw_facts._decl_facts() if facts is None else facts))
 
 
@@ -18662,7 +18658,7 @@ def _viewer_init_cache_key(stl_base_url: str, cfg: Dict[str, Any], cfg_mtime: fl
         for p in cfg.get("parts", [])
     )
     axis_mask = getattr(gw_link._stat_now(), "axis_mask", 0) if gw_link._stat_now() else 0
-    max_v = safe_get("max_velocity", 0.0) or 0.0
+    max_v = gw_link.safe_get("max_velocity", 0.0) or 0.0
     return (
         stl_base_url,
         ini_filename or "",
@@ -18777,7 +18773,7 @@ def build_viewer_init(stl_base_url: str) -> Dict[str, Any]:
     ini_config = {
         "ini_filename": ini_filename,
         "linear_units": ini_cfg.get("linear_units"),
-        "max_velocity": safe_get("max_velocity", None),
+        "max_velocity": gw_link.safe_get("max_velocity", None),
         "max_jog_velocity": gw_facts.get_max_jog_velocity(),
         # Jogging before homing (package E): what each axis moves and the cap
         "joint_jog": gw_facts._joint_jog_public(),
@@ -20751,8 +20747,8 @@ async def _synch_interp_params() -> Tuple[Optional[int], str]:
     task_plan_synch; a start that lands first puts the task in AUTO, where
     the synch is refused — no abort."""
     gw_link.link().stat.poll()
-    if (safe_get("task_state", None) == linuxcnc.STATE_ON
-            and safe_get("task_mode", None) == linuxcnc.MODE_AUTO):
+    if (gw_link.safe_get("task_state", None) == linuxcnc.STATE_ON
+            and gw_link.safe_get("task_mode", None) == linuxcnc.MODE_AUTO):
         return None, "auto"
     return await _cmd_blocking(gw_link.link(), op(linuxcnc.command.task_plan_synch), wait=5), "task_plan_synch"
 
@@ -20871,11 +20867,11 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
                 deny = check_command(cmd, state)
             if deny is not None:
                 return {"ok": False, "confirmed": True, "values": by_letter, "error": deny}
-            still = motion_still_of(safe_get("inpos", None), safe_get("current_vel", None))
+            still = motion_still_of(gw_link.safe_get("inpos", None), gw_link.safe_get("current_vel", None))
             if still is not True:
                 return {"ok": False, "confirmed": True, "values": by_letter,
                         "error": MACHINE_MOVING if still is False else MOTION_UNKNOWN}
-            pos = to_float_list(safe_get("position", None))
+            pos = to_float_list(gw_link.safe_get("position", None))
             if not pos or len(pos) < 9:
                 return {"ok": False, "confirmed": True, "values": by_letter,
                         "error": "No machine position — nothing taken over"}

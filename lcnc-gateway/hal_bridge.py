@@ -128,13 +128,17 @@ class _FailureAggregator:
         return n
 
 
+def _no_hello() -> dict:
+    raise RuntimeError("the bridge was not told who says hello (HalBridge.tell)")
+
+
 class HalBridge:
     def __init__(
         self,
         *,
         set_phase: Callable[[str], None],
-        on_reader_connect: Callable[[], object],
-        hello: Callable[[], dict],
+        on_reader_connect: Callable[[], object] = lambda: None,
+        hello: Optional[Callable[[], dict]] = None,
         on_rejected: Callable[[str, str], None] = lambda role, reason: None,
         watchdog_path: str = WATCHDOG_SOCK_PATH,
         reader_path: str = READER_SOCK_PATH,
@@ -144,7 +148,7 @@ class HalBridge:
     ) -> None:
         self._set_phase = set_phase
         self._on_reader_connect = on_reader_connect
-        self._hello = hello
+        self._hello = hello or _no_hello
         self._on_rejected = on_rejected
         self._watchdog_path = watchdog_path
         self._reader_path = reader_path
@@ -205,6 +209,13 @@ class HalBridge:
         self._reader_reject_reason: Optional[str] = None
         self._reader_legacy = False
         self._reader_unbound_emit_at = 0.0
+
+    def tell(self, *, on_reader_connect: Callable[[], object], hello: Callable[[], dict],
+             on_rejected: Callable[[str, str], None]) -> None:
+        """Who says hello and hears of a connection or a refusal: the gateway,
+        which stands above this bridge and makes itself known to it — before
+        the first connect."""
+        self._on_reader_connect, self._hello, self._on_rejected = on_reader_connect, hello, on_rejected
 
     # ---- session-binding status (operator banner) ----
 

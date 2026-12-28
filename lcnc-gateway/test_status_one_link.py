@@ -167,12 +167,12 @@ class TestOneLinkOnePicture(unittest.TestCase):
                     batch = replace(batch, messages=said.pop(0))
                 return batch
 
-            def step(st):
+            def step(st, queued):
                 if state["cycle"] == 1 and "at" not in state:
                     state["at"] = len(self.made)
                     self.swap(1)
                     state["counted"] = gateway._err_notes.total
-                return quiet(st)
+                return quiet(st, queued)
 
             def emit(tag, **k):
                 if tag == "poller.cycle_dropped":

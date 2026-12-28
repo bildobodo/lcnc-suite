@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import gateway
+import gw_link
 import link_fixture  # noqa: E402
 import surface_map as sm
 from test_surface_map import scan
@@ -101,7 +102,7 @@ class TestTheScanIsLookedAt(ScanCycles):
         await self.cycle(True)
         await self.cycle(False)
         self.write(scan())
-        with patch.object(gateway, "safe_get", lambda *_a: None):
+        with patch.object(gw_link, "safe_get", lambda *_a: None):
             await self.cycle(True)
         self.assertEqual((self.said(), self.reloads), ([(11, "Surface scan not read — map unchanged")], []))
         await self.cycle(False)
@@ -124,7 +125,7 @@ class TestTheScanIsLookedAt(ScanCycles):
             gateway._scan_step(False, True)
             gateway._scan_step(True, True)
             return None
-        with patch.object(gateway, "safe_get", meanwhile):
+        with patch.object(gw_link, "safe_get", meanwhile):
             await self.cycle(True)
         self.assertEqual(self.reloads, [])
         await self.cycle(True)

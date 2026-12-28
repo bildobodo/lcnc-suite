@@ -815,7 +815,7 @@ class TestAForeignG10(_Machine):
 
     def test_an_offset_that_cannot_be_read_confirms_nothing(self):
         self.assertReturnsTo(30.0)
-        with mock.patch.object(gateway, "safe_get", lambda *_a: None):
+        with mock.patch.object(gw_link, "safe_get", lambda *_a: None):
             self.assertEqual(gateway._wcs_record_why(1), WCS_RECORD_UNKNOWN)
 
     def test_what_a_program_recorded_itself_is_read(self):

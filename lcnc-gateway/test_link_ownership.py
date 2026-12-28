@@ -314,10 +314,10 @@ class TheWritersOwnStatus(unittest.TestCase):
         def fn(st):
             with self.assertRaises(linuxcnc.error):
                 st.poll()
-            return getattr(st, "interp_state", None), gateway.safe_get("interp_state", "unread")
+            return getattr(st, "interp_state", None), gw_link.safe_get("interp_state", "unread")
         for name, read in {"asked": fn,
                            "by itself": lambda st: (getattr(st, "interp_state", None),
-                                                    gateway.safe_get("interp_state", "unread"))}.items():
+                                                    gw_link.safe_get("interp_state", "unread"))}.items():
             polls = self.stat.polls
             with self.subTest(name):
                 self.assertEqual(self.write(read), (None, "unread"))

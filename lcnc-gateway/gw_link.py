@@ -297,6 +297,12 @@ def _stat_now() -> Optional[linuxcnc.stat]:
     return None if current is None else current.stat
 
 
+def safe_get(attr: str, default: Any = None) -> Any:
+    """One status field of the usable Link; `default` without one."""
+    stat = _stat_now()
+    return default if stat is None else getattr(stat, attr, default)
+
+
 def _ini_file(path: str) -> Any:
     """The file itself (_ini_open's one caller of the binding's parser)."""
     return linuxcnc.ini(path)
