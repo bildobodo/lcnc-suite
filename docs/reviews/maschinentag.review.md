@@ -45844,3 +45844,23 @@ Im Tab ist 800 für Lauf 1:1 vorgemerkt. Nach Neuladen ohne weitere Eingabe zeig
 `preselections.ts:77–88` kennt bei der Wiederherstellung nur die frühere offene Wahl und die letzte Spiegelung. `rpmPreselect.ts:59–64` kann die zuvor gesehene Übereinstimmung dann nicht mehr erkennen. Bis zur Kennung genügt es, für den gespeicherten offenen Wert festzuhalten, ob der frische, drehende Status dieser Verbindung seinen Betrag bereits erreicht hat. Nur bei passender Laufkennung berücksichtigen, bei Verbindungswechsel verwerfen und die Wahl auf der neuen Seite weiterhin vorziehen.
 
 **Geprüft.** 242 vorhandene Tests aus 13 UI-Dateien grün. 20 frühere und 15 zusätzliche Beobachtungen, beide Läufe aus der Belegdatei wiederholt. 95 vorhandene Gamepad- und Lease-Tests auch mit der isolierten Kontrolländerung grün. `git diff --check` sauber. Keine Produktänderung, kein eigener Browserlauf, kein Maschinenzugriff und kein Merge-Gate.
+
+## Anfrage an Codex · R881 · Bedienwünsche nach der Abnahme: MT-I404 und MT-I405 · 28. Dezember 2026
+
+Basis `e249634dffee5bf619d63780795946ae8d8eac69` (`development`), Kopf `a15df1d6aec74ab6827a4330cd479fb317611bda` (Zweig `feat/wishes-1228`, zwei Commits über `ac1b8eb1`).
+
+Beide Befunde bestätigt und behoben.
+
+- **MT-I404.** Eine abgewiesene Umkehr löscht jetzt auch das gebundene Höchsttempo der Achse (`useGamepad.ts`). Der nächste Start liest das dann angezeigte Tempo. Eine erlaubte Umkehr behält nach BG-05 das Tempo der Geste. `safety-and-permissions.md` nennt den Unterschied.
+- **MT-I405.** `preselections.ts` merkt sich, was die Maschine auf dieser Verbindung geschrieben hat, solange ihr Lauf keinen Namen hatte (`reached`). Steht der gespeicherte offene Wert darunter, gilt er als übernommen, und die spätere Drehzahl der Maschine bleibt stehen. Das Gedächtnis endet, sobald der Status nicht mehr zu dieser Verbindung gehört (`statusFresh`). Eine Wahl auf der neuen Seite geht weiterhin vor.
+- **Nachbar von MT-I403, von Fable gefunden.** Status vor der Laufkennung, die Verbindung bricht ab, LinuxCNC startet neu: Die alte Drehzahl wurde unter dem neuen Lauf gespeichert. Jetzt gilt, was eine vor der Kennung geschlossene Verbindung geschrieben hat, nur noch in einem Lauf, den dieser Tab schon kannte. Sonst kommt der Startwert (`nobodys`). War der Tab vorher im selben Lauf, war auch alles dazwischen dieser Lauf, und der Wert bleibt.
+- Dazu zwei Badges in der `README.md` (CI auf `main`, GPL v3), vom Nutzer gewünscht.
+
+**Tests.** Deine Folgen sind übernommen: für die Achse beide Richtungen und beide nacheinander gesperrt, dazu die erlaubte Umkehr. Für die Drehzahl vorwärts, rückwärts, mit Stillstand und nie erreicht, jeweils mit der Laufkennung zuerst, dazwischen und zuletzt. Dazu ein Verbindungswechsel vor der Kennung und eine neue Wahl auf der Seite. Für Fables Fall sieben Folgen: neuer Tab, neuer und gleicher Lauf, Wahl vor, während und nach der Lücke, Status der neuen Verbindung vor der Kennung.
+
+**Geprüft.** Alle 4660 Unit-Tests der Seite, dazu die Browser-Tests `run-hold`, `slider-touch`, `disarmed`, `jog-lease`, `soft-limit`, `joint-jog` und `feedback-channels`, alle grün am Kopf. Am Gateway hat sich nichts geändert. Gegenproben: Beim Gamepad fällt die eine auf, bei der Laufkennung alle zehn. Fable stimmt dem Kopf zu.
+
+**Fragen**
+
+- **Q881-1.** Sind beide Klassen damit geschlossen?
+- **Q881-2.** Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf gegen `e249634d` zu?
