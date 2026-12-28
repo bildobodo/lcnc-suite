@@ -3318,7 +3318,12 @@ _poll_is_active = gw_state._status_runtime.poll_is_active
 _stat_poll_timed = gw_state._status_runtime.stat_poll_timed
 _update_program_timer = gw_state._status_runtime.update_program_timer
 _seed_wcs_cache = gw_state._status_runtime.seed_wcs_cache
-_resolve_var_file_path = gw_state._status_runtime.resolve_var_file_path
+
+
+def _resolve_var_file_path() -> Optional[str]:
+    return gw_state._status_runtime.resolve_var_file_path()
+
+
 _wcs_cache = gw_state._status_runtime.wcs_cache  # stable list — handlers mutate rows in place
 to_float_list = _status_runtime_mod.to_float_list
 _read_var_file = _status_runtime_mod.read_var_file
