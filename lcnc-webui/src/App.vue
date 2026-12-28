@@ -2656,8 +2656,8 @@ watch(viewerGcode, (newGcode) => {
         <MachineBtn type="bannerAction" data-banner-messages :variant="unreadCount > 0 ? 'warn' : 'default'"
                     :aria-label="messagesLabel" @click="openMessages">
           <span class="messagesFace" aria-hidden="true">
-            <span class="messagesWidest"><Mail :size="16" />888+<span class="messagesWord">messages</span></span>
-            <span><component :is="messagesLetter" :size="16" /><template v-if="messages.length">{{ messages.length > 999 ? "999+" : messages.length }}</template><span class="messagesWord">{{ messagesWord }}</span></span>
+            <span class="messagesWidest"><Mail :size="14" />888+<span class="messagesWord">messages</span></span>
+            <span><component :is="messagesLetter" :size="14" /><template v-if="messages.length">{{ messages.length > 999 ? "999+" : messages.length }}</template><span class="messagesWord">{{ messagesWord }}</span></span>
           </span>
         </MachineBtn>
       </div>
@@ -3710,6 +3710,8 @@ watch(viewerGcode, (newGcode) => {
 .messagesFace { display: grid; justify-items: center; }
 .messagesFace > span { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: var(--gap-tight); white-space: pre; font-variant-numeric: tabular-nums; }
 .messagesWidest { visibility: hidden; }
+/* in the middle of the letters, not of their line */
+.messagesFace svg { position: relative; top: 1px; }
 /* A banner with little room: the letter and the number alone. */
 @container banner (max-width: 700px) {
   .messagesWord { display: none; }

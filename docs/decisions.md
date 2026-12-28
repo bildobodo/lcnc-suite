@@ -13720,7 +13720,7 @@ A measurement routine of one's own must leave the work frame as it found it: end
 
 The operator, after the acceptance on the mill.
 
-**Messages.** The banner's button counts what the message center holds, until it is cleared, and never goes away. Rejected: counting the unread ones (they are gone once read, and the button with them — taken for a fault twice).
+**Messages.** The banner's button counts what the message center holds, until it is cleared, and never goes away. Rejected: counting the unread ones (they are gone once read, and the button with them — taken for a fault twice). Unread is a closed letter, read an open one (his proposal): the dot tried first stood 1.5 px high beside the small letters.
 
 **Files.** One search field over the folder and all folders below it, a Date column, sorting at the heads. The search reads the tree once and is bounded; links that lead round or out are followed at most once or not at all. The order is kept per device, not per machine: it is how a screen is read.
 
