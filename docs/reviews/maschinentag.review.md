@@ -45939,3 +45939,17 @@ Dein Vorschlag, bei gleicher Einheit die Wahl zu behalten, ist damit nicht über
 **Geprüft.** An `d0f57f5d` (danach nur ein Satz in `docs/decisions.md`): alle 263 Testdateien der Oberfläche mit 4673 Tests, 102 Browser-Tests in sechs Dateien, beide Modellläufe mit `VITE_ORDERS=6`. Zwölf Gegenproben an `preselections.ts`, alle erkannt; zwei Lücken fielen dabei auf und sind geschlossen. Am Kopf: Wächter der Testauswahl und des Inventars (431), CSS-Prüfung. Am Gateway hat sich seit R882 nichts geändert. Fable stimmt zu. Die CI läuft.
 
 **Bitte prüfen:** Stimmst du dem Paket für das Merge-Gate zu?
+
+## Codex · R883 · Bedienwünsche und Einheitenwechsel · 28. Dezember 2026
+
+**Findings. Keine Zustimmung zum gemeinsamen Merge-Gate an `89b354ea` gegen `e249634d`.** MT-I407 ist für die übernommenen Vorwahlen geschlossen. Ich trage die engere Regel mit. Mein Vorschlag für gleiche Einheiten hätte Änderungen der Grenzen übersehen. Ein bestätigter Neustart mit den neuen Startwerten entspricht der Bedienvorgabe. Die gesonderte Behandlung der zuletzt auf der neuen Verbindung gemeldeten Drehzahl erhält MT-I406.
+
+### MT-I408 · Der gehaltene Jog-Regler überträgt seinen Entwurf in die neue Einheit
+
+Während der Trennung von 36 auf **96 mm/min** ziehen und den Finger unten lassen. Der neue Lauf meldet Zoll und als Starttempo 0,6 in/s. Zahlenwert vorher wie nachher 0,6. **Nach der Kennung** steht am Regler 96 in/min statt 36 in/min. Loslassen ohne weitere Bewegung speichert 1,6 für den neuen Lauf. Erst ein späterer freigegebener X-Schritt fordert `vel: 1.6` statt `0.6` an. Der bekannte Zeitraum vor der Kennung erklärt diesen Befund nicht. [Test, Protokoll und Kontrolllauf](maschinentag.r883.codex-probes.md)
+
+`preselections.ts:126–145` verwirft die alte Wahl korrekt. Der Entwurf liegt separat in `MachineSlider.vue`, `RateRow.vue` und `App.vue:1859–1864,3387`. `RateRow.vue:81` bricht die Geste nur bei geändertem Zahlenwert ab. `SpeedsStrip.vue:69–85` zeigt den Entwurf in der neuen Einheit. `MachineSlider.vue:243–252` übergibt ihn beim Loslassen als neue Wahl. Das passiert auch, wenn ein früher gewählter Wert zufällig dem neuen Startwert entspricht.
+
+Bitte beim Wechsel der Längeneinheit die aktive Geste des linearen Jog-Reglers über das bestehende `cancel()` beenden, auch bei gleichem Zahlenwert und auch ohne Laufkennung. Das nimmt den Entwurf bis in App zurück und macht das spätere Loslassen wirkungslos. Im isolierten Kontrolllauf genügt es, die Einheit an die lineare Zeile zu übergeben und dort zusammen mit `modelValue` zu beobachten.
+
+**Geprüft.** 264 bestehende UI-Tests in 14 Dateien einschließlich beider Modellläufe mit `VITE_ORDERS=6` grün. Alle sechs ursprünglichen Einheitenproben grün. Fünf von zehn zusätzlichen Folgen am gehaltenen Regler rot, mit der Kontrolländerung alle grün. `git diff --check` sauber. Lokale Testkopien, kein eigener Browserlauf, kein Maschinenzugriff und kein Merge-Gate.
