@@ -271,6 +271,10 @@ test("the banner has two tiers, its why opens with a tap, and every way out of t
   const count = page.locator(".bannerActions").getByRole("button", { name: /^1 message/ });
   await expect(count).toHaveAccessibleName("1 message, 1 unread");
   await expect(count).toHaveClass(/warn/);
+  // a closed letter, here and in the header; open once all are read
+  const letters = () => Promise.all([page.locator("[data-banner-messages] .messagesFace > span:last-child svg"), page.getByRole("button", { name: /^Messages \(\d+\)$/ }).locator("svg")]
+    .map(l => l.evaluate(e => /\blucide-mail-open\b/.test(e.getAttribute("class")!) ? "open" : "closed")));
+  expect(await letters()).toEqual(["closed", "closed"]);
   const place = (await count.boundingBox())!;
   // The count opens the message center; the BACKDROP closes it and marks read.
   await count.click();
@@ -282,6 +286,7 @@ test("the banner has two tiers, its why opens with a tap, and every way out of t
   // button keeps its place, only the mark goes (operator 2026-12-28).
   await expect(count).toHaveAccessibleName("1 message");
   await expect(count).not.toHaveClass(/warn/);
+  expect(await letters()).toEqual(["open", "open"]);
   expect(await count.boundingBox()).toEqual(place);
   await delta({ errors: [[2, "Second"], [2, "Third"]] });
   const three = page.locator("[data-banner-messages]");

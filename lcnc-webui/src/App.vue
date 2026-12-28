@@ -69,7 +69,7 @@ import { usePreselections } from "./preselections";
 import { simView } from "./simPanelStore";
 import type { GcodeStats } from "./GcodePanel.vue";
 import type { LimitViolation } from "./ws/bulkData";
-import { Settings, MessageSquare, PowerOff, Gamepad2, Keyboard, BookOpen, Expand, Shrink, Activity } from "lucide-vue-next";
+import { Settings, Mail, MailOpen, PowerOff, Gamepad2, Keyboard, BookOpen, Expand, Shrink, Activity } from "lucide-vue-next";
 import GcodeReferenceDialog from "./GcodeReferenceDialog.vue";
 import CompAskDialog from "./CompAskDialog.vue";
 import { atRest, type CompChoice } from "./compAsk";
@@ -1555,6 +1555,7 @@ const {
 } = useDialogState({ markMessagesRead, fire, surfaceMap: () => surfaceMap.value, guardSettingsClose: p => guardSettingsClose(p) });
 
 // The banner's messages button: all the center holds; what is unread is said too.
+const messagesLetter = computed(() => unreadCount.value > 0 ? Mail : MailOpen);
 const messagesWord = computed(() => messages.value.length === 0 ? "Messages" : messages.value.length === 1 ? "message" : "messages");
 const messagesLabel = computed(() => messages.value.length === 0 ? "Messages"
   : `${messages.value.length} ${messagesWord.value}${unreadCount.value > 0 ? `, ${unreadCount.value} unread` : ""}`);
@@ -2588,7 +2589,7 @@ watch(viewerGcode, (newGcode) => {
             </dl>
           </DetailsPopover>
           <MachineBtn type="headerIcon" :warning="unreadCount > 0" :title="'Messages (' + messages.length + ')'" @click="messagesDialogOpen ? closeMessages() : openMessages()">
-            <MessageSquare :size="22" />
+            <component :is="messagesLetter" :size="22" />
           </MachineBtn>
           <MachineBtn type="headerIcon" title="G-code Reference" @click="openGcodeRef()">
             <BookOpen :size="22" />
@@ -2649,13 +2650,14 @@ watch(viewerGcode, (newGcode) => {
         <!-- Always there, at ONE place beside the Abort: how many messages
              the center holds, until they are cleared (operator 2026-12-28 —
              it counted the unread ones and went away once they were read).
-             Unread is said by the dot and the colour. The hidden form is the
+             Unread is said by the letter (closed; open once all are read) and the
+             colour. The hidden form is the
              widest: a message that comes moves no button. -->
         <MachineBtn type="bannerAction" data-banner-messages :variant="unreadCount > 0 ? 'warn' : 'default'"
                     :aria-label="messagesLabel" @click="openMessages">
           <span class="messagesFace" aria-hidden="true">
-            <span class="messagesWidest"><span class="statusDot"></span><MessageSquare :size="14" class="messagesIcon" />888+<span class="messagesWord">messages</span></span>
-            <span><span v-if="unreadCount > 0" class="statusDot unread"></span><MessageSquare :size="14" class="messagesIcon" /><template v-if="messages.length">{{ messages.length > 999 ? "999+" : messages.length }}</template><span class="messagesWord">{{ messagesWord }}</span></span>
+            <span class="messagesWidest"><Mail :size="16" />888+<span class="messagesWord">messages</span></span>
+            <span><component :is="messagesLetter" :size="16" /><template v-if="messages.length">{{ messages.length > 999 ? "999+" : messages.length }}</template><span class="messagesWord">{{ messagesWord }}</span></span>
           </span>
         </MachineBtn>
       </div>
@@ -3708,11 +3710,8 @@ watch(viewerGcode, (newGcode) => {
 .messagesFace { display: grid; justify-items: center; }
 .messagesFace > span { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: var(--gap-tight); white-space: pre; font-variant-numeric: tabular-nums; }
 .messagesWidest { visibility: hidden; }
-.messagesFace .unread { background: currentColor; }
-/* A banner with little room says it by the header's own symbol. */
-.messagesIcon { display: none; }
+/* A banner with little room: the letter and the number alone. */
 @container banner (max-width: 700px) {
-  .messagesIcon { display: block; }
   .messagesWord { display: none; }
 }
 .bannerAbortSlot {
