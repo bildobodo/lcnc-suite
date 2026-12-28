@@ -3320,8 +3320,6 @@ _update_program_timer = gw_state._status_runtime.update_program_timer
 _seed_wcs_cache = gw_state._status_runtime.seed_wcs_cache
 
 
-def _resolve_var_file_path() -> Optional[str]:
-    return gw_state._status_runtime.resolve_var_file_path()
 
 
 _wcs_cache = gw_state._status_runtime.wcs_cache  # stable list — handlers mutate rows in place
@@ -11411,7 +11409,7 @@ def _ts_book(values: Dict[int, Optional[float]], origin: str) -> None:
 def _ts_file_values(keys) -> Dict[int, Optional[float]]:
     """The parameter file's values (None: no line — or no file, said). A few
     KB, written atomically (write_var_file_updates, save_parameters)."""
-    path = _resolve_var_file_path()
+    path = gw_state._resolve_var_file_path()
     if not path:
         return {k: None for k in keys}
     try:
@@ -11587,7 +11585,7 @@ async def _ts_read_back(file: str, attempt: Optional[tuple], lk: Optional[gw_lin
                 if lk is None or not gw_link._link_is_current(lk):
                     raise gw_link.NotConnected(gw_link.LINK_CHANGED)
                 with gw_link._pinned_link(), _follow_up("toolsetter_read_back", lk, _CALL_SYNCH):
-                    path = await gw_state._beside(_resolve_var_file_path)
+                    path = await gw_state._beside(gw_state._resolve_var_file_path)
                     if not path:
                         _trace.emit("toolsetter.read_back_failed", level="warn", why="no parameter file")
                         _ts_readback_ended(attempt, "failed")
@@ -11944,7 +11942,7 @@ async def _apply_probe_vars_detail(vars_to_set: Dict[str, Any], armed: bool,
                     _probe_book.refused(chunk_v, why_not)
     persisted, file_error = False, None
     if applied:
-        var_file = await gw_state._beside(_resolve_var_file_path)
+        var_file = await gw_state._beside(gw_state._resolve_var_file_path)
         if not var_file:
             file_error = "no PARAMETER_FILE"
         else:
@@ -16117,7 +16115,7 @@ async def _wcs_records_ready(owner: gw_link.Link, rows: Sequence[int],
     they could not be read, and are unknown."""
     if not _records_an_angle():
         return {}
-    path = await gw_state._beside(_resolve_var_file_path)
+    path = await gw_state._beside(gw_state._resolve_var_file_path)
     if path and path not in gw_facts._session.prov_rows_ensured:
         await _ensure_prov_var_rows(owner, admit)
     if not path or path not in gw_facts._session.prov_rows_ensured:
@@ -16137,7 +16135,7 @@ async def _wcs_record_after_remap(owner: gw_link.Link) -> None:
     unknown is the remap's decision, on the interpreter's numbers of that
     moment — read, never concluded from what was read before it (R768
     MT-I247). Not read: unknown."""
-    path = await gw_state._beside(_resolve_var_file_path)
+    path = await gw_state._beside(gw_state._resolve_var_file_path)
     try:
         with _follow_up("plane_record_back", owner, _CALL_SYNCH):
             if path:
@@ -16218,7 +16216,7 @@ async def _ensure_prov_var_rows(owner: Optional[gw_link.Link] = None, admit: Opt
             return
         conn = owner if owner is not None else gw_link.link()
         conn.stat.poll()
-        path = await gw_state._beside(_resolve_var_file_path)
+        path = await gw_state._beside(gw_state._resolve_var_file_path)
         if not _records_an_angle() or not path or path in gw_facts._session.prov_rows_ensured:
             return
         slots = {i: [str(n) for n in wcs_prov_params(i).values()] for i in range(1, 10)}
@@ -19064,7 +19062,7 @@ async def _g30_command(cmd: str, msg: Dict[str, Any], armed: bool) -> Dict[str, 
     position), set_g30 {values, based_on} (a confirmed write). Every step
     under _cmd_lock (the caller) and _var_file_lock; nothing claims a value
     the fresh file did not show (Codex R21–R24)."""
-    path = await gw_state._beside(_resolve_var_file_path)
+    path = await gw_state._beside(gw_state._resolve_var_file_path)
     if not path:
         return {"ok": False, "confirmed": False, "error": "No parameter file — G30 not confirmed"}
     wrapped = await gw_state._beside(_g30_wrapped) if cmd == "capture_g30" else set()
@@ -19160,7 +19158,7 @@ def _read_g30_vars():
     """The stored G30 position as of the last synch, for every configured
     axis — a DISPLAY, no machine command: a missing row is None, never 0.0
     (it used to be), and the file's time says how old it is."""
-    path = _resolve_var_file_path()
+    path = gw_state._resolve_var_file_path()
     if not path:
         return {"ok": False, "error": "No parameter file"}
     letters = _g30_letters()

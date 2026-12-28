@@ -45,9 +45,9 @@ class TestVarFilePathCache(unittest.TestCase):
 
     def test_parses_ini_once_for_same_filename(self):
         use(self, stat=_Stat("/cfg/machine.ini"))
-        p1 = gateway._resolve_var_file_path()
-        p2 = gateway._resolve_var_file_path()
-        p3 = gateway._resolve_var_file_path()
+        p1 = gw_state._resolve_var_file_path()
+        p2 = gw_state._resolve_var_file_path()
+        p3 = gw_state._resolve_var_file_path()
         self.assertEqual(p1, os.path.join("/cfg", "sim.var"))  # relative → joined to INI dir
         self.assertEqual(p1, p2)
         self.assertEqual(p2, p3)
@@ -55,9 +55,9 @@ class TestVarFilePathCache(unittest.TestCase):
 
     def test_reresolves_when_ini_filename_changes(self):
         use(self, stat=_Stat("/cfg/a.ini"))
-        gateway._resolve_var_file_path()
+        gw_state._resolve_var_file_path()
         use(self, stat=_Stat("/cfg/b.ini"))
-        r = gateway._resolve_var_file_path()
+        r = gw_state._resolve_var_file_path()
         self.assertEqual(r, os.path.join("/cfg", "sim.var"))
         self.assertEqual(self.calls["n"], 2)  # cache miss on filename change
 
@@ -69,7 +69,7 @@ class TestVarFilePathCache(unittest.TestCase):
             gw_state._status_runtime.invalidate_var_file_path()      # meanwhile
             return counting(path)
         gateway.linuxcnc.ini = slow
-        self.assertEqual(gateway._resolve_var_file_path(), os.path.join("/cfg", "sim.var"), "its own caller gets it")
+        self.assertEqual(gw_state._resolve_var_file_path(), os.path.join("/cfg", "sim.var"), "its own caller gets it")
         self.assertEqual(gw_state._status_runtime._var_file_path_cache, (None, None))
 
     def test_transient_failure_is_not_cached(self):
@@ -79,11 +79,11 @@ class TestVarFilePathCache(unittest.TestCase):
             raise RuntimeError("NML hiccup")
 
         gateway.linuxcnc.ini = _raise
-        self.assertIsNone(gateway._resolve_var_file_path())
+        self.assertIsNone(gw_state._resolve_var_file_path())
         self.assertEqual(gw_state._status_runtime._var_file_path_cache, (None, None))  # not poisoned
 
         gateway.linuxcnc.ini = self._counting_ini  # recovers
-        self.assertEqual(gateway._resolve_var_file_path(), os.path.join("/cfg", "sim.var"))
+        self.assertEqual(gw_state._resolve_var_file_path(), os.path.join("/cfg", "sim.var"))
         self.assertEqual(self.calls["n"], 1)  # retried after the transient failure
 
 

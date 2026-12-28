@@ -1381,7 +1381,7 @@ class TestF1OwnParamWrites(_Base):
                         {"cmd": "set_wcs", "target": "G54", "x": 7, "y": 3}, True)
                 return _run(with_poller(self.ctl, send()))
             with um.patch.object(gateway, "_records_an_angle", lambda: True), \
-                    um.patch.object(gateway, "_resolve_var_file_path", lambda: var), \
+                    um.patch.object(gw_state, "_resolve_var_file_path", lambda: var), \
                     um.patch.object(gw_state._status_runtime, "resolve_var_file_path", lambda: var):
                 r, booked = self._booked(go)
         self.assertTrue(r["ok"], r)

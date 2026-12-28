@@ -858,3 +858,7 @@ async def _beside(fn: Callable[..., gw_link._T], *args: Any, **kw: Any) -> gw_li
 #: (_WS_STOP_CMDS, ONE source), _send_jog_stop for every jog stop; a jog
 #: START clears it (_start_jogs: jog_change's start half is no stop)
 _stop_write: contextvars.ContextVar[bool] = contextvars.ContextVar("stop_write", default=False)
+
+
+def _resolve_var_file_path() -> Optional[str]:
+    return _status_runtime.resolve_var_file_path()

@@ -2026,7 +2026,7 @@ class TestClassAtTheFirstWrite(_Base):
     # --- MT-I203 (Codex R747): with #3116 unknown the clear is the first write
     def _flag_unknown(self):
         gateway._skip_flag_unknown = True          # the boot value
-        p = mock.patch.object(gateway, "_resolve_var_file_path", lambda: None)
+        p = mock.patch.object(gw_state, "_resolve_var_file_path", lambda: None)
         p.start()
         self.addCleanup(p.stop)
 

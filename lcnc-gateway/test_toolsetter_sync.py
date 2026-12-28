@@ -110,7 +110,7 @@ class TestProgramStartSync(unittest.TestCase):
                 return value
             with unittest.mock.patch.object(gateway, "_settings_store", store), \
                     unittest.mock.patch.object(store, "load_section", section), \
-                    unittest.mock.patch.object(gateway, "_resolve_var_file_path", return_value=None):
+                    unittest.mock.patch.object(gw_state, "_resolve_var_file_path", return_value=None):
                 out = send()
         self.assertIn("read", log, "the case did not happen")
         return out

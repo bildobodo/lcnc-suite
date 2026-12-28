@@ -907,7 +907,7 @@ class TestTheRowsInTheFile(_Machine):
 
     def test_without_the_rows_nothing_goes_out(self):
         def no_path():
-            return mock.patch.object(gateway, "_resolve_var_file_path", lambda: None)
+            return mock.patch.object(gw_state, "_resolve_var_file_path", lambda: None)
 
         def read_only():
             return mock.patch.object(gateway, "_write_var_file_updates", side_effect=PermissionError("read only"))

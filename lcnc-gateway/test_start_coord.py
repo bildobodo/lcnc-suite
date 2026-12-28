@@ -599,7 +599,7 @@ class TestTheBasisReadComesBeforeTheImage(_StartCoord):
             with um.patch.multiple(gateway, **self.gates), \
                     um.patch.object(gateway, "_settings_store", store), \
                     um.patch.object(store, "load_section", section), \
-                    um.patch.object(gateway, "_resolve_var_file_path", return_value=None):
+                    um.patch.object(gw_state, "_resolve_var_file_path", return_value=None):
                 reply = self.send(self.start(action))
         self.assertIn("read", log, "the case did not happen")
         return reply, self.writes()

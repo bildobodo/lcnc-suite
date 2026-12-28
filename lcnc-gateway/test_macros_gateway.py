@@ -881,7 +881,7 @@ class RunMacro(_Folder):
     def _flag_unknown_in_manual(self):
         gateway._skip_flag_unknown = True          # the boot value
         current().stat.task_mode = linuxcnc.MODE_MANUAL
-        p = patch.object(gateway, "_resolve_var_file_path", lambda: None)   # no parameter file touched
+        p = patch.object(gw_state, "_resolve_var_file_path", lambda: None)   # no parameter file touched
         p.start()
         self.addCleanup(p.stop)
 

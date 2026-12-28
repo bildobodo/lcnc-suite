@@ -1128,7 +1128,7 @@ class BackgroundSequencesKeepTheirLink(unittest.TestCase):
             reads.append(out)
             return out
         booked = []
-        with mock.patch.object(gateway, "_resolve_var_file_path", lambda: var), \
+        with mock.patch.object(gw_state, "_resolve_var_file_path", lambda: var), \
                 mock.patch.object(gateway, "read_var_snapshot", first_read_then_reconnect), \
                 mock.patch.object(gateway, "_ts_book", lambda *a, **k: booked.append(a)):
             asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))
@@ -1608,7 +1608,7 @@ class TheReadBackOnAChangedLinkAtItsWrite(unittest.TestCase):
             swap_connection(FakeConnection(stat=new_stat, cmd=_ModeCmd(new_stat, "new", events)))
             return await real(fn)
         traced = []
-        with mock.patch.object(gateway, "_resolve_var_file_path", lambda: var), \
+        with mock.patch.object(gw_state, "_resolve_var_file_path", lambda: var), \
                 mock.patch.object(gw_link, "_in_command_thread", replaced_at_the_write), \
                 mock.patch.object(gateway._trace, "emit", lambda name, **kw: traced.append((name, kw))):
             asyncio.run(gateway._ts_read_back("prog.ngc", None, gw_link.current_link()))

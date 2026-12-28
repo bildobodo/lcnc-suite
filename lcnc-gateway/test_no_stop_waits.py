@@ -177,7 +177,7 @@ class TestAStopAtEveryDoor(unittest.TestCase):
                     case.reads.append((threading.current_thread() is threading.main_thread(), lock.locked() and not lock._open))
                 return real(name, *args, **kw)
             case.enterContext(mock.patch.object(os, "open", opened))
-            case.enterContext(mock.patch.object(gateway, "_resolve_var_file_path", lambda: str(path)))
+            case.enterContext(mock.patch.object(gw_state, "_resolve_var_file_path", lambda: str(path)))
             case.enterContext(mock.patch.object(gateway, "_ts_basis", {3009: {"value": 2.0, "origin": "read"}}))
             now[:] = [case]
 

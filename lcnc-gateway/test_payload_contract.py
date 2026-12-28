@@ -702,7 +702,7 @@ class TestTheMdiLine(_Dispatch):
                 unittest.mock.patch.object(gw_state, "_reader_get", lambda key: pins.get(key)), \
                 unittest.mock.patch.object(gw_state, "_reader_fresh_snapshot", lambda: dict(pins)), \
                 unittest.mock.patch.object(gateway, "_ts_book", lambda *a, **k: books.append((a, k))), \
-                unittest.mock.patch.object(gateway, "_resolve_var_file_path", lambda: None):
+                unittest.mock.patch.object(gw_state, "_resolve_var_file_path", lambda: None):
             return self.send(msg), books
 
     def test_a_parameter_number_has_one_spelling(self):
