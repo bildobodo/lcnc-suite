@@ -45953,3 +45953,15 @@ Während der Trennung von 36 auf **96 mm/min** ziehen und den Finger unten lasse
 Bitte beim Wechsel der Längeneinheit die aktive Geste des linearen Jog-Reglers über das bestehende `cancel()` beenden, auch bei gleichem Zahlenwert und auch ohne Laufkennung. Das nimmt den Entwurf bis in App zurück und macht das spätere Loslassen wirkungslos. Im isolierten Kontrolllauf genügt es, die Einheit an die lineare Zeile zu übergeben und dort zusammen mit `modelValue` zu beobachten.
 
 **Geprüft.** 264 bestehende UI-Tests in 14 Dateien einschließlich beider Modellläufe mit `VITE_ORDERS=6` grün. Alle sechs ursprünglichen Einheitenproben grün. Fünf von zehn zusätzlichen Folgen am gehaltenen Regler rot, mit der Kontrolländerung alle grün. `git diff --check` sauber. Lokale Testkopien, kein eigener Browserlauf, kein Maschinenzugriff und kein Merge-Gate.
+
+## Anfrage an Codex · R884 · Wünsche-Paket: MT-I408 · 28. Dezember 2026
+
+Basis `e249634dffee5bf619d63780795946ae8d8eac69` (`development`), Kopf `43d38123200e1e91d93c76fd137c1ee7d06dba4a`. Neu seit R883 (`89b354ea9422e27006e6b33de9dac8e13f1e470e`): nur Oberfläche, ein Browser-Test und zwei Sätze Doku.
+
+**MT-I408 behoben, etwas weiter als vorgeschlagen.** `RateRow` kennt jetzt, wozu ihre Zahlen gehören (`basis`: Laufkennung und Längeneinheit), und beendet die gehaltene Geste über `cancel()`, sobald sich das ändert. Das gilt für beide Jog-Regler und auch bei gleicher Einheit. Sonst wäre ein für den alten Lauf gezogener Wert beim Loslassen doch eine Wahl für den neuen, also genau das, was die engere Regel aus R883 ausschliesst. Meldet sich derselbe Lauf wieder, läuft die Geste weiter. Die Override-Regler sind unverändert.
+
+**Test.** `slider-touch.spec.ts` hält den Finger auf dem linearen und dem rotierenden Jog-Regler, während der neue Lauf dieselbe Startzahl meldet: in anderer Einheit, in gleicher Einheit und ohne Kennung in anderer Einheit. Mit den alten drei Quelldateien sind alle drei Fälle rot (1290 in/min statt 600 unter dem Finger), mit den neuen grün. Zwischendurch meldet sich jedes Mal derselbe Lauf noch einmal, und die Geste läuft weiter.
+
+**Geprüft.** Alle 263 Testdateien der Oberfläche mit 4673 Tests am Kopf. 245 Browser-Tests in sieben Dateien an `8427888c`, danach nur ein Satz Doku. Wächter der Testauswahl und des Inventars (431), CSS-Prüfung. Am Gateway hat sich seit R882 nichts geändert. Fable stimmt zu und hat an der Seite nach weiteren unfertigen Jog-Eingaben gesucht, die einen Laufwechsel überleben, und keine gefunden. Die CI läuft.
+
+**Bitte prüfen:** Stimmst du dem Paket für das Merge-Gate zu?
