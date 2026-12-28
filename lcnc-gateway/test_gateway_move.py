@@ -542,13 +542,14 @@ class TestASmallMove(unittest.TestCase):
         for core in (f"if True:\n{other}", f"try:\n{other}finally:\n    pass\n", f"for _ in (1,):\n    if _:\n    {other}"):
             with self.subTest(core):
                 before = files(gateway=head, gw_core=core)
-                with self.assertRaisesRegex(gm.Refused, "gw_core.py has another: join"):
+                with self.assertRaisesRegex(gm.Refused, "imported under a condition, which of them counts is not told: join"):
                     gm.move(before, ["f"], CORE)
                 by_hand = files(gateway="import gw_core\nfrom os.path import join\n",
                                 gw_core="from os.path import join\n" + core + "def f():\n    return join('a', 'b')\n")
                 self.assertIn("imported twice: gw_core.py: join", gm.proof(before, by_hand, {}))
-        before = files(gateway=head, gw_core="if True:\n    from os.path import join\n")
-        self.assertEqual(gm.proof(before, gm.move(before, ["f"], CORE), {}), [])
+        # the same one under a condition may not be there when it is asked for
+        with self.assertRaisesRegex(gm.Refused, "imported under a condition"):
+            gm.move(files(gateway=head, gw_core="if True:\n    from os.path import join\n"), ["f"], CORE)
 
     def test_a_name_a_pattern_binds_is_the_functions_own(self):
         """Codex R873 MT-I389: `case {"x": gw_core}` binds it as an assignment does."""
@@ -733,6 +734,53 @@ class TestASmallMove(unittest.TestCase):
             targets = {n.id for c in ast.walk(ast.parse(one)) if isinstance(c, gs._Comp) for g in c.generators
                        for n in ast.walk(g.target) if isinstance(n, ast.Name)}      # since 3.12 kept in the module's table
             self.assertEqual(held(table, True) - targets, set(gm._Has(one).means) - targets)
+
+    def test_what_reads_an_import_under_a_condition_stays(self):
+        """Codex R876 MT-I394: the same two imports in both files, and each file
+        takes the other one — `calc` said e for pi where it moved to."""
+        def pick(first, other):
+            return f"try:\n    from math import {first} as x\nexcept ImportError:\n    from math import {other} as x\n"
+        no, yes = "if False:\n    from math import pow\n", "if True:\n    from math import pow\n"
+        for here, there, says in ((pick("pi", "e"), pick("e", "pi"), "x"), (no, yes, "pow(2, 3, 5)"), (pick("pi", "e"), "", "x"),
+                                  (pick("pi", "e"), pick("pi", "e"), "x"), ("from math import pow\n", no, "pow(2, 3)"),
+                                  ("", yes, "pow(2, 3, 5)")):
+            calc = f"def calc(): return {says}\n"
+            before = files(gateway=f"import gw_core\n{here}{calc}def read(): return calc()\n", gw_core=there)
+            by_hand = files(gateway=f"import gw_core\n{here}def read(): return gw_core.calc()\n", gw_core=there + calc)
+            with self.subTest(here=here, there=there):
+                with self.assertRaises(gm.Refused):
+                    gm.move(before, ["calc"], "gw_core.py")
+                self.assertIn("reads what is imported under a condition: def calc():: " + says[:3].rstrip("("), gm.proof(before, by_hand, {}))
+
+    def test_a_plain_import_and_one_nobody_asks_for_are_no_hindrance(self):
+        other = "try:\n    from math import pi as x\nexcept ImportError:\n    from math import e as x\n"
+        for here, there, says in (("from math import pi as x\n", "from math import pi as x\n", "x"), ("from math import pi as x\n", "", "x"),
+                                  ("", "", "pow(2, 3, 5)"), ("", other, "pow(2, 3, 5)"), (other, "", "pow(2, 3, 5)")):
+            before = files(gateway=f"import gw_core\n{here}def calc(): return {says}\ndef read(): return calc()\n", gw_core=there)
+            with self.subTest(here=here, there=there):
+                self.assertEqual(gm.proof(before, gm.move(before, ["calc"], "gw_core.py"), {}), [])
+
+    def test_an_import_under_a_condition_that_changes_is_told(self):
+        """Nothing moves, but what a file takes is another: its branches turned
+        round, its condition, one more import beside it, or it stands elsewhere."""
+        first = "try:\n    from math import pi as x\nexcept ImportError:\n    from math import e as x\n"
+        turned = "try:\n    from math import e as x\nexcept ImportError:\n    from math import pi as x\n"
+        read = "def calc(): return x\n"
+        for was, now in ((first, turned), ("if True:\n    import json as x\n", "if False:\n    import json as x\n"),
+                         (first, first + "from math import pi as x\n"), (first, "from math import pi as x\n"),
+                         ("from math import pi as x\n", first)):
+            with self.subTest(was=was, now=now):
+                self.assertIn("imported under a condition, and otherwise now: gw_core.py: x",
+                              gm.proof(files(gateway="import gw_core\n", gw_core=was + read), files(gateway="import gw_core\n", gw_core=now + read), {}))
+        same = files(gateway="import gw_core\n", gw_core=first + read)
+        self.assertEqual(gm.proof(same, same, {}), [])
+
+    def test_a_statement_without_a_name_and_a_type_in_quotes_read_it_too(self):
+        first = "try:\n    from sys import path as x\nexcept ImportError:\n    from os import path as x\n"
+        for one in ("print(x)\n", "def f(a: 'x'): pass\n"):
+            before, after = (files(gateway="import gw_core\n" + first + a, gw_core=first + b) for a, b in ((one, ""), ("", one)))
+            with self.subTest(one=one):
+                self.assertIn("reads what is imported under a condition: ", "\n".join(gm.proof(before, after, {})))
 
     def test_an_import_of_everything_is_refused(self):
         for gateway_, there in (("from math import *\nstep = 7\n", ""), ("step = 7\n", "from math import *\n")):
