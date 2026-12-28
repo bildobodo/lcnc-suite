@@ -812,6 +812,30 @@ class TestTheLastPagesSocket(wire._Wire):
             self.assertNotIn("auto", self.cmd.names())
 
 
+class TestAPageEndsThePauseWithoutOne(wire._Wire):
+    """With no page the poller pauses; the next page gets its first status at
+    once, whatever is left of the pause (native case last-screen-back: 0.4 s)."""
+
+    def test_the_first_status_of_a_page_that_returns(self):
+        def soon(cond, seconds=2.0):
+            end = time.monotonic() + seconds
+            while not cond() and time.monotonic() < end:
+                time.sleep(0.005)
+            self.assertTrue(cond())
+        for owed in (False, True):               # each of the two pauses
+            with self.subTest(owed=owed), \
+                    mock.patch.object(gateway, "_POLLER_WITHOUT_A_PAGE_S", 0.02 if owed else 60.0), \
+                    mock.patch.object(gateway, "_WATCH_WITHOUT_A_PAGE_S", 60.0 if owed else 0.02), \
+                    mock.patch.object(gateway, "_watch_without_a_page", mock.AsyncMock()), \
+                    mock.patch.object(gateway._rfl_spindles, "stopping", lambda: owed), self.http() as http:
+                with self.page(http):
+                    pass
+                soon(lambda: not gateway._clients and gateway._poll_rest is not None)
+                before = gateway._status_gen
+                with http.websocket_connect("/ws"):
+                    soon(lambda: gateway._status_gen > before)
+
+
 class TestAStopBetweenItsWrites(_Spin):
     """Codex R758 MT-I223, MT-I227, MT-I228: the operator's Spindle Stop while
     the start holds the command lock, wherever the start stands."""

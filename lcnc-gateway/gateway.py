@@ -2395,6 +2395,7 @@ def _start_heartbeat():
 # ---- Shared status poller ----
 #: the poller's pause with no page connected: nothing to do / a look owed
 #: (_watch_without_a_page). Both together fit the grace (rfl_spindle.GRACE_S).
+#: A page that connects ends it (_end_idle_rest).
 _POLLER_WITHOUT_A_PAGE_S = 0.5
 _WATCH_WITHOUT_A_PAGE_S = 0.1
 # Single global task that calls poll_status() + the message source's read once
@@ -3687,9 +3688,9 @@ async def _status_poller():
                     _idle_last_log = _cycle_start
                 if _rfl_spindles.stopping():
                     await _watch_without_a_page()
-                    await asyncio.sleep(_WATCH_WITHOUT_A_PAGE_S)
+                    await _idle_rest(_WATCH_WITHOUT_A_PAGE_S)
                 else:
-                    await asyncio.sleep(_POLLER_WITHOUT_A_PAGE_S)
+                    await _idle_rest(_POLLER_WITHOUT_A_PAGE_S)
                 continue
 
             # ---- Reconnection logic (moved from per-client status_loop) ----
@@ -4030,8 +4031,9 @@ async def _status_poller():
             await asyncio.sleep(_rest)
 
 
-#: the poller's rest at the idle rate, while it lasts: a held jog's first
-#: frame ends it (S4b), or a fifth of a second of its right passes unseen
+#: the poller's rest at the idle rate or with no page, while it lasts: a held
+#: jog's first frame ends it (S4b), or a fifth of a second of its right passes
+#: unseen; so does a page that connects
 _poll_rest: Optional["asyncio.Future[None]"] = None
 
 
@@ -23276,6 +23278,7 @@ async def ws_endpoint(ws: WebSocket):
         _screen_lives(client)
         _start_heartbeat()
         _start_status_poller()
+        _end_idle_rest()        # its first status now, not at the end of a pause without a page
         _start_reader_recv_loop()
         _start_message_reader()
         _trace.emit(
