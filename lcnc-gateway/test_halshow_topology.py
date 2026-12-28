@@ -65,7 +65,7 @@ class TestASubscriptionOverTheSocket(unittest.TestCase):
         h.__enter__()
         self.addCleanup(h.__exit__)
         self.dump = {"pins": {"x": "1"}, "signals": {}, "params": {}}
-        self.asked = 0
+        self.asked, self.beat = 0, 0.0
 
         async def ask(what, **_kw):
             self.asked += 1
@@ -87,7 +87,9 @@ class TestASubscriptionOverTheSocket(unittest.TestCase):
     def next(self, kind, **want):
         end = time.monotonic() + 5
         while time.monotonic() < end:
-            self.ws.send_json({"cmd": "heartbeat"})
+            if time.monotonic() >= self.beat:       # one per frame: each answer brought the next, the outbox ran over
+                self.ws.send_json({"cmd": "heartbeat"})
+                self.beat = time.monotonic() + 0.2
             f = self.ws.frame()
             if f.get("type") == kind and all(f.get(k) == v for k, v in want.items()):
                 return f
