@@ -231,13 +231,34 @@ for (const [what, sel] of [["the viewer's card", ".hudWork[data-pos-axis='0']"],
     await page.mouse.up();
   });
 
+/** The longest time, in ms, the page's X stood still from now on. */
+const stood = (page: Page) => page.locator(".hudWork[data-pos-axis='0']").evaluate(el => {
+  const w = window as unknown as { __stood: () => number };
+  let last = performance.now(), most = 0;
+  new MutationObserver(() => { const now = performance.now(); most = Math.max(most, now - last); last = now; })
+    .observe(el, { childList: true, characterData: true, subtree: true });
+  w.__stood = () => Math.max(most, performance.now() - last);
+});
+const stoodFor = (page: Page) => page.evaluate(() => (window as unknown as { __stood: () => number }).__stood());
+
 test("a moving axis on a live display: held for six seconds, nothing ends it", async ({ page }) => {
-  await open(page);
-  await press(page, "X+"); await started();
-  const until = Date.now() + 6_000;
-  for (let x = 0; Date.now() < until; x += 0.137) await move(x);
-  expect(await names()).toEqual(["jog_cont"]);
-  await page.mouse.up(); await ended();
+  // A computer that stands still for half a second ends the jog, rightly (the
+  // CI's stood for 3.7 s, 2026-12-28): such a round had no live display and
+  // says nothing. A page that does not keep up by itself fails all three.
+  test.setTimeout(60_000);
+  for (let round = 1; ; round++) {
+    await open(page);
+    await press(page, "X+"); await started();
+    await stood(page);
+    const until = Date.now() + 6_000;
+    for (let x = 0; Date.now() < until; x += 0.137) await move(x);
+    const sent = await names(), still = await stoodFor(page);
+    await page.mouse.up();
+    if (still > 350 && round < 3) continue;
+    expect(sent, `the X on screen stood for at most ${Math.round(still)} ms`).toEqual(["jog_cont"]);
+    await ended();
+    return;
+  }
 });
 
 // Codex R808 MT-I291: what a finger zoom leaves on screen
