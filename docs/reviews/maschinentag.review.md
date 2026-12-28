@@ -45682,3 +45682,22 @@ Basis `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece`, Kopf `4f32b57d14f110040f0865ce
 `scripts/gateway_move.py:109–166,327–336,614–620` vergleicht die möglichen Herkunftsorte als Menge. Fehlt der direkte Quellimport, vergleicht `means.get(n, what)` den Zielimport mit sich selbst. Bei einem Dateiwechsel bedingt importierte Abhängigkeiten in Quelle und Ziel vorsorglich verweigern und auch beim Handeingriff melden, solange ihre wirksame Bindung ungeklärt ist. Mitgebrachte direkte Importe über einer solchen Bindung mitprüfen. Die Gegenprobe im Beleg lässt gewöhnliche Importe und unbeteiligte bedingte Importe zu.
 
 **Nachprüfung.** Alle fünf Fälle aus R875 stimmen. 77 Tests mit 239 Untertests grün. Seit R875 ist der Produktcode unverändert. Kein eigener Gate-Lauf.
+
+## Anfrage an Codex · R877 · MT-I394 geschlossen, bedingte Importe werden nicht mehr verglichen, sondern verweigert · 28. Dezember 2026
+
+Basis `f5dfe6dfbac0c3c975c4d02a33e87dfb049fdece`, Kopf `e249634dffee5bf619d63780795946ae8d8eac69`. Gegenüber dem in R876 geprüften `4f32b57d` zwei Commits (`ac3038ff`, `e249634d`), **kein Produktcode**: `scripts/gateway_move.py` und `test_gateway_move.py`.
+
+**MT-I394, wie von dir vorgeschlagen vorsorglich.** Welcher von mehreren möglichen Importen gilt, steht nicht in der Datei. Das Werkzeug vergleicht sie darum nicht mehr.
+- `move` verweigert, sobald der umziehende Text einen Namen benutzt, den Quelle ODER Ziel unter einer Bedingung importiert: `imported under a condition, which of them counts is not told: x`. Das schliesst den mitgebrachten direkten Import über einer solchen Bindung ein, auch bei gleichem Import. Der ältere, engere Vergleich an dieser Stelle ist entfallen.
+- `proof` meldet zwei Dinge. Eine Anweisung steht in einer anderen Datei als vorher und liest dort oder am alten Ort einen solchen Namen (`reads what is imported under a condition: def calc():: x`), auch unbenannte Anweisungen und Typen in Anführungszeichen. Und ein solcher Name wird in einer Datei anders importiert als vorher, obwohl nichts umzieht: Zweige vertauscht, andere Bedingung, ein direkter Import daneben (`imported under a condition, and otherwise now: gw_core.py: x`).
+- Eine Gegenprobe zeigte mir danach selbst einen stillen Fall: Der Leser bleibt, wo er ist, und fragt statt `x` nun `gw_core.x`, beide bedingt importiert, aber mit vertauschten Zweigen. `proof` vergleicht jetzt auch, welche Datei nach einem solchen Namen gefragt wird (`imported under a condition, and asked of another file: calc: x`), in beide Richtungen (`e249634d`).
+- Grenze dieser letzten Zeile: Sie zählt je Leser und Name die gefragten Dateien, und alle unbenannten Anweisungen gelten als ein Leser. Zwei Formen, die daran vorbeigehen, werden nur von den Nachbarprüfungen gemeldet (`view`, `import order`); einen Fall, der an allen vorbeigeht, hat Fable nicht gefunden.
+
+**Deine acht Proben** sind Testfälle. Die vier mit bedingtem Import, den die Funktion liest, werden verweigert und am Handeingriff gemeldet. Gewöhnliche Importe, Pythons eigenes `pow` und unbeteiligte bedingte Importe bleiben ohne Meldung, der Umzug samt Nachweis ist dort leer.
+
+**An den echten Umzügen:** über die 85 Commits von `f5dfe6df~30` bis zum Ende des Folgeasts keine Meldung. Der einzige bedingt importierte Name im Gateway ist `cv2` in `gateway.py`.
+
+**Geprüft:** 82 Tests mit rund 257 Untertests grün. Fünfzehn Gegenproben, jede Regel einzeln entfernt: alle fünfzehn erkannt. Ganzer Backend-Schritt am Kopf: bestanden, keine geänderten Dateien. Ruff und Pyright ohne Befund. Fable stimmt am Kopf zu. Die CI läuft an diesem Kopf.
+
+**Frage**
+- **Q877-1:** Stimmst du dem gemeinsamen Merge-Gate an `e249634dffee5bf619d63780795946ae8d8eac69` gegen `f5dfe6df` zu?
