@@ -11,12 +11,9 @@ import { useRpmPreselect } from "./rpmPreselect";
 function setup(start = 1000) {
   const speed = ref<number | null>(0);
   const spinning = ref(false);
-  const field = ref(start);
-  const pending = ref(false);
-  let mirrors = 0;
-  const p = { ...useRpmPreselect({ speed, spinning, fresh: ref(true), field, pending, choose: v => { field.value = v; },
-    mirror: v => { field.value = v; mirrors++; } }), pending };
-  return { speed, spinning, field, p, writes: () => mirrors };
+  const kept = usePreselections({ before: { rpm: start }, starts: ref(null), run: ref(null), connected: ref(true) });
+  const p = useRpmPreselect({ speed, spinning, fresh: ref(true), choose: (v, open) => kept.choose("rpm", v, open), turnsAt: v => kept.turnsAt("rpm", v) });
+  return { speed, spinning, field: kept.values.rpm, pending: kept.pending.rpm, p };
 }
 
 /** A status frame: the direction and the signed commanded speed. */
@@ -47,7 +44,6 @@ describe("the mirror into the field", () => {
       expect(s.field.value).toBe(1100);
       await status(s, dir, dir * 1600);
       expect(s.field.value).toBe(1600);
-      expect(s.writes()).toBeGreaterThan(0);
     });
   }
 
@@ -56,6 +52,14 @@ describe("the mirror into the field", () => {
     await status(s, -1, -1500);
     await status(s, 0, 0);
     expect(s.field.value).toBe(1500);
+  });
+
+  it("a standing spindle's commanded speed is not one it turns at", async () => {
+    const s = setup(1000);
+    await status(s, 0, 500);
+    expect(s.field.value).toBe(1000);
+    s.p.set(500);
+    expect([s.field.value, s.pending.value], "waits to be taken").toEqual([500, true]);
   });
 
   it("an unread speed changes nothing", async () => {
@@ -70,20 +74,20 @@ describe("a draft against the running speed (BG-27)", () => {
     const s = setup(800);
     await status(s, -1, -1000);
     s.p.set(1000);
-    expect(s.p.pending.value).toBe(false);
+    expect(s.pending.value).toBe(false);
   });
 
   it("a draft survives the status in reverse until the controller takes it, then the field follows again", async () => {
     const s = setup(800);
     await status(s, -1, -1000);
     s.p.set(1500);
-    expect(s.p.pending.value).toBe(true);
+    expect(s.pending.value).toBe(true);
     await status(s, -1, -1100);              // + while the draft stands: the head shows 1100
     expect(s.p.commandedRpm.value).toBe(1100);
     expect(s.field.value).toBe(1500);        // the draft is kept
-    expect(s.p.pending.value).toBe(true);
+    expect(s.pending.value).toBe(true);
     await status(s, -1, -1500);              // the controller took it
-    expect(s.p.pending.value).toBe(false);
+    expect(s.pending.value).toBe(false);
     await status(s, -1, -1600);              // a further step mirrors again
     expect(s.field.value).toBe(1600);
   });
@@ -92,28 +96,7 @@ describe("a draft against the running speed (BG-27)", () => {
     const s = setup(1000);
     await status(s, 0, 0);
     s.p.set(1200);
-    expect(s.p.pending.value).toBe(true);
-  });
-
-  it("nothing pending and the spindle turning: the field shows its speed, whatever changed (Codex R878 MT-I396)", async () => {
-    const s = setup(800);
-    await status(s, 1, 1500);
-    s.p.set(800);
-    await status(s, 1, 1600);
-    expect(s.field.value).toBe(800);
-    // LinuxCNC restarted: the choice ends, the start value goes in — after the status had come
-    s.p.pending.value = false;
-    s.field.value = 2400;
-    await nextTick();
-    expect(s.field.value).toBe(1600);
-    s.field.value = 2400;                    // the start value alone
-    await nextTick();
-    expect(s.field.value).toBe(1600);
-    s.p.set(800);
-    await nextTick();
-    s.p.pending.value = false;               // the choice alone: the start value was the same
-    await nextTick();
-    expect(s.field.value).toBe(1600);
+    expect(s.pending.value).toBe(true);
   });
 });
 
@@ -121,17 +104,17 @@ describe("the preselections and the spindle field together (Codex R878 MT-I396)"
   const STARTS = { rpm: 2400 };
   function page() {
     const run = ref<string | null>(null), starts = ref<typeof STARTS | null>(null);
-    const speed = ref<number | null>(null), spinning = ref(false), fresh = ref(false);
+    const speed = ref<number | null>(null), spinning = ref(false), fresh = ref(false), connected = ref(false);
     const scope = effectScope();
     const s = scope.run(() => {
-      const kept = usePreselections({ before: { rpm: 1000 }, starts, run, fresh });
-      return { kept, rpm: useRpmPreselect({ speed, spinning, fresh, field: kept.values.rpm, pending: kept.pending.rpm,
-        choose: v => kept.choose("rpm", v), mirror: v => kept.mirror("rpm", v) }) };
+      const kept = usePreselections({ before: { rpm: 1000 }, starts, run, connected });
+      return { kept, rpm: useRpmPreselect({ speed, spinning, fresh,
+        choose: (v, open) => kept.choose("rpm", v, open), turnsAt: v => kept.turnsAt("rpm", v) }) };
     })!;
-    const init = async (r: string) => { run.value = r; starts.value = { ...STARTS }; await nextTick(); };
-    const turns = async (v: number) => { speed.value = v; spinning.value = v !== 0; fresh.value = true; await nextTick(); };
+    const init = async (r: string) => { connected.value = true; run.value = r; starts.value = { ...STARTS }; await nextTick(); };
+    const turns = async (v: number) => { speed.value = v; spinning.value = v !== 0; connected.value = fresh.value = true; await nextTick(); };
     /** The connection closes: the last status stays readable, it is no longer the machine's. */
-    const lost = async () => { fresh.value = false; await nextTick(); };
+    const lost = async () => { connected.value = fresh.value = false; await nextTick(); };
     const now = () => [s.kept.values.rpm.value, s.kept.pending.rpm.value];
     return { init, turns, lost, now, set: s.rpm.set, close: () => scope.stop() };
   }
@@ -213,11 +196,15 @@ describe("the preselections and the spindle field together (Codex R878 MT-I396)"
       }
     });
   }
-  it("what another connection reached before the run was named says nothing (Codex R880 MT-I405)", async () => {
+  it("a tab in the same run before and after was in it all the while: what a closed connection reached counts", async () => {
     const b = await reloaded();
     await b.turns(800); await b.lost();
     await b.turns(1300); await b.init("1:1");
-    expect(b.now()).toEqual([800, true]);
+    expect(b.now(), "taken, and gone on").toEqual([1300, false]);
+    const c = await reloaded();
+    await c.turns(810); await c.lost();
+    await c.turns(1300); await c.init("1:1");
+    expect(c.now(), "never reached").toEqual([800, true]);
   });
   it("a speed of a connection closed before the run was named is no choice in a new run (Fable)", async () => {
     const lostUnnamed = async (b: ReturnType<typeof page>, run: string) => {
@@ -236,17 +223,17 @@ describe("the preselections and the spindle field together (Codex R878 MT-I396)"
     const d = await reloaded();
     d.set(1200); await d.turns(1200);
     expect(await lostUnnamed(d, "1:1"), "the same run: newer than the kept one").toEqual([[1300, false], { rpm: 1300 }]);
-    // chosen after the machine's: the operator's own
+    // a choice is of the connection it was made on, as in a named run
     const e = await reloaded();
     await e.turns(1300); e.set(1200); await e.lost();
     await e.init("2:2");
-    expect(e.now()).toEqual([1200, true]);
+    expect(e.now()).toEqual([2400, false]);
     // the new connection's speed is the new run's
     const f = await reloaded();
     await f.turns(1300); await f.lost(); await f.turns(1600); await f.turns(0);
     await f.init("2:2");
     expect(f.now()).toEqual([1600, false]);
-    // chosen while the connection is closed
+    // … one made while it is closed is of the next
     const g = await reloaded();
     await g.turns(1300); await g.lost(); g.set(1200);
     await g.init("2:2");
@@ -264,5 +251,74 @@ describe("the preselections and the spindle field together (Codex R878 MT-I396)"
     c.set(950);
     await c.init("1:1");
     expect(c.now()).toEqual([950, true]);
+  });
+  for (const draft of [false, true]) for (const back of [1, -1]) {
+    it(`a restart under the open page: the new machine's last speed counts whenever its run is named (${draft ? "a value waiting" : "none"}, ${back > 0 ? "forward" : "reverse"}; Codex R881 MT-I406)`, async () => {
+      for (const at of [0, 1, 2]) {
+        sessionStorage.clear();
+        const a = page();
+        await a.init("1:1"); await a.turns(1500);
+        if (draft) a.set(800);
+        await a.lost();
+        for (const [i, v] of [1600 * back, 0].entries()) { if (i === at) await a.init("2:2"); await a.turns(v); }
+        if (at === 2) await a.init("2:2");
+        expect(a.now(), `named after ${at}`).toEqual([1600, false]);
+        expect(JSON.parse(sessionStorage.getItem(PRESELECT_KEY)!)).toEqual({ run: "2:2", values: { rpm: 1600 }, pending: [] });
+        a.close();
+      }
+    });
+  }
+  it("up and back before the run is named: the last speed counts", async () => {
+    sessionStorage.clear();
+    const a = page();
+    await a.init("1:1"); await a.turns(1500); await a.lost();
+    for (const v of [1300, 1600, 1300, 0]) await a.turns(v);
+    await a.init("2:2");
+    expect(a.now()).toEqual([1300, false]);
+  });
+  it("a connection that named its run and closed before its first status names nothing for the next", async () => {
+    sessionStorage.clear();
+    const a = page();
+    await a.init("1:1"); await a.turns(1500); await a.lost();
+    await a.init("1:1"); await a.lost();
+    await a.turns(1300); await a.turns(0);
+    await a.init("2:2");
+    expect(a.now()).toEqual([1300, false]);
+  });
+  it("set in the moment the connection closes: of the next one", async () => {
+    sessionStorage.clear();
+    const a = page();
+    await a.init("1:1"); await a.turns(1500);
+    void a.lost(); a.set(900);
+    await nextTick();
+    await a.init("2:2");
+    expect(a.now()).toEqual([900, true]);
+  });
+  it("the same run named again keeps what waits there; a speed seen on a connection closed since is nobody's", async () => {
+    for (const run of ["1:1", "2:2"]) {
+      sessionStorage.clear();
+      const a = page();
+      await a.init("1:1"); await a.turns(1500);
+      a.set(800);
+      await a.lost(); await a.turns(1600); await a.turns(0);
+      if (run === "2:2") { await a.lost(); await a.turns(0); }
+      await a.init(run);
+      expect(a.now(), run).toEqual(run === "1:1" ? [800, true] : [2400, false]);
+      a.close();
+    }
+  });
+  it("what the operator sets on a connection before its run is named is a choice in that run, and none after it is lost", async () => {
+    for (const [then, want] of [["named", [900, true]], ["taken", [900, false]], ["gone on", [950, false]], ["closed", [2400, false]]] as [string, [number, boolean]][]) {
+      sessionStorage.clear();
+      const a = page();
+      await a.init("1:1"); await a.turns(1500); await a.lost();
+      await a.turns(1600); a.set(900);
+      if (then === "taken" || then === "gone on") await a.turns(900);
+      if (then === "gone on") await a.turns(950);
+      if (then === "closed") await a.lost();
+      await a.init("2:2");
+      expect(a.now(), then).toEqual(want);
+      a.close();
+    }
   });
 });

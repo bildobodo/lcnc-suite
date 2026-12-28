@@ -10,7 +10,7 @@ type Starts = typeof BEFORE;
 /** One page: its own refs, as a load makes them. */
 function page() {
   const run = ref<string | null>(null), starts = ref<Starts | null>(null);
-  const p = effectScope().run(() => usePreselections({ before: BEFORE, starts, run, fresh: ref(true) }))!;
+  const p = effectScope().run(() => usePreselections({ before: BEFORE, starts, run, connected: ref(true) }))!;
   const now = () => ({ jogVel: p.values.jogVel.value, jogIncrement: p.values.jogIncrement.value, rpm: p.values.rpm.value });
   const init = async (r: string | null, s: Starts = STARTS) => { run.value = r; starts.value = { ...s }; await nextTick(); };
   return { ...p, now, init };
@@ -84,7 +84,7 @@ describe("the preselections behave like the overrides (operator 2026-12-28)", ()
 
   it("the machine's commanded speed counts as chosen", async () => {
     const p = page();
-    p.mirror("rpm", 1500);
+    p.turnsAt("rpm", 1500);
     await p.init("7:100");
     expect(p.now().rpm).toBe(1500);
   });
@@ -119,12 +119,11 @@ describe("the preselections behave like the overrides (operator 2026-12-28)", ()
   it("a choice the controller has not taken is kept as one, and ends with the run (Codex R878 MT-I396)", async () => {
     const a = page();
     await a.init("7:100");
-    a.choose("rpm", 800);
-    a.pending.rpm.value = true;
+    a.choose("rpm", 800, true);
     await nextTick();
     for (const first of ["the run", "the machine's speed"]) {
       const b = page();
-      if (first === "the machine's speed") b.mirror("rpm", 1500);
+      if (first === "the machine's speed") b.turnsAt("rpm", 1500);
       await b.init("7:100");
       expect([b.now().rpm, b.pending.rpm.value], first).toEqual([800, true]);
     }
@@ -134,34 +133,33 @@ describe("the preselections behave like the overrides (operator 2026-12-28)", ()
     await c.init("7:100");
     expect([c.now().rpm, c.pending.rpm.value]).toEqual([1500, false]);
     // … also over the machine's speed that was there first
-    a.choose("rpm", 810);   // kept again as not taken
+    a.choose("rpm", 810, true);   // kept again as not taken
     await nextTick();
     const d = page();
-    d.mirror("rpm", 1500);
+    d.turnsAt("rpm", 1500);
     d.choose("rpm", 1200);
     await d.init("7:100");
     expect(d.now().rpm).toBe(1200);
     // … and once the machine took it, and went on (Codex R879 MT-I402)
     for (const then of [[1200], [1200, 1300]]) {
-      a.choose("rpm", a.now().rpm === 811 ? 810 : 811);
+      a.choose("rpm", a.now().rpm === 811 ? 810 : 811, true);
       await nextTick();
       const f = page();
-      f.mirror("rpm", 1500);
+      f.turnsAt("rpm", 1500);
       f.choose("rpm", 1200);
-      for (const v of then) f.mirror("rpm", v);
+      for (const v of then) f.turnsAt("rpm", v);
       await f.init("7:100");
       expect([f.now().rpm, f.pending.rpm.value]).toEqual([then[then.length - 1], false]);
     }
     // taken by the controller: kept as taken
-    a.choose("rpm", 900);
-    a.pending.rpm.value = true;
+    a.choose("rpm", 900, true);
     await nextTick();
-    a.pending.rpm.value = false;
+    a.turnsAt("rpm", 900);
     await nextTick();
     const e = page();
     await e.init("7:100");
     expect([e.now().rpm, e.pending.rpm.value]).toEqual([900, false]);
-    a.pending.rpm.value = true;
+    a.choose("rpm", 900, true);
     await a.init("9:555");
     expect([a.now().rpm, a.pending.rpm.value]).toEqual([2400, false]);
   });
@@ -172,7 +170,7 @@ describe("the preselections behave like the overrides (operator 2026-12-28)", ()
     a.choose("rpm", 800);
     await nextTick();
     const b = page();
-    b.mirror("rpm", 1500);
+    b.turnsAt("rpm", 1500);
     await b.init("7:100");
     expect(b.now().rpm).toBe(1500);
   });
@@ -195,6 +193,8 @@ describe("the preselections behave like the overrides (operator 2026-12-28)", ()
     p.choose("jogVel", 5);
     await nextTick();
     expect(p.now()).toEqual({ ...STARTS, jogVel: 5 });
+    await p.init("7:100", { ...STARTS });
+    expect(p.now(), "the same run again, nothing stored").toEqual({ ...STARTS, jogVel: 5 });
     get.mockRestore(); set.mockRestore();
   });
 });

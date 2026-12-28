@@ -9,22 +9,17 @@
 // "already taken" check and the strip's head read it; the wire, the direction
 // and the actual speed keep their sign. Unknown stays unknown (never 0).
 //
-// While the spindle turns, the commanded speed is mirrored into the field —
-// it follows + / − and leaves the last commanded value as the staging value
-// after a Stop — UNLESS the operator holds a value there the controller has
-// not taken (`pending`): no status overwrites it (Codex R213 BG-27); the
-// strip's head shows the commanded speed meanwhile. ONE end: the commanded
-// speed reaches the field's value — a SENT Fwd / Rev is not a taken one (the
-// gateway may refuse it), so sending ends nothing. The speed the spindle
-// already turns at, entered again, is no draft.
-//
-// The rule holds whatever changed: turning and nothing pending, the field shows
-// the commanded speed — also when a restart of LinuxCNC took the pending value
-// away or put a start value into the field AFTER the status had come (Codex
-// R878 MT-I396). It asks only a status of THIS connection: the last one of a
-// closed connection stays readable, and its speed is no longer the machine's
-// (R879 MT-I403). `pending` belongs to the preselection (preselections.ts keeps
-// it over a reload and ends it with the run).
+// While the spindle turns, the field follows the commanded speed — it follows
+// + / − and leaves the last commanded value as the staging value after a Stop —
+// UNLESS the operator holds a value there the controller has not taken: no
+// status overwrites it (Codex R213 BG-27); the strip's head shows the commanded
+// speed meanwhile. ONE end: the commanded speed reaches the field's value — a
+// SENT Fwd / Rev is not a taken one (the gateway may refuse it), so sending
+// ends nothing. The speed the spindle already turns at, entered again, is no
+// draft. The rule itself, over a reload and a restart of LinuxCNC too, is
+// preselections.ts'; here is what counts as the machine's speed: only a status
+// of THIS connection says it — the last one of a closed connection stays
+// readable, and its speed is no longer the machine's (R879 MT-I403).
 import { computed, watch, type ComputedRef, type Ref } from "vue";
 
 export interface RpmPreselect {
@@ -41,27 +36,19 @@ export function useRpmPreselect(opts: {
   spinning: Ref<boolean>;
   /** The status is this connection's (`statusFresh`). */
   fresh: Readonly<Ref<boolean>>;
-  /** The field's value. */
-  field: Readonly<Ref<number>>;
-  /** The field holds a value the controller has not taken. */
-  pending: Ref<boolean>;
-  /** The operator's value goes into the field. */
-  choose: (v: number) => void;
-  /** The machine's commanded speed goes into the field. */
-  mirror: (v: number) => void;
+  /** The operator's value goes into the field; `pending`: the machine does not turn at it. */
+  choose: (v: number, pending: boolean) => void;
+  /** The machine turns at this commanded speed. */
+  turnsAt: (v: number) => void;
 }): RpmPreselect {
-  const { speed, spinning, fresh, field, pending, choose, mirror } = opts;
+  const { speed, spinning, fresh, choose, turnsAt } = opts;
   const commandedRpm = computed(() => speed.value == null ? null : Math.abs(speed.value));
   function set(v: number) {
-    choose(v);
-    pending.value = !(fresh.value && spinning.value && v === commandedRpm.value);
+    choose(v, !(fresh.value && spinning.value && v === commandedRpm.value));
   }
-  watch([commandedRpm, spinning, fresh, field, pending], ([v, on, now]) => {
-    if (!now) return;
+  watch([commandedRpm, spinning, fresh], ([v, on, now]) => {
     // standing (or a zero speed) leaves the last value as the staging value
-    if (!on || v == null || v === 0) return;
-    if (v === field.value) pending.value = false;
-    if (!pending.value) mirror(v);
+    if (now && on && v) turnsAt(v);
   });
   return { commandedRpm, set };
 }
