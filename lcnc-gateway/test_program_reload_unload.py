@@ -232,6 +232,18 @@ class TestAnUnloadEmptiesProgramAndPreview(_Admission):
                     gateway.get_preview(types.SimpleNamespace(headers={}, client=None))
                 self.assertEqual(e.exception.status_code, 404)
 
+    def test_a_reparse_asked_for_is_wanted_and_tries_a_failed_one_again(self):
+        b = _pipeline(None)
+        b.failed_attempt = {"job": 3}
+        current().stat.interp_state = linuxcnc.INTERP_IDLE
+        replies = []
+        gateway._shared_status = _payload()
+        gateway._cmd_lock = None
+        with patch.object(gateway, "_bulk", b), patch.object(gateway, "_client_reply", lambda _c, m: replies.append(m) or True):
+            asyncio.run(gateway._execute_client_command(901, self.writer, None, {"cmd": "reparse_preview"}))
+        self.assertTrue(replies[-1]["ok"], replies)
+        self.assertEqual((b.reparse_pending, b.failed_attempt), (True, None))
+
 
 if __name__ == "__main__":
     unittest.main()

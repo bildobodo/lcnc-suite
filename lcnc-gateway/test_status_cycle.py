@@ -160,8 +160,19 @@ class TestTheSurfaceData(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.b.grid_pending, self.b.grid_bytes, self.b.grid_version), (["g"], b"g", 5))
         self.assertEqual(self.b.last_comp_hal_ver, 1, "the new grid is still owed")
 
+    async def test_another_ini_voids_what_the_first_one_showed(self):
+        self.b.read_probe_results_file = lambda _ini: []
+        with patch.object(gateway, "_stat_now", lambda: SimpleNamespace(ini_filename="/a.ini")):
+            gateway._surface_step()
+        self.assertEqual((self.b.caches_ini, self.b.grid_bytes, self.b.grid_version), ("/a.ini", b"g", 5))
+        with patch.object(gateway, "_stat_now", lambda: SimpleNamespace(ini_filename="/b.ini")):
+            gateway._surface_step()
+        self.assertEqual((self.b.caches_ini, self.b.grid_bytes, self.b.grid_version), ("/b.ini", None, 6))
+        self.assertIsNone(self.b.grid_pending)
+
     async def test_the_compensation_hears_of_the_scan_all_the_same(self):
         asked = []
+        self.b.surface_initialized = True
 
         async def request(*a, **k):
             asked.append(k.get("pin"))
