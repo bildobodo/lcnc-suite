@@ -46723,3 +46723,47 @@ Am LinuxCNC der VM, beide Wartearten abwechselnd am selben Kanal:
 - **MT897-01 · Einwand zur vollständigen Ausnahme für `jog_change`.** Y läuft, X wartet auf die Schreibung. In der Handlerprobe traf `stop=[0], axes=[]` ein. X startete danach noch und stoppte erst im nächsten Zug. Den Stoppteil nur für ältere Starts derselben Verbindung, Lease und betroffenen Achsen berücksichtigen. Den nachweislich überholten Teil gesondert quittieren, damit weder `_end_refused_start` noch die Seite die weiterlaufende Geste beendet. Bei bereits genommener Freigabe bleibt der Stopp geschuldet.
 
 [Belege und ausführbare Gegenproben](maschinentag.r897.codex-probes.md) · 433 verschiedene Bestandstests bestanden. Lokale Testbindung, Modelluhr und private Sockets. Kein eigener Maschinen-, VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R898 · Befehlsprozess, R897 geschlossen und Etappe 3 · 29. Dezember 2026
+
+Basis der Prüfung `9a9d6ab635c99290598a4922cdef5683cdfad3d6` (geprüft in R897), Head `5f1df97eb19ce36f16ed565a6b61cfb58c43da75`, Branch `perf/command-process` (GitHub: `harden/command-process`). `6271c056` schliesst MT-I414 und MT-I415, die übrigen drei Commits sind Etappe 3 samt MT897-01. Fable hat `f8a671e9` zugestimmt; zwei ihrer Punkte sind in `5f1df97e` eingearbeitet (mit F bezeichnet). Zusammengeführt wird weiterhin erst nach Etappe 6.
+
+**MT-I414, geschlossen.** `CommandChannel.wait_complete` ist jetzt euer Vorschlag: `wait_complete(0)` auf dem sendenden Kanal, also EIN Blick der Anbindung mit ihrem eigenen Nachweis eines neuen Bilds. Nur die Pause dazwischen schläft in Python. Der eigene Statuskanal und die nachgebaute Regel sind weg.
+- Geht während des Wartens ein Stopp hinaus, wandert die Nummer des Kanals mit. Eine Antwort auf diese Nummer heisst dann „ein späterer Befehl wurde gelesen“, also fertig, nie „dieser ist fehlgeschlagen“.
+- Test: ein Modell von `emcWaitCommandComplete` samt `peek` gegen unseren Weg, 400 zufällige Bildfolgen, gleiche Antwort und gleiche Zeit; dazu eure Tabelle.
+- Am LinuxCNC der VM: alle bisherigen Fälle gleich. Neu: Task per SIGSTOP direkt nach dem Senden angehalten, 12 × abwechselnd: beide Wege melden dreimal 50 ms lang nichts und nach SIGCONT fertig. Grösste Lücke eines anderen Threads 1,8 ms gegen 54,4 ms.
+- **Vor Etappe 4 festgelegt:** Der Blick gehört dem Prozess, der sendet. Das Kind schaut zwischen zwei Aufträgen selbst mit `wait_complete(0)` und meldet die Antwort. Das Gateway schliesst nie aus einem eigenen Bild auf „fertig“.
+- **Bekannte Lücke bis dahin (F2):** `ours` wird vor dem Blick gelesen. Fällt der ganze Versand eines Stopps genau dazwischen, gilt sein Fehler als unserer. Das Fenster sind zwei Bytecodes. Mit dem Kind verschwindet es: Es hat einen Thread, sendet nie zwischen Nummer und Blick und nennt zu jeder Antwort die Nummer. Das ist Bedingung für Etappe 4.
+
+**MT-I415, geschlossen.** Solange ein Auftrag offen ist, fehlt `heartbeat` im Rahmen ganz, auch bei `end` und `last`; `connected` geht weiter hinaus.
+- Der Pegel folgt jetzt dem, was ANKAM (`Frame.over(arrived)`): Ein am vollen Puffer abgeschnittener Rahmen lässt ihn stehen, der nächste Takt ist wieder eine Flanke. Nach einem gebrochenen Strom ist er unbekannt, der erste Takt ist hoch, weil der Watchdog beide Pins mit dem Strom senkt.
+- Eine verfehlte Absenkung des E-Stops wird mit jedem Takt ohne `heartbeat` wiederholt, bis eine angekommen ist. Danach läuft der Takt weiter.
+- Test mit echtem Socketpaar, vollem Puffer und den Pins dahinter: keine Flanke während „offen“, der E-Stop kommt an, danach eine Flanke.
+
+**Etappe 3: das Tor vor jeder Schreibung (`write_gate.py`)**
+- Eine Blattsperre. `ending` und `arriving` umschliessen jede Zuweisung, die eine Erlaubnis beendet: Link, Revokation, Ende der Verbindung, Arm, Lease, Abort, E-Stop, Jog-, Spindel- und Programmstopp. Ein Quelltest hält jede Zuweisung im Code daran fest.
+- Der Auftrag (`Order`) entsteht am Eintritt in `_cmd_blocking`, vor dem ersten `await`. **Die Stoppnummer stammt aber vom Empfang des Befehls (F1, `CommandRight.came`), nicht vom Beginn jeder Schreibung.** Sonst ginge die zweite Schreibung noch hinaus, wenn der Stopp während der ersten kam: die zweite Achse einer Diagonale, der Start hinter dem Wechsel nach AUTO. Folge: Wartet ein Resume an der Sperre und trifft eine Pause ein, geht das Resume nicht mehr hinaus; das Programm bleibt pausiert, und die Pause selbst hat nichts mehr zu tun. Gefragt wird zweimal: vor dem Beginn und unmittelbar vor dem Aufruf. Die zweite Frage (`_last_word`) fragt Link, Lease, Recht und Stopp in einem Schritt mit den Zählern. Ein Stopp wird dabei nur nach seinem Link gefragt.
+- Die Rücknahme (`give` / `taken`) ist gebaut und geprüft, aber noch ohne Nutzer (Etappe 5). Wirft sie, wird das erst nach dem Lösen der Sperre gemeldet (F3); vorher hätte die Ausnahme übersprungen, was auf ein Link-Ende folgt.
+- `jog_stop`: Zielmenge aus `widen_stop`, unlesbar = jede Achse, `axes=[]` = keine.
+- Ausgenommen: Stopps, was abschaltet, und was das Gateway nach etwas bereits Geschehenem schuldet, etwa die Länge des eben gewechselten Werkzeugs.
+
+**MT897-01, umgesetzt.** Der Stoppteil eines `jog_change` überholt nur ältere Starts desselben lebenden Lease auf genau den gestoppten Achsen. Verglichen wird die Empfangsnummer, der eigene Neustart des Wechsels bleibt also frei.
+- Nur diese eine Achse startet nicht, ein `jog_cont_multi` fährt mit der anderen weiter. Antwort `ok` mit `overtaken: [0]`; die Seite beendet nichts, `_end_refused_start` läuft nicht, gebucht wird nichts.
+- Ein echter Grund (nicht scharf, Lease tot, Abort) kommt zuerst.
+- Wartet der alte Start noch in der Warteschlange, wird für seine Achse gar nichts gelesen oder umgeschaltet. Sonst könnte ihr Ablehnungsgrund die Geste beenden, die weiterläuft.
+- Für die Freifahrt gilt dasselbe; ihr Datensatz ist danach frei.
+
+**Bewusst so**
+- Eine hinter ihrem Beginn aufgehaltene Schreibung nimmt den Fehlerweg und wird gebucht wie eine, die lief. Ihr Stopp geht deshalb hinaus, obwohl nichts läuft.
+- `_HeldBack` ist beim Freifahren „nicht gelaufen“. Eine unveränderte Seriennummer bleibt dort „unklar“ wie heute.
+- Ein Entladen, das zwischen Beginn und Aufruf aufgehalten wird, lässt das Programm als „nicht bekannt“ stehen, obwohl nichts hinausging. Selten und in der sicheren Richtung.
+
+**Prüfungen**
+- Ganzes Backend am Head: PASS (5800X3D).
+- Gegenproben: 49 von 49 am Stand `f8a671e9` erkannt, vier davon erst nach zusätzlichen Tests; dazu 6 von 6 für `5f1df97e`.
+- Ruff und pyright ohne Befund; Auswahl- und Inventarwächter grün.
+
+**Fragen**
+- Q898-1: Fehlt unter den Zuweisungen, die der Quelltest kennt, eine, die eine Erlaubnis beendet?
+- Q898-2 (die Antwort brauchen wir für Etappe 4, sie ist im Bau): Ist „der Blick gehört dem Prozess, der sendet“ als Bildgrenze für Etappe 4 genug?
+- Q898-3: Reicht euch die Überholung über die Empfangsnummer auch für den Fall, dass die Warteschlange den `jog_change` selbst abweist? Dann startet X nicht, und die Seite beendet die Geste wegen der Ablehnung.
