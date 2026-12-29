@@ -24,6 +24,7 @@ import signal
 import socket
 import sys
 import time
+from functools import partial
 from typing import Any, Callable, FrozenSet, NamedTuple, Optional, Tuple
 
 from command_wire import DELAY_S, NO_ANSWER, Broken, Grant, GRANT_SIZE, hear, say
@@ -167,9 +168,13 @@ def main(argv: Any, connect: Callable[[], Channels], methods: FrozenSet[str]) ->
         return 2
 
 
-def _linuxcnc() -> Channels:
+def _linuxcnc(binding: str) -> Channels:
+    """`binding`: the file the gateway's own `linuxcnc` came from. Another one,
+    or none — a test's stand-in —: nothing is opened."""
     import linuxcnc
     from session_bind import discover_instance
+    if getattr(linuxcnc, "__file__", None) != binding:
+        raise RuntimeError(f"another binding than the gateway's ({binding})")
     command, status = linuxcnc.command(), linuxcnc.stat()
     found, every = discover_instance()       # behind the channels: another one there by now is seen
     return Channels(command, status, linuxcnc.nmlfile, found if len(every) == 1 else None)
@@ -177,4 +182,4 @@ def _linuxcnc() -> Channels:
 
 if __name__ == "__main__":
     from lcnc_iface import COMMAND_METHODS
-    sys.exit(main(sys.argv[1:], _linuxcnc, frozenset(COMMAND_METHODS) - {"wait_complete", "serial"}))
+    sys.exit(main(sys.argv[2:], partial(_linuxcnc, sys.argv[1]), frozenset(COMMAND_METHODS) - {"wait_complete", "serial"}))

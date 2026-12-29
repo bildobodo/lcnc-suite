@@ -4,10 +4,11 @@ nor LinuxCNC: what admits a command, books it and may take it back is given.
 
 One order at a time, and every one of them ENDS, in exactly one of these:
 
-    returns Called       the binding was called and returned
-    BindingRaised        it was called and raised — it may have sent something
+    returns Called       the binding returned, and LinuxCNC has read the command —
+                         or the number is unchanged: nothing was sent
+    BindingRaised        it raised — it may have sent something
     Refused, NotSent     PROVEN: it was not called
-    Unknown              nothing is proven; the writer is lost
+    Unknown              nothing is proven: no answer, or LinuxCNC read nothing
 
 An order is said, the child answers `ready`; then the caller's admission and
 bookings run (`begin`), and its last question (`last`) hands the grant over in
@@ -16,8 +17,11 @@ one step with everything that could end the permission (write_gate.py). Up to
 out of the pipe — then it was not called — or finds the pipe empty — then the
 child had it before.
 
-LOST is for good: this object sends nothing more. Whether LinuxCNC took the
-order that was open is what Unknown says; what follows is the gateway's."""
+LOST is for good: this object sends nothing more. The child ended or does not
+answer, LinuxCNC read nothing — or a STOP did not provably go out: a machine
+whose stops do not arrive must not run on. `on_lost` hears it BEFORE the order
+ends for anybody: before `closes`, so no heartbeat stands between, and before
+the caller. A writer that is closed, or never started, is not lost."""
 from __future__ import annotations
 
 import os
@@ -35,6 +39,8 @@ from serials import serial_reached
 ORDER_S = 0.1
 #: a stop's `ready`, and what a call may take beyond the binding's own limit
 SLACK_S = 0.5
+#: how long a close waits for the order in hand: the longest call and its admission
+CLOSE_S = 12.0
 START_S = 10.0
 #: how soon a grant taken back is noticed: whoever takes it back only reads
 #: the pipe — under the gate's lock nobody is woken
@@ -76,10 +82,13 @@ class BindingRaised(Exception):
 
 class CommandWriter:
     def __init__(self, gen: int, program: Sequence[str], clock: Callable[[], float] = time.monotonic,
-                 limits: Tuple[float, float, float] = (ORDER_S, SEND_S, SLACK_S)) -> None:
-        """`program`: the child's command line, to which its four arguments are added."""
+                 limits: Tuple[float, float, float] = (ORDER_S, SEND_S, SLACK_S),
+                 on_lost: Callable[[str], None] = lambda _why: None) -> None:
+        """`program`: the child's command line, to which its four arguments are
+        added. `on_lost`: any thread, under this object's lock — it only notes."""
         self.gen, self._program, self._clock = gen, list(program), clock
         self._order_s, self._send_s, self._slack_s = limits
+        self._on_lost, self._closing = on_lost, False
         self._turn = threading.Lock()                      # one order at a time
         self._news = threading.Condition()                 # what the reader heard, below
         self._n = 0                                        # the newest order's number …
@@ -116,7 +125,7 @@ class CommandWriter:
             if msg["w"] != "hello":
                 raise Lost(str(msg.get("why") or msg["w"]))
         except (Lost, Broken, EOFError, OSError) as e:
-            self._lose(str(e) or "the writer process ended")
+            self._ends(str(e) or "the writer process ended")
             self.close(kill_after=0.5)
             raise Lost(self.lost) from e
         self.pid, self.nmlfile, self.serial = msg["pid"], msg["nmlfile"], msg["serial"]
@@ -125,10 +134,16 @@ class CommandWriter:
         self._reader.start()
 
     def close(self, kill_after: Optional[float] = None) -> Optional[int]:
-        """No order from now on; the child ends once it hears that. Its exit
-        code; None: it has not ended (`kill_after`: ended by force then)."""
-        self._lose("closed")
+        """No order from now on, the one in hand to its end; the child ends
+        once it hears that. Its exit code; None: it has not ended
+        (`kill_after`: ended by force then). Waits: never on the event loop."""
+        self._closing = True
+        if self._turn.acquire(timeout=CLOSE_S):
+            self._turn.release()
+        else:
+            self._lose("closed with an order open")
         with self._turn:                # no order is open: nobody reads the pipe any more
+            self._ends("closed")
             if self._sock is not None:
                 try:
                     self._sock.shutdown(socket.SHUT_RDWR)    # the reader hears it before the number is free
@@ -151,8 +166,13 @@ class CommandWriter:
             return self._proc.wait()
 
     def _lose(self, why: str) -> None:
+        self._ends(why, self._on_lost)
+
+    def _ends(self, why: str, told: Callable[[str], None] = lambda _why: None) -> None:
         with self._news:
-            self.lost = self.lost or why
+            if self.lost is None:
+                told(why)               # …before anybody who waits here can see it
+                self.lost = why
             self._news.notify_all()
 
     # --- what the child says -------------------------------------------------------
@@ -199,7 +219,7 @@ class CommandWriter:
 
     # --- one order -----------------------------------------------------------------
     def write(self, name: str, args: Tuple[object, ...], *, begin: Callable[[], None], last: Last,
-              over: Callable[[], None], stop: bool = False, wait: float = 0.0,
+              over: Callable[[], None], stop: bool = False, owed: bool = False, wait: float = 0.0,
               good_until: Optional[Callable[[], float]] = None,
               opens: Callable[[], bool] = lambda: True, closes: Callable[[], None] = lambda: None) -> Called:
         """One command to LinuxCNC. `begin`: the admission and the bookings,
@@ -207,14 +227,16 @@ class CommandWriter:
         `last`: the last question, which gives. `over`: nothing of this order
         is left to take back; called before another one can begin. `stop`: it
         is waited for as long as the child may be busy, its grant never ends
-        and is never taken back here. `wait`: for so long the child looks for
+        and is never taken back here; past `begin` it goes out, or the writer
+        is lost — a no of `last` alone is an answer, unless the stop is `owed`.
+        `wait`: for so long the child looks for
         LinuxCNC's answer. `good_until`: the grant's own end (a lease's).
         `opens` / `closes`: around the two stretches in which this waits for
         the child; `opens` False: not now, nothing is sent."""
         message = {"name": name, "args": arguments(args), "wait": wait}
         with self._turn:
-            if self.lost is not None:
-                raise NotSent(f"no writer: {self.lost}")
+            if self.lost is not None or self._closing:
+                raise NotSent(f"no writer: {self.lost or 'closing'}")
             n = self._n + 1
             self._asks(n, message, stop, opens, closes)
             try:
@@ -224,9 +246,17 @@ class CommandWriter:
             except BaseException:
                 self._drop(n)
                 raise
+            sent = False
             try:
-                return self._calls(n, name, stop, last, good_until)
+                called = self._calls(n, name, stop, last, good_until)
+                sent = called.after != called.before
+                return called
+            except Refused:
+                sent = not owed
+                raise
             finally:
+                if stop and not sent:
+                    self._lose(f"a stop did not go out: {name}")
                 closes()
                 over()
 
@@ -300,6 +330,10 @@ class CommandWriter:
         if result["w"] == "late":
             raise NotSent("the writer took it too late")
         called = Called(result["before"], result["after"], result["echo"])
+        if called.after != called.before and called.echo is not True:
+            self._lose("LinuxCNC read no command" if called.echo is False else "LinuxCNC's status is not read")
+            if result["raised"] is None:
+                raise Unknown(self.lost)
         if result["raised"] is not None:
             kind, text = result["raised"]
             raise BindingRaised(kind, text, called)

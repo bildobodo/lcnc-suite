@@ -48,6 +48,10 @@ class Command(fake_linuxcnc._Command):
         self.at = time.monotonic() + (float(rest) if word == "answer" else 0.0)
         self.echo, self.late = None if command == "no status" else word not in ("no", "late"), word == "late"
 
+    def feedrate(self, scale, /):
+        if scale != 77:                     # …else it returns, and nothing went out
+            super().feedrate(scale)
+
     def program_open(self, path, /):
         self.serial += 1                    # PLAN_CLOSE goes out before the path is read
         path.encode("utf-8")

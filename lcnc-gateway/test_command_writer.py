@@ -41,9 +41,11 @@ class _Writer(unittest.TestCase):
         self.dir = self.enterContext(tempfile.TemporaryDirectory())
         self.log = os.path.join(self.dir, "calls")
         self.open, self.over = 0, 0
+        self.heard = []          # what on_lost heard, and whether the order was still open then
 
     def writer(self, how="", gen=7, limits=None):
-        w = CommandWriter(gen, [sys.executable, "-B", CHILD, self.log, how], limits=limits or self.LIMITS)
+        w = CommandWriter(gen, [sys.executable, "-B", CHILD, self.log, how], limits=limits or self.LIMITS,
+                          on_lost=lambda why: self.heard.append((why, self.open > 0)))
         self.addCleanup(self.ends, w)
         w.start()
         return w
@@ -159,9 +161,13 @@ class TestAnOrder(_Writer):
 
     def test_whether_linuxcnc_read_it(self):
         w = self.writer()
-        for text, echo in (("no echo", False), ("late echo", True), ("no status", None), ("G0", True)):
+        for text in ("late echo", "G0"):
+            self.assertIs(self.write(w, args=(text,)).echo, True)
+        for text, why in (("no echo", "LinuxCNC read no command"), ("no status", "LinuxCNC's status is not read")):
             with self.subTest(text=text):
-                self.assertIs(self.write(w, args=(text,)).echo, echo)
+                w = self.writer()
+                self.assertEqual((self.why(Unknown, w, args=(text,)), w.lost), (why, why))
+                self.assertEqual(self.heard.pop(), (why, True), "before the heartbeat goes on")
 
 
 class TestWhatIsNotSent(_Writer):
@@ -271,6 +277,7 @@ class TestLost(_Writer):
     def lost(self, w, why):
         self.assertIn(why, w.lost)
         n = len(self.calls())
+        self.assertEqual([heard for heard, _open in self.heard], [w.lost], "said once")
         self.assertIn("no writer", self.why(NotSent, w))
         self.assertIn("no writer", self.why(NotSent, w, "abort", (), stop=True))
         self.assertEqual(len(self.calls()), n)
@@ -296,6 +303,7 @@ class TestLost(_Writer):
         w = self.writer()
         self.why(Unknown, w, args=("die",))
         self.lost(w, "ended")
+        self.assertTrue(self.heard[0][1], "before the heartbeat goes on")
 
     def test_a_call_that_does_not_come_back(self):
         w = self.writer()
@@ -321,6 +329,38 @@ class TestLost(_Writer):
         self.why(NotSent, w, "abort", (), stop=True, begin=lambda: self.stopped(w))
         self.lost(w, "does not come back")
 
+    def test_a_stop_that_did_not_go_out(self):
+        """The binding refused it, or its number did not change: the machine
+        must not run on. A no of the last question is an answer, unless the
+        stop is owed; one that is not admitted was never due."""
+        def no(_give):
+            return "another connection"
+
+        def unadmitted():
+            raise KeyError("nothing runs")
+        for its, kind, owed, lost in (({"name": "jog", "args": (0, 1)}, BindingRaised, False, True),
+                                      ({"name": "feedrate", "args": (77.0,)}, None, False, True),
+                                      ({"name": "abort", "args": (), "last": no}, Refused, False, False),
+                                      ({"name": "abort", "args": (), "last": no}, Refused, True, True),
+                                      ({"name": "abort", "args": (), "begin": unadmitted}, KeyError, True, False)):
+            with self.subTest(its=its["name"], kind=kind, owed=owed):
+                w, self.heard = self.writer(), []
+                if kind is None:
+                    called = self.write(w, stop=True, **its)
+                    self.assertEqual(called, Called(40, 40, None))
+                else:
+                    self.why(kind, w, stop=True, owed=owed, **its)
+                self.assertEqual(self.heard, [(f"a stop did not go out: {its['name']}", True)] if lost else [])
+                if not lost:
+                    self.goes_on(w)
+
+    def test_an_ordinary_one_loses_nothing(self):
+        w = self.writer()
+        self.why(BindingRaised, w, "jog", (0, 1))
+        self.assertEqual(self.write(w, "feedrate", (77.0,)).echo, None)
+        self.assertEqual(self.heard, [])
+        self.goes_on(w)
+
     def test_a_child_that_talks_nonsense(self):
         w = self.writer("nonsense")
         end = time.monotonic() + 2
@@ -333,16 +373,42 @@ class TestLost(_Writer):
             self.writer("fail")
         with unittest.mock.patch("command_writer.START_S", 0.3), self.assertRaisesRegex(Lost, "no word"):
             self.writer("mute")
+        self.assertEqual(self.heard, [], "what never was is not lost")
+
+    def test_the_child_opens_nothing_on_another_binding(self):
+        """A test's stand-in, or a second LinuxCNC on the path."""
+        with open(os.path.join(self.dir, "linuxcnc.py"), "w") as f:
+            f.write(f"nmlfile = 'x'\ndef command():\n    open({os.path.join(self.dir, 'opened')!r}, 'w')\n")
+        with unittest.mock.patch.dict(os.environ, {"PYTHONPATH": self.dir}):
+            w = CommandWriter(1, [sys.executable, "-B", os.path.join(HERE, "command_child.py"), "/usr/lib/linuxcnc.so"])
+            with self.assertRaisesRegex(Lost, "another binding than the gateway's"):
+                w.start()
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "opened")))
 
     def test_closed_under_an_open_order(self):
         w = self.writer(limits=(0.1, 5.0, 0.5))
         said = []
-        t = threading.Thread(target=lambda: said.append(self.why(Unknown, w, args=("sleep 0.4",))))
+        t = threading.Thread(target=lambda: said.append(self.write(w, args=("sleep 0.4",)).echo))
         t.start()
         time.sleep(0.15)
-        self.assertEqual(w.close(kill_after=2), 0, "it ends by itself")
+        closing = threading.Thread(target=lambda: said.append(w.close(kill_after=2)))
+        closing.start()
+        time.sleep(0.05)
+        self.assertIn("closing", self.why(NotSent, w))
         t.join()
-        self.assertEqual(said, ["closed"])
+        closing.join()
+        self.assertEqual((said, self.heard, w.lost), ([True, 0], [], "closed"), "it ends by itself, and nothing is lost")
+
+    def test_closed_under_one_that_hangs(self):
+        w = self.writer(limits=(0.1, 5.0, 0.5))
+        said = []
+        t = threading.Thread(target=lambda: said.append(self.why(Unknown, w, args=("sleep 3",))))
+        t.start()
+        time.sleep(0.15)
+        with unittest.mock.patch("command_writer.CLOSE_S", 0.2):
+            self.assertEqual(w.close(kill_after=0.2), -signal.SIGKILL)
+        t.join()
+        self.assertEqual((said, self.heard), (["closed with an order open"], [("closed with an order open", True)]))
 
 
 class TestLinuxCNCsAnswer(_Writer):
