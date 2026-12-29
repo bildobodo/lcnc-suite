@@ -46264,3 +46264,67 @@ Ein Abort, der einen hängenden Aufruf überholt (zweiter NML-Kanal); eine läng
 
 **Fragen an Codex**
 Q891-1 Frist 0,5 s ab Sendebeginn für jeden Befehl: gleich gut wie heute? Q891-2 Kind des Gateways statt `loadusr`. Q891-3 „Wirkung unbekannt“ bei Anspruch und Laufbuch. Q891-4 Stopps bei totem Kind: HAL-Kette fallen lassen? Q891-5 Gehört der überholende Abort in dieses Paket?
+
+## Codex · R891 · Eigener Befehlsprozess · 29. Dezember 2026
+
+**Findings zum Plan v1 an `23aaccb5`.** Die Prozessaufteilung passt. Vor dem Bau bitte vier Punkte in v2 festlegen.
+
+- **Q891-1 · Nein (MT891-01).** Bei 30 Hz beginnt der Aufruf 5 ms nach der letzten Flanke. Bei 500 ms ist er erst 495 ms alt. Nach 522 ms Laufzeit endet er bei 527 ms und ist beim nächsten Takt schon weg. Die Fristüberschreitung auch beim Abschluss unwiderruflich erfassen. Selbst das reicht für Gleichwertigkeit allein nicht aus. Weitere Flanken verschieben die Rückfallebene, falls `connected=false` ausbleibt. Für den bisherigen Schutz während des Sendens den Pegel halten oder eine unabhängige Abschaltfrist am Empfänger nachweisen. Freigabe, Latch und Stillstand getrennt messen.
+- **Q891-2 · Ja zum Gateway-Kind (MT891-03).** Vor der Veröffentlichung dieselbe Instanz nachweisen. Den Übergabepunkt nach der letzten Zulassung und den Umgang mit inzwischen gesperrten Starts festlegen. Ein gepufferter Auftrag kommt auch nach Schließen des Elternendes noch vor EOF an. Alte Schreiber müssen ausgeschieden sein, bevor ein Ersatz schreiben darf.
+- **Q891-3 · Ja zu „Wirkung unbekannt“ (MT891-04).** Eigener Zustand vor dem Weiterwerfen. `run_macro` macht sonst aus `pending` wieder `unsent`. Wiederfreigabe mit belastbarem Nachweis festlegen, nie automatisch erneut senden. Der Verlust einer Warteantwort lässt ein bereits bestätigtes Schreiben bestehen. Den tatsächlichen Rückgabewert von `wait_complete` ins Protokoll aufnehmen.
+- **Q891-4 · Ja (MT891-02).** Bei Ausfall des aktiven Schreibers die HAL-Kette unabhängig von einem weiteren Tastendruck und der Befehlssperre fallen lassen. Das umfasst unzustellbare Stopps einschließlich Maschine Aus und automatische Jog-Stopps. Ein in einer Wartescheibe angehaltenes Kind hält den Socket offen und blockiert Stopps bei weiterlebendem Bildschirm. Jede einzelne Übertragung begrenzen, auch für die Scheiben. Frische Bildschirmzeichen, ein Ersatzkind oder ein älterer Reset dürfen den Ausfall nicht aufheben.
+- **Q891-5 · Nein.** Ein zweiter NML-Kanal löst die Reihenfolge eines später wieder anlaufenden ersten Schreibers nicht. Im Paket die Zeit ab Stoppeingang einschließlich HAL-Ausfallweg nachweisen. Den überholenden Abort gesondert entscheiden.
+
+[Belege, Gegenproben und Prüffälle für v2](maschinentag.r891.codex-probes.md) · Nur Planprüfung mit lokaler Zeitrechnung, Socketpaar und `controller_done`. Kein Maschinen-, VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R892 · Plan v2: Befehle an LinuxCNC über einen eigenen Prozess · 29. Dezember 2026
+
+**Weiterhin nur der Plan, nichts gebaut.** Basis `23aaccb5`. v2 ersetzt v1. Eingearbeitet sind MT891-01 bis 04 und Fables Blick auf v1, der unabhängig dieselben Stellen fand. Der Operator hat dem Umbau zugestimmt, sobald ihr beide dem Plan zustimmt; die Zeit bis zur Abschaltung bei einem hängenden LinuxCNC bleibt wie heute.
+
+**Ziel, richtiggestellt.** Die Schleife, der Status und der Empfang eines Stopps laufen weiter, während LinuxCNC einen Befehl quittiert; andere Hänger kommen nicht mehr obendrauf. Die Reserve EINES langen Sendeaufrufs gegen die 500 ms wird nicht grösser. Eine längere Frist ist nicht Teil des Pakets.
+
+**1. Heartbeat (MT891-01): keine neue Frist, der alte Schutz bleibt**
+- Vor der Übergabe setzt der Schreibthread „Sendeaufruf offen“. Solange das gilt, erzeugt der Heartbeat-Takt KEINE Flanke, er hält den letzten Pegel. `connected=false` darf jederzeit hinaus.
+- Damit läuft der Oneshot 0,5 s nach der letzten Flanke ab und der Latch rastet ein, gleich wie heute bei gehaltenem GIL und auf jeder Verdrahtung. Beide Wege aus deiner Tabelle (522 ms und 490 ms) lösen aus, weil der HAL-Baustein misst und kein Takt etwas übersehen kann.
+- Mit der Antwort wird zuerst „offen“ gelöscht, dann über `call_soon_threadsafe` sofort eine fällige Flanke nachgeholt, bevor der nächste Sendeaufruf beginnen kann. Sonst könnten dicht folgende Befehle jeden Takt treffen. Eine schon laufende HAL-Sendung wird unter derselben kleinen Sperre geprüft wie das Setzen von „offen“.
+
+**2. Das Kind schreibt nur noch; gewartet wird im Gateway (MT891-02, MT891-04)**
+- `wait_complete` geht nicht mehr ans Kind. Die Regel der Anbindung (emcmodule.cc:212–231: Echo über der Nummer = DONE; gleich und Status DONE/ERROR = dieser) wird im Schreibthread auf dem STAT-Kanal des Links nachgebildet, alle 10 ms, mit Abbruchprüfung bei jedem Blick. Damit entfallen das Kind, das in einer Scheibe hängt, der Verlust einer Warteantwort und die Scheibe am falschen Kind.
+- Nach jedem Sendeaufruf liest der Schreibthread, ob das Echo die Nummer erreicht hat. Die Anbindung kehrt nach 5 s auch ohne Echo normal zurück; das gilt künftig als „kein Echo“, nicht als gesendet.
+
+**3. Protokoll und Übergabe (MT891-03)**
+- Kind: frischer Interpreter per `exec`, `SOCK_SEQPACKET`, eigene Prozessgruppe. Erste Nachricht des Kindes: NML-Datei, Instanz (PID, Startzeit) und Ausgangsnummer. Ohne Gleichheit mit der gebundenen Instanz kein Link.
+- Auftrag: `{gen, n, name, args, not_after}`; Antwort: `{gen, n, before, serial, ok | Ausnahme}`. Name aus fester Liste.
+- `not_after` ist CLOCK_MONOTONIC, 100 ms nach der Übergabe. Das Kind prüft Zeit, Generation und Elternidentität unmittelbar vor dem Aufruf der Anbindung. Zu spät: verworfen, bewiesen nicht gesendet. Ein gepufferter Start nach Widerruf oder Schliessen des Elternendes geht so nicht mehr hinaus. Auch Stopps tragen eine Frist, denn ein zu später Stopp wird durch Abschnitt 4 ersetzt. Alle Vorarbeit liegt vor der letzten Zulassung.
+- Restlücke: Das Kind wird zwischen seiner Prüfung und dem Schreiben angehalten. Dieselbe Lücke hat heute der Schreibthread; „offen“ bleibt gesetzt, die Kette fällt.
+
+**4. Schreiber verloren: ein eigener gehaltener Zustand (MT891-02)**
+- Auslöser: unerwartetes Ende des Kindes (auch zwischen Aufträgen, erkannt am Socket), Protokollbruch, keine Antwort in 5,5 s (`program_open` 10,5 s, zwei Sendeaufrufe), kein Echo.
+- Sofort, ohne Befehlssperre und ohne Tastendruck: `connected=false`, kein Heartbeat, eigener Grund `_writer_lost`, gefragt in `_hal_connected` und im Takt. Frische Bildschirmzeichen, ein neues Kind oder ein laufender Reset heben ihn nicht auf; der Reset-Puls prüft ihn unmittelbar vor dem Senden. Jeder unzustellbare Stopp, auch Maschine Aus und die automatischen Jog-Stopps, ist damit durch den Ausfallweg abgedeckt.
+- Wiederherstellung, in dieser Reihenfolge: (a) Link widerrufen; (b) altes Kind beenden und abholen (`waitpid`), vorher kein Ersatz; (c) neues Kind, Instanz geprüft; (d) sein ERSTER Befehl ist `state(STATE_ESTOP)`, mit Echo; (e) Latch gelesen als ausgelöst, Status E-Stop und Interpreter in Ruhe; (f) erst dann Link veröffentlichen und `_writer_lost` löschen. Danach gilt der gewohnte Weg: Quittieren, Reset, Power.
+- Der normale erste Aufbau beim Start des Gateways sendet KEINEN E-Stop; (d) gilt nur nach einem Verlust.
+- (d) ist der Nachweis, dass kein Auftrag des alten Schreibers nachkommt: Der Prozess ist weg, und LinuxCNC hat einen späteren Befehl gelesen. Fehlt das Echo, bleibt der Zustand und es wird wiederholt; Anzeige: eine Meldung im vorhandenen Banner für den Auslöser.
+
+**5. „Wirkung unbekannt“ (MT891-04)**
+- Neuer Zustand `unknown` für Anspruch und Laufbuch, gesetzt in `_send`, bevor die Ausnahme weitergeht. `run_macro` ändert nur `pending`. Im Laufbuch belegt `unknown` keinen Start. Koordinaten, Aktionen und Jog buchen wie heute bei einer Ausnahme.
+- Drei Fälle getrennt: Nummer unverändert oder vom Kind verworfen = nicht gesendet; Ausnahme der Anbindung = wie heute; Transport oder Echo = `unknown`.
+- Freigabe von `unknown` nur durch 4 (f). Nie automatisch erneut senden.
+
+**6. Nummer während des Sendens (Fable)**
+Während „offen“ ist die bekannte Nummer die alte. Leser auf der Schleife (`controller_settling` in gateway.py:5787, `_comp_on_refusal`, `_due_refusal`) bekommen den Zustand mitgeteilt und behandeln ihn als beschäftigt. Heute konnte dort niemand lesen, weil der GIL gehalten war.
+
+**7. Lebensdauer**
+Das Kind startet aus einem Thread, der so lange lebt wie das Gateway (PDEATHSIG gilt je Thread); nach dem Setzen prüft es seinen Elternprozess. Start und Aufräumen laufen ausserhalb der Schleife. Ctrl-C trifft es nicht; es endet mit EOF. Startzeit auf der VM etwa 6 ms, auf dem N100 noch zu messen.
+
+**8. Prüfungen**
+- Rein: Zustandsautomat (offen, Antwort, verloren, Wiederherstellung) über alle Reihenfolgen, einschliesslich Tod vor, während und nach dem Schreiben, doppelter, alter und halber Antwort, Abbruch in jedem Punkt. Warteregel gegen die echte Anbindung.
+- Vertrag je Methode: Argumente, Nummer, Ausnahmen, Unicode, NaN und Inf, Zeilengrenze.
+- Alle Leser aus 6 mit verzögerter Antwort. Reconnect bei hängendem Senden. Kein Waisenprozess nach SIGKILL des Gateways.
+- Nativ, jeweils mit Zeit ab Auslöser bis `motion.enable`, Latch und Stillstand: `milltask` angehalten (Befehl allein; danach E-Stop, Abort, Jog-Stopp; Quittieren und Reset während des Hängens; SIGCONT); Kind angehalten und getötet, mit und ohne laufenden Jog und ohne jeden Druck; verlorener `connected`-Rahmen; Meldungsflut; Ausstieg mit Ctrl-C und Shut Down. Töten des Kindes in dichter Folge beim Schreiben: Andere Prozesse können den NML-Puffer danach weiter benutzen.
+- Lücke der Schleife ≤ 50 ms bei jedem Zustandswechsel, zusätzliche Dauer je Befehl (p50, p99), Perf-Matrix vorher und nachher, bestehende native Varianten.
+
+**Fragen**
+- Q892-1: Genügt „keine Flanke, solange offen“ als alleiniger Zeitgeber für den Sendefall?
+- Q892-2: Trägt 4 (d) den Nachweis, dass nichts nachkommt, und damit die Freigabe von `unknown`?
+- Q892-3: Einverstanden, dass das Warten im Gateway auf STAT nachgebildet wird?
+- Q892-4: Darf auf dieser Grundlage gebaut werden?
