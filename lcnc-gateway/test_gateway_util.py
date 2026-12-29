@@ -2378,7 +2378,7 @@ class TestTextScansShortWays(unittest.TestCase):
     WORDS = ["G0", "G1", "g01", "G00", "G2", "G3", "G4", "G10", "G28", "G30", "G43", "G92", "G92.1", "G53", "G81", "N10",
              "n5", "M3", "F100", "S900", "X1", "Y-2.5", "z+.5", "A10", "b-3.", "C.5", "A 10", "A+ 0", "G2 8", "g 30", "A#1", "B[#2+1]", "U1", "I2",
              "J-1", "R5", "P1", "L2", "X", "A", "(A5)", "(g1", "; C5", "#<a1>=3", "o<ab1> call", "%", "\u00a0", "A\u0663", "/",
-             "A sin[0]", "C abs[#1]", "B atan[1]/[2]", "A--5", "A+-5", "A-cos[#1]", "X acos[.5]", "#1=acos[.5]", "#<a>=abs[#2]"]
+             "A sin[0]", "C abs[#1]", "B atan[1]/[2]", "A--5", "A+-5", "A-cos[#1]", "X acos[.5]", "#1=acos[.5]", "#<a>=abs[#2]", "A # <q>", "# <c1>=sin[2]"]
 
     @staticmethod
     def _long_class(raw):
@@ -5003,6 +5003,10 @@ class TestRotaryCommands(unittest.TestCase):
         self.assertEqual(f("#1 = acos[0.5]"), "")
         self.assertEqual(f("o100 if [#1 GT abs[#2]]"), "")
         self.assertEqual(f("G28 X sin[0]"), "")
+        self.assertEqual(f("G0 A # <q> B-#  <a 1>"), "AB")
+        self.assertEqual(f("# <a1> = asin[0.3]"), "")
+        self.assertEqual(f("o <a5> call"), "")
+        self.assertEqual((f("G28.0"), f("G30."), f("G28.1"), f("G30.1")), ("ABC", "ABC", "", ""))
 
     @unittest.skipIf(os.environ.get("LCNC_NO_BINDING") == "1", "LCNC_NO_BINDING=1: no LinuxCNC in this job")
     def test_the_interpreter_moves_the_axes_the_scan_names(self):
@@ -5027,10 +5031,15 @@ class TestRotaryCommands(unittest.TestCase):
         lines = []
         for _ in range(400):
             words = [w + rng.choice(["", " ", "  "]) + value() for w in rng.sample("XYZABC", rng.randint(1, 4))]
-            words += rng.sample(["(A5)", "F100", "S 1 0", "M5"], rng.randint(0, 2))
+            words += rng.sample([rng.choice(["F100", "F abs[-90]"]), "S 1 0", "M5", "#7=" + value(), "#<b_1>=" + value(), "#[3+5]=" + value()],
+                                rng.randint(0, 2))
             rng.shuffle(words)
             line = rng.choice(["G0", "g0", "G 0 0", "N10 G0"]) + rng.choice([" ", ""]) + rng.choice([" ", ""]).join(words)
-            lines.append(line + rng.choice(["", " ; A5", " (c 7)"]))
+            if rng.random() < 0.5:   # a blank counts nowhere: inside a number, a function's name, a parameter's
+                line = "".join(c + rng.choice(["", "", "", " ", "\t"]) for c in line)
+            if rng.random() < 0.3:
+                line = "".join(rng.choice([c.lower(), c.upper()]) for c in line)
+            lines.append(line + rng.choice(["", " (A5)"]) + rng.choice(["", " ; A5", " (asin[7])"]))
         text = "G21 G90\n#5 = acos[0.2]\n#<a_1> = 3\n" + "".join(
             f"G0 X777.7 Y777.7 Z777.7 A777.7 B777.7 C777.7\n{ln}\nG4 P0.{i + 1:04d}\n" for i, ln in enumerate(lines)) + "M2\n"
         with tempfile.TemporaryDirectory() as d:
@@ -5038,7 +5047,7 @@ class TestRotaryCommands(unittest.TestCase):
             with open(ngc, "w") as f:
                 f.write(text)
             r = subprocess.run([str(rs274), "-g", ngc], cwd=d, capture_output=True, text=True, timeout=60)
-        self.assertNotIn("rror", r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 0, r.stderr)
         pos, got = None, []
         for row in r.stdout.splitlines():
             if "STRAIGHT_TRAVERSE(" in row:

@@ -5924,16 +5924,16 @@ _OWORD_NAME_RE = re.compile(r"O<[^>]*>", re.I)
 _SETTINGS_WORD_RE = re.compile(r"G0*(?:10|92(?:\.[123])?|52)(?![\d.])")
 #: A bare return-to-reference: G28/G30 with no axis words home every axis;
 #: the `.1` forms only store the reference.
-_BARE_HOME_RE = re.compile(r"G0*(?:28|30)(?![.\d])")
+_BARE_HOME_RE = re.compile(r"G0*(?:28|30)(?:\.0*)?(?![.\d])")
 
 
 def rotary_letters_on_line(raw):
     """Rotary axis letters (a subset of "ABC", sorted) that this source line
     COMMANDS: a word of that letter with any value the interpreter takes,
-    after comments are stripped, named params (`#<name>` -> `#0`) and o-word
-    names (`o<name>` -> `O0`) are neutralised so a letter inside them can
-    never read as a word, and whitespace removed (`A 10` and `X5A10` are
-    both words). Settings lines (G10/G92/G52) command nothing: their axis
+    after comments are stripped, whitespace removed (`A 10` and `X5A10` are
+    both words), and named params (`#<name>` -> `#0`) and o-word names
+    (`o<name>` -> `O0`) neutralised so a letter inside them can never read
+    as a word. Settings lines (G10/G92/G52) command nothing: their axis
     words write offsets. A bare `G28`/`G30` (no axis words) homes every axis
     -> "ABC". Pure."""
     plain = _PLAIN_MOVE_RE.fullmatch(raw)
@@ -5943,9 +5943,10 @@ def rotary_letters_on_line(raw):
     s = strip_gcode_comments(raw)
     if not s.strip():
         return ""
+    # the blanks first, as the interpreter does: `A # <q>` is A's parameter q
+    s = re.sub(r"\s+", "", s).upper()
     s = _NAMED_PARAM_RE.sub("#0", s)
     s = _OWORD_NAME_RE.sub("O0", s)
-    s = re.sub(r"\s+", "", s).upper()
     if _SETTINGS_WORD_RE.search(s):
         return ""
     while "[" in s:
