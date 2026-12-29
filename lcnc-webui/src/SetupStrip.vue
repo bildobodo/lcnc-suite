@@ -26,8 +26,10 @@ import { fmtAxisValue } from "./format";
 const fmtAxisInput = fmtAxisValue;
 
 const props = defineProps<{
-  /** The held strip layout, applied to this root element without a component directive. */
-  shown?: boolean;
+  /** Whether the strip layout shows this section. A prop, never a `v-show` on
+   *  the component: Vue re-renders a component with a directive on every
+   *  update of its parent, unchanged props or not (order 12, 2026-12-29). */
+  shown: boolean;
   /** Send a work-offset choice ("G55"); its req_id (fire()) — the group
    *  correlates the reply with its option (Codex R25 OP-I04). */
   wcsAct: (gcode: string) => string | null;
@@ -219,7 +221,7 @@ const actionEvents = {
 </script>
 
 <template>
-  <div v-show="props.shown !== false" class="stripSection" :class="{ entryOpen }" ref="rootEl">
+  <div v-show="shown" class="stripSection" :class="{ entryOpen }" ref="rootEl">
     <!-- One grid for the section: the title line carries "Setup" over the
          controls and "WCS" with the frame chip over the fixtures (operator
          2026-10-30); in portrait the four stack. DOM order = Tab order:
