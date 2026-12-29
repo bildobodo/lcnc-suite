@@ -23,6 +23,7 @@ import gateway_source  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_link  # noqa: E402
 import gw_state  # noqa: E402
+import link_fixture  # noqa: E402
 from link_fixture import current  # noqa: E402
 from test_button_gates import controller_reads  # noqa: E402
 from test_jog_lease_gateway import JS  # noqa: E402
@@ -317,19 +318,22 @@ class _Arriving:
 
     @contextlib.contextmanager
     def at_the_gate(self, at, comes, when=lambda _order: True):
-        gate, done, during = gw_link._gate, [], at == "during"
-        at = "passes" if during else at
-        real = getattr(gate, at)
+        gate, done = gw_link._gate, []
+        real = getattr(gate, at, None)
 
         def asked(order_, *a):
-            now = not done and when(order_)
-            if now:
+            if not done and when(order_):
                 done.append(order_)
-            said = real(order_, *a) if during else None
-            if now:
                 comes()
-            return said if during else real(order_, *a)
-        with mock.patch.object(gate, at, asked):
+            return real(order_, *a)
+
+        def called(writer, *a):              # the child has the grant: nobody takes it back
+            if not done:
+                done.append(a)
+                comes()
+            return call(writer, *a)
+        call = link_fixture.InProcess._call
+        with mock.patch.object(link_fixture.InProcess, "_call", called) if at == "during" else mock.patch.object(gate, at, asked):
             yield done
         self.assertEqual(len(done), 1, "the write it waited for never came")
 
