@@ -2896,3 +2896,51 @@ test("a taken-over check gets the run's own beginning: swept from the run's star
   await ctl({ op: "quiet", on: false });
   await ctl({ op: "reset" });
 });
+
+// A late code-panel reader keeps its old query until after the next
+// publication has retired the view and caught its table copy up.
+test("a slow last reader of collision publication fails closed after its view is retired", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const file = "/slow-contact-reader.ngc";
+  await prepare(page, context, { file, version: 3501, lines: [1, 6, 7, 8], joints: [-100, 0, 0, 0, 0],
+    feed: [[0, 0, -100], [0, 0, -380], [240, 0, -380], [240, 0, -100]] });
+  await expect(clashRows(page).first()).toBeVisible({ timeout: 60_000 });
+  await expect.poll(() => sweepDone(page), { timeout: 60_000 }).toBe(true);
+  await page.getByRole("tab", { name: "Program", exact: true }).click();
+  await expect(page.locator(".codeLine.collision").first()).toBeVisible();
+  await page.evaluate(() => {
+    type Reader = (line: number) => unknown;
+    type VNode = { props?: { collisionLines?: Reader | null }; component?: { subTree?: VNode }; children?: unknown };
+    const find = (): Reader | null => {
+      const root = (document.getElementById("app") as unknown as { _vnode?: VNode })._vnode;
+      const todo = root ? [root] : [], seen = new Set<VNode>();
+      while (todo.length) {
+        const node = todo.pop()!;
+        if (!node || typeof node !== "object" || seen.has(node)) continue;
+        seen.add(node);
+        if (typeof node.props?.collisionLines === "function") return node.props.collisionLines;
+        if (node.component?.subTree) todo.push(node.component.subTree);
+        if (Array.isArray(node.children)) todo.push(...node.children as VNode[]);
+      }
+      return null;
+    };
+    const old = find();
+    if (!old || old(7) == null) throw new Error("positive control: current collision query must mark L7");
+    (window as unknown as { __slowReader: { old: Reader; current(): Reader | null } }).__slowReader = { old, current: find };
+  });
+  await publishFile(file, 3502);
+  await expect.poll(() => page.evaluate(() => {
+    const p = (window as unknown as { __slowReader: { old: (n: number) => unknown; current(): ((n: number) => unknown) | null } }).__slowReader;
+    const current = p.current(), contacts = window.__viewerDiag?.getContacts?.() as { running: boolean; pending: boolean } | undefined;
+    return window.__viewerDiag?.getShownVersion?.() === 3502 && current !== p.old && current?.(7) != null
+      && !!contacts && contacts.running === false && contacts.pending === false;
+  }), { timeout: 60_000, message: "new publication and table catch-up finished, the live reader marks L7" }).toBe(true);
+  const late = await page.evaluate(() => {
+    const p = (window as unknown as { __slowReader: { old: (n: number) => unknown; current(): ((n: number) => unknown) | null } }).__slowReader;
+    return { oldCollision: p.old(7), oldClear: p.old(1), current: p.current()!(7) };
+  });
+  expect(late.oldCollision, "a retained old query returns no mark; it neither reads reused tables nor throws").toBeNull();
+  expect(late.oldClear).toBeNull();
+  expect(late.current, "the new reader still works").not.toBeNull();
+  await ctl({ op: "reset" });
+});
