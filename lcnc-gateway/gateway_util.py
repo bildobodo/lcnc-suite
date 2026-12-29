@@ -5901,7 +5901,7 @@ def line_trust_flags(line_numbers, cls, is_rapid_stream):
 # they command every axis) with the blanks the interpreter drops. Wider than
 # the word on purpose (Codex R888 MT-I411): asked for the word's own form, it
 # missed `A+ 0`, and a line that commands A at its start angle was no boundary.
-_ROT_CANDIDATE_RE = re.compile(r"[ABC]|G[\s0]*(?:2\s*8|3\s*0)", re.I)
+_ROT_CANDIDATE_RE = re.compile(r"[ABC]|G[-+\s0]*(?:2\s*8|3\s*0)", re.I)
 #: A line as a CAM writes it: a line number, one G0-G3, then words with plain
 #: numbers and spaces between them. What this pattern does not know (comments,
 #: parameters, compact `G1A5`, further codes) goes the long way: it costs time,
@@ -5914,17 +5914,18 @@ _PLAIN_MOVE_RE = re.compile(
 #: value — a number, or signs, `#` and functions in front of one (`A--5`,
 #: `A-COS0`, `ASIN0` = A sin[..]). Read from the left, so the `ACOS` in
 #: `XACOS0` is X's value and no A; an assignment `#1=ACOS0` is taken whole.
+#: `$` (the spindle), `@` and `^` (polar) are letters with a value as well.
 _VALUE = r"(?:[-+#]|A?SIN|A?COS|A?TAN|ABS|EXP|EXISTS|FIX|FUP|LN|ROUND|SQRT)*(?:\d+\.?\d*|\.\d+)(?:/0)?"
-_LINE_WORD_RE = re.compile(rf"#{_VALUE}={_VALUE}|([A-Z]){_VALUE}")
+_LINE_WORD_RE = re.compile(rf"#{_VALUE}={_VALUE}|([A-Z$@^]){_VALUE}")
 _INNER_BRACKETS_RE = re.compile(r"\[[^\[\]]*\]")
 _OWORD_NAME_RE = re.compile(r"O<[^>]*>", re.I)
 #: On a whitespace-free upper-cased line: G10 / G92(.1/.2/.3) / G52 — their
 #: axis words write offsets, never motion (`_SETTINGS_GCODES` needs word
 #: boundaries that a stripped `N10G10L2P1A30` no longer has).
-_SETTINGS_WORD_RE = re.compile(r"G0*(?:10|92(?:\.[123])?|52)(?![\d.])")
+_SETTINGS_WORD_RE = re.compile(r"G[-+]*0*(?:10|92(?:\.[123])?|52)(?![\d.])")
 #: A bare return-to-reference: G28/G30 with no axis words home every axis;
 #: the `.1` forms only store the reference.
-_BARE_HOME_RE = re.compile(r"G0*(?:28|30)(?:\.0*)?(?![.\d])")
+_BARE_HOME_RE = re.compile(r"G[-+]*0*(?:28|30)(?:\.0*)?(?![.\d])")
 
 
 def rotary_letters_on_line(raw):

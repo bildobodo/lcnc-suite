@@ -2378,7 +2378,7 @@ class TestTextScansShortWays(unittest.TestCase):
     WORDS = ["G0", "G1", "g01", "G00", "G2", "G3", "G4", "G10", "G28", "G30", "G43", "G92", "G92.1", "G53", "G81", "N10",
              "n5", "M3", "F100", "S900", "X1", "Y-2.5", "z+.5", "A10", "b-3.", "C.5", "A 10", "A+ 0", "G2 8", "g 30", "A#1", "B[#2+1]", "U1", "I2",
              "J-1", "R5", "P1", "L2", "X", "A", "(A5)", "(g1", "; C5", "#<a1>=3", "o<ab1> call", "%", "\u00a0", "A\u0663", "/",
-             "A sin[0]", "C abs[#1]", "B atan[1]/[2]", "A--5", "A+-5", "A-cos[#1]", "X acos[.5]", "#1=acos[.5]", "#<a>=abs[#2]", "A # <q>", "# <c1>=sin[2]"]
+             "A sin[0]", "C abs[#1]", "B atan[1]/[2]", "A--5", "A+-5", "A-cos[#1]", "X acos[.5]", "#1=acos[.5]", "#<a>=abs[#2]", "A # <q>", "# <c1>=sin[2]", "$acos[1]", "@5", "^acos[.5]", "G+28", "G+92"]
 
     @staticmethod
     def _long_class(raw):
@@ -5006,6 +5006,9 @@ class TestRotaryCommands(unittest.TestCase):
         self.assertEqual(f("G0 A # <q> B-#  <a 1>"), "AB")
         self.assertEqual(f("# <a1> = asin[0.3]"), "")
         self.assertEqual(f("o <a5> call"), "")
+        # `$`, `@` and `^` are words too, and a G takes a sign (Codex R889 MT-I413)
+        self.assertEqual((f("G0 X1 M5 $acos[1]"), f("M5 $0 A cos[90]"), f("G0 @5 ^acos[.5]"), f("G0 @asin[.5] ^30 C2")), ("", "A", "", "C"))
+        self.assertEqual((f("G+28"), f("G - - 30"), f("G+28 X0"), f("G+92 A5")), ("ABC", "ABC", "", ""))
         self.assertEqual((f("G28.0"), f("G30."), f("G28.1"), f("G30.1")), ("ABC", "ABC", "", ""))
 
     @unittest.skipIf(os.environ.get("LCNC_NO_BINDING") == "1", "LCNC_NO_BINDING=1: no LinuxCNC in this job")
@@ -5030,11 +5033,14 @@ class TestRotaryCommands(unittest.TestCase):
                 f"abs[{inner}]", "exp[1.5]", f"fix[{inner}]", f"fup[{inner}]", f"round[{inner}]", "ln[2]", "sqrt[2]", "exists[#<a_1>]"])
         lines = []
         for _ in range(400):
-            words = [w + rng.choice(["", " ", "  "]) + value() for w in rng.sample("XYZABC", rng.randint(1, 4))]
-            words += rng.sample([rng.choice(["F100", "F abs[-90]"]), "S 1 0", "M5", "#7=" + value(), "#<b_1>=" + value(), "#[3+5]=" + value()],
+            letters = rng.sample("XYZABC", rng.randint(1, 4))
+            if not {"X", "Y"} & set(letters):
+                letters += rng.choice([[], ["@", "^"]])
+            words = [w + rng.choice(["", " ", "  "]) + value() for w in letters]
+            words += rng.sample([rng.choice(["F100", "F abs[-90]"]), "S 1 0", rng.choice(["M5", "M5 $0", "M5 $acos[1]", "M5 $asin[0]", "M5 $ atan[0]/[1]"]), "#7=" + value(), "#<b_1>=" + value(), "#[3+5]=" + value()],
                                 rng.randint(0, 2))
             rng.shuffle(words)
-            line = rng.choice(["G0", "g0", "G 0 0", "N10 G0"]) + rng.choice([" ", ""]) + rng.choice([" ", ""]).join(words)
+            line = rng.choice(["G0", "g0", "G 0 0", "N10 G0", "G+0"]) + rng.choice([" ", ""]) + rng.choice([" ", ""]).join(words)
             if rng.random() < 0.5:   # a blank counts nowhere: inside a number, a function's name, a parameter's
                 line = "".join(c + rng.choice(["", "", "", " ", "\t"]) for c in line)
             if rng.random() < 0.3:
@@ -5046,7 +5052,9 @@ class TestRotaryCommands(unittest.TestCase):
             ngc = os.path.join(d, "t.ngc")
             with open(ngc, "w") as f:
                 f.write(text)
-            r = subprocess.run([str(rs274), "-g", ngc], cwd=d, capture_output=True, text=True, timeout=60)
+            # a HOME of its own: rs274 makes $HOME/.tool.mmap anew, the tool table of a LinuxCNC running here (Codex R889 MT-I412)
+            r = subprocess.run([str(rs274), "-g", ngc], cwd=d, capture_output=True, text=True, timeout=60, env={**os.environ, "HOME": d})
+            self.assertTrue(os.path.exists(os.path.join(d, ".tool.mmap")), "the tool data went to the run's own HOME")
         self.assertEqual(r.returncode, 0, r.stderr)
         pos, got = None, []
         for row in r.stdout.splitlines():
