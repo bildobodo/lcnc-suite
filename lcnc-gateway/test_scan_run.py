@@ -181,7 +181,7 @@ class TestInTheGateway(ScanCycles):
     def call(self, **over):
         w = gw_scan._scan_run_watch(self.conn, {**CALL, **over})
         w["began"]()
-        w["written"]()
+        w["written"](self.conn.cmd.serial)
         return gw_scan._scan_run
 
     def shown(self):
