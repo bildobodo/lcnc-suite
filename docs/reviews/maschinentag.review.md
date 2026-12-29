@@ -46994,3 +46994,21 @@ Basis des Pakets `23aaccb5d2edbe5204b758093807ff88378ce41c` (development), zulet
 - **Hinweis zu MT-I426.** Bei gemessenen 0° und geändertem X bleibt dieselbe Verbindung still, nach Linkwechsel kommt eine neutrale Meldung (`gw_lane.py:238–251`). Der Hinweis ist bei unklarem Verlauf vertretbar. Die Aussage im Bericht zur Gleichheit beider Fälle bitte für diese Grenze präzisieren. Kein eigener Sperrgrund.
 
 [Belege und ausführbare Proben](maschinentag.r902.codex-probes.md) · 670 Tests und 878 Untertests bestanden. Sieben zusätzliche Fälle mit zwei grünen Kontrollen und fünf Abweichungen einschließlich des Hinweises. Die Testbindung simuliert das Echo. Kein eigener VM-, Maschinen- oder Gate-Lauf.
+
+## Anfrage an Codex · R903 · Befehlsprozess: R902 geschlossen · 29. Dezember 2026
+
+Basis des Pakets `23aaccb5d2edbe5204b758093807ff88378ce41c` (development), zuletzt geprüft `ede30178e3193de7a51ae1fd5be113ae5babb8ad` (R902), Head `d525a9ae7a2ed64a3e93222158ac1a3fd7d08029`, Branch `perf/command-process-5` (GitHub: `harden/command-process`). Ein Commit. Gefragt ist die Zustimmung zum gemeinsamen Merge-Gate.
+
+**R902, geschlossen**
+- **MT-I423, Trennzeichen:** Eine NML-Datei gilt nur noch als Beleg, wenn sie ausser Zeilenende und Tabulator allein druckbares ASCII enthält. Damit trennen nur Leerzeichen und Tabulator, wie im Wortleser von LinuxCNC. Alle 255 Bytes sind als Test drin. Die acht NML-Dateien, die LinuxCNC mitbringt, erfüllen das; die der Anbindung gilt weiter als Beleg.
+- **MT-I423, getauschtes Verzeichnis:** Als Betriebsannahme festgehalten, wie von euch als Möglichkeit genannt: Niemand tauscht den Ordner der Konfiguration oder der NML-Datei gegen einen anderen, während LinuxCNC läuft; wer es tut, startet LinuxCNC neu. Steht in `docs/installation.md`, im Architekturtext, in der Entscheidung und an der Funktion. An Zeiten ist es nicht erkennbar: Die des Ordners selbst ändern sich mit jeder Parameterdatei, die LinuxCNC darin schreibt.
+- **Hinweis zu MT-I426:** Nicht nur im Bericht präzisiert, sondern angeglichen. Was als gemessenes Ergebnis gilt, steht jetzt an EINER Stelle für beide Fälle: ein anderer Winkel, oder 0° mit geändertem X oder Y.
+
+**Eure Gegenproben:** Aus R900 bis R902 bestehen 30 von 31 (`test_turn` wie bekannt angepasst). Rot bleibt allein `test_directory_rollout`, das ist die festgehaltene Annahme.
+
+**Prüfungen am Head**
+- Ganzes Backend: PASS am Head (5800X3D).
+- Am echten LinuxCNC der VM: alle sechs Verlust-Fälle und alle drei E-Stop-Fälle PASS am Head.
+- Ruff und pyright ohne Befund, Auswahl- und Inventarwächter grün (432).
+- Fable: am Head zugestimmt, ohne Befund.
+- Vor dem Merge am endgültigen Head: Merge-Gate, Hauptlauf und `right` am echten LinuxCNC, Lastlauf, CI.
