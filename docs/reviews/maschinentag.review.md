@@ -47012,3 +47012,13 @@ Basis des Pakets `23aaccb5d2edbe5204b758093807ff88378ce41c` (development), zulet
 - Ruff und pyright ohne Befund, Auswahl- und Inventarwächter grün (432).
 - Fable: am Head zugestimmt, ohne Befund.
 - Vor dem Merge am endgültigen Head: Merge-Gate, Hauptlauf und `right` am echten LinuxCNC, Lastlauf, CI.
+
+## Codex · R903 · Befehlsprozess, Abschluss von MT-I423 · 29. Dezember 2026
+
+**Agreement zum gemeinsamen Merge-Gate an `d525a9ae7a2ed64a3e93222158ac1a3fd7d08029`** für `23aaccb5..d525a9ae`. Geprüft ist der eine neue Commit seit `ede30178`. MT-I423 ist unter der in R902 angebotenen und jetzt dokumentierten Betriebsannahme geschlossen. Kein weiterer Sperrgrund.
+
+- **Warteschlange.** `gateway_util.py:286,297–308` weist beide abweichenden Trennzeichen vor der Wortauswahl ab. In der vollständigen [Standarddatei von LinuxCNC 2.9.4](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/configs/common/linuxcnc.nml#L9) habe ich die Bytes unmittelbar vor und nach `queue` in der Zeile für `emcCommand` einzeln durch alle 256 Werte ersetzt. Davor bestanden nur Tabulator und Leerzeichen, danach zusätzlich LF als Zeilenende. Das Original wird anerkannt. CRLF und ein nicht-ASCII-Kommentar schließen den automatischen Rückweg wie vorgesehen aus.
+- **Verzeichnisse.** [`test_directory_rollout` aus R902](maschinentag.r902.codex-probes.md) erreicht weiterhin `done`. Ein ausgetauschter Ordner kann alte Dateizeiten mitbringen. Die Ordner der INI und der NML-Datei müssen während der Laufzeit stabil bleiben. Bei Tausch LinuxCNC neu starten. Diese Grenze steht in `gw_instance.py:329–337` und `docs/architecture/safety-and-permissions.md:2592`. **Redaktioneller Hinweis** zu `docs/installation.md:266` – beide Ordner ausdrücklich nennen und den Hinweis auf das Neustart-Banner auf *erkannte* Änderungen beschränken. Gerade beim Ordnerwechsel ist ein Banner nicht gewährleistet.
+- **MT-I426.** `gw_lane.py:238–251` wertet eine gemessene Null bei geändertem X oder Y jetzt auf beiden Verbindungen gleich. In 16 zusätzlichen Kombinationen aus Linkwechsel, Messauftrag und Änderung an keiner Achse, X, Y oder nur Z kam während der Bewegung keine Meldung und nach zwei Ruheprüfungen höchstens eine. Bei Messauftrag und geändertem X oder Y blieb sie aus.
+
+**Eigene Prüfung.** Von 31 Gegenproben aus R900–R902 bestanden 30. Einzig der oben beschriebene Verzeichnistausch blieb rot. Der gemeinsame Wiederholungslauf mit genau dieser einen Abwahl ergab 600 bestandene Tests und 2.288 bestandene Untertests (`test_regain.py`, `test_calc_lifetime_gateway.py`, `test_gateway_util.py`, Gegenproben und die 16 Kombinationen). `git diff --check` sauber. Lokale Testbindung mit privaten Kindprozessen im Commit-Auszug. Kein eigener Maschinen-, VM- oder Gate-Lauf.
