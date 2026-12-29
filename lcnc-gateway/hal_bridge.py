@@ -45,9 +45,10 @@ import select
 import threading
 import socket as _socket
 import time
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 
 import lcnc_trace as _trace
+from hal_chain import Frame
 
 try:
     import fcntl as _fcntl
@@ -399,23 +400,27 @@ class HalBridge:
         self._wd_slow_count = 0
         return out
 
-    def watchdog_send(self, msg: dict) -> Optional[bool]:
+    def watchdog_send(self, msg: Union[dict, Frame]) -> Optional[bool]:
         """Send a pin-update message to the HAL watchdog via socket — one
-        writer at a time (Codex R208). A send waits for another in flight at
+        writer at a time (Codex R208). A Frame is decided in here, with the
+        stream in hand and the connection made, right before it leaves; one
+        that is no more is not sent (False). A send waits for another in flight at
         most _WD_SEND_WAIT (a little over the socket's 50 ms timeout, so a
         write in progress finishes or times out meanwhile): the heartbeat on
         the event loop stays bounded, and a send that could not take the
         stream says so (False, nothing written) — never queued for later,
         never written into another frame. Outcomes as below."""
         if not self._wd_lock.acquire(timeout=_WD_SEND_WAIT):
-            _trace.emit("hal.send_busy", level="warn", msg_keys=list(msg.keys()))
+            _trace.emit("hal.send_busy", level="warn", msg_keys=[msg.name] if isinstance(msg, Frame) else list(msg.keys()))
             return False
         try:
             return self._watchdog_send_locked(msg)
         finally:
+            if isinstance(msg, Frame):
+                msg.over()
             self._wd_lock.release()
 
-    def _watchdog_send_locked(self, msg: dict) -> Optional[bool]:
+    def _watchdog_send_locked(self, what: Union[dict, Frame]) -> Optional[bool]:
         """Send a pin-update message to the HAL watchdog via socket.
 
         Says what happened (button gates BG-20, Codex R206 — the M6
@@ -434,6 +439,9 @@ class HalBridge:
         self._wd_poll_reply()
         if self._wd_sock is None:
             return False  # rejected / closed while draining the verdict
+        msg = what.decide() if isinstance(what, Frame) else what
+        if msg is None:
+            return False
         _send_t0 = time.monotonic()
         frame = (json.dumps(msg) + "\n").encode()
         if self._wd_frame_open:

@@ -30,7 +30,7 @@ import gw_tools  # noqa: E402
 import tool_proof  # noqa: E402
 from fastapi import HTTPException, UploadFile  # noqa: E402
 from command_policy import NOT_ARMED  # noqa: E402
-from link_fixture import FakeConnection, current, replaced, swap_connection, use  # noqa: E402
+from link_fixture import FakeConnection, chain, current, replaced, swap_connection, use  # noqa: E402
 from test_button_gates import _payload  # noqa: E402
 from test_button_gates_b import _Admission  # noqa: E402
 from tool_expect_fixture import row_expect  # noqa: E402
@@ -461,7 +461,7 @@ class TestTheWaitIsNotInAStopsWay(_Tools):
         for p in (patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 5.0),
                   patch.object(gw_tools, "TOOL_RELOAD_POLL_S", 0.002),
                   patch.object(gw_state, "_hal_send", lambda *_a, **_k: None),
-                  patch.object(gateway, "_estop_hold", gateway._estop_hold)):
+                  patch.object(gateway, "_chain", chain())):
             p.start()
             self.addCleanup(p.stop)
 

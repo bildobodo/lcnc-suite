@@ -334,11 +334,11 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
     def test_the_resets_pulse_leaves_in_the_step_its_right_was_asked_in(self):
         """`require_armed`, no E-Stop after it or still in its lane (Codex
         R809), the reset's connection, the latch pulse, nothing awaited
-        between: the pulse asks no second time (Fable's second look, F2; R701
-        MT-I148, MT-I149)."""
+        between: the pulse asks its right no second time (Fable's second look,
+        F2; R701 MT-I148, MT-I149) — the E-Stop once more as it leaves."""
         tree = gateway_source.tree()
         pulse = next(n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_hal_send"
-                     and n.args and "trip_reset" in ast.unparse(n.args[0]))
+                     and n.args and ".pulse(" in ast.unparse(n.args[0]))
         asked = max(n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call)
                     and getattr(n.func, "id", "") == "require_armed" and n.lineno < pulse.lineno)
         block = next(n.body for n in ast.walk(tree) if isinstance(n, ast.If) and n.lineno < asked < pulse.lineno
@@ -350,7 +350,7 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
                           "def _estop_since() -> bool:\n    return _arrivals.estop_since(right)",
                           "if _estop_since() or _stop_lane_owes('estop'):\n"
                           "    return {'ok': False, 'error': ESTOP_HAS_THE_WORD}",
-                          "conn = link()", "pulsed = _hal_send({'trip_reset': True})"])
+                          "conn = link()", "pulsed = _hal_send(_chain.pulse(_estop_since))"])
 
     def test_halcmd_runs_in_the_sim_trip_alone(self):
         at = {w for _name, w, n in self.src.calls for a in n.args if isinstance(a, ast.List) and a.elts
@@ -487,7 +487,7 @@ class _Right(_Lease):
         self.enterContext(mock.patch.object(gw_state, "_shared_status", _payload(inpos=True, current_vel=0.0)))
         self.enterContext(mock.patch.object(gateway, "_resume_holds", arming.ResumeHolds()))
         self.hal = []
-        self.enterContext(mock.patch.object(gw_state, "_hal_send", lambda p: (self.hal.append(dict(p)), True)[1]))
+        self.enterContext(mock.patch.object(gw_state, "_hal_send", link_fixture.hal_into(self.hal)))
         self.cmd.wait_complete = lambda *_a: linuxcnc.RCS_DONE
 
     def revoke(self):
@@ -1829,7 +1829,7 @@ class TestHalOutputs(_Right):
             await _settled()
         gw_state._shared_status = _payload(inpos=True, current_vel=0.0)
         gw_link._cmd_lock = None
-        with mock.patch.object(gateway, "_estop_hold", True), \
+        with mock.patch.object(gateway, "_chain", link_fixture.chain(True)), \
                 mock.patch.object(gateway._hb_life, "beating", True), \
                 mock.patch.object(gateway, "_estop_reset_outcome", outcome), \
                 mock.patch.object(gw_instance, "_request_process_shutdown", lambda why: self.hal.append({"shutdown": why})):
@@ -1937,11 +1937,11 @@ class TestHalOutputs(_Right):
                     self.assertEqual(r["ok"], cut is None or (cut == "after it" and not halt), r)
 
     def test_a_reset_cut_after_its_pulse_says_so(self):
-        with mock.patch.object(gateway, "_estop_hold", True):
+        with mock.patch.object(gateway, "_chain", link_fixture.chain(True)):
             r = self.act({"cmd": "estop_reset"}, at=lambda n, _a: n == "state", in_the_thread=True)
             self.assertEqual(r, {"ok": False, "error": "Disarmed — NML reset not sent"})
             self.assertEqual((self.hal, self.cmd.names()), ([{"trip_reset": True}], []))
-            self.assertTrue(gateway._estop_hold)
+            self.assertTrue(gateway._chain.held)
 
     def test_a_reset_on_another_connection_after_its_pulse_says_so(self):
         """R701 MT-I149: the connection changed WITH the pulse — before the
@@ -1949,14 +1949,14 @@ class TestHalOutputs(_Right):
         new = []
 
         def pulse(p):
-            self.hal.append(dict(p))
+            self.hal.append(link_fixture.hal_frame(p))
             new.append(_replace_link())
             return True
-        with mock.patch.object(gateway, "_estop_hold", True), mock.patch.object(gw_state, "_hal_send", pulse):
+        with mock.patch.object(gateway, "_chain", link_fixture.chain(True)), mock.patch.object(gw_state, "_hal_send", pulse):
             r = self.act({"cmd": "estop_reset"})
             self.assertEqual(r, {"ok": False, "error": "Connection changed — NML reset not sent"})
             self.assertEqual((self.hal, self.cmd.calls, new[0].calls), ([{"trip_reset": True}], [], []))
-            self.assertTrue(gateway._estop_hold)
+            self.assertTrue(gateway._chain.held)
 
     def test_a_handler_without_its_own_right_is_refused_and_said(self):
         """R701 MT-I148: the pulse and the shutdown leave in the handler's own

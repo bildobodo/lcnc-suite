@@ -66,6 +66,7 @@ import gw_state
 import gw_instance
 import gw_toolsetter
 import gateway_source
+from hal_chain import HalChain
 from jog_lease import Shown
 from lcnc_iface import OPTIONAL_STAT_FIELDS, STAT_FIELDS
 
@@ -423,6 +424,35 @@ def basis_by_hand(basis: Any) -> Any:
             return (time.monotonic(), gw_link.current_link())
         return real
     return now
+
+
+def hal_frame(what: Any) -> Optional[dict]:
+    """What a send to the watchdog says when it leaves (hal_chain.Frame), as
+    the bridge asks it; None: it is no more, nothing leaves."""
+    if isinstance(what, dict):
+        return dict(what)
+    try:
+        return what.decide()
+    finally:
+        what.over()
+
+
+def hal_into(said: list) -> Any:
+    """`_hal_send` that writes down every frame that leaves."""
+    def send(what: Any) -> bool:
+        frame = hal_frame(what)
+        if frame is not None:
+            said.append(frame)
+        return frame is not None
+    return send
+
+
+def chain(held: bool = False) -> HalChain:
+    """A `gateway._chain` of its own, under an E-Stop's hold or not."""
+    made = HalChain(lambda: gateway._hb_life.beating)
+    if held:
+        made.hold()
+    return made
 
 
 def raw_status(stat: Any) -> Any:

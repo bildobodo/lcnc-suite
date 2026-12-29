@@ -1099,31 +1099,31 @@ class TestACallThatSentNothing(_Right):
         self.assertEqual(self.stopped(), ([(JS, 1, 0)], {}))
 
     def test_an_estop_still_lets_the_hal_chain_down(self):
-        self.enterContext(mock.patch.object(gateway, "_estop_hold", False))
+        self.enterContext(mock.patch.object(gateway, "_chain", link_fixture.chain(False)))
         self.cmd.broken.add("state")
         self.assertEqual(self.send({"cmd": "estop"}), {"ok": False, "error": gw_lane.NOT_SENT})
-        self.assertEqual((self.hal, gateway._estop_hold), ([{"connected": False}], True))
+        self.assertEqual((self.hal, gateway._chain.held), ([{"connected": False}], True))
 
     def test_so_does_one_without_a_connection(self):
         """Codex R713 MT-I173: it was answered before it came to the chain. No
         lease counts as stopped by it; the reset afterwards ends the hold."""
-        self.enterContext(mock.patch.object(gateway, "_estop_hold", False))
+        self.enterContext(mock.patch.object(gateway, "_chain", link_fixture.chain(False)))
         self.assertTrue(self.jog(1, axis=0, vel=5.0)["ok"])
         gateway._end_client_leases(self.ck, why="estop")                  # its arrival
         with link_fixture.without_connection():
             self.assertEqual(self.act({"cmd": "estop"}), {"ok": False, "error": "LinuxCNC not connected"})
-        self.assertEqual((self.hal, gateway._estop_hold), ([{"connected": False}], True))
+        self.assertEqual((self.hal, gateway._chain.held), ([{"connected": False}], True))
         self.assertEqual([lz.key for lz in gw_state._jog_leases.unsettled(("estop",))], [(self.ck, 1)])
         with mock.patch.object(gw_state, "_unacked_trip", None), mock.patch.object(gateway, "_hb_life", gateway.HeartbeatLife(3)):
             r = self.act({"cmd": "estop_reset"})
-        self.assertFalse(gateway._estop_hold, r)
+        self.assertFalse(gateway._chain.held, r)
 
     def test_and_one_whose_handler_fails(self):
-        self.enterContext(mock.patch.object(gateway, "_estop_hold", False))
+        self.enterContext(mock.patch.object(gateway, "_chain", link_fixture.chain(False)))
         with mock.patch.object(gateway, "_handle_command_impl", side_effect=RuntimeError("planted")):
             with self.assertRaisesRegex(RuntimeError, "planted"):
                 self.send({"cmd": "estop"})
-        self.assertEqual((self.hal, gateway._estop_hold), ([{"connected": False}], True))
+        self.assertEqual((self.hal, gateway._chain.held), ([{"connected": False}], True))
 
     def test_whatever_it_was_it_is_said(self):
         for msg, name in (({"cmd": "mdi", "text": "G0 X1"}, "mdi"), (FWD, "spindle"), ({"cmd": "machine_off"}, "state")):

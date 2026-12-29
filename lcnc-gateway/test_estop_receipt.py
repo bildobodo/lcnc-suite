@@ -45,11 +45,14 @@ class _Estop(_Lane):
 
         async def confirmed(*_a):
             return {"ok": True, "confirmed": True}
-        for name, value in (("_hal_send", self.hal), ("_estop_hold", False), ("_unacked_trip", None), ("_hb_life", life),
+        for name, value in (("_hal_send", self.hal), ("_chain", link_fixture.chain()), ("_unacked_trip", None), ("_hb_life", life),
                             ("_arrivals", arming.Arrivals()), ("_estop_reset_outcome", confirmed)):
             self.enterContext(mock.patch.object(link_fixture.home(name), name, value))
 
     def hal(self, frame):
+        frame = link_fixture.hal_frame(frame)
+        if frame is None:
+            return False
         self.seen.append(PULSE if "trip_reset" in frame else UP if frame["connected"] else DOWN)
         if isinstance(self.delivers, Exception):
             raise self.delivers
@@ -90,7 +93,7 @@ class TestTheReceipt(_Estop):
         async def body():
             release, _t = await self.hold_lock()
             self.receive(self.page(1), "estop")
-            self.assertEqual((self.seen, gateway._estop_hold, gateway._hal_connected()), ([DOWN], True, False))
+            self.assertEqual((self.seen, gateway._chain.held, gateway._chain.connected), ([DOWN], True, False))
             await asyncio.sleep(0.05)
             self.assertEqual(self.seen, [DOWN], "its way to LinuxCNC still waits")
             release.set()
@@ -114,7 +117,7 @@ class TestTheReceipt(_Estop):
         async def body():
             self.receive(self.page(1), "abort")
             await self.settle(lambda: self.seen == [ABORT])
-            self.assertFalse(gateway._estop_hold)
+            self.assertFalse(gateway._chain.held)
         self.run_it(body)
 
     def test_a_frame_that_did_not_leave_holds_nothing_up_and_is_said(self):
@@ -132,7 +135,7 @@ class TestTheReceipt(_Estop):
                 n = len(self.events)
                 self.run_it(body)
                 self.assertEqual(self.seen, [DOWN, ESTOP, DOWN])
-                self.assertTrue(gateway._estop_hold, "every further beat carries it")
+                self.assertTrue(gateway._chain.held, "every further beat carries it")
                 told = failed + [(t, f["at"]) for t, f in self.events[n:] if t.startswith("safety.")]
                 self.assertEqual(told, [(tag, "receipt"), (tag, "turn")])
 
@@ -169,7 +172,7 @@ class TestTheReset(_Estop):
 
     def test_received_after_the_estop_and_behind_it(self):
         self.assertEqual(self.after("estop"), ([ESTOP, DOWN, PULSE, RESET, UP], [{"ok": True}]))
-        self.assertFalse(gateway._estop_hold)
+        self.assertFalse(gateway._chain.held)
 
     def test_before_the_estops_turn_it_is_refused(self):
         """R809 B1: an Abort waits before both, the E-Stop still lies in the
@@ -178,7 +181,7 @@ class TestTheReset(_Estop):
             with self.subTest(stops=stops):
                 self.seen.clear()
                 self.assertEqual(self.after(*stops), ([ABORT, ESTOP, DOWN], [REFUSED]))
-                self.assertTrue(gateway._estop_hold)
+                self.assertTrue(gateway._chain.held)
 
     def test_one_received_before_the_estop_ends(self):
         async def body():
@@ -190,7 +193,7 @@ class TestTheReset(_Estop):
             release.set()
             await t
             await self.settle(lambda: ESTOP in self.seen and gateway._stop_lane.taken is None)
-            self.assertEqual((self.seen, self.said(c), gateway._estop_hold), ([DOWN, ESTOP, DOWN], [REFUSED], True))
+            self.assertEqual((self.seen, self.said(c), gateway._chain.held), ([DOWN, ESTOP, DOWN], [REFUSED], True))
         self.run_it(body)
 
     def cut(self, at):
@@ -218,7 +221,7 @@ class TestTheReset(_Estop):
     def test_one_whose_thread_runs_already_writes_nothing(self):
         """R809 B2: past its admission, not yet at the binding."""
         self.assertEqual(self.cut((gw_lane, "_probe_turn_tick")), ([PULSE, DOWN, ESTOP, DOWN], [REFUSED]))
-        self.assertTrue(gateway._estop_hold)
+        self.assertTrue(gateway._chain.held)
 
     def test_one_at_the_binding_goes_out_and_takes_nothing_up(self):
         real = self.cmd.state
@@ -242,7 +245,7 @@ class TestTheReset(_Estop):
             self.assertEqual(self.said(c), [REFUSED])
         self.cmd.state = state
         self.run_it(body)
-        self.assertEqual((self.seen, gateway._estop_hold), ([PULSE, DOWN, RESET, ESTOP, DOWN], True))
+        self.assertEqual((self.seen, gateway._chain.held), ([PULSE, DOWN, RESET, ESTOP, DOWN], True))
 
     def test_the_order_says_it_and_no_place_in_it_is_no_proof(self):
         order = arming.Arrivals()

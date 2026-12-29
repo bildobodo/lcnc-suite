@@ -45,6 +45,7 @@ linuxcnc = fake_linuxcnc.install()  # MUST precede `import gateway`
 import msgspec  # noqa: E402
 
 import gateway  # noqa: E402
+import link_fixture
 import gw_state  # noqa: E402
 import gw_settings  # noqa: E402
 from settings_store import SettingsStore, token_hash  # noqa: E402
@@ -228,8 +229,8 @@ class TestAStalledPeerEndsItsConnection(unittest.TestCase):
         real_hal = gw_state._hal_send
 
         def hal(msg):
-            self.hal.append(dict(msg))
-            return real_hal(msg)
+            self.hal.append(link_fixture.hal_frame(msg))
+            return real_hal(self.hal[-1])
         p = unittest.mock.patch.object(gw_state, "_hal_send", hal)
         p.start()
         self.addCleanup(p.stop)

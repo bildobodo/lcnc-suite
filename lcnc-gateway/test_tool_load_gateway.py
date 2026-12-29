@@ -31,7 +31,7 @@ import gateway_source  # noqa: E402
 import tool_proof  # noqa: E402
 from command_policy import (COMMAND_GATES, COMMAND_SCHEMA, NOT_ARMED, READ_ONLY_COMMANDS, REASON_MAX_CHARS,  # noqa: E402
                             command_effect)
-from link_fixture import swap_connection, use, using  # noqa: E402
+from link_fixture import chain, swap_connection, use, using  # noqa: E402
 from test_tool_commit_gateway import _held_poll  # noqa: E402
 from test_tool_guard_gateway import MOVING, PREPARED, PREPARING, ROWS, UNKNOWN, _Guard  # noqa: E402
 from test_tool_proof_gateway import INI  # noqa: E402
@@ -1028,7 +1028,7 @@ class TestAStopFromAnotherClient(_Load):
         self.other = ClientState(ip="b", ws=None, armed=True)
         gw_state._clients[902] = self.other
         for p in (patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 5.0), patch.object(gw_state, "_hal_send", lambda *_a, **_k: None),
-                  patch.object(gateway, "_estop_hold", gateway._estop_hold)):
+                  patch.object(gateway, "_chain", chain())):
             p.start()
             self.addCleanup(p.stop)
 

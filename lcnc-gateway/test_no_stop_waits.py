@@ -847,7 +847,7 @@ class TestTheStops(unittest.TestCase):
                 gw_state._shared_status = starts._payload()
                 with mock.patch.dict(gw_state._clients, {812: client}), \
                         mock.patch.object(gw_state, "_hal_send", lambda *_a, **_k: None), \
-                        mock.patch.object(gateway, "_estop_hold", gateway._estop_hold), \
+                        mock.patch.object(gateway, "_chain", link_fixture.chain()), \
                         mock.patch.object(gw_settings._settings_store, "_lock", _Kept()), \
                         mock.patch.object(gw_settings._settings_store, "switching", 1):
                     self.assertIn("ok", asyncio.run(go()))

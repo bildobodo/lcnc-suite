@@ -618,8 +618,8 @@ import gw_g30
 import gw_preview
 import gw_scan
 import gw_cal
+from hal_chain import HalChain
 
-_hal_last_hb = False
 # How long the HAL heartbeat outlives the last sign of life of any screen
 # (operator 2026-12-16: 3 s, closed or silent; a reload is back within it).
 _LAST_SIGN_SEC = 3.0
@@ -628,7 +628,9 @@ _hb_life = HeartbeatLife(_LAST_SIGN_SEC)
 #: navigation (1001 from Chromium 148 and Firefox 150, measured 2026-12-17),
 #: its own script's close (1000; 1005 without a code). 1006: it broke off.
 _LEFT_CODES = frozenset({1000, 1001, 1005})
-_estop_hold = False  # hold connected=FALSE during UI e-stop
+#: what the HAL chain hears of this gateway: the heartbeat's level, `connected`,
+#: the hold of a UI E-Stop (hal_chain.py: decided when a frame leaves)
+_chain = HalChain(lambda: _hb_life.beating)
 
 
 #: the trip bundler, next to this checkout's gateway (P3)
@@ -828,22 +830,15 @@ def _screen_left(client: "ClientState", code: int) -> None:
         _hb_life.sign(now)
 
 
-def _hal_connected() -> bool:
-    """What `webui-safety.connected` says: every writer asks here, so none
-    takes the pin back up while the heartbeat has ended or E-Stop holds."""
-    return _hb_life.beating and not _estop_hold
-
-
 def _estop_holds_hal(at: str) -> None:
     """The UI's E-Stop lets the HAL chain down and holds it there until the
     reset. It needs no channel to LinuxCNC and no turn at the command lock:
     sent when the E-Stop is RECEIVED (`at` "receipt", _stop_arrival) and once
     more at its turn's end. A send that failed holds nothing up: the heartbeat
-    carries `connected: false` with every further beat (_hal_connected)."""
-    global _estop_hold
-    _estop_hold = True
+    carries `connected: false` with every further beat."""
+    _chain.hold()
     try:
-        sent = gw_state._hal_send({"connected": False})
+        sent = gw_state._hal_send(_chain.now())
     except Exception as e:  # noqa: BLE001 - the E-Stop goes on to LinuxCNC whatever became of the HAL frame
         _trace.emit_exc("safety.estop_hal_failed", e, at=at)
         return
@@ -866,7 +861,6 @@ async def _heartbeat_loop():
     per-client cmd_worker → handle_command) so a stuck status_loop does not
     block safety controls.
     """
-    global _hal_last_hb
     _hb_expected = 1.0 / POLL_HZ
     _hb_last = time.monotonic()
     # === HB-TRACE DIAGNOSTICS (permanent) === fires only when a 30-iteration window (~1 s
@@ -910,12 +904,11 @@ async def _heartbeat_loop():
         _beat, _held = _hb_life.beating, _hb_life.held
         _latched, _basis = trip_latch_input(_reader_state_now(), _hb_pre_send, gw_state._hal_bridge.stale_sec)
         if _hb_life.tick(_hb_pre_send, _latched, (_basis["read"] or [_basis["arrival"]])[0]):
-            _hal_last_hb = not _hal_last_hb
-            gw_state._hal_send({"heartbeat": _hal_last_hb, "connected": _hal_connected()})
+            gw_state._hal_send(_chain.beat())
             _stallnote.beat(True, *(gw_instance._bound_instance or (0, 0)))
         else:
             if _hb_life.held:
-                gw_state._hal_send({"heartbeat": False, "connected": False})
+                gw_state._hal_send(_chain.end())
             _stallnote.beat(False, *(gw_instance._bound_instance or (0, 0)))
         if _beat and not _hb_life.beating:
             _trace.emit("hal.heartbeat_ended", level="warn", clients=len(gw_state._clients),
@@ -7734,7 +7727,6 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
     """_handle_command_impl's commands: arm, E-Stop, power, the task mode, shutdown, abort. The reply, or _UNHANDLED
     for a command that is not one of these (split for the type check: the
     one 1600-line function was too complex for pyright to analyze)."""
-    global _estop_hold
     if cmd == "arm":
         return {"ok": True}
 
@@ -7793,7 +7785,7 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         # The whole reset belongs to one connection, taken before the pulse:
         # another one after it is answered by what did not go out (MT-I149).
         conn = gw_link.link()
-        pulsed = gw_state._hal_send({"trip_reset": True})
+        pulsed = gw_state._hal_send(_chain.pulse(_estop_since))
         if pulsed is not True:
             _trace.emit("safety.trip_reset_not_delivered", level="warn", delivered=pulsed)
         await asyncio.sleep(0.02)
@@ -7812,10 +7804,9 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
             # the latch pulse went out, LinuxCNC's reset did not: it stays in E-Stop
             cut = gw_lane._cut_short(refused)
             return {"ok": False, "error": f"{cut[:1].upper()}{cut[1:]} — NML reset not sent"}
-        if _estop_since():       # received while the reset was written: its own write follows
+        if not _chain.release(_estop_since):   # one received while the reset was written: its own write follows
             return {"ok": False, "error": ESTOP_HAS_THE_WORD}
-        _estop_hold = False
-        gw_state._hal_send({"connected": _hal_connected()})
+        gw_state._hal_send(_chain.now())
         return await _estop_reset_outcome(conn, booked)
 
     if cmd == "machine_on":
@@ -11330,7 +11321,7 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # better here so the trip-latch / safety chain settles before halrun
     # unloads the watchdog component.
     try:
-        gw_state._hal_send({"heartbeat": False, "connected": False})
+        gw_state._hal_send(_chain.last())
         print(f"[SHUTDOWN] {_elapsed()} sent final HAL state heartbeat=False connected=False", flush=True)
     except Exception as e:
         print(f"[SHUTDOWN] {_elapsed()} final _hal_send failed: {e}", flush=True)

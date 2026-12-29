@@ -50,7 +50,7 @@ _CHANGES = {"add", "append", "appendleft", "clear", "difference_update", "discar
 #: the others by name. Only a name that shares a value with a writer, or a
 #: ring, needs its place here (`subject` says which one has none).
 SUBJECTS: Dict[str, str] = {
-    "the command lane and the stops": "_begins _settling _settling_ends _cmds_machine_state _estop_hold _estop_holds_hal _hal_connected "
+    "the command lane and the stops": "_begins _settling _settling_ends _cmds_machine_state _chain _estop_holds_hal "
                                       "_arm_lease_timer _on_lease_timer _mode_ignored_seq _note_mode_ignored",
     "the soft limits": "_sl_* _servo_hist _servo_latest",
     "the status cycle": "_start_status_poller _status_watch_loop _status_watch_task _status_awaited _status_stands _watch_status "
@@ -59,7 +59,7 @@ SUBJECTS: Dict[str, str] = {
     "the clients": "ws_endpoint _next_client_id _fb_scale _spindle_load_pin _log_timing _timing_log_* _ensure_halshow_loop _halshow_* "
                    "_cancel_bg_tasks _connection_ends _revoke _shutting_down lifespan _client_watch_* _start_client_watch "
                    "_fanout_* _quiet_envelope_state _quiet_unencodable_traced",
-    "the process": "_heartbeat_task _heartbeat_loop _hal_last_hb _lag_monitor_task _loop_tick_task _start_heartbeat _gc_* _read_rss_kb "
+    "the process": "_heartbeat_task _heartbeat_loop _lag_monitor_task _loop_tick_task _start_heartbeat _gc_* _read_rss_kb "
                    "_rss_read_warned _last_proc_stat _proc_stat_delta _message_task _start_message_reader _reader_task "
                    "_start_reader_recv_loop _estop_loop_* _devices_presence _note_device_presence",
     "the camera": "_camera_*",

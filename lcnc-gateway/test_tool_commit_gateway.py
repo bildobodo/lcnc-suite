@@ -856,7 +856,7 @@ class TestMTI42TheRestOfAWrittenTable(_Commit):
         with patch.object(self.io, "load_tool_table", load), \
                 patch.object(gw_tools, "TOOL_RELOAD_WAIT_S", 5.0), \
                 patch.object(gw_state, "_hal_send", lambda *_a, **_k: None), \
-                patch.object(gateway, "_estop_hold", gateway._estop_hold):
+                patch.object(gateway, "_chain", link_fixture.chain()):
             out = asyncio.run(run())
         gw_state._clients.pop(902, None)
         return out

@@ -110,6 +110,7 @@ class _Hal:
         self.edge = None                # the pin's last edge, None before the first
 
     def send(self, msg):
+        msg = link_fixture.hal_frame(msg)
         now = time.monotonic()
         self.look(now)
         self.sent.append((now, dict(msg)))
@@ -141,7 +142,7 @@ class _Screens(unittest.TestCase):
         self.addCleanup(h.__exit__)
         self.h, self.hal = h, _Hal()
         for name, value in (("_hb_life", HeartbeatLife(self.LIMIT)), ("_HB_STALL_SEC", self.LIMIT),
-                            ("_estop_hold", False), ("_reader_state_now", self.hal.reading),
+                            ("_chain", link_fixture.chain()), ("_reader_state_now", self.hal.reading),
                             ("_hal_send", self.hal.send),
                             # the trips these screens cause stay here: told, banner and bundle
                             ("_unacked_trip", None), ("_last_fault_latched", None),
@@ -548,13 +549,13 @@ class TestTheLatchIsSecured(_Screens):
         take it up again."""
         ws = self.screen()
         self.alive(ws, seconds=0.2)
-        with unittest.mock.patch.object(gateway, "_estop_hold", True):
+        with unittest.mock.patch.object(gateway, "_chain", link_fixture.chain(True)):
             time.sleep(0.1)
             ws.leave()
             self.until(lambda: not gw_state._clients)
             n = len(self.hal.sent)
             self.alive(self.screen(), seconds=0.3)
-            self.assertTrue(gateway._estop_hold)
+            self.assertTrue(gateway._chain.held)
             self.assertEqual({m["connected"] for _t, m in self.hal.sent[n:]}, {False})
 
 
