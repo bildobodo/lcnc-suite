@@ -104,6 +104,15 @@ class _Writer(unittest.TestCase):
             time.sleep(0.001)
         self.fail("it does not stop")
 
+    def spoils(self, w, does):
+        """What `does` returns for a word is heard in its place."""
+        real = w._heard
+
+        def heard(msg):
+            for m in does(msg):
+                real(m)
+        self.enterContext(unittest.mock.patch.object(w, "_heard", heard))
+
     def goes_on(self, w):
         """A stop goes out with its own number, whatever was before it."""
         n = len(self.calls())
@@ -172,6 +181,14 @@ class TestAnOrder(_Writer):
                 w = self.writer()
                 self.assertEqual((self.why(Unknown, w, args=(text,)), w.lost), (why, why))
                 self.assertEqual(self.heard.pop(), (why, True), "before the heartbeat goes on")
+
+    def test_what_it_raised_does_not_hide_that_nobody_read_what_it_sent(self):
+        for echo, why in ((False, "LinuxCNC read no command"), (None, "LinuxCNC's status is not read")):
+            with self.subTest(echo=echo):
+                w = self.writer()
+                self.spoils(w, lambda m, echo=echo: [{**m, "after": m["before"] + 1, "echo": echo, "raised": ["ValueError", "x"]}]
+                            if m["w"] == "called" else [m])
+                self.assertEqual((self.why(Unknown, w), w.lost), (why, why))
 
 
 class TestWhatIsNotSent(_Writer):
@@ -430,15 +447,6 @@ class TestLost(_Writer):
                 self.assertIn("Broken", w.lost)
                 self.assertEqual(self.heard, [(w.lost, True)])
 
-    def spoils(self, w, does):
-        """What `does` returns for a word is heard in its place."""
-        real = w._heard
-
-        def heard(msg):
-            for m in does(msg):
-                real(m)
-        self.enterContext(unittest.mock.patch.object(w, "_heard", heard))
-
     def test_a_word_that_does_not_fit(self):
         """Codex R899 MT-I421: before anything is booked."""
         n = 41
@@ -579,6 +587,17 @@ class TestLost(_Writer):
                     time.sleep(0.005)
                 self.assertTrue(0.25 <= time.monotonic() - t < 1.5)
                 self.lost(w, "does not answer")
+
+    def test_looked_at_once_more_before_it_is_lost(self):
+        """This process may have stood itself, with the word unread."""
+        w = self.writer(limits=(0.05, 5.0, 0.1))
+        self.stopped(w)
+        with unittest.mock.patch("command_writer.AGAIN_S", 1.0):
+            self.why(NotSent, w)
+            time.sleep(0.4)
+        os.kill(w.pid, signal.SIGCONT)
+        time.sleep(1.0)
+        self.assertEqual((w.lost, self.write(w).echo), (None, True))
 
     def test_but_not_while_a_stop_waits_for_it(self):
         """… which has its own limit, and goes out once the child goes on."""

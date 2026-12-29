@@ -13751,3 +13751,17 @@ From the research session's comparison (report 9; its two proposals, the second 
 **The two text scans read a plain line the short way**: a line without a `G` has no G-code to look for, and a rotary word on a line of plain words needs no comment, parameter or o-word handling. Every other line is read word by word as the interpreter reads it (`read_real_value`: signs, `#`, functions and `[..]` in front of or as the value): `A sin[30]`, `A--5` and `A+ 0` move A and were missed before, so a path could count as fixed in the room although the table turned. A test holds the scan against LinuxCNC's own `rs274` over 400 random lines, blanks at any place, the spindle's `$` and the polar `@` / `^` among the words (Codex MT-I411, MT-I413, Fable on R888). Rejected: the proposed single scan for both. It was measured on a program with `G1` on every line; on one that leaves the `G1` out, as many posts do, or numbers its lines, it was a fifth to more than half SLOWER than the two scans it replaced. The search that picks the lines for the rotary scan asks for a letter A, B or C and no longer for a whole word (Codex R888, MT-I411): `A+ 0` at the start angle was missed, and the path before and after it counted as carried by nobody — without a comment on the line it had been missed before as well. Rejected too: skipping the interpreter's inactive callbacks (under 5 %) and the vectorised TCP check (it loses a flag where a position overflows).
 
 **Tests.** `test_gateway_util.py` `TestCheckAndFlag` (the pairs against each one alone), `TestTextScansShortWays` (20 000 random lines against the long way).
+
+## 2026-12-29 — Commands go to LinuxCNC through a process of their own
+
+Operator: "ja" to the plan (v1–v6, Codex R891–R896). LinuxCNC's binding keeps Python's lock for the whole of a send, up to 5 s when the task does not read: the event loop stood with it, no frame was read, no heartbeat went out, and a stop pressed on another screen waited behind the send. Now `command_child.py` holds the command channel, one thread, and decides nothing; the gateway judges, books and gives each command its leave as late as today (`command_writer.py`, `write_gate.py`).
+
+**What each command ended as is told apart**: called with its number, refused by the binding, proven not sent, or unknown. Unknown is never taken for either: its claim stays and only a LinuxCNC proven at rest releases it. Rejected: a time limit after which a command counts as not sent.
+
+**A stop reaches HAL when it is received**, not when LinuxCNC takes the command: the E-Stop's line falls first (`hal_chain.py`), the command follows.
+
+**A LinuxCNC that does not answer still stops the machine after about half a second** (operator: no loosening without a new decision). While an order is open the heartbeat is judged by its age, not by a loop that now runs on.
+
+**A lost writer** (its process ended, no answer, LinuxCNC read nothing, a stop not proven sent) lowers the safety chain for good; the way back is a new process whose first command is E-Stop, then the operator's own reset. Rejected: taking the old channel up again, since nobody knows what still lies in it. Rejected: Python's `multiprocessing` and a thread with a private interpreter (the binding is not made for it).
+
+**Tests.** `test_command_writer.py`, `test_write_gate.py`, `test_hal_chain.py`, `test_regain.py`, `test_writer_lane.py`, `test_writer_contract.py`; on the real LinuxCNC the cases in `docs/testing.md`, "The process that sends to LinuxCNC".
