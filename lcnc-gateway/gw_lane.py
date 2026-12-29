@@ -229,15 +229,15 @@ def _probe_turn_decide(seen: gw_link.Link, began: float) -> Optional[Tuple[_Prob
     if p is None or p.sent_t is None or began <= p.sent_t:
         return None
     now, xy = getattr(st, "rotation_xy", None), _fixture_xy(st)
-    if seen.seq != p.link:
-        _probe_turn = None             # another connection: nothing is known of that run
-        # … but whether it ran at all is what nobody knew: a rotation it may have left is said
-        return ((p, now, False) if p.serial is None and now is not None and now != p.rotation
-                and getattr(st, "g5x_index", None) == p.index else None)
     if (now is None or xy is None or getattr(st, "interp_state", None) != linuxcnc.INTERP_IDLE
             or getattr(st, "state", None) not in (_CONTROLLER_CONSTS["RCS_DONE"], _CONTROLLER_CONSTS["RCS_ERROR"])):
         return None
     index = getattr(st, "g5x_index", None)
+    if seen.seq != p.link:
+        # another connection: how that run ended nobody saw, whatever its number
+        # — at rest, a rotation it may have left is said (Codex R901 MT-I426)
+        _probe_turn = None
+        return (p, now, False) if now != p.rotation and index == p.index else None
     if ((index, now) == (p.index, p.rotation)
             and not serial_reached(getattr(st, "echo_serial_number", None), p.serial)):
         return None

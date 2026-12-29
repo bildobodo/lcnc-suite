@@ -265,33 +265,44 @@ def trip_latch_input(reader_state, now: float, stale_sec: float) -> Tuple[Any, D
 def latch_read_began(basis: Dict[str, Any]) -> Optional[float]:
     """When the latch's reading of trip_latch_input's provenance began — a
     bracket is two finite times in their order, over by its arrival; None for
-    anything else (Codex R900 MT-I428). Without a bracket: the arrival. Pure."""
+    anything else, never a raise: the heartbeat's loop asks (Codex R900 / R901
+    MT-I428). Without a bracket: the arrival. Pure."""
     read, arrival = basis["read"], basis["arrival"]
     if read is None:
         return arrival
     if (not isinstance(read, (list, tuple)) or len(read) != 2 or arrival is None
-            or not all(isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) for t in read)
-            or not read[0] <= read[1] <= arrival):
+            or not all(isinstance(t, (int, float)) and not isinstance(t, bool) for t in read)):
         return None
-    return float(read[0])
+    try:
+        begun, ended = float(read[0]), float(read[1])
+    except OverflowError:                 # a whole number no float holds
+        return None
+    return begun if math.isfinite(begun) and begun <= ended <= arrival else None
 
 
-def no_command_queue(nml: str) -> Optional[str]:
+#: LinuxCNC reads an NML file in pieces of 254 bytes (LINELEN); no line of a
+#: plain one comes near
+NML_LINE_MAX = 240
+
+
+def no_command_queue(nml: bytes) -> Optional[str]:
     """Why this NML file does not prove LinuxCNC's command buffer a queue, None:
-    it does. LinuxCNC takes the first line that begins with `B emcCommand` and
-    looks for the option as a word of its own behind the eighth (cms_cfg.cc,
-    cms.cc). Only the plain case is taken: ONE line that could be meant, not
-    indented, nothing continued (Codex R900 MT-I423). Pure."""
-    lines = nml.splitlines()
-    if any(line.rstrip().endswith("\\") for line in lines):
-        return "its NML file continues a line"
-    named = [line for line in lines if [w.lower() for w in line.split()[:2]] == ["b", "emccommand"]]
+    it does. LinuxCNC takes the first line that BEGINS with the letter B and
+    whose second word is the buffer's name, reads it in pieces, joins what a
+    backslash continues, and looks for the option as a word of its own behind
+    the eighth (cms_cfg.cc, cms.cc). Its reader is not rebuilt here: only a
+    file every reader takes alike is proof — short lines, none continued, and
+    ONE that names the buffer, as LinuxCNC ships it (Codex R900 / R901 MT-I423). Pure."""
+    lines = nml.split(b"\n")
+    if b"\0" in nml or any(len(line) > NML_LINE_MAX or line.rstrip().endswith(b"\\") for line in lines):
+        return "its NML file has long or continued lines"
+    named = [line for line in lines if [w.lower() for w in line.split()[1:2]] == [b"emccommand"]]
     if len(named) != 1:
         return f"its NML file names {len(named)} command buffers"
     words = named[0].split()
-    if not named[0].startswith("B") or words[1] != "emcCommand" or words[2:3] != ["SHMEM"]:
+    if not named[0].startswith(b"B") or words[:3] != [b"B", b"emcCommand", b"SHMEM"]:
         return "its command buffer's line is not the usual one"
-    return None if "QUEUE" in [w.upper() for w in words[8:32]] else "its command buffer is no queue"
+    return None if b"QUEUE" in [w.upper() for w in words[8:32]] else "its command buffer is no queue"
 
 
 class HeartbeatLife:

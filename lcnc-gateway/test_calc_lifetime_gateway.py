@@ -1053,16 +1053,24 @@ class AProbeThatStoppedTurned(_Base):
             self.over(rotation_xy=0.0, **end)
             self.assertEqual(self.said(), [(13, self.TEXT)], end)
 
-    def test_an_unchanged_or_a_set_rotation_and_another_link_say_nothing(self):
+    def test_an_unchanged_or_a_set_rotation_says_nothing(self):
         for now in (17.0, 3.0):                            # refused before it changed anything; through
             current().stat.rotation_xy = 17.0
             self.probe()
             self.over(rotation_xy=now)
             self.assertEqual((self.said(), gw_lane._probe_turn), ([], None))
-        self.probe()
-        use(self, cmd=_Cmd())
-        self.over(rotation_xy=0.0)
-        self.assertEqual((self.said(), gw_lane._probe_turn), ([], None))
+
+    def test_on_another_connection_only_the_change_is_said(self):
+        """How the run ended nobody saw: no stop is claimed (Codex R901 MT-I426)."""
+        for now, said in ((17.0, []), (0.0, [(13, self.TEXT.replace("Probe stopped", "After the probe"))])):
+            current().stat.rotation_xy = 17.0
+            self.probe()
+            use(self, cmd=_Cmd())
+            self.over(rotation_xy=now, interp_state=2)
+            self.assertEqual((self.said(), gw_lane._probe_turn is None), ([], False), "it may still run")
+            self.over(rotation_xy=now)
+            self.over(rotation_xy=now)
+            self.assertEqual((self.said(), gw_lane._probe_turn), (said, None))
 
     def test_a_measured_zero_is_no_stop(self):
         # both switches on, the edge exactly along the axis: its last line

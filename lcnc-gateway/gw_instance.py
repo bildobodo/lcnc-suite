@@ -311,7 +311,7 @@ _writer: Optional[CommandWriter] = None
 _writer_gen = 0
 #: LinuxCNC's command buffer as the writer in use found it (_command_buffer);
 #: None: no writer was in use yet, nothing was sent but a way back's own E-Stop
-_buffer_in_use: Optional[Tuple[Optional[str], str]] = None
+_buffer_in_use: Optional[Tuple[Optional[str], bytes]] = None
 
 
 def _writer_is(new: Optional[CommandWriter]) -> Optional[CommandWriter]:
@@ -326,27 +326,30 @@ def _wall_start(instance: Tuple[int, int]) -> float:
     return time.time() - time.clock_gettime(time.CLOCK_BOOTTIME) + instance[1] / os.sysconf("SC_CLK_TCK")
 
 
-def _command_buffer(ini: Optional[str], instance: Optional[Tuple[int, int]]) -> Tuple[Optional[str], str]:
+def _command_buffer(ini: Optional[str], instance: Optional[Tuple[int, int]]) -> Tuple[Optional[str], bytes]:
     """Why LinuxCNC's command buffer is not proven a queue (None: it is), and
     the NML file that says so. Every process reads that file for itself as it
     connects: task as LinuxCNC started, a writer's child as it does — so it
-    must be older than LinuxCNC, the one its INI names, and the same before
-    and behind the child's start. Reads files; never raises."""
+    must be the one the INI names, both of them older than LinuxCNC (an INI
+    changed since may have named another: Codex R901 MT-I423), and the same
+    before and behind the child's start. Reads files; never raises."""
     try:
         if instance is None:
-            return "which LinuxCNC runs is not known", ""
+            return "which LinuxCNC runs is not known", b""
         if not ini:
-            return "the INI is not known", ""
+            return "the INI is not known", b""
         named = gw_facts._ini_open(ini).find("EMC", "NML_FILE")
         if named and named != linuxcnc.nmlfile:
-            return f"LinuxCNC's NML file is not the binding's: {named}", ""
-        with open(linuxcnc.nmlfile) as f:
-            dated, text = os.fstat(f.fileno()), f.read()
-        if max(dated.st_mtime, dated.st_ctime) >= _wall_start(instance):
-            return "its NML file is younger than LinuxCNC", text
+            return f"LinuxCNC's NML file is not the binding's: {named}", b""
+        with open(linuxcnc.nmlfile, "rb") as f:
+            text = f.read()
+            dated = {"NML file": os.fstat(f.fileno()), "INI": os.stat(ini)}      # behind what was read
+        for name, at in dated.items():
+            if max(at.st_mtime, at.st_ctime) >= _wall_start(instance):
+                return f"its {name} is younger than LinuxCNC", text
         return no_command_queue(text), text
     except Exception as e:  # noqa: BLE001 - what is not read proves nothing
-        return f"{type(e).__name__}: {e}", ""
+        return f"{type(e).__name__}: {e}", b""
 
 
 def _start_writer(instance: Optional[Tuple[int, int]]) -> CommandWriter:
@@ -478,7 +481,7 @@ def _try_connect_lcnc(well: Callable[[], ContextManager[bool]],
         buffer = _command_buffer(ini, _bound_instance)
         cmd = _start_writer(_bound_instance)
         if _command_buffer(ini, _bound_instance) != buffer:
-            buffer = "its NML file changed as the writer started", ""
+            buffer = "its NML file changed as the writer started", b""
         before = _buffer_in_use
         if proven is not None:
             if buffer[0] is not None or before not in (None, buffer):

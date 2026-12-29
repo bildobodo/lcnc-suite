@@ -533,9 +533,11 @@ class TestTheCommandBuffer(_Regain):
                 ("a comment", "#" + QUEUED, False), ("continued", BUFFER + "\\\nqueue\n", False),
                 ("part of the line before", "B emcStatus SHMEM localhost 16384 0 0 2 16 1002 \\\n" + QUEUED, False),
                 ("another kind", QUEUED.replace("SHMEM", "FILEMEM"), False),
-                ("too early", "B emcCommand SHMEM queue 8192 0 0 1 16 1001\n", False), ("empty", "", False)):
+                ("too early", "B emcCommand SHMEM queue 8192 0 0 1 16 1001\n", False), ("empty", "", False),
+                ("a B line of another name before it", "B2" + PLAIN[1:] + QUEUED, False), ("no B line", "P" + QUEUED[1:], False),
+                ("behind what is read at once", PLAIN.rstrip().ljust(254) + "queue\n", False)):
             with self.subTest(name):
-                self.assertEqual(no_command_queue(text) is None, queue)
+                self.assertEqual(no_command_queue(text.encode()) is None, queue)
 
     def found(self, instance=(4242, 99)):
         return gw_instance._command_buffer(self.ini, instance)[0]
@@ -548,6 +550,19 @@ class TestTheCommandBuffer(_Regain):
             self.assertIn("younger", self.found())
         os.remove(self.nml)
         self.assertIn("FileNotFoundError", self.found())
+
+    def test_an_ini_changed_since(self):
+        """It may have named another file as LinuxCNC started."""
+        start = time.time() - 60
+        os.utime(self.nml, (start - 60, start - 60))
+        os.utime(self.ini, (start - 60, start - 60))
+        real = os.stat
+        with mock.patch.object(gw_instance, "_wall_start", lambda _i: start), \
+                mock.patch.object(gw_instance.os, "fstat", lambda _fd: SimpleNamespace(st_mtime=start - 60, st_ctime=start - 60)):
+            self.assertEqual(self.found(), "its INI is younger than LinuxCNC")       # its ctime is now
+            with mock.patch.object(gw_instance.os, "stat", lambda path, *a, **k: SimpleNamespace(
+                    st_mtime=start - 60, st_ctime=start - 60) if path == self.ini else real(path, *a, **k)):
+                self.assertIsNone(self.found())
 
     def test_when_it_started(self):
         with open("/proc/self/stat") as f:
@@ -689,11 +704,11 @@ class TestNothingBesideTheWayBack(_Regain):
 class TestTheNumberBehind(_Regain):
     """A write whose end nobody knows is not over by an older echo (Codex R900 MT-I426)."""
 
-    async def dies(self, conn, **told):
+    async def dies(self, conn, call="die", **told):
         await self.write("G0 X1")
         async with gw_link._get_cmd_lock():
             with self.assertRaises(gw_lane._Unproven):
-                await gw_lane._cmd_blocking(conn, gw_link.CmdOp("mdi", ("die",)), wait=None, **told)
+                await gw_lane._cmd_blocking(conn, gw_link.CmdOp("mdi", (call,)), wait=None, **told)
         conn.stat.poll()
 
     def test_which_it_is(self):
@@ -715,23 +730,34 @@ class TestTheNumberBehind(_Regain):
         asyncio.run(go())
 
     def test_a_turned_work_system(self):
-        for after, said in ((12.0, False), (15.0, True)):
-            with self.subTest(after=after):
+        """How its run ended nobody saw, with a number or without."""
+        for call, after, said in (("die", 12.0, False), ("die", 15.0, True), ("no echo", 12.0, False), ("no echo", 15.0, True)):
+            with self.subTest(call=call, after=after):
                 self.fields.update(rotation_xy=12.0, g5x_index=1, g5x_offset=(0, 0, 0))
                 self.enterContext(mock.patch.object(gw_lane, "_probe_turn", None))
                 conn = self.connected()
 
                 async def go():
-                    await self.dies(conn, began=lambda: gw_lane._probe_turn_begins(conn, False), written=gw_lane._probe_turn_written,
+                    await self.dies(conn, call, began=lambda: gw_lane._probe_turn_begins(conn, False), written=gw_lane._probe_turn_written,
                                     raised=lambda e: gw_lane._probe_turn_written(gw_lane._number_behind(e, conn)))
+                    self.assertEqual(gw_lane._probe_turn.serial, None if call == "die" else 42)
+                    self.fields["echo_serial_number"] = 41
+                    conn.stat.poll()
                     gw_lane._probe_turn_tick(conn)
                     self.assertIsNotNone(gw_lane._probe_turn)
+                    del self.fields["echo_serial_number"]
                     self.fields["rotation_xy"] = after
                     self.assertIsNone(await gw_regain._one_attempt())
                     new = gw_link.link()
-                    new.stat.poll()
                     message = mock.Mock()
                     with mock.patch.object(gw_state, "_err_notes", SimpleNamespace(message=message)):
+                        self.fields["interp_state"] = linuxcnc.INTERP_READING
+                        new.stat.poll()
+                        gw_lane._probe_turn_tick(new)            # not at rest: nothing is said yet
+                        self.assertIsNotNone(gw_lane._probe_turn)
+                        del self.fields["interp_state"]
+                        new.stat.poll()
+                        gw_lane._probe_turn_tick(new)
                         gw_lane._probe_turn_tick(new)
                     self.assertEqual([c.args[0][:32] for c in message.call_args_list], ["After the probe: rotation now 15"] * said)
                     self.assertIsNone(gw_lane._probe_turn)
@@ -747,7 +773,8 @@ class TestTheLatchReading(_Regain):
         nan = float("nan")
         for read, began in ((None, 100.0), ([90.0, 91.0], 90.0), ([90, 100], 90.0), ([91.0, 90.0], None), ([90.0, 101.0], None),
                             ([110.0, 111.0], None), (["a", "b"], None), ([nan, 91.0], None), ([True, 91.0], None),
-                            ([90.0], None), (90.0, None), ([float("-inf"), 91.0], None)):
+                            ([90.0], None), (90.0, None), ([float("-inf"), 91.0], None),
+                            ([0, 10**400], None), ([-10**400, 91.0], None)):
             with self.subTest(read=read):
                 self.assertEqual(latch_read_began({"read": read, "arrival": 100.0}), began)
 
