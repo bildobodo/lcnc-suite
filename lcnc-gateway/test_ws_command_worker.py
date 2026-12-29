@@ -664,7 +664,7 @@ class TestCmdBlockingSlicedWait(unittest.TestCase):
                             return await gw_lane._cmd_blocking(
                                 gw_link.link(), gw_link.op(linuxcnc.command.abort),
                                 wait=0.02 if kind == "deadline" else 30.0,
-                                written=lambda: writes.append(1),
+                                written=lambda _serial: writes.append(1),
                                 until=stop.is_set if kind == "until" else None)
                     with unittest.mock.patch.object(gateway, "time", Clock()), \
                             unittest.mock.patch.object(gw_link, "_in_write_status", observed):
