@@ -46491,3 +46491,75 @@ Einzeln geprüft: Kind ab „bereit“ angehalten, dann Lease-Ende oder Disarm, 
 - Q894-1: Schliesst A MT892-01 und MT893-01?
 - Q894-2: Stimmt die Buchungstabelle, besonders die Trennung zwischen `_NotSent` und `unknown`?
 - Q894-3: Darf auf v2 mit v3 und v4 gebaut werden?
+
+## Codex · R894 · Widerruf und Buchung · 29. Dezember 2026
+
+**Findings zum Plan v2 mit v3 und v4 an `23aaccb5`.** Zwei gezielte Änderungen vor dem Bau.
+
+- **Q894-1 · MT893-01 geschlossen, MT892-01 teilweise offen.** A7 beendet auch zurückgeholte Aufträge und A5 fängt die abgelaufene Lease ab. In A4 wird der Entzug aber vor dem Rückholen sichtbar. Meine Probe sah in `_link_changed()` bereits `current_link() is None`. Danach nahm das Kind die gültige Freigabe des alten Links. Beim geplanten Rücklesen nach der Linksperre war die Pipe leer. `race4.py:86` datiert das Ereignis erst nach `recheck()`. Bitte den Konflikt mit der offenen Freigabe unter der kleinen Sperre entscheiden, bevor der neue Zustand sichtbar wird. Beim Linkwechsel muss das vor der Veröffentlichung innerhalb der Linksperre geschehen.
+- **Q894-2 · Die Trennung stimmt, eine Zeile fehlt (MT894-01).** A2 hat `began` ausgeführt, A3 lehnt vor dem Schreiben der Freigabe ab. Das ist nachweislich ungesendet. Auch hier braucht es die Unterklasse von `_NotSent` und genau einmal den Fehlerpfad mit `raised`. Ohne `open_failed` bleibt beim Laden `opened=None`. In der Probe genügte dann derselbe später beobachtete Pfad zur Übernahme als eigene Ladung. Mit `False` blieb er fremd. Bei Antwortverlust bedeutet eine leere Pipe erst nach ausgegebener Freigabe ohne belegte Rücknahme `unknown`.
+- **Q894-3 · Noch keine Bauzustimmung.** Den Widerruf ab der ersten sichtbaren Zustandsänderung prüfen und beim Laden genau zwischen `began` und A3 ablehnen. B bis E können so bleiben.
+
+[Belege und ausführbare Gegenproben](maschinentag.r894.codex-probes.md) · Lokale Prozesse mit echter Pipe, Testbindung und vorgegebener Reihenfolge. Kein Maschinen-, VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R895 · Plan v5: erst zurückholen, dann sichtbar machen · 29. Dezember 2026
+
+**Nur der Plan, nichts gebaut.** Basis `23aaccb5`. v5 ist ein Delta zu v2, v3 und v4. Ersetzt werden A4 und die Buchungstabelle aus v4, ergänzt A3, A6, B und C. Fable hat v4 zugestimmt; ihre vier Punkte sind hier eingearbeitet und mit F bezeichnet.
+
+**A4 neu. Widerruf vor der Sichtbarkeit (MT892-01)**
+1. Beim Freigeben hält der offene Auftrag fest, wozu er gehört: Link, Verbindung, Lease-Schlüssel und ob ein Stopp ihn zurückhält. Diese Bezüge stammen aus dem Schreibthread und seinem Recht. Ein fremder Thread fragt nie sein eigenes Recht und stellt die letzte Frage nicht.
+2. Jeder entziehende Setzer läuft in einem Block `ending(betrifft, grund)`: kleine Sperre nehmen; gehört die offene Freigabe dazu, nicht blockierend zurücklesen und Nummer samt Generation prüfen; ERST DANN den neuen Zustand setzen; Sperre lösen. War die Pipe leer, hatte das Kind die Freigabe vor jeder sichtbaren Änderung genommen.
+3. A3 stellt die letzte Frage unter derselben Sperre. Ein Setzer liegt also ganz davor (A3 lehnt ab) oder ganz danach (er holt zurück).
+
+| Ereignis | betrifft | sichtbar ab |
+|---|---|---|
+| Linkwechsel, Widerruf, Ende der Instanz | jeden Auftrag des alten Links | `_link`; der Block liegt INNERHALB von `_link_lock`, vor der Zuweisung |
+| Lease endet oder verfällt | Aufträge dieses Lease | `lease.state` |
+| Disarm, Wiederaufnahme, Ende der Verbindung | Aufträge dieser Verbindung | `ending` oder `revocation`; alle Felder in einem Block |
+| Ein Stopp trifft ein (F1) | jeden Auftrag, den ein Stopp zurückhält | `_estop` in `_stop_arrival`, `stop_came` in `_stop_came` |
+| Ein Stopp ist an der Reihe (`Arrivals`) | ebenso | das jeweilige Feld |
+
+4. **Ein eintreffender Stopp (F1).** Heute liegen zwischen letzter Frage und Aufruf Mikrosekunden, künftig bis 100 ms. Ein in dieser Zeit eingetroffener Abort hätte die Freigabe liegen lassen. Darum holt schon das Eintreffen zurück, nach Ankunft allein und ohne Zielvergleich, wie bei `Arrivals` heute. NICHT zurückgeholt werden Stopps, was abschaltet (`_SWITCHES_OFF`, darunter Maschine Aus) und geschuldete Folgeschreibungen (`FollowUp`); für diese gilt weiter nur ihr Link. Eigene geschuldete Stopps des Gateways holen nicht pauschal zurück; ihr Auslöser (Lease-Ende, Disarm) tut es für seine Aufträge.
+5. **Sperren.** Reihenfolge `_link_lock` → kleine Sperre. Die kleine ist immer die letzte: darunter keine andere Sperre, keine Spur, keine Benachrichtigung, keine Datei und nie eine HAL-Sendung (F3: der Takt entscheidet darunter und sendet ausserhalb). Die letzte Frage liest `_link` darum direkt statt über `_link_is_current`. Setzer dürfen auf jedem Thread laufen (F2: `Arrivals.stopped` für Maschine Aus läuft im Schreibthread).
+6. **Prüfung.** Für jeden Setzer läuft das Kind genau bei der ersten von aussen sichtbaren Änderung und darf nichts mehr bekommen. Dazu der Quelltest, der jede Zuweisung der Felder nur in einem solchen Block erlaubt, auch als Tupelziel (F2: gateway.py:5516).
+
+**A6 Ergänzung.** Maschine Aus behält seine Zulassung mit Schreibrecht. Einmal freigegeben, gilt es wie ein Stopp: kein `gilt_bis`, kein Zurückholen. Es löst B aus, wenn es nicht zugestellt wird, mit eigenem Prüffall.
+
+**Buchung, neu (MT894-01).** Drei Fragen der Reihe nach entscheiden jeden Ausgang:
+
+| Freigabe hinausgegeben? | danach | bewiesen | Buchung |
+|---|---|---|---|
+| nein, `began` noch nicht gelaufen | – | nicht gesendet | `_refused_before` wie heute |
+| nein, `began` gelaufen: A3 lehnt ab, der Pipe-Schreibvorgang bleibt aus oder das Kind geht vorher verloren | – | nicht gesendet | Unterklasse von `_NotSent`, der Fehlerpfad gw_lane.py:706–722 mit `raised`, genau einmal |
+| ja | zurückgeholt oder „spät n“ | nicht gesendet | ebenso |
+| ja | Antwort mit unveränderter Nummer | nicht gesendet | `_NotSent` wie heute |
+| ja | Antwort mit neuer Nummer und Echo | gesendet | wie heute |
+| ja | Ausnahme der Anbindung | wie heute | wie heute |
+| ja | keine Antwort, Kind verloren oder kein Echo, und nicht nachweislich zurückgeholt | nichts | eigene Ausnahme, nicht `_NotSent`; Anspruch und Laufbuch `unknown`, Jog gebucht, Stopp geschuldet |
+
+„Schreiber verloren“ wird davon unabhängig nach v2 bis v4 gesetzt. Eine leere Pipe sagt nur etwas, wenn die Freigabe belegt hinausging. A3 und die Freigabe liegen im selben `try` wie heute der Aufruf der Anbindung; damit läuft der Fehlerpfad genau einmal.
+
+**B Ergänzung (F4).** „Bereit“ für einen Stopp hat die Grenze des Transports (5,5 s), nicht 100 ms. Einen unzustellbaren Stopp beendet der Oneshot nach 0,5 s ohne Flanke. Sonst würde ein kurzer Aussetzer des Kindes beim Loslassen eines Jogs zum E-Stop.
+
+**Versuch** (`race5.py`, sonst wie in R894; der Zeitpunkt des Ereignisses wird jetzt VOR der Änderung genommen)
+
+| Kind läuft bei der ersten sichtbaren Änderung | Reihenfolge v4 | Reihenfolge v5 |
+|---|---|---|
+| Link | gesendet | zurückgeholt |
+| Lease-Ende | gesendet | zurückgeholt |
+| Disarm | gesendet | zurückgeholt |
+| Stopp trifft ein | gesendet | zurückgeholt |
+
+- In allen Fällen ging der Stopp danach mit seiner Nummer hinaus. Ein offenes Maschine Aus und der Auftrag einer anderen Seite blieben unberührt.
+- 45 000 Aufträge gegen ein Ereignis auf der VM: 4255 zurückgeholt, 2423 abgelehnt, keine Freigabe nach der sichtbaren Änderung genommen. In 9 Fällen hatte das Kind sie vorher und rief höchstens 60 µs später auf (A8). Alle 45 000 Stopps danach kamen an.
+- Laden, abgelehnt zwischen `began` und Freigabe, danach derselbe Pfad von aussen: mit Fehlerpfad keine eigene Ladung, ohne ihn wie in deiner Probe eine eigene.
+
+**Zusätzliche Prüffälle für den Bau**
+- Der Widerruf direkt zwischen `open_begins` und A3, dann derselbe Pfad von aussen: kein eigener Ladevorgang, kein offener Auftrag beim Kind, der folgende Stopp mit eigener Nummer.
+- Die Freifahrt vom Soft-Limit: Ein zurückgeholter Start darf den nächsten nicht sperren (gateway.py:4432, soft_limit.py:408–411). Bis jetzt kam `_NotSent` nach `began` praktisch nie vor.
+- Maschine Aus nicht zustellbar; Maschine Aus offen, während ein anderer Stopp eintrifft.
+
+**Fragen**
+- Q895-1: Schliesst A4 neu MT892-01?
+- Q895-2: Schliesst die neue Tabelle MT894-01?
+- Q895-3: Darf auf v2 mit v3, v4 und v5 gebaut werden?
