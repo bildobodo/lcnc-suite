@@ -7,6 +7,7 @@ const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf
   .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
 const src = read("./ThreeViewer.vue");
 const reach = read("./viewer/reachController.ts");
+const partFrame = read("./viewer/partFrameClient.ts");
 
 it("the viewer's teardown ends every timer it may have started", () => {
   const at = src.indexOf("onUnmounted(() => {\n  _unmounted = true;");
@@ -14,6 +15,8 @@ it("the viewer's teardown ends every timer it may have started", () => {
   const teardown = src.slice(at, src.indexOf("\n});", at));
   expect(teardown).toContain("_colProgressEnd()");
   expect(teardown).toContain("_reach.dispose()");
+  expect(teardown).toContain("_partFrame.clearHeldReplies()");
+  expect(teardown).toContain("_partFrame.dispose()");
   const ended = teardown + src.match(/function _colProgressEnd\(\) \{[\s\S]*?\n\}/)![0]
     + [...src.matchAll(/^onUnmounted\(\(\) => .*$/gm)].map(m => m[0]).join("\n");
   const reachEnded = reach.match(/function dispose\(\) \{[\s\S]*?\n  \}/)?.[0];
@@ -21,8 +24,15 @@ it("the viewer's teardown ends every timer it may have started", () => {
   expect(reachEnded).toContain("_reachWorker?.terminate()");
   expect(reach).toMatch(/return \{\s*_reachRequest, _reachSchedule, setReachSoup, dispose,/);
 
+  const partFrameEnded = partFrame.match(/function dispose\(\) \{[\s\S]*?\n  \}/)?.[0];
+  expect(partFrameEnded).toBeDefined();
+  expect(partFrameEnded).toContain("_pfWorker?.terminate()");
+  expect(partFrameEnded).toContain("_pfLoadedFor = null");
+  expect(partFrame).toContain("function clearHeldReplies() { _pfHeldReplies.length = 0; }");
+  expect(partFrame).toMatch(/return \{\s*prepare, releasePartFrameReplies, clearHeldReplies, dispose,/);
+
   let count = 0;
-  for (const [code, cleanup] of [[src, ended], [reach, reachEnded!]]) {
+  for (const [code, cleanup] of [[src, ended], [reach, reachEnded!], [partFrame, partFrameEnded!]]) {
     const names = [...code!.matchAll(/^\s*let (\w+): ReturnType<typeof set(?:Timeout|Interval)>/gm)].map(m => m[1]!);
     count += names.length;
     // Started into a name, or by telemetry whose reset ends what it starts.

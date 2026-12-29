@@ -51,6 +51,7 @@ import { issueWitnessTick, notePendingReceipt, recordApply, recordPoseDecision, 
 import { disposeObject } from "./viewer/disposal";
 import { normalizeKinematics, type KinRuntime } from "./viewer/kinematics";
 import { lineDistances, tipWcs, wcsTerms, type PartFrameMachine, type PartFrameWcs, anchorTerms, type AnchorTerms } from "./viewer/partFrame";
+import { createPartFrameClient } from "./viewer/partFrameClient";
 import { createReachController } from "./viewer/reachController";
 import type { LineIndex } from "./viewer/lineIndex";
 import { MACHINE_PALETTE, defaultPartHex } from "./viewer/palette";
@@ -2353,17 +2354,13 @@ async function buildFromInit(init: ViewerInit) {
           hold: _hold.state, held: _hold.held, checkHeld: _hold.checkHeld, mode: _pfAppliedMode, wantMode: _wantMode,
           admission: _holdAdmission() }),
         // test seam: part-frame replies queued until released (a reply "still out")
-        holdPartFrameReplies: (on: boolean) => { _pfHoldReplies = on; },
+        holdPartFrameReplies: (on: boolean) => _partFrame.holdPartFrameReplies(on),
         setBakeDebounceMs: (ms: number) => { _pfWcsDebounceMs = ms; },
-        failNextPartFrameReply: () => { _pfFailNext = true; },
-        heldPartFrameReplies: () => _pfHeldReplies.length,
+        failNextPartFrameReply: () => _partFrame.failNextPartFrameReply(),
+        heldPartFrameReplies: () => _partFrame.heldPartFrameReplies(),
         getDebounceFired: () => ({ ..._debounceFired }),
         checkTimerPending: () => _colAutoPending,
-        releasePartFrameReplies: () => {
-          const q = _pfHeldReplies.splice(0);
-          for (const ev of q) _pfOnReply(ev);
-          return q.length;
-        },
+        releasePartFrameReplies: () => _partFrame.releasePartFrameReplies(),
         // The drawn path's world box, and an explicit camera pose (Codex R39:
         // a segment through the near plane, e2e/fatpaths.viewer.spec.ts).
         getPathBox: () => { const b = toolpath.pathWorldBox(); return b ? { min: b.min.toArray(), max: b.max.toArray() } : null; },
@@ -3199,20 +3196,15 @@ function _poseMarker(g: THREE.Group, p: ProgramZeroPose | null) {
 // the live scene) so the preview overlays the backplot. The controller is
 // mode-blind: it just receives a derived ViewerGcode. Bounds/overflow stay in
 // programmed (machine) space — that is the correct space for machine limits.
-let _pfWorker: Worker | null = null;
+const _partFrame = createPartFrameClient({
+  viewerGcode, isUnmounted: () => _unmounted, _pfOnReply, _applyProgrammed,
+});
 let _pfReqId = 0;
 let _pfPending = false;   // a part-frame transform is in flight (perf-probe context)
-// Resident-payload bookkeeping (item 7, 2026-09-05): which ViewerGcode the
-// worker currently holds, and its id on the wire. A transform request
-// carries only the terms; the streams cross once per program.
-let _pfLoadedFor: ViewerGcode | null = null;
-let _pfPayloadId = 0;
 let _pfAppliedMode: "part" | "programmed" | null = null;
 // The key of the part-frame request in flight: the reply that applies sets it
 // as drawn (VP188-02 E2 3b) — request, anchor and key from one snapshot.
 let _pfKeyFor: { id: number; key: string } | null = null;
-// Test seam (__viewerDiag.holdPartFrameReplies): replies queued until released.
-let _pfHoldReplies = false;
 // wantKey is renewed once per status frame, after ALL its fields (Codex R194).
 let _wantDirty = false;
 // The re-bake's debounce (300 ms); a test seam stretches it to make a pending
@@ -3222,10 +3214,7 @@ let _pfWcsDebounceMs = 300;
 // applyGcode — never changed by a fallback: a programmed path drawn because the
 // part frame failed is no current path on the part (VP193-01, Codex R194).
 let _wantMode: BakeMode | null = null;
-// Test seam (__viewerDiag.failNextPartFrameReply): the next reply is a failure.
-let _pfFailNext = false;
 let _wantIdx = -1;
-const _pfHeldReplies: MessageEvent[] = [];
 // The anchor the in-flight part-frame request was baked against — applied
 // together with its reply (never from live status).
 let _pfAnchorFor: { id: number; anchor: AnchorTerms } | null = null;
@@ -3234,26 +3223,6 @@ const _liveWcs: PartFrameWcs = { g5x: _EMPTY_NUMS, g92: _EMPTY_NUMS, rotationDeg
 const _liveAnchor: AnchorTerms = { ox: 0, oy: 0, oz: 0, thetaDeg: 0 };
 let _pfWcsTimer: ReturnType<typeof setTimeout> | undefined;
 
-function _pfGetWorker(): Worker {
-  if (!_pfWorker) {
-    if (_unmounted) console.error("[partFrame] a worker asked for after the viewer's teardown (VP-I133)");
-    _pfWorker = new Worker(new URL("./viewer/partFrameWorker.ts", import.meta.url), { type: "module" });
-    _pfWorker.onmessage = (ev: MessageEvent) => {
-      if (_pfHoldReplies) { _pfHeldReplies.push(ev); return; }
-      if (_pfFailNext) {
-        _pfFailNext = false;
-        _pfOnReply({ data: { id: (ev.data as { id: number }).id, error: "test seam: transform failed" } } as MessageEvent);
-        return;
-      }
-      _pfOnReply(ev);
-    };
-    _pfWorker.onerror = (ev) => {
-      console.error("[partFrame] worker error — programmed preview used:", ev.message);
-      if (viewerGcode.value) _applyProgrammed(viewerGcode.value);
-    };
-  }
-  return _pfWorker;
-}
 /** The part-frame worker's reply: the baked streams applied under THEIR
  *  request's anchor, and that request's key set as drawn (VP188-02 E2 3b). */
 function _pfOnReply(ev: MessageEvent) {
@@ -3266,7 +3235,7 @@ function _pfOnReply(ev: MessageEvent) {
     if (m.needPayload != null) {
       // The worker does not hold this program (recreated, or a transform
       // that raced a program change): re-send the streams and retry once.
-      _pfLoadedFor = null;
+      _partFrame.invalidatePayload();
       applyGcode(g);
       return;
     }
@@ -5378,10 +5347,9 @@ function _applyGcodeNow(g: ViewerGcode) {
     _pfAnchorFor = { id, anchor: anchorTerms(wcs) };
     _pfKeyFor = { id, key: _bakeKeyOf(g, "part", wcs) };
     try {
-      const w = _pfGetWorker();
-      _pfEnsureLoaded(w, g);
+      const w = _partFrame.prepare(g);
       w.postMessage({
-        op: "transform", id, payloadId: _pfPayloadId,
+        op: "transform", id, payloadId: _partFrame.payloadId,
         machine: _pfMachine(viewerInit.value!), wcs,
         // Epochs (review P2): events + the live table let the worker build
         // per-epoch re-add terms next to the per-vertex `wcs` indices.
@@ -5408,40 +5376,6 @@ function _applyGcodeNow(g: ViewerGcode) {
   // Owned by toolpathController; pass a fresh ctx with the reassigned
   // scene-graph pointers + per-program units.
   _applyProgrammed(g);
-}
-
-/** Ship the streams to the worker ONCE per program (or per recreated
- *  worker). Copies: the transfer must not detach viewerGcode's raw buffers —
- *  they are still read by the programmed-mode path and the sweep. */
-function _pfEnsureLoaded(w: Worker, g: ViewerGcode) {
-  timeSpan("pf_load", () => _pfEnsureLoadedNow(w, g));
-}
-function _pfEnsureLoadedNow(w: Worker, g: ViewerGcode) {
-  if (_pfLoadedFor === g) return;
-  const fp = g.feedPos ?? new Float32Array(0);
-  const fa = g.feedAbc && g.feedAbc.length === fp.length ? g.feedAbc : new Float32Array(fp.length);
-  const fl = g.feed_lines instanceof Uint32Array ? g.feed_lines : undefined;
-  const rp = g.rapidPos ?? new Float32Array(0);
-  const ra = g.rapidAbc && g.rapidAbc.length === rp.length ? g.rapidAbc : new Float32Array(rp.length);
-  const feed = { pos: fp.slice(), abc: fa.slice(), lines: fl?.slice(), breaks: g.feedBreaks?.slice(),
-                 mode: g.feedMode?.slice(), frame: g.feedFrame?.slice(), frames: g.kinsFrames,
-                 wcs: g.feedWcs?.slice(), src: g.feedSrc?.slice(), tlo: g.feedTlo?.slice(),
-                 outside: g.feedOutside?.slice() };
-  const rapid = { pos: rp.slice(), abc: ra.slice(), breaks: g.rapidBreaks?.slice(),
-                  mode: g.rapidMode?.slice(), frame: g.rapidFrame?.slice(), frames: g.kinsFrames,
-                  wcs: g.rapidWcs?.slice(), src: g.rapidSrc?.slice(), tlo: g.rapidTlo?.slice(),
-                  outside: g.rapidOutside?.slice() };
-  const transfer: ArrayBuffer[] = [
-    feed.pos.buffer as ArrayBuffer, feed.abc.buffer as ArrayBuffer,
-    rapid.pos.buffer as ArrayBuffer, rapid.abc.buffer as ArrayBuffer,
-  ];
-  for (const a of [feed.lines, feed.breaks, rapid.breaks, feed.mode, rapid.mode, feed.frame, rapid.frame,
-                   feed.wcs, rapid.wcs, feed.src, rapid.src, feed.tlo, rapid.tlo, feed.outside, rapid.outside]) {
-    if (a) transfer.push(a.buffer as ArrayBuffer);
-  }
-  _pfPayloadId++;
-  w.postMessage({ op: "load", payloadId: _pfPayloadId, streams: { feed, rapid } }, transfer);
-  _pfLoadedFor = g;
 }
 
 /** The live per-joint limits as plain arrays (structured clone refuses Vue
@@ -6244,7 +6178,7 @@ onUnmounted(() => {
   // timer and a reply still held would rebuild for a gone scene (VP-I133)
   clearTimeout(_holdTimer);
   _hold = freeHold(_hold.n + 1);
-  _pfHeldReplies.length = 0;
+  _partFrame.clearHeldReplies();
   if (_g30Timer) clearTimeout(_g30Timer);
   _g30Timer = null;
   _g30Gen++;
@@ -6262,10 +6196,8 @@ onUnmounted(() => {
   clearTimeout(_colSettleTimer);
   clearTimeout(_colFullTimer);
   clearTimeout(_contactsTimer);
-  _pfWorker?.terminate();
-  _pfWorker = null;
+  _partFrame.dispose();
   _reach.dispose();
-  _pfLoadedFor = null;
   _colWorker?.terminate();
   _colWorker = null;
   _colProgressEnd();
