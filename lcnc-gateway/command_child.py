@@ -13,7 +13,7 @@ channel that sent knows which status image is new (Codex R897 MT-I414), and
 only one thread that never sends in between knows for which command it is.
 Each answer names its number.
 
-SIGINT and SIGTERM do not end it — a Ctrl-C reaches the whole group, and the
+It has a process group of its own, and SIGINT and SIGTERM do not end it: the
 gateway's last stops go out through here. It ends with the gateway: its end of
 the socket or the pipe closed, or another parent."""
 from __future__ import annotations
@@ -24,7 +24,7 @@ import signal
 import socket
 import sys
 import time
-from typing import Any, Callable, FrozenSet, Optional, Tuple
+from typing import Any, Callable, FrozenSet, NamedTuple, Optional, Tuple
 
 from command_wire import DELAY_S, NO_ANSWER, Broken, Grant, GRANT_SIZE, hear, say
 
@@ -110,10 +110,16 @@ class Child:
 
     def _echoed(self, serial: int) -> Optional[bool]:
         """Did LinuxCNC read the command? The binding does not say: it gives up
-        after 5 s and returns as ever. None: no status."""
+        after 5 s and returns as ever. No is said after a second look, one
+        cycle later. None: no status."""
         try:
-            self._status.poll()
-            return self._status.echo_serial_number - serial >= 0
+            for last in (False, True):
+                self._status.poll()
+                if self._status.echo_serial_number - serial >= 0:
+                    return True
+                if not last:
+                    time.sleep(DELAY_S)
+            return False
         except Exception:  # noqa: BLE001 - not read is not known
             return None
 
@@ -129,21 +135,29 @@ class Child:
             self._until = None
 
 
-def main(argv: Any, connect: Callable[[], Tuple[Any, Any, str]], methods: FrozenSet[str]) -> int:
-    """argv: the socket, the grants' pipe, the generation, the parent's pid.
-    `connect`: LinuxCNC's two channels and the NML file they were opened by."""
+class Channels(NamedTuple):
+    """LinuxCNC as this process found it: its two channels, the NML file they
+    were opened by, and which LinuxCNC runs (session_bind: pid, start ticks)."""
+    command: Any
+    status: Any
+    nmlfile: str
+    instance: Optional[Tuple[int, int]]
+
+
+def main(argv: Any, connect: Callable[[], Channels], methods: FrozenSet[str]) -> int:
+    """argv: the socket, the grants' pipe, the generation, the parent's pid."""
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     fd, grants, gen, parent = (int(a) for a in argv)
     sock = socket.socket(fileno=fd)
     try:
         try:
-            command, status, nmlfile = connect()
+            c = connect()
         except Exception as e:  # noqa: BLE001 - said, then over: the gateway has no writer
             say(sock, "failed", gen, why=f"{type(e).__name__}: {e}")
             return 1
-        say(sock, "hello", gen, pid=os.getpid(), nmlfile=nmlfile, serial=command.serial)
-        Child(sock, grants, gen, parent, command, status, methods).run()
+        say(sock, "hello", gen, pid=os.getpid(), nmlfile=c.nmlfile, instance=c.instance, serial=c.command.serial)
+        Child(sock, grants, gen, parent, c.command, c.status, methods).run()
         return 0
     except (BrokenPipeError, ConnectionError):
         return 0
@@ -152,9 +166,12 @@ def main(argv: Any, connect: Callable[[], Tuple[Any, Any, str]], methods: Frozen
         return 2
 
 
-def _linuxcnc() -> Tuple[Any, Any, str]:
+def _linuxcnc() -> Channels:
     import linuxcnc
-    return linuxcnc.command(), linuxcnc.stat(), linuxcnc.nmlfile
+    from session_bind import discover_instance
+    command, status = linuxcnc.command(), linuxcnc.stat()
+    found, every = discover_instance()       # behind the channels: another one there by now is seen
+    return Channels(command, status, linuxcnc.nmlfile, found if len(every) == 1 else None)
 
 
 if __name__ == "__main__":

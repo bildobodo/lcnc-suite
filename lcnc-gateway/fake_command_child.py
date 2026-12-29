@@ -5,7 +5,7 @@ runs on this machine.
 argv[1]: a file to which every call is appended, one JSON line (name, the
 arguments' repr, the time). What an MDI line does is its text: `sleep S` (the
 binding holds for so long), `error` (LinuxCNC answers with an error), `never`
-(no answer), `no echo`, `no status`, `die`, `value` (ValueError), else done
+(no answer), `no echo`, `late echo` (at the second look), `no status`, `die`, `value` (ValueError), else done
 once `answer S` is over (0). argv[2]: `fail` — no connection; `mute` — no
 hello; `nonsense` — a word that is none after the hello."""
 import json
@@ -20,7 +20,7 @@ import fake_linuxcnc
 
 class Command(fake_linuxcnc._Command):
     def __init__(self, log):
-        self._log, self.echo, self.answer, self.at = log, True, 1, 0.0
+        self._log, self.echo, self.late, self.answer, self.at = log, True, False, 1, 0.0
         self.serial = 40
 
     def __getattribute__(self, name):
@@ -46,7 +46,7 @@ class Command(fake_linuxcnc._Command):
             time.sleep(float(rest))
         self.answer = {"error": 3, "never": -1}.get(word, 1)
         self.at = time.monotonic() + (float(rest) if word == "answer" else 0.0)
-        self.echo = None if command == "no status" else command != "no echo"
+        self.echo, self.late = None if command == "no status" else word not in ("no", "late"), word == "late"
 
     def program_open(self, path, /):
         self.serial += 1                    # PLAN_CLOSE goes out before the path is read
@@ -66,6 +66,7 @@ class Status:
         if self._command.echo is None:
             raise RuntimeError("no status")
         self.echo_serial_number = self._command.serial - (0 if self._command.echo else 1)
+        self._command.echo |= self._command.late
 
 
 def main():
@@ -78,7 +79,7 @@ def main():
         if how == "mute":
             time.sleep(60)
         command = Command(log)
-        return command, Status(command), "/etc/linuxcnc/linuxcnc.nml"
+        return command_child.Channels(command, Status(command), "/etc/linuxcnc/linuxcnc.nml", (4242, 99))
     if how == "nonsense":
         hello = command_child.say
 

@@ -120,7 +120,8 @@ class TestAnOrder(_Writer):
         self.assertEqual(self.write(w, begin=begin, last=last), Called(40, 41, True))
         self.assertEqual(seen, [("begin", [], 0), ("last", [], 1)], "the heartbeat rests while the child is waited for, no longer")
         self.assertEqual((self.names(), w.serial, self.over, w.lost), (["('G0 X1',)"], 41, 1, None))
-        self.assertEqual((w.nmlfile, w.pid), ("/etc/linuxcnc/linuxcnc.nml", w._proc.pid))
+        self.assertEqual((w.nmlfile, w.instance, w.pid), ("/etc/linuxcnc/linuxcnc.nml", (4242, 99), w._proc.pid))
+        self.assertEqual(os.getpgid(w.pid), w.pid, "a Ctrl-C is not for it")
 
     def test_every_argument_arrives_as_what_it_was(self):
         w = self.writer()
@@ -135,6 +136,8 @@ class TestAnOrder(_Writer):
                 self.assertEqual(self.names()[-1], repr((text,)))
         self.write(w, "feedrate", (INF,))
         self.assertEqual(self.names()[-1], "(inf,)")
+        self.write(w, "feedrate", (float("nan"),))
+        self.assertEqual(self.names()[-1], "(nan,)")
 
     def test_what_is_no_argument_is_never_said(self):
         w = self.writer()
@@ -156,7 +159,7 @@ class TestAnOrder(_Writer):
 
     def test_whether_linuxcnc_read_it(self):
         w = self.writer()
-        for text, echo in (("no echo", False), ("no status", None), ("G0", True)):
+        for text, echo in (("no echo", False), ("late echo", True), ("no status", None), ("G0", True)):
             with self.subTest(text=text):
                 self.assertIs(self.write(w, args=(text,)).echo, echo)
 
@@ -253,9 +256,13 @@ class TestWhatIsNotSent(_Writer):
         with unittest.mock.patch("command_writer.say", lambda s, what, *a, **kw: (said.append(what), real(s, what, *a, **kw))):
             self.assertIn("not ready", self.why(NotSent, w))
             self.assertIn("busy", self.why(NotSent, w))
-        self.assertEqual((said, w.lost), (["order", "drop"], None))
-        threading.Timer(0.2, os.kill, (w.pid, signal.SIGCONT)).start()
-        self.goes_on(w)
+            self.assertEqual((said, w.lost), (["order", "drop"], None))
+            stop = threading.Thread(target=self.goes_on, args=(w,))
+            stop.start()
+            time.sleep(0.1)
+            self.assertEqual(said, ["order", "drop", "order"], "a stop is said at once")
+            os.kill(w.pid, signal.SIGCONT)
+            stop.join()
         self.assertEqual(self.write(w).echo, True)
         self.assertEqual(self.names(), ["()", "('G0 X1',)"])
 
@@ -307,6 +314,13 @@ class TestLost(_Writer):
         self.why(NotSent, w, "abort", (), stop=True)
         self.lost(w, "does not answer")
 
+    def test_a_stop_whose_grant_nobody_takes(self):
+        """Its grant has no end of its own: past the binding's limit the
+        writer is lost, and the stop proven not sent."""
+        w = self.writer()
+        self.why(NotSent, w, "abort", (), stop=True, begin=lambda: self.stopped(w))
+        self.lost(w, "does not come back")
+
     def test_a_child_that_talks_nonsense(self):
         w = self.writer("nonsense")
         end = time.monotonic() + 2
@@ -352,6 +366,9 @@ class TestLinuxCNCsAnswer(_Writer):
         self.assertEqual(w.wait_complete(self.write(w).after, 0.1), -1, "nobody asked")
         n = self.write(w, args=("answer 0.3",), wait=0.1).after
         self.assertEqual(w.wait_complete(n, 0.5), -1)
+        n = self.write(w, args=("never",), wait=1.0).after
+        self.write(w, args=("answer 0.3",), wait=0.05)
+        self.assertEqual(w.wait_complete(n, 0.6), 1, "a later order does not end the first one's wait")
 
     def test_while_the_next_order_is_at_its_admission(self):
         w = self.writer()
@@ -377,7 +394,7 @@ class TestLinuxCNCsAnswer(_Writer):
 
 
 class TestTheProcess(_Writer):
-    def test_a_signal_to_the_group_does_not_end_it(self):
+    def test_a_signal_does_not_end_it(self):
         w = self.writer()
         for sig in (signal.SIGINT, signal.SIGTERM):
             os.kill(w.pid, sig)

@@ -90,7 +90,8 @@ class CommandWriter:
         self.serial = 0                                    # the last number sent, as the child said
         self.lost: Optional[str] = None
         self.pid: Optional[int] = None
-        self.nmlfile: Optional[str] = None
+        self.nmlfile: Optional[str] = None                 # what the child opened its channels by …
+        self.instance: Optional[Tuple[int, int]] = None    # … and the LinuxCNC it found (pid, start ticks)
         self._proc: Optional["subprocess.Popen[bytes]"] = None
         self._sock: Optional[socket.socket] = None
         self._reader: Optional[threading.Thread] = None
@@ -107,7 +108,7 @@ class CommandWriter:
             with theirs:
                 self._proc = subprocess.Popen(
                     [*self._program, str(theirs.fileno()), str(self._pipe[0]), str(self.gen), str(os.getpid())],
-                    pass_fds=(theirs.fileno(), self._pipe[0]), stdin=subprocess.DEVNULL)
+                    pass_fds=(theirs.fileno(), self._pipe[0]), stdin=subprocess.DEVNULL, process_group=0)
             if not select.select([ours], [], [], START_S)[0]:
                 raise Lost("no word from the writer process")
             msg = hear(ours, self.gen)
@@ -118,6 +119,7 @@ class CommandWriter:
             self.close(kill_after=0.5)
             raise Lost(self.lost) from e
         self.pid, self.nmlfile, self.serial = msg["pid"], msg["nmlfile"], msg["serial"]
+        self.instance = None if msg["instance"] is None else (msg["instance"][0], msg["instance"][1])
         self._reader = threading.Thread(target=self._read, name=f"cmd-writer-{self.gen}", daemon=True)
         self._reader.start()
 
