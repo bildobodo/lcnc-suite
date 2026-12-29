@@ -2,6 +2,7 @@
 command_child.py, command_wire.py): two real processes, a real pipe — and a
 stand-in for LinuxCNC (fake_command_child.py). Every order ends, what is said
 to be not sent was not sent, and a permission that ends takes it back."""
+import ast
 import contextlib
 import fcntl
 import json
@@ -874,6 +875,18 @@ class TestEveryOrderEnds(_Writer):
         self.assertLess(max([at[n] - came[n] for n in at] + [0.0]), 0.02)
         seen.update(result.values())
         self.assertGreater(min(seen["called"], seen["refused"]), 20, seen)
+
+
+class TestItsPlace(unittest.TestCase):
+    def test_linuxcncs_command_channel_is_the_childs_alone(self):
+        """One Python process sends to LinuxCNC, and gw_instance starts it."""
+        calls = []
+        for name in sorted(os.listdir(HERE)):
+            if name.endswith(".py") and not name.startswith(("test_", "fake_", "link_fixture", "conftest")):
+                with open(os.path.join(HERE, name)) as f:
+                    calls += [(name, ast.unparse(n.func)) for n in ast.walk(ast.parse(f.read())) if isinstance(n, ast.Call)]
+        self.assertEqual([f for f, what in calls if what == "linuxcnc.command"], ["command_child.py"])
+        self.assertEqual([f for f, what in calls if what == "CommandWriter"], ["gw_instance.py"])
 
 
 if __name__ == "__main__":

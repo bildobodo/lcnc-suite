@@ -23,6 +23,7 @@ import gw_regain
 import gw_start
 import gw_state
 import link_fixture
+import test_hal_chain
 from hal_chain import HalChain
 
 CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_command_child.py")
@@ -162,6 +163,52 @@ class TestTheLoss(_Regain):
             await self.until(self.back)
             self.assertEqual(gw_start._source_claims, [])
         self.loses(then, claim)
+
+
+class TestTheWholeChain(_Regain):
+    def test_what_the_watchdog_hears(self):
+        """The loss, over the real bridge: beats, then `connected: false` at
+        once and no edge any more; after the way back an E-Stop's hold."""
+        wd = test_hal_chain._Watchdog(self)
+        bridge = wd.bridge()
+        self.latch = (None, None)
+        self.enterContext(mock.patch.object(gw_state, "_hal_send", bridge.watchdog_send))
+        self.assertTrue(bridge.watchdog_send(self.chain.beat()) in (True, None))
+
+        async def then():
+            t0 = time.monotonic()
+            await self.until(lambda: {"connected": False} in wd.got)
+            self.assertLess(time.monotonic() - t0, 0.25)
+            for _ in range(3):
+                bridge.watchdog_send(self.chain.beat())
+            self.latch = (True, float("inf"))
+            await self.until(self.back)
+            bridge.watchdog_send(self.chain.beat())
+            self.chain.release(lambda: False)               # the operator's reset
+            bridge.watchdog_send(self.chain.now())
+            await self.until(lambda: wd.got[-1] == {"connected": True})
+            at = wd.got.index({"connected": False})
+            self.assertEqual(wd.got[:at], [{"heartbeat": True, "connected": True}])
+            self.assertEqual([m for m in wd.got[at:-1] if m["connected"] or m.get("trip_reset")], [])
+            self.assertEqual([m for m in wd.got[at:at + 4] if "heartbeat" in m], [], "no edge while it is lost")
+        self.loses(then)
+
+    def test_an_order_holds_the_edge_as_long_as_it_waits_for_linuxcnc(self):
+        self.connected()
+        beats = []
+
+        async def go():
+            order = asyncio.create_task(self.write("sleep 0.3"))
+            while not order.done():
+                frame = link_fixture.hal_frame(self.chain.beat())
+                beats.append(("heartbeat" in frame, self.names() == ["mdi"]))
+                await asyncio.sleep(0.005)
+            await order
+            self.assertIn("heartbeat", link_fixture.hal_frame(self.chain.beat()))
+        asyncio.run(go())
+        held = [edge for edge, called in beats if called]
+        self.assertGreater(len(held), 20, "the loop runs all the while")
+        self.assertLessEqual(sum(held), 1, "the last look may come after its end")
 
 
 class TestTheWayBack(_Regain):

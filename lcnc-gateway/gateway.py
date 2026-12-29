@@ -1881,9 +1881,7 @@ async def _status_poller():
                     if gw_instance._lcnc_pid is not None:
                         if await loop.run_in_executor(_connect_pool, gw_instance.try_connect_lcnc):
                             _reconnect_fails = 0
-                            _hal_connect()
-                            gw_state.register_bg_task(asyncio.create_task(_reader_configure_extra_pins()))
-                            gw_state.register_bg_task(asyncio.create_task(gw_zeros._ensure_prov_var_rows()))
+                            _connection_made()
                     else:
                         gw_link._revoke_link("the instance check found no LinuxCNC")
                         continue
