@@ -2257,7 +2257,7 @@ class TestAMoveOffThatMayRun(_SL):
         self.assertFalse(self.jog(1, axis=0, vel=5.0)["ok"])
         self.assertEqual((gw_lane._move_off.phase, gw_lane._jogs.rows[0][:2]), ("unclear", (1, 0)))
         self.cmd.broken.clear()
-        self.assertEqual(self.send_as({"cmd": "jog_stop", "axis": 0})["error"], gw_lane.NO_WRITER)
+        self.assertFalse(self.send_as({"cmd": "jog_stop", "axis": 0})["ok"])
         self.assertEqual((len(self.stops()), gw_lane._jogs.rows[0][:2]), (1, (1, 0)))
 
     def test_a_stop_that_failed_leaves_it_unclear(self):

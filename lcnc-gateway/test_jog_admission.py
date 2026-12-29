@@ -199,9 +199,9 @@ class TestARefusedStartEndsItsGesture(_Lease):
         attempts = self.broken_stops()
         r = self.change(1, [0], [{"axis": 0, "vel": -5.0}])
         self.assertEqual(r, {"ok": False, "error": gateway.JOG_LEASE_STOP_FAILED, "stop_failed": [0, 1]})
-        self.assertEqual(attempts, [0, 1], "each axis once")
+        self.assertEqual(attempts, [0], "the writer is lost with it: the HAL chain falls")
         self.assertEqual(self.end(1), {"ok": True}, "said once")
-        self.assertEqual(attempts, [0, 1])
+        self.assertEqual(attempts, [0])
         self.assertEqual((self.owner(0), self.owner(1)), ((self.ck, 1), (self.ck, 1)), "booked for an operator's stop")
 
     def test_a_refusal_whose_axes_stopped_stays_the_answer_a_failed_stop_replaces_it(self):

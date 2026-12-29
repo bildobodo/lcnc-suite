@@ -146,7 +146,6 @@ class InProcess:
             if self.lost is not None:
                 raise command_writer.NotSent(f"no writer: {self.lost}")
             if not opens():
-                closes()
                 raise command_writer.NotSent("the heartbeat's edge did not end")
             closes()
             begin()

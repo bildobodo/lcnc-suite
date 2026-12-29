@@ -265,6 +265,7 @@ class TheOrderOfAWrite(_Base):
             noted(name, word)
         noted("_lease_write_refusal", "lease", real=False)
         noted("_lease_word", "lease again", real=False)
+        self.enterContext(patch.object(gw_lane, "_lease_deadline", lambda _key: float("inf")))
         token = gw_lane._write_lease.set(("a jog", 1))
         self.addCleanup(gw_lane._write_lease.reset, token)
         call = self.cmd.mdi

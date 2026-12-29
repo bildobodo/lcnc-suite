@@ -354,10 +354,8 @@ class TestTheOwedStop(_Lease):
         self.jog(2, axis=1)
         gateway._end_client_leases(self.ck, why="abort")
 
-        def refuse(*a):
-            raise linuxcnc.error("abort refused")
-        self.cmd.abort = refuse
-        self.send_as({"cmd": "abort"})
+        with mock.patch.object(gw_link, "_link_is_current", lambda _conn: False):
+            self.assertFalse(self.send_as({"cmd": "abort"})["ok"])
         self.assertEqual([lz.lease_id for lz in gw_state._jog_leases.unsettled(("abort",))], [2])
         self.run_out(2)
         self.fire(2)
@@ -469,6 +467,18 @@ class TestTheFailedBooking(_Lease):
         self.cmd.jog = jog
         return attempts
 
+    def a_stop_is_refused_once(self):
+        """… before its write: that one leaves the writer alone."""
+        attempts, real = [], gw_lane._jog_over
+
+        def over(*args):
+            attempts.append(args)
+            if len(attempts) == 1:
+                raise linuxcnc.error("no status")
+            return real(*args)
+        self.enterContext(mock.patch.object(gw_lane, "_jog_over", over))
+        return attempts
+
     def test_an_expiry_failure_is_not_retried_by_the_late_gesture_end(self):
         self.assertTrue(self.jog(1)["ok"])
         attempts = self.stops_fail_once()
@@ -494,7 +504,7 @@ class TestTheFailedBooking(_Lease):
         """The memory names the booking, never the axis: a new write of X
         (here an operator's own unleased jog) is stopped by its own path."""
         self.assertTrue(self.jog(1)["ok"])
-        attempts = self.stops_fail_once()
+        attempts = self.a_stop_is_refused_once()
         self.assertEqual(self.change(1, [0], []).get("stop_failed"), [0])
         self.assertEqual(gw_lane._jogs.failed[0][0], (self.ck, 1))
         self.assertTrue(self.jog(2)["ok"], "another gesture takes X: a new generation")
@@ -573,7 +583,7 @@ class TestTheFailedBooking(_Lease):
 
     def test_an_explicit_operator_stop_still_reaches_the_failed_booking(self):
         self.assertTrue(self.jog(1)["ok"])
-        attempts = self.stops_fail_once()
+        attempts = self.a_stop_is_refused_once()
         self.expire(1)
         result = self.send_as({"cmd": "jog_stop", "axis": 0})
         self.assertTrue(result["ok"], result)

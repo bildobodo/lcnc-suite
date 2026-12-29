@@ -99,7 +99,8 @@ def main():
         command = Command(log)
         if how == "wrap":
             command.serial = 2 ** 31 - 2
-        return command_child.Channels(command, Status(command), "/etc/linuxcnc/linuxcnc.nml", (4242, 99))
+        nml = how[3:] if how.startswith("at:") else "/etc/linuxcnc/linuxcnc.nml"
+        return command_child.Channels(command, Status(command), nml, (4242, 99))
     if how == "short":
         command_child.CALL_S = 0.5
     real = command_child.say

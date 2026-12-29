@@ -2537,9 +2537,24 @@ def _connection_made() -> None:
     gw_state.register_bg_task(asyncio.create_task(gw_zeros._ensure_prov_var_rows()))
 
 
+def _machine_proven_at_rest() -> None:
+    """A new writer's own E-Stop has ended whatever ran (gw_regain): what an
+    E-Stop of a screen books once it is written, and an Abort for the jogs."""
+    gw_cal._cal.note_end_of_machine(WHY_ESTOP)
+    gw_lane._jogs.none_runs()
+    _settle_leases_ended_by(("estop", "abort"))
+    gw_lane._actions.end_all("aborted")
+    gw_drift._trace_ended_actions()
+    _connection_made()
+
+
+async def _in_connect_pool(fn: Callable[[], Any]) -> Any:
+    return await asyncio.get_running_loop().run_in_executor(_connect_pool, fn)
+
+
 gw_regain._regain_tells(gw_regain._RegainTells(
-    chain=lambda: _chain, latch=lambda: _latch_read(), spawn=lambda task: gw_state.register_bg_task(task), done=lambda: _connection_made(),
-    run=lambda fn: asyncio.get_running_loop().run_in_executor(_connect_pool, fn)))
+    chain=lambda: _chain, latch=lambda: _latch_read(), spawn=lambda task: gw_state.register_bg_task(task), done=lambda: _machine_proven_at_rest(),
+    run=lambda fn: _in_connect_pool(fn)))
 
 # Best-effort connection at startup (gateway still runs if LinuxCNC isn't up yet)
 _trace.emit("boot.lcnc_connect_start")

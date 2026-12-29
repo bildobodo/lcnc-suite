@@ -655,6 +655,7 @@ class TestEveryFileThreadHasItsDoor(unittest.TestCase):
         "_estop_loop_check_once", "_watch_without_a_page", "_look_at_scan", "_status_poller", "_in_page_pool",
         "_in_settings_write", "_confirm_tool_write", "_observe_tool_load", "_tool_table_watch_loop",
         "_camera_switched_off", "_cal_migrate_once", "ws_endpoint",
+        "_in_connect_pool", "lifespan",      # no writer: no stop goes out before it is back; the shutdown
         # HTTP routes, before or without the command lock
         "_atomic_stream_write", "list_macros_route", "get_macro", "_macro_read_or_raise", "put_macro", "upload_macro",
         "delete_macro", "get_tool_table", "import_tool_library", "apply_tool_library_import", "_halshow_topology",

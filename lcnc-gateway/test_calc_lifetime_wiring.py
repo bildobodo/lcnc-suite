@@ -78,8 +78,8 @@ class TestTheBeginIsAtEveryWriter(unittest.TestCase):
         (_n, src), = [(n, s) for n, s in functions() if n.name == "_cmd_blocking"]
         order = ["input_write_class(command.name", "obs = (_actions.begin(", "refused = admit()",
                  "if not _link_is_current(conn):\n                    _refused_before()",
-                 "_calc_gen.began(command.name)", "getattr(conn.cmd, command.name)(*args)",
-                 "_actions.failed(obs)", "_actions.sent(obs, getattr(conn.cmd, \"serial\", None), conn.seq)"]
+                 "_calc_gen.began(command.name)", "called = _write(_begin, lambda: begun)",
+                 "_went_wrong(e, obs)", "_actions.sent(obs, getattr(conn.cmd, \"serial\", None), conn.seq)"]
         at = [src.find(s) for s in order]
         self.assertTrue(all(i >= 0 for i in at), dict(zip(order, at)))
         self.assertEqual(at, sorted(at), "the order")

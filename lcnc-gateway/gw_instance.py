@@ -306,15 +306,22 @@ _writer: Optional[CommandWriter] = None
 _writer_gen = 0
 
 
+def _writer_is(new: Optional[CommandWriter]) -> Optional[CommandWriter]:
+    """… from now on `new`; returns the one before."""
+    global _writer
+    old, _writer = _writer, new
+    return old
+
+
 def _start_writer(instance: Optional[Tuple[int, int]]) -> CommandWriter:
     """A new writer process at this LinuxCNC. The one before is gone first:
     never two that send. Raises: there is none. Waits; under _connect_lock."""
-    global _writer, _writer_gen
+    global _writer_gen
     _end_writer()
     _writer_gen += 1
     new = CommandWriter(_writer_gen, _WRITER_PROGRAM, on_lost=_tells_of_the_instance().lost)
     new.start()
-    _writer = new
+    _writer_is(new)
     if (new.nmlfile, new.instance) != (linuxcnc.nmlfile, instance):
         raise RuntimeError(f"the writer process found another LinuxCNC: {new.nmlfile} {new.instance}")
     _trace.emit("lcnc.writer_started", gen=_writer_gen, pid=new.pid)
@@ -323,8 +330,7 @@ def _start_writer(instance: Optional[Tuple[int, int]]) -> CommandWriter:
 
 def _end_writer() -> None:
     """The writer's child ends, the order in hand first. Waits: a thread's."""
-    global _writer
-    old, _writer = _writer, None
+    old = _writer_is(None)
     if old is not None:
         code = old.close()
         _trace.emit("lcnc.writer_ended", gen=old.gen, pid=old.pid, code=code, why=old.lost)

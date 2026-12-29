@@ -386,8 +386,8 @@ class TestAStopAddressesTheJogAsStarted(_Stops):
 
 
 class TestAStopIsBookedOnlyOnceWritten(_Stops):
-    """A failed stop write leaves its jog booked and says so; the disarm
-    stop still stops the others."""
+    """A failed stop write leaves its jog booked and says so. The writer is
+    lost with it: the HAL chain falls (test_regain.py), no other stop is tried."""
 
     def failing_stop(self, axis_arg):
         real = self.cmd.__getattr__("jog")
@@ -410,16 +410,18 @@ class TestAStopIsBookedOnlyOnceWritten(_Stops):
         self.failing_stop(0)
         r = self.send({"cmd": "jog_stop_multi", "axes": [0, 2]})
         self.assertFalse(r["ok"], r)
-        self.assertIn("[0]", r["error"])
-        self.assertEqual(_targets(gw_lane._jogs.rows), {0: (1, 0)})
-        self.assertEqual(self.stops(), [(linuxcnc.JOG_STOP, 1, 2)])
+        self.assertIn("[0, 2]", r["error"])
+        self.none_went_out()
+
+    def none_went_out(self):
+        self.assertEqual(_targets(gw_lane._jogs.rows), {0: (1, 0), 2: (1, 2)})
+        self.assertEqual((self.stops(), gw_link.link().cmd.lost), ([], "a stop did not go out: jog"))
 
     def test_the_disarm_stop(self):
         self.jogs(a0=(1, 0), a2=(1, 2))
         self.failing_stop(0)
         self.disarm_stop()
-        self.assertEqual(_targets(gw_lane._jogs.rows), {0: (1, 0)})
-        self.assertEqual(self.stops(), [(linuxcnc.JOG_STOP, 1, 2)])
+        self.none_went_out()
 
 
 class TestNoSwitchOntoARunningInterpreter(_Writer):

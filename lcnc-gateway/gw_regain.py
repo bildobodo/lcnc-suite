@@ -59,7 +59,7 @@ class _RegainTells(NamedTuple):
     latch: Callable[[], Tuple[Any, Optional[float]]]      # the newest reading: tripped?, and when it began
     spawn: Callable[[Any], Any]                           # a task of the gateway's own
     run: Callable[[Callable[[], Any]], Any]               # … awaited: in the thread connections are made in
-    done: Callable[[], None]                              # a new connection is there
+    done: Callable[[], None]                              # a new connection is there, the machine in its E-Stop
 
 
 _regain_told: Optional[_RegainTells] = None
@@ -173,8 +173,9 @@ def _regained() -> bool:
         gw_instance._end_writer()
         if not gw_instance._try_connect_lcnc(proven=_at_rest):
             return False
-    released = [c for c in gw_start._source_claims if c.state == "unknown"]
-    gw_start._keep_claims([c for c in gw_start._source_claims if c not in released])
+    with gw_link._link_lock:             # as the poller's own release
+        released = [c for c in gw_start._source_claims if c.state == "unknown"]
+        gw_start._keep_claims([c for c in gw_start._source_claims if c not in released])
     with _loss_lock:
         back = _losses == seen           # a loss since then has its own way back
         if back:

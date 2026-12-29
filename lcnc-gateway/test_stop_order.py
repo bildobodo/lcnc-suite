@@ -1061,12 +1061,15 @@ class TestACallThatSentNothing(_Right):
         self.cmd.__class__ = _SerialCmd
         self.cmd.serial, self.cmd.broken = 40, set()
 
-    def stopped(self):
-        """What a hand stop still reaches afterwards, and the bookings left."""
+    def lost(self, name):
+        """A stop that did not go out loses the writer: the HAL chain falls
+        (test_regain.py), the bookings stay until a new one has proven rest."""
+        self.assertEqual(gw_link.link().cmd.lost, f"a stop did not go out: {name}")
         self.cmd.broken.clear()
         self.cmd.calls.clear()
-        self.assertTrue(self.send(STOPS)["ok"])
-        return self.stops(), dict(gw_lane._jogs.rows)
+        self.assertFalse(self.send(STOPS)["ok"])
+        self.assertEqual(self.stops(), [])
+        return sorted(gw_lane._jogs.rows)
 
     def test_an_abort_stopped_nothing(self):
         self.assertTrue(self.jog(1, axis=0, vel=5.0)["ok"])
@@ -1074,8 +1077,8 @@ class TestACallThatSentNothing(_Right):
         self.cmd.broken.add("abort")
         self.assertEqual(self.send({"cmd": "abort"}), {"ok": False, "error": gw_lane.NOT_SENT})
         self.assertEqual([lz.key for lz in gw_state._jog_leases.unsettled(("abort",))], [(self.ck, 1)],
-                         "the lease's own timer still owes the stop")
-        self.assertEqual(self.stopped(), ([(JS, 0, 0)], {}))
+                         "the stop is still owed")
+        self.assertEqual(self.lost("abort"), [0])
 
     def test_one_axis_of_a_jog_stop(self):
         for axis, vel in ((0, 5.0), (1, 6.0)):
@@ -1087,8 +1090,8 @@ class TestACallThatSentNothing(_Right):
             return real(*args)
         with mock.patch.object(self.cmd, "jog", jog, create=True):
             self.assertFalse(self.send(STOPS)["ok"])
-        self.assertEqual((self.stops(), sorted(gw_lane._jogs.rows)), ([(JS, 0, 0), (JS, 0, 1)], [0]))
-        self.assertEqual(self.stopped(), ([(JS, 0, 0)], {}))
+        self.assertEqual(self.stops(), [(JS, 0, 0)])
+        self.assertEqual(self.lost("jog"), [0, 1])
 
     def test_a_homing_waits_for_a_stop_that_went_out(self):
         gw_lane._jogs.rows[0] = (1, 0, None, next(gw_lane._jogs._generation), gw_link.current_link())
@@ -1096,7 +1099,7 @@ class TestACallThatSentNothing(_Right):
         r = self.send({"cmd": "home_all"}, controller={"homed": False, "motion_mode": linuxcnc.TRAJ_MODE_FREE},
                       homed=False)
         self.assertEqual((r, "home" in self.cmd.names()), ({"ok": False, "error": gateway.JOG_STOP_BEFORE_HOMING}, False))
-        self.assertEqual(self.stopped(), ([(JS, 1, 0)], {}))
+        self.assertEqual(self.lost("jog"), [0])
 
     def test_an_estop_still_lets_the_hal_chain_down(self):
         self.enterContext(mock.patch.object(gateway, "_chain", link_fixture.chain(False)))
