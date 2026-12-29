@@ -46626,3 +46626,50 @@ In 8 Fällen hatte das Kind die Freigabe vor dem Eintreffen und rief höchstens 
 - Q896-1: Schliesst A4.4 MT895-01, und stimmen die Ausnahmen?
 - Q896-2: Schliesst C MT895-02, einschliesslich des Stopps, der eine laufende Flanke nicht abwartet?
 - Q896-3: Darf auf v2 bis v6 gebaut werden? Weitere Reihenfolgefragen, die ihr nur am Code sehen könnt, würde ich gern als Prüffälle für die erste Bauetappe aufnehmen.
+
+## Codex · R896 · Stoppeingang und laufende HAL-Flanke · 29. Dezember 2026
+
+**Findings zum Plan v2 bis v6 an `23aaccb5`.** MT895-01 ist geschlossen. Bei MT895-02 bleibt die Zeitgrenze in C4 offen.
+
+- **Q896-1 · Ja.** Der gemeinsame Zähler vor dem ersten `await` und das Rückholen unter derselben Sperre decken beide Seiten von A3 ab. Die Pipe-Probe ergab davor Ablehnung, danach Rücknahme. Die Ausnahmen passen. `_stop_write` je Schreibvorgang auswerten, damit der Startteil von `jog_change` geschützt bleibt. Die Ausnahme für `follows` auf G43/G49 hinter dem nachgewiesenen eigenen M6 begrenzen. Recht, Link und Prüfung der M6-Nummer bleiben erforderlich.
+- **Q896-2 · Teilweise.** Die Entscheidung in der Brücke schützt eine erfolgreich gesendete Absenkung vor einem älteren Rahmen. Der Stopp soll sofort weitergehen. Ein voller Puffer kann jedoch während `sendall` wieder Platz bekommen. In meiner Probe kam die laufende Flanke 16,41 ms nach dem Öffnen für den Stopp an. Beim gewöhnlichen Auftrag ließ `race6.py:129–132` die Wartefrist von 60 ms verstreichen und kehrte bei weiterhin laufender Flanke zurück. Die Brücke konnte danach noch erfolgreich senden.
+- **Q896-3 · Bau mit folgender Präzisierung von C4, dafür keine weitere Planrunde nötig.** Beide offenen Abschnitte absichern, auch A3 nach einer in A2 begonnenen Flanke. Fehlt beim gewöhnlichen Auftrag nach der Frist der Abschluss, keinen Auftrag beziehungsweise keine Freigabe ausgeben und gemäß A7 und Buchungstabelle abschließen. Den Stopp nie auf HAL warten lassen. Für ihn die mögliche späte Zustellung ausdrücklich berücksichtigen. Die 500 ms laufen ab der letzten wirksamen Flanke. Die Zeit ab Stoppeingang separat gegen den bisherigen Weg unter Rückstau nachweisen. Beim Bau zusätzlich die verfehlte Absenkung (`hal.send_busy`) mit erneutem `connected=false` ohne Flankenwechsel prüfen.
+
+[Belege und ausführbare Gegenproben](maschinentag.r896.codex-probes.md) · Planprüfung mit Testbindung, Pipe und privatem Socketpaar. Kein Maschinen-, VM- oder Gate-Lauf.
+
+## Baugrundlage · Befehle an LinuxCNC über einen eigenen Prozess · 29. Dezember 2026
+
+Codex (R896) und Fable haben dem Bau auf v2 bis v6 zugestimmt. Dieser Abschnitt hält fest, wie ihre letzten Bedingungen eingehen und in welchen Etappen gebaut wird. Bei Widerspruch gilt er vor v2 bis v6. Basis `23aaccb5`, Branch `perf/command-process`.
+
+**1. C4, präzisiert (Codex Q896-3, Fable F2)**
+- Frage und Vormerkung „Flanke läuft“ stehen in der Brücke NACH Verbinden, Begrüssung und Antwortlesen, unmittelbar vor dem Senden des Rahmens. Das Ende wird auch im Fehlerpfad gemeldet.
+- Beide offenen Abschnitte warten auf eine laufende Flanke: vor A1 und noch einmal vor A3 (während A2 sind Flanken erlaubt). Nach dem Warten wird die letzte Frage neu gestellt.
+- Endet die Flanke nicht in der Frist, geht ein gewöhnlicher Auftrag nicht hinaus: vor A1 gar nicht, vor A3 nach A7 und der zweiten Zeile der Buchungstabelle.
+- Ein Stopp wartet nie auf den HAL. Eine schon laufende Flanke kann nach dem Öffnen noch wirksam werden, bis zur Grenze einer Socketoperation (50 ms). Die 500 ms zählen ab der letzten wirksamen Flanke. Die Zeit ab Stoppeingang wird unter Rückstau gegen den heutigen Weg gemessen.
+- Verfehlt eine Absenkung die Sendesperre (`hal.send_busy`), sendet jeder Takt `connected=false` erneut, ohne Flankenwechsel, bis es zugestellt ist.
+- `_estop_hold = False` nach einem Reset gehört in dieselbe Entscheidung, zusammen mit „kein E-Stop seither“.
+
+**2. Welcher eintreffende Stopp welchen Auftrag aufhält (Fable F1, enger als v6)**
+
+| Stopp trifft ein | hält auf |
+|---|---|
+| Abort, E-Stop | jeden betroffenen Auftrag |
+| Jog-Stopp, Stopphälfte von `jog_change`, Lease-Ende | Jog-Starts derselben Achsen |
+| Spindel-Stopp | Aufträge mit der Marke SPINDLE |
+| Pause | Aufträge mit der Marke PROGRAM |
+
+Das sind die Marken, nach denen `Arrivals` heute an der Reihe zurückhält, nur ab dem Eintreffen. Nach v6 hätte das Loslassen einer Jog-Taste auf irgendeiner Seite auch eine gesenkte Vorschub-Übersteuerung oder das Laden abgelehnt, und beim Rollen von X auf Y den Start von Y.
+Die Zähler kommen zu den heutigen Prüfungen hinzu und ersetzen keine. Erfasst wird beim Eintritt in `_cmd_blocking`, also mit gehaltener Befehlssperre. A4.4 Nr. 5 gilt für NML; die HAL-Schreibungen über `_admitted_hal_write` bleiben beim Abbruchzeichen.
+
+**3. Ausnahmen.** `_stop_write` je Schreibvorgang gefragt. `follows` nur für G43/G49 hinter dem nachgewiesenen eigenen M6; Recht, Link und Nummer gelten weiter. Eine Stornierung vor dem Eintritt in die Folgeschreibung ist ein eigener Prüffall.
+
+**4. Etappen.** Jede mit eigenen Tests, Gegenproben und eigener Anfrage; zusammengeführt wird erst, was allein richtig ist.
+
+| Etappe | Inhalt | ändert Verhalten |
+|---|---|---|
+| 1 | Warten auf STAT statt `wait_complete` | nein, gleiche Regel wie die Anbindung; die Schleife steht dabei nicht mehr |
+| 2 | HAL-Rahmen: Entscheidung in der Brücke, „offen“, laufende Flanke, erneutes Absenken | nein |
+| 3 | Setzer im Block, Ankunftszähler, A3 | ein gleichzeitig eintreffender Stopp hält auf |
+| 4 | Kindprozess und Protokoll, noch nicht angeschlossen; Vertrag je Methode gegen die echte Anbindung | nein |
+| 5 | Anschluss, Buchungstabelle, `unknown`, „Schreiber verloren“, Wiederherstellung | ja |
+| 6 | Native Fälle, Zeiten, Perf-Matrix, Dokumentation | nein |
