@@ -1,0 +1,512 @@
+"""The process that sends the commands to LinuxCNC (command_writer.py,
+command_child.py, command_wire.py): two real processes, a real pipe — and a
+stand-in for LinuxCNC (fake_command_child.py). Every order ends, what is said
+to be not sent was not sent, and a permission that ends takes it back."""
+import contextlib
+import json
+import os
+import random
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import unittest.mock
+from collections import Counter
+
+import command_wire as wire
+from command_writer import BindingRaised, Called, CommandWriter, Lost, NotSent, Refused, Unknown
+from write_gate import EVERYTHING, Gate, Order
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CHILD = os.path.join(HERE, "fake_command_child.py")
+INF = float("inf")
+
+
+def gone(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] == "Z"
+    except OSError:
+        return True
+
+
+class _Writer(unittest.TestCase):
+    LIMITS = (0.1, 0.6, 0.2)
+
+    def setUp(self):
+        self.dir = self.enterContext(tempfile.TemporaryDirectory())
+        self.log = os.path.join(self.dir, "calls")
+        self.open, self.over = 0, 0
+
+    def writer(self, how="", gen=7, limits=None):
+        w = CommandWriter(gen, [sys.executable, "-B", CHILD, self.log, how], limits=limits or self.LIMITS)
+        self.addCleanup(self.ends, w)
+        w.start()
+        return w
+
+    @staticmethod
+    def ends(w):
+        if w.pid is not None:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(w.pid, signal.SIGCONT)
+        w.close(kill_after=2)
+
+    def calls(self):
+        with contextlib.suppress(FileNotFoundError), open(self.log) as f:
+            return [json.loads(line) for line in f]
+        return []
+
+    def names(self):
+        return [a for _n, a, _t in self.calls()]
+
+    def write(self, w, name="mdi", args=("G0 X1",), begin=lambda: None, last=None, **kw):
+        def opens():
+            self.open += 1
+            return True
+
+        def closes():
+            self.open -= 1
+
+        def over():
+            self.over += 1
+
+        def gives(give):
+            give()
+        try:
+            return w.write(name, args, begin=begin, last=last or gives, over=over, opens=opens, closes=closes, **kw)
+        finally:
+            self.assertEqual(self.open, 0, "the heartbeat goes on")
+
+    def why(self, kind, *a, **kw):
+        with self.assertRaises(kind) as said:
+            self.write(*a, **kw)
+        self.assertIs(type(said.exception), kind)
+        return str(said.exception)
+
+    def stopped(self, w):
+        """Stop the child and wait until it stands."""
+        os.kill(w.pid, signal.SIGSTOP)
+        end = time.monotonic() + 2
+        while time.monotonic() < end:
+            with open(f"/proc/{w.pid}/stat") as f:
+                if f.read().rsplit(")", 1)[1].split()[0] == "T":
+                    return
+            time.sleep(0.001)
+        self.fail("it does not stop")
+
+    def goes_on(self, w):
+        """A stop goes out with its own number, whatever was before it."""
+        n = len(self.calls())
+        called = self.write(w, "abort", (), stop=True)
+        self.assertEqual((called.after, called.echo), (called.before + 1, True))
+        self.assertEqual([c[0] for c in self.calls()[n:]], ["abort"])
+
+
+class TestAnOrder(_Writer):
+    def test_is_called_with_the_grant_in_hand_and_not_before(self):
+        w, seen = self.writer(), []
+
+        def begin():
+            time.sleep(0.03)
+            seen.append(("begin", self.names(), self.open))
+
+        def last(give):
+            seen.append(("last", self.names(), self.open))
+            give()
+        self.assertEqual(self.write(w, begin=begin, last=last), Called(40, 41, True))
+        self.assertEqual(seen, [("begin", [], 0), ("last", [], 1)], "the heartbeat rests while the child is waited for, no longer")
+        self.assertEqual((self.names(), w.serial, self.over, w.lost), (["('G0 X1',)"], 41, 1, None))
+        self.assertEqual((w.nmlfile, w.pid), ("/etc/linuxcnc/linuxcnc.nml", w._proc.pid))
+
+    def test_every_argument_arrives_as_what_it_was(self):
+        w = self.writer()
+        for args in ((2, False, 2, 0.1 + 0.2, -1e-17), (1, 1, 0, -0.0), (2, True, 3, 1e300, 5e-324), (0, 1, 2)):
+            with self.subTest(args=args):
+                self.write(w, "jog", args)
+                self.assertEqual(self.names()[-1], repr(args))
+        for text in ("", "(ä ° \u20ac) \t\"\\", "\udcff.ngc", "G1 X1\x00", "x" * 5000):
+            with self.subTest(text=text[:9]):
+                with contextlib.suppress(BindingRaised):      # no UTF-8, no command: the binding's own word
+                    self.write(w, args=(text,))
+                self.assertEqual(self.names()[-1], repr((text,)))
+        self.write(w, "feedrate", (INF,))
+        self.assertEqual(self.names()[-1], "(inf,)")
+
+    def test_what_is_no_argument_is_never_said(self):
+        w = self.writer()
+        for args in ((None,), (b"G0",), ([1],), (type("F", (float,), {})(1.0),), ("x" * 40000,)):
+            with self.subTest(args=str(args)[:20]), self.assertRaises(ValueError):
+                self.write(w, args=args)
+        self.assertEqual((self.names(), w.lost), ([], None))
+        self.goes_on(w)
+
+    def test_what_the_binding_raises_is_said_with_what_it_sent(self):
+        w = self.writer()
+        for name, args, kind, sent in (("mdi", ("value",), "ValueError", 0), ("jog", (0, 1), "TypeError", 0),
+                                       ("program_open", ("\udcff.ngc",), "UnicodeEncodeError", 1)):
+            with self.subTest(name=name), self.assertRaises(BindingRaised) as e:
+                self.write(w, name, args)
+            self.assertEqual((e.exception.kind, e.exception.called.after - e.exception.called.before), (kind, sent))
+            self.assertEqual(e.exception.called.echo, True if sent else None)
+        self.assertEqual(self.write(w, "program_open", ("/a.ngc",)), Called(41, 43, True))
+
+    def test_whether_linuxcnc_read_it(self):
+        w = self.writer()
+        for text, echo in (("no echo", False), ("no status", None), ("G0", True)):
+            with self.subTest(text=text):
+                self.assertIs(self.write(w, args=(text,)).echo, echo)
+
+
+class TestWhatIsNotSent(_Writer):
+    def test_a_refusal_at_either_question(self):
+        w = self.writer()
+
+        def begin():
+            raise KeyError("not admitted")
+        with self.assertRaises(KeyError):
+            self.write(w, begin=begin)
+        self.assertEqual(self.over, 0)
+        self.goes_on(w)
+        self.assertEqual(self.why(Refused, w, last=lambda _give: "a stop came"), "a stop came")
+        self.goes_on(w)
+
+        def broken(_give):
+            raise OSError("the question")
+        self.why(OSError, w, last=broken)
+        self.goes_on(w)
+        self.assertNotIn("('G0 X1',)", self.names())
+        self.assertEqual(w.lost, None)
+
+    def test_the_heartbeats_edge_does_not_end(self):
+        w = self.writer()
+        for at in (1, 2):
+            with self.subTest(at=at):
+                asked, closed = [], []
+
+                def opens():
+                    asked.append(1)
+                    return len(asked) != at
+                with self.assertRaises(NotSent):
+                    w.write("mdi", ("G0",), begin=lambda: None, last=self.fail, over=self.fail, opens=opens,
+                            closes=lambda: closed.append(1))
+                self.assertEqual(len(closed), at - 1, "what was opened is closed")
+        self.assertEqual(self.names(), [])
+        self.goes_on(w)
+
+    def test_a_permission_that_ends_takes_it_back(self):
+        """The child stands behind `ready`; the end comes from another thread
+        and waits for nobody; the child goes on — and calls nothing."""
+        w, gate = self.writer(), Gate()
+        order = Order(link="L", client="A", held=True, stopped="a stop came")
+        for end in (lambda: gate.arriving("an Abort", EVERYTHING), lambda: gate.ending("a disarm", client="A"),
+                    lambda: gate.ending("another connection", link="L")):
+            took, seen = [], []
+
+            def comes():
+                time.sleep(0.02)
+                t = time.monotonic()
+                with end():
+                    seen.append(self.names())
+                took.append(time.monotonic() - t)
+            other = threading.Thread(target=comes)
+            now = Order(**{**order.__dict__, "seen": gate.seen})
+            t0 = time.monotonic()
+            why = self.why(NotSent, w, begin=lambda: self.stopped(w), last=lambda give: (gate.passes(now, lambda: None, give), other.start())[0])
+            self.assertLess(time.monotonic() - t0, 0.09, "noticed, not waited out")
+            other.join()
+            gate.taken()
+            self.assertIn(why, ("an Abort", "a disarm", "another connection"))
+            self.assertLess(took[0], 0.02)
+            os.kill(w.pid, signal.SIGCONT)
+            self.goes_on(w)
+        self.assertNotIn("('G0 X1',)", self.names())
+
+    def test_a_grant_that_lay_too_long(self):
+        w = self.writer()
+        self.assertIn("in time", self.why(NotSent, w, begin=lambda: self.stopped(w)))
+        os.kill(w.pid, signal.SIGCONT)
+        self.goes_on(w)
+        for good_until in (0.0, time.monotonic()):      # the lease ended: whoever reads it first says so
+            self.assertRegex(self.why(NotSent, w, good_until=lambda: good_until), "late|in time")  # noqa: B023
+        self.goes_on(w)
+        self.write(w, good_until=lambda: INF)
+        self.assertEqual(self.names().count("('G0 X1',)"), 1)
+
+    def test_a_stops_grant_does_not_end(self):
+        w = self.writer()
+
+        def begin():
+            self.stopped(w)
+            threading.Timer(0.3, os.kill, (w.pid, signal.SIGCONT)).start()
+        self.assertEqual(self.write(w, "abort", (), begin=begin, stop=True, good_until=lambda: 0.0).echo, True)
+
+    def test_a_child_that_is_not_ready(self):
+        """An ordinary order is given up; the next one is not even said while
+        that one is open; a stop waits for the child and passes both."""
+        w = self.writer()
+        self.stopped(w)
+        said, real = [], wire.say
+        with unittest.mock.patch("command_writer.say", lambda s, what, *a, **kw: (said.append(what), real(s, what, *a, **kw))):
+            self.assertIn("not ready", self.why(NotSent, w))
+            self.assertIn("busy", self.why(NotSent, w))
+        self.assertEqual((said, w.lost), (["order", "drop"], None))
+        threading.Timer(0.2, os.kill, (w.pid, signal.SIGCONT)).start()
+        self.goes_on(w)
+        self.assertEqual(self.write(w).echo, True)
+        self.assertEqual(self.names(), ["()", "('G0 X1',)"])
+
+
+class TestLost(_Writer):
+    def lost(self, w, why):
+        self.assertIn(why, w.lost)
+        n = len(self.calls())
+        self.assertIn("no writer", self.why(NotSent, w))
+        self.assertIn("no writer", self.why(NotSent, w, "abort", (), stop=True))
+        self.assertEqual(len(self.calls()), n)
+
+    def test_the_child_ended(self):
+        w = self.writer()
+        os.kill(w.pid, signal.SIGKILL)
+        end = time.monotonic() + 2
+        while w.lost is None and time.monotonic() < end:
+            time.sleep(0.001)
+        self.lost(w, "ended")
+
+    def test_with_the_grant_still_in_the_pipe(self):
+        w = self.writer()
+
+        def last(give):
+            give()
+            os.kill(w.pid, signal.SIGKILL)
+        self.why(NotSent, w, begin=lambda: self.stopped(w), last=last, stop=True)
+        self.lost(w, "ended")
+
+    def test_with_the_grant_taken(self):
+        w = self.writer()
+        self.why(Unknown, w, args=("die",))
+        self.lost(w, "ended")
+
+    def test_a_call_that_does_not_come_back(self):
+        w = self.writer()
+        t = time.monotonic()
+        self.why(Unknown, w, args=("sleep 3",))
+        self.assertAlmostEqual(time.monotonic() - t, 0.8, delta=0.15)
+        self.lost(w, "does not come back")
+
+    def test_but_a_long_one_is_waited_for(self):
+        w = self.writer()
+        self.assertEqual(self.write(w, args=("sleep 0.5",)).echo, True)
+
+    def test_a_stop_the_child_is_not_ready_for(self):
+        w = self.writer()
+        self.stopped(w)
+        self.why(NotSent, w, "abort", (), stop=True)
+        self.lost(w, "does not answer")
+
+    def test_a_child_that_talks_nonsense(self):
+        w = self.writer("nonsense")
+        end = time.monotonic() + 2
+        while w.lost is None and time.monotonic() < end:
+            time.sleep(0.001)
+        self.lost(w, "Broken")
+
+    def test_no_connection_and_no_word(self):
+        with self.assertRaisesRegex(Lost, "no LinuxCNC"):
+            self.writer("fail")
+        with unittest.mock.patch("command_writer.START_S", 0.3), self.assertRaisesRegex(Lost, "no word"):
+            self.writer("mute")
+
+    def test_closed_under_an_open_order(self):
+        w = self.writer(limits=(0.1, 5.0, 0.5))
+        said = []
+        t = threading.Thread(target=lambda: said.append(self.why(Unknown, w, args=("sleep 0.4",))))
+        t.start()
+        time.sleep(0.15)
+        self.assertEqual(w.close(kill_after=2), 0, "it ends by itself")
+        t.join()
+        self.assertEqual(said, ["closed"])
+
+
+class TestLinuxCNCsAnswer(_Writer):
+    def test_it_names_its_command(self):
+        w = self.writer()
+        for text, rc in (("answer 0.05", 1), ("error", 3), ("never", -1)):
+            with self.subTest(text=text):
+                n = self.write(w, args=(text,), wait=1.0).after
+                self.assertEqual(w.wait_complete(n, 0.3), rc)
+
+    def test_of_a_later_one(self):
+        """The first is over; the later one's failure is not its own."""
+        w = self.writer()
+        first = self.write(w, args=("answer 9",), wait=2.0).after
+        self.assertEqual(w.wait_complete(first, 0.05), -1)
+        later = self.write(w, args=("error",)).after          # it waits for no answer of its own
+        self.assertEqual((w.wait_complete(first, 0.3), w.wait_complete(later, 0.3)), (1, 3))
+
+    def test_it_is_looked_for_as_long_as_somebody_waits(self):
+        w = self.writer()
+        self.assertEqual(w.wait_complete(self.write(w).after, 0.1), -1, "nobody asked")
+        n = self.write(w, args=("answer 0.3",), wait=0.1).after
+        self.assertEqual(w.wait_complete(n, 0.5), -1)
+
+    def test_while_the_next_order_is_at_its_admission(self):
+        w = self.writer()
+        n = self.write(w, args=("answer 0.05",), wait=1.0).after
+        self.write(w, begin=lambda: self.assertEqual(w.wait_complete(n, 0.5), 1))
+
+    def test_an_order_not_sent_changes_nothing(self):
+        w = self.writer()
+        n = self.write(w, args=("answer 0.1",), wait=1.0).after
+        self.why(Refused, w, last=lambda _g: "no")
+        with self.assertRaises(BindingRaised):
+            self.write(w, "jog", ())
+        self.assertEqual(w.wait_complete(n, 0.5), 1)
+
+    def test_none_comes_any_more(self):
+        w = self.writer()
+        n = self.write(w, args=("never",), wait=9.0).after
+        threading.Timer(0.1, os.kill, (w.pid, signal.SIGKILL)).start()
+        t = time.monotonic()
+        with self.assertRaises(Lost):
+            w.wait_complete(n, 5.0)
+        self.assertLess(time.monotonic() - t, 1.0)
+
+
+class TestTheProcess(_Writer):
+    def test_a_signal_to_the_group_does_not_end_it(self):
+        w = self.writer()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            os.kill(w.pid, sig)
+        time.sleep(0.05)
+        self.goes_on(w)
+
+    def test_it_ends_with_the_gateway(self):
+        code = ("import sys, os, time; sys.path.insert(0, sys.argv[1])\n"
+                "from command_writer import CommandWriter\n"
+                "w = CommandWriter(1, [sys.executable, '-B', sys.argv[2], sys.argv[3], ''])\n"
+                "w.start(); print(w.pid, flush=True); time.sleep(60)\n")
+        p = subprocess.Popen([sys.executable, "-B", "-c", code, HERE, CHILD, self.log], stdout=subprocess.PIPE, text=True)
+        assert p.stdout is not None
+        pid = int(p.stdout.readline())
+        p.kill()
+        p.wait()
+        p.stdout.close()
+        end = time.monotonic() + 3
+        while not gone(pid) and time.monotonic() < end:
+            time.sleep(0.005)
+        self.assertTrue(gone(pid))
+
+    def raw(self, parent=None):
+        """The child, spoken to by hand."""
+        ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        self.addCleanup(ours.close)
+        r, w = os.pipe()
+        os.set_blocking(r, False)
+        with theirs:
+            p = subprocess.Popen([sys.executable, "-B", CHILD, self.log, "", str(theirs.fileno()), str(r), "7",
+                                  str(os.getpid() if parent is None else parent)], pass_fds=(theirs.fileno(), r), stderr=subprocess.DEVNULL)
+        os.close(r)
+        self.addCleanup(lambda: (p.kill(), p.wait()))
+        self.addCleanup(os.close, w)
+        ours.settimeout(5)
+        self.assertEqual(wire.hear(ours, 7)["w"], "hello")
+        return p, ours, w
+
+    def test_what_is_none_of_the_protocol_ends_it(self):
+        order = {"name": "mdi", "args": ["G0"], "wait": 0}
+
+        def two(s, _w):
+            wire.say(s, "order", 7, n=1, **order)
+            wire.say(s, "order", 7, n=2, **order)
+
+        def other_grant(s, w):
+            wire.say(s, "order", 7, n=2, **order)
+            os.write(w, wire.Grant(7, 1, INF).pack())
+
+        def older_grant(s, w):
+            wire.say(s, "order", 7, n=2, **order)
+            os.write(w, wire.Grant(6, 2, INF).pack())
+        for name, does in {
+            "a drop of nothing": lambda s, _w: wire.say(s, "drop", 7, n=1), "two orders": two,
+            "another's grant": other_grant, "another generation's grant": older_grant,
+            "another generation": lambda s, _w: wire.say(s, "order", 6, n=1, **order),
+            "the wait": lambda s, _w: wire.say(s, "order", 7, n=1, **{**order, "name": "wait_complete"}),
+            "no message": lambda s, _w: s.send(b"\x01"), "too long": lambda s, _w: s.send(b"[" * (wire.MAX_MESSAGE + 1)),
+        }.items():
+            with self.subTest(name):
+                p, s, w = self.raw()
+                does(s, w)
+                self.assertEqual(p.wait(5), 2)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_grant_is_good_up_to_its_moment(self):
+        p, s, w = self.raw()
+        now = time.monotonic()
+        for n, (until, word) in enumerate(((0.0, "late"), (now, "late"), (now + 60, "called"), (INF, "called")), 1):
+            wire.say(s, "order", 7, n=n, name="mdi", args=["G0"], wait=0)
+            os.write(w, wire.Grant(7, n, until).pack())
+            self.assertEqual([wire.hear(s, 7)["w"] for _ in range(2)], ["ready", word])
+        self.assertEqual(len(self.calls()), 2)
+        self.assertIsNone(p.poll())
+
+    def test_another_parent_gives_it_nothing(self):
+        p, s, w = self.raw(parent=1)
+        wire.say(s, "order", 7, n=1, name="mdi", args=["G0"], wait=0)
+        os.write(w, wire.Grant(7, 1, INF).pack())
+        self.assertEqual([wire.hear(s, 7)["w"] for _ in range(2)], ["ready", "late"])
+        self.assertEqual((p.wait(5), self.calls()), (0, []), "and it ends, idle")
+
+
+class TestEveryOrderEnds(_Writer):
+    """Stops arrive from another thread at any moment of an order: what is
+    booked is what LinuxCNC got, nothing is called behind the stop, and the
+    next stop goes out."""
+
+    def test_a_race(self):
+        w, gate, rnd = self.writer(limits=(0.1, 5.0, 0.5)), Gate(), random.Random(5)
+        came, result, seen = {}, {}, Counter()
+        go, done, end = threading.Event(), threading.Event(), []
+
+        def stops():
+            while True:
+                go.wait()
+                go.clear()
+                if end:
+                    return
+                until = time.monotonic() + rnd.random() * 0.0012
+                while time.monotonic() < until:
+                    time.sleep(0)
+                with gate.arriving("a stop", EVERYTHING):
+                    came[n] = time.monotonic()
+                done.set()
+        t = threading.Thread(target=stops, daemon=True)
+        t.start()
+        for n in range(600):
+            order = Order(link="L", held=True, stopped="a stop came", seen=gate.seen)
+            done.clear()
+            go.set()
+            try:
+                w.write("mdi", (f"N{n}",), begin=lambda: None, last=lambda give: gate.passes(order, lambda: None, give), over=gate.taken)  # noqa: B023
+                result[n] = "called"
+            except NotSent as e:
+                result[n] = "refused" if isinstance(e, Refused) else "back"
+            self.assertTrue(done.wait(2))
+            w.write("abort", (), begin=lambda: None, last=lambda give: (give(), None)[1], over=gate.taken, stop=True)
+        end.append(1)
+        go.set()
+        t.join()
+        at = {int(a[3:-3]): when for name, a, when in self.calls() if name == "mdi"}
+        self.assertEqual({n for n, r in result.items() if r == "called"}, set(at))
+        self.assertEqual(sum(name == "abort" for name, _a, _t in self.calls()), 600)
+        # called behind the stop: only what the child had taken before it (the pipe was empty), microseconds
+        self.assertLess(max([at[n] - came[n] for n in at] + [0.0]), 0.02)
+        seen.update(result.values())
+        self.assertGreater(min(seen["called"], seen["refused"]), 20, seen)
+
+
+if __name__ == "__main__":
+    unittest.main()

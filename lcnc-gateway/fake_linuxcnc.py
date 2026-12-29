@@ -401,6 +401,7 @@ def build_module() -> types.ModuleType:
     members: dict[str, object] = {
         **CONSTANTS, "stat": _Stat, "command": _Command, "error_channel": _ErrorChannel,
         "ini": _Ini, "tool": _ToolRow, "error": error, "__lcnc_fake__": True,
+        "nmlfile": "/usr/share/linuxcnc/linuxcnc.nml",
     }
     for name, value in members.items():
         setattr(lc, name, value)

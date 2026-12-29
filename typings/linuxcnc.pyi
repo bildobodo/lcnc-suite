@@ -254,6 +254,7 @@ MIST_ON: Final = 1
 MIST_OFF: Final = 0
 FLOOD_ON: Final = 1
 FLOOD_OFF: Final = 0
+nmlfile: str      # the NML file every channel of this module is opened by
 RCS_DONE: Final = 1
 RCS_EXEC: Final = 2
 RCS_ERROR: Final = 3
