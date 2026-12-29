@@ -463,6 +463,15 @@ class TestLost(_Writer):
         self.assertTrue(0.39 <= time.monotonic() - t < 1.5)
         self.lost(w, "does not answer")
 
+    def test_a_word_of_it_begins_the_count_anew(self):
+        w = self.writer(limits=(0.05, 0.6, 0.8))
+        self.goes_on(w)
+        time.sleep(0.85)               # it answered, long ago
+        self.stopped(w)
+        self.assertIn("not ready", self.why(NotSent, w))
+        self.assertIn("busy", self.why(NotSent, w))
+        self.assertIsNone(w.lost)
+
     def test_no_connection_and_no_word(self):
         with self.assertRaisesRegex(Lost, "no LinuxCNC"):
             self.writer("fail")
@@ -577,6 +586,13 @@ class TestTheProcess(_Writer):
                                      "begin=lambda: None, last=lambda give: (give(), None)[1], over=lambda: None), daemon=True).start(); time.sleep(0.2);")):
             with self.subTest(how=how):
                 self.killed(how, more)
+
+    def test_a_call_that_came_back_does_not_end_it(self):
+        w = self.writer("short")
+        self.goes_on(w)
+        time.sleep(0.7)                # longer than one call may take there
+        self.assertFalse(gone(w.pid))
+        self.goes_on(w)
 
     def killed(self, how, more):
         code = ("import sys, os, time; sys.path.insert(0, sys.argv[1])\n"
