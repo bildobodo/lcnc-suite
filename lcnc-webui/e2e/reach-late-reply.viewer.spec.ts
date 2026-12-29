@@ -66,8 +66,8 @@ test("a reach reply from the old model cannot replace the new model's envelope",
   await ctl({ op: "setViewerInit", data: init(0) });
   await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready
     ? window.__viewerDiag.getAppearance?.().parts.length ?? 0 : 0), { timeout: 30_000 }).toBe(machine.parts.length);
-  const status = (x: number) => ctl({ op: "status_delta", data: {
-    joint_pos: [0, 0, -200, 0, 0], actual_position: [0, 0, -200, 0, 0],
+  const status = (x: number, shown = 0) => ctl({ op: "status_delta", data: {
+    joint_pos: [0, 0, -200, 0, 0], actual_position: [0, 0, -200, 0, 0], work_pos: [shown, 0, -200, 0, 0],
     tool_number: 13, tool_length: 65, tool_table_z: 65, tool_diameter: 6,
     tool_offset: [0, 0, 65, 0, 0, 0, 0, 0, 0],
     joint_limits: [[-250, x], [-200, 200], [-400, 0], [-110, 110], [-360, 360]], kins_type: 0,
@@ -82,8 +82,21 @@ test("a reach reply from the old model cannot replace the new model's envelope",
   await cameraStands(page, [0, 0, 1]);
   await expect.poll(() => direction(page, "dx"), { message: "positive control: delivered room envelope is drawn" }).toBeGreaterThan(0.95);
 
+  // Codex R886 MT-I410: other limits, and back before their reply — no new
+  // request is needed, the outline drawn is the right one again. X tells that
+  // the page has the limits back.
   await status(251);
   await expect.poll(async () => (await held()).some(id => id > first)).toBe(true);
+  const passed = (await held()).at(-1)!;
+  await status(250, 7);
+  await expect(page.locator(".hudWork[data-pos-axis='0']")).toHaveText(/7\.000/);
+  await page.evaluate(id => window.__reachDelivery.release(id, true), passed);
+  await framesDrawn(page);
+  expect(await direction(page, "dx"), "the reply for limits that are gone again is not drawn").toBeGreaterThan(0.95);
+  expect(await direction(page, "dy")).toBeLessThan(0.05);
+
+  await status(251);
+  await expect.poll(async () => (await held()).some(id => id > passed), { message: "the same limits are asked for again" }).toBe(true);
   const old = (await held()).at(-1)!;
   await ctl({ op: "setViewerInit", data: init(35) });
   // A rebuild may issue more than one new-model request (core groups and

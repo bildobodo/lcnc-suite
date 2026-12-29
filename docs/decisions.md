@@ -13735,3 +13735,9 @@ The operator, after the acceptance on the mill.
 **A stick held against a closed axis** starts nothing when the axis opens (Codex R879): it asked again on every frame, so the jog began when a limit cleared, at the speed the bar had shown when the stick was pushed. Now that direction waits for the axis' own rest, as the D-pad and the keys wait for a new press; the other direction stays open, it is the way off a limit. A reversal refused this way is a stop: the next jog reads the speed shown then, not the one the stick had started with (Codex R880).
 
 **Tests.** `preselections.test.ts`, `disarmed.spec.ts`, `surfaceGrid.test.ts`, `guideHeights.test.ts`, `fileRows.test.ts`, `test_program_files.py`, `test_tool_files.py`, `surface-guide.spec.ts`, `file-browser.spec.ts`, `feedback-channels.spec.ts`.
+
+## 2026-12-29 — A reach outline is drawn only for the machine it was computed for
+
+Codex R886 (MT-I410), older than the move of `reachController.ts`: a worker's reply was asked only whether it answers the LAST request. Inputs that needed no request — the limits or the tool back to what is already drawn, or no limits any more — left the overtaken one the last, and its reply replaced the right outline or filled the scene just emptied. Now both drop what is under way, and a reply is held against the inputs of that moment: gone on meanwhile, it is not drawn and the new ones are asked for. An envelope that cannot be computed is still asked for once per situation, not on every status.
+
+**Tests.** `reachController.test.ts` (the orders), `reach-late-reply.viewer.spec.ts` (limits changed and back, in the scene). `test_coord_gateway.py` gained the last look of a coordinate read: motion, another client's command and the smallest step after the channel is drained each keep it unconfirmed (Q886-2).

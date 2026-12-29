@@ -4,6 +4,7 @@ the ONE error-channel reader, the start's read slot and binding, the
 touch-off's coordinate admission. The fake controller answers a read job
 like the interpreter (coord_fixture)."""
 import asyncio
+import math
 import os
 import sys
 import unittest
@@ -241,6 +242,37 @@ class TestRead(_Base):
         self.assertEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
         self.assertEqual(self.ctl.forwarded, [], "the read's own replies never reach the message center")
         self.assertEqual(gw_coords._coord_instance()["cap"], cb.CAP_OK)
+
+    def _goes_on_after_the_drain(self, goes_on):
+        """Codex R886 Q886-2: a complete reply and a drained channel, and THEN
+        the controller goes on: the last look alone keeps the read from
+        confirming."""
+        real, seen = gw_zeros._coord_drain, []
+
+        async def drained(conn):
+            left = await real(conn)
+            seen.append(left)
+            goes_on(self.ctl.conn.stat)
+            return left
+        with mock.patch.object(gw_zeros, "_coord_drain", drained):
+            self.assertEqual(self.read(), (False, gw_coords.COORD_TXT_CHANGED))
+        self.assertEqual(seen, [None])
+        self.assertNotEqual(self.cls(cb.need_start([1])), cb.CONFIRMED)
+
+    def test_motion_after_the_drain_leaves_it_unconfirmed(self):
+        def moves(stat):
+            stat.inpos, stat.current_vel = False, 2.0
+        self._goes_on_after_the_drain(moves)
+
+    def test_a_foreign_command_after_the_drain_leaves_it_unconfirmed(self):
+        self._goes_on_after_the_drain(lambda _stat: self.ctl.foreign())
+
+    def test_the_smallest_step_after_the_drain_leaves_it_unconfirmed(self):
+        """A jump would be caught later too, as an unreadable answer."""
+        def steps(stat):
+            x, *rest = stat.position
+            stat.position = (math.nextafter(x, math.inf), *rest)
+        self._goes_on_after_the_drain(steps)
 
     def test_the_jobs_lines_book_nothing_but_a_twin_mdi_does(self):
         """G5 / MF35: the exemption belongs to the job object."""

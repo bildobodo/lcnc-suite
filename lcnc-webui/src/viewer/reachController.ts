@@ -37,6 +37,9 @@ export function createReachController(deps: ReachControllerDeps) {
       _reachWorker.onmessage = (ev: MessageEvent) => {
         const m = ev.data as { id: number; error?: string; roomLines?: Float32Array; partLines?: Float32Array | null; info?: ReachInfo };
         if (m.id !== _reachReqId || _reachInjected) return;   // superseded
+        // The inputs went on while it was computed (the change waits out its
+        // 500 ms): drawn, it would be the outline of a machine that is gone.
+        if (_reachPendingKey !== _reachInputsKey()) { _reachDrop(); _reachSchedule(); return; }
         if (m.error || !m.roomLines || !m.info) {
           console.error("[reach] envelope not computed:", m.error ?? "empty reply");
           _reachData = null; _reachKey = "";
@@ -55,6 +58,10 @@ export function createReachController(deps: ReachControllerDeps) {
     return _reachWorker;
   }
 
+  /** What is under way is not wanted any more: its reply is not taken, and the
+   *  same inputs may be asked for again. */
+  function _reachDrop() { _reachReqId++; _reachPendingKey = ""; }
+
   function _reachSchedule() {
     if (!isOn()) return;
     clearTimeout(_reachTimer);
@@ -69,10 +76,11 @@ export function createReachController(deps: ReachControllerDeps) {
     if (!key) {
       // No limits yet (or no model): nothing honest to draw. Says so once per
       // distinct situation through the empty scene, not a stale shape.
+      _reachDrop();
       if (_reachData) { _reachData = null; _reachKey = ""; _reachBuildMeshes(); }
       return;
     }
-    if (key === _reachKey && _reachData) { _reachBuildMeshes(); return; }
+    if (key === _reachKey && _reachData) { _reachDrop(); _reachBuildMeshes(); return; }
     if (key === _reachPendingKey && _reachReqId > 0 && !_reachData) return;   // already in flight
     const init = viewerInit.value!;
     const id = ++_reachReqId;
