@@ -139,7 +139,7 @@ async def _regain() -> None:
                 if why is None and await _regain_told.run(_regained):
                     _no_way_is(None)
                     _regain_told.done()
-                    return
+                    continue          # over, unless this writer was lost since: told while this task ran
         if why is None and time.monotonic() - _lost_since > LONG_S:
             why = "LinuxCNC proves no rest" if tripped else "the safety latch is not read as tripped"
         _no_way_is(why)

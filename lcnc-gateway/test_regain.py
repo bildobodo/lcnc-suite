@@ -446,6 +446,25 @@ class TestTheWayBack(_Regain):
             self.assertEqual(gw_regain.regain_banner(), gw_regain.LOST, "a new one counts from its own")
         self.loses(then)
 
+    def test_a_loss_as_the_way_back_ends(self):
+        """Told on the loop before its task has heard that it is back (Fable)."""
+        real, times = gw_regain._regained, []
+
+        def regained():
+            back = real()
+            times.append(back)
+            if len(times) == 1:
+                gw_instance._writer._lose("the writer process ended")
+                time.sleep(0.05)                       # _tell_the_loss runs, and sees this task
+            return back
+
+        async def then():
+            await self.until(lambda: len(times) == 2 and self.back())
+            self.assertEqual((times, self.names().count("state")), ([True, True], 2))
+            await self.write("G0 X1")
+        with mock.patch.object(gw_regain, "_regained", regained):
+            self.loses(then)
+
     def test_no_way_back(self):
         """A command buffer that is no queue, or one this gateway does not know."""
         for path, text in ((self.nml, "B emcCommand SHMEM localhost 8192 0 0 1 16 1001 TCP=5005 xdr confirm_write serial\n"),
