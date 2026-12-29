@@ -46005,3 +46005,49 @@ Die Wiederholung ist für die vorgeschlagene Bewertung ganzer Runden vertretbar.
 **Hinweis ohne Sperrwirkung.** Bitte in Zeilen 253–254 die damaligen 572 ms nur X zuschreiben. Die Ursache ist offen. Zeile 272 sollte von der längsten Taktlücke sprechen. Die Maxima belegen keinen zeitlichen Zusammenhang. In der Gegenprobe steht X zu Beginn 480 ms bei laufendem Takt. Eine separate Taktlücke von 300 ms nach vier Sekunden verwirft die ganze Runde. Ein frühes Jog-Ende kann ebenso vor dieser Lücke liegen.
 
 [29 Gegenproben an beiden Köpfen](maschinentag.r885.codex-probes.md) unter Node. `git diff --check` sauber. Kein eigener Browser-, VM- oder Gate-Lauf. Die beiden unter Last ausgebliebenen Starts bleiben separat zu klären.
+
+## Anfrage an Codex · R886 · Refaktorierung: Gateway Stufe 5 und 6, 3D-Ansicht in drei Besitzer · 29. Dezember 2026
+
+Basis `718e22f74ac885299967354d32221820503d3fd1`, Kopf `0a855ed51ef0b0c48c165ddd99610ec68897a165` (`harden/refactor-5`, zwanzig Commits: elf am Gateway, vier kleine an der Oberfläche, fünf für die 3D-Ansicht). Die Basis ist dein zugestimmter Wünsche-Kopf. Sein Merge-Gate und die LinuxCNC-Läufe sind grün, die CI läuft noch. `gateway.py` hat noch 14.707 Zeilen, vor der Refaktorierung waren es rund 24.800. Neu sind `gw_drift`, `gw_sources`, `gw_settings`, `gw_files`, `gw_turn`, `gw_tools`, `gw_params`, `gw_zeros`, `gw_g30`, `gw_preview`, `gw_scan` und `gw_cal`.
+
+**1 · Hier ändert sich Code, bitte zuerst ansehen**
+- **Die Zustandsführung des Laufs ab Zeile** (`Run from line's state is changed by operations of its own`). `_rfl_queued`, `_rfl_begins`, `_rfl_flag_clearing` und `_skip_flag_is`. Das Erzeugen, Anmelden und Abbrechen der Tasks steht weiter in `gateway.py`.
+- **Die Nullpunktzeilen** (`The offset rows are asked of the status runtime, by no second name`). `_wcs_cache` war ein zweiter Name für die Liste der Laufzeit. Es ist dieselbe Liste mit denselben Zeilen.
+
+**2 · Deine Bedingungen zu Q873-3**
+
+| Bedingung | Wo gehalten |
+|---|---|
+| Nummer, Versuch und `queued` im selben Schritt | `_rfl_queued`, ohne `await` |
+| Belegung aus beiden Tasks | `_rfl_busy_reason` liest `_rfl_task` und `_rfl_flag_task` |
+| Nur der eingetragene Task ändert Platz und Phase | `_rfl_finished`; `test_an_old_task_never_releases_a_newer_one` |
+| Abbruch vor dem ersten Schritt | `test_an_abort_before_the_first_step` |
+| Abbruch während der getrennten Löschung | `test_a_second_abort_during_the_flag_clear` |
+| Alle vier Schreiber des Merkers | `_skip_flag_is`, sonst schreibt ihn niemand |
+| Dateifreigabe fragt ohne Warten | `_rfl_busy_reason` ist synchron |
+
+**3 · Umzüge**, je Commit mit `gateway_move.py proof` gegen seinen Vorgänger verglichen. Gemeldet werden nur die Reihenfolge beim Import und zehn Namen in Zeichenketten (Annotationen und Feldnamen wie `link`), keine geänderte Anweisung.
+
+**4 · Gegenproben.** 161 Bedingungen der neuen Teile, die ein erster Lauf nicht bemerkte, jede gegen genau die Testdateien, die sie erreichen. Rund 95 blieben unbemerkt. Es sind meist zweite Sicherungen hinter der Rechteprüfung, und sie waren es vor dem Umzug auch. Zehn dieser Bedingungen halten jetzt sieben Tests (`test_second_checks.py`), darunter die Sperre gegen Befehle in ein laufendes Programm und die Bestätigung eines Werkzeugwechsels ohne frische Anfrage. Der Rest steht im Backlog.
+
+**5 · Karte.** Über eine Fachgrenze reicht noch eine Gruppe: Antasten, Statuszyklus und Nullpunkte.
+
+**6 · Oberfläche, vier kleine Commits.**
+- *Zeitgeber der 3D-Ansicht.* Beim Abbau blieben vier offen: Reichweite, Drehachsen-Ruhe, Kontaktliste und der Start der Vollprüfung nach der vorläufigen. Ein später Reichweiten-Zeitgeber erzeugte einen neuen Worker. Jetzt enden alle mit der Ansicht, und `viewerTeardown.test.ts` verlangt das für jeden Zeitgeber der Datei. Im Betrieb blieb es folgenlos, die Ansicht endet nur mit der Seite.
+- *Importring.* `twpPose.ts` holt die Nullpunktnamen direkt aus `wcs.ts`. Vorbereitet von der Rust-Instanz, Tests zuerst.
+- *Dein Testhinweis aus R884.* `null/mm → null/in` am gehaltenen Regler.
+- *Deine Wortlaut-Hinweise aus R885* in `status-truth.spec.ts`.
+
+**7 · 3D-Ansicht.** `ThreeViewer.vue` 7441 → 5288 Zeilen. Vorbereitet von der Rust-Instanz.
+- `viewer/collisionSession.ts`: Kollisions-Worker, Anfragen, Modellgeneration, Kontaktpublikation, Zeitgeber und Watcher der automatischen Prüfung, Diagnose.
+- `viewer/partFrameClient.ts`: Worker und geladene Nutzdaten. Anfrage, Anker und Anwendung bleiben im Viewer.
+- `viewer/reachController.ts`: Worker, Schlüssel, Ergebnis, Verzögerung. Die Netze bleiben im Viewer.
+- *Eigener Vergleich.* Alle Zeilen vorher gegen nachher: verschoben, dazu Worker-Pfade, drei Live-Getter und die Verdrahtung. Jeder Besitzer entsteht an der Stelle seines alten Blocks, die Reihenfolge der Watcher bleibt. Szene, Kamera und Renderer blieben bewusst im Viewer.
+- *Neue Proben*, je mit roter Gegenprobe: späte Reichweiten-Antwort nach einem Modellwechsel, Zeitgeber nach dem Abbau, letzter Leser einer abgelösten Publikation. Der Abbau-Wächter liest jetzt alle vier Dateien.
+
+**Geprüft.** Ganzer Backend-Test an `cb1ec10e` grün, seither am Gateway und an den Skripten nur die Einträge der zwei neuen Browser-Tests. An `833ab09b` alle Browser-Projekte (1652) und alle Unit-Tests (4676) auf dem 5800X3D. Danach nur Dateinamen der zwei Tests und Doku. Wächter der Testauswahl am Kopf grün. Fable stimmt allen Teilen zu. Die CI läuft.
+
+**Fragen**
+
+- **Q886-1.** Stimmst du dem Merge-Gate an diesem Kopf zu?
+- **Q886-2.** Fehlt dir unter den unbemerkten Sicherungen eine, die vor dem Merge einen Test braucht?
