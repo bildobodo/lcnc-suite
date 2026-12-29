@@ -270,6 +270,9 @@ test("a moving axis on a live display: held for six seconds, nothing ends it", a
     await page.mouse.up(); await ended();
     if (fed > 250 || still.page > 250) {
       info.annotations.push({ type: "round without a live display", description: `${round}: no value for ${fed} ms, longest gap of the page's tick ${Math.round(still.page)} ms, X ${Math.round(still.x)} ms` });
+      // the excuse covers the time nothing came or the page stood, no more
+      expect(still.x, "X stood longer than the values or the page did").toBeLessThan(Math.max(fed, still.page) + 450);
+      expect([["jog_cont"], ["jog_cont", "jog_lease_end"]]).toContainEqual(sent);
       expect(round, "three rounds, none with values that kept coming to a page that ran").toBeLessThan(3);
       continue;
     }

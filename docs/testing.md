@@ -242,6 +242,11 @@ lcnc-gateway/.venv/bin/python3 scripts/test_select/round_gate.py --merge \
     --base <the development commit merged into> --out <a NEW path per run>
 ```
 
+What a green browser test excused — a round held again, a retry after a page
+stall, images not compared — stands in the record as `excused` and is printed at
+the end (`round_gate.EXCUSES`): a second and a third time are seen, with their
+numbers.
+
 `--out` names a fresh record per run: the backend's evidence folder is never
 replaced (`test_suite.py` refuses an existing one — a second run on the same
 path failed its backend for that alone, 2026-11-05). A merge gate's `--out` also places the install probe's run folder

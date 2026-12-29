@@ -698,6 +698,21 @@ def test_the_gate_configs_start_their_own_servers_and_refuse_a_focused_test():
     assert "playwright.config.ts\", \"--list" not in gate, "the gate never lists or runs the developer config"
 
 
+def test_the_record_names_what_a_green_test_excused(tmp_path):
+    """X stood 572 ms once in a merge gate and a page that stands is held
+    again since: on a green test nobody would see it come back."""
+    def spec(*notes):
+        return {"file": "a.spec.ts", "title": "held", "tests": [{"annotations": list(notes)}]}
+    report = tmp_path / "playwright.json"
+    report.write_text(json.dumps({"suites": [{"specs": [spec({"type": "glide", "description": "20 frames"})], "suites": [
+        {"specs": [spec({"type": "round without a live display", "description": "1: X 572 ms"}, {"type": "retry"})]}]}]}))
+    assert round_gate.excused(report) == ["a.spec.ts: held: round without a live display: 1: X 572 ms",
+                                          "a.spec.ts: held: retry: "]
+    e2e = "".join(p.read_text() for p in (ROOT / "lcnc-webui/e2e").glob("*.spec.ts"))
+    for kind in round_gate.EXCUSES:
+        assert re.search(rf"type: ['\"]{kind}['\"]", e2e), f"no test writes {kind!r} any more"
+
+
 def test_a_listening_port_is_seen():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

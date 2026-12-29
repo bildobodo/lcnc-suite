@@ -146,6 +146,29 @@ def spec_times(report: Path) -> list[dict]:
     return [{"file": f, "ms": round(ms)} for f, ms in sorted(times.items(), key=lambda kv: -kv[1])]
 
 
+# what a green test wrote down (`info.annotations`) when it held something
+# again or left something out — its other notes are plain measurements
+EXCUSES = ("round without a live display", "retry", "images not compared")
+
+
+def excused(report: Path) -> list[str]:
+    """Nobody opens the report of a green test, so the gate's record names what
+    it excused: a second and a third time are seen, with their numbers."""
+    lines: list[str] = []
+
+    def walk(suite: dict):
+        for spec in suite.get("specs", []):
+            for t in spec.get("tests", []):
+                lines.extend(f"{spec['file']}: {spec['title']}: {a['type']}: {a.get('description', '')}"
+                             for a in t.get("annotations", []) if a.get("type") in EXCUSES)
+        for s in suite.get("suites", []):
+            walk(s)
+
+    for s in json.loads(report.read_text()).get("suites", []):
+        walk(s)
+    return lines
+
+
 def judge(check: dict, counts: dict) -> None:
     """No PASS on a missing report, an empty run, a skip, a retry or a failure."""
     check.update(counts)
@@ -262,6 +285,8 @@ def browser(sel: dict, logs: Path) -> list[dict]:
     judge(c, playwright_counts(report))
     checks.append(c)
     if report.is_file() and report.stat().st_size:
+        if notes := excused(report):
+            c["excused"] = notes
         ran = json.loads(report.read_text())
         problems = proof.check_executed(listed, ran)
         checks.append({"name": "browser-executed", "status": "FAIL" if problems else "PASS",
@@ -485,6 +510,8 @@ def main(argv: list[str] | None = None) -> int:
         record.update(verdict=verdict, resources=resources(), **extra)
         out.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
         print(f"round_gate: {verdict} → {out}")
+        for note in [n for c in record.get("checks", []) for n in c.get("excused", [])]:
+            print(f"  excused: {note}")
         return 0 if verdict == "PASS" else 1
 
     checks: list[dict] = []
