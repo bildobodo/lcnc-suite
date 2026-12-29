@@ -581,8 +581,10 @@ class TestTheCommandBuffer(_Regain):
             writer = START_WRITER(instance)
             self.file(self.nml, "# edited\n" + QUEUED)
             return writer
-        with mock.patch.object(gw_instance, "_start_writer", starting):
-            self.connected()                    # connected it is
+        with mock.patch.object(gw_instance, "_start_writer", starting), mock.patch.object(gw_instance._trace, "emit") as emit:
+            self.connected()                    # connected it is, and said
+        self.assertIn(mock.call("lcnc.writer_no_way_if_lost", level="warn", why="its NML file changed as the writer started"),
+                      emit.call_args_list)
         gw_regain.writer_lost("test")
         self.refused("changed as the writer started")
 

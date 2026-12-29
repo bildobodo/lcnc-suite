@@ -310,7 +310,7 @@ _no_more_writers = False
 _writer: Optional[CommandWriter] = None
 _writer_gen = 0
 #: LinuxCNC's command buffer as the writer in use found it (_command_buffer);
-#: None: no writer was in use yet, and nothing was sent
+#: None: no writer was in use yet, nothing was sent but a way back's own E-Stop
 _buffer_in_use: Optional[Tuple[Optional[str], str]] = None
 
 
@@ -490,6 +490,8 @@ def _try_connect_lcnc(well: Callable[[], ContextManager[bool]],
             _buffer_in_use = before
             _end_writer()
             return False   # the bound instance ended meanwhile, or a writer was lost: nothing published
+        if buffer[0] is not None:      # said while nothing is lost: LinuxCNC's restart would be the only way back
+            _trace.emit("lcnc.writer_no_way_if_lost", level="warn", why=buffer[0])
         _lcnc_pid = pid
         _ever_connected = True
         # Re-arm warn-once flags so a STAT field that disappears across a

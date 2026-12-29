@@ -208,8 +208,9 @@ def _regained() -> bool:
         back = _losses == seen           # a loss since then has its own way back, and proves nothing of this one
         if back:
             with gw_link._link_lock:     # as the poller's own release
-                released = [c for c in gw_start._source_claims if c.state == "unknown"]
-                gw_start._keep_claims([c for c in gw_start._source_claims if c not in released])
+                claims = gw_start._source_claims
+                released = [c for c in claims if c.state == "unknown"]
+                gw_start._keep_claims([c for c in claims if not any(c is g for g in released)])
             _regain_told.chain().regain()
     _trace.emit("lcnc.writer_regained", level="warn", back=back, released=[c.what for c in released])
     return back
