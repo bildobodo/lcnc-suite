@@ -27,6 +27,7 @@ from dataclasses import field as dataclass_field
 from typing import Any, Callable, Dict, Iterator, Optional, Tuple, TypeVar
 import lcnc_trace as _trace
 from command_lock import CommandLock
+from command_writer import CommandWriter
 from write_gate import Gate
 
 
@@ -61,7 +62,8 @@ class Link:
     write_status: linuxcnc.stat
     watch_status: linuxcnc.stat
     file_status: linuxcnc.stat
-    cmd: linuxcnc.command
+    #: the way to LinuxCNC's command channel: a process of its own
+    cmd: CommandWriter
     #: the MESSAGE SOURCE (F-FLOOD): production's err_client.ReaderSource —
     #: never an NML error channel; the gateway reads none (Q-F1, no fallback)
     err: Any
@@ -349,11 +351,6 @@ class _WriteIni:
         return self._ask("findall", args)
 
 
-def _cmd_now() -> Optional[linuxcnc.command]:
-    current = current_link()
-    return None if current is None else current.cmd
-
-
 def _err_now() -> Any:
     current = current_link()
     return None if current is None else current.err
@@ -400,7 +397,7 @@ def _link_changed() -> None:
 
 
 def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, watch_status: linuxcnc.stat,
-                  file_status: linuxcnc.stat, cmd: linuxcnc.command, err: Any, pid: Optional[int],
+                  file_status: linuxcnc.stat, cmd: CommandWriter, err: Any, pid: Optional[int],
                   first: Callable[[], None]) -> Optional[Link]:
     """Publish a prepared, checked channel set as THE connection — one step.
     None, nothing published, once the bound instance ENDED: the end and the

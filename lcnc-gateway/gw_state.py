@@ -136,6 +136,18 @@ _hal_bridge = _hal_bridge_mod.HalBridge(set_phase=gw_phase._set_phase)
 _hal_send = _hal_bridge.watchdog_send
 
 
+#: what an order to LinuxCNC tells the HAL chain while it is open: no edge of
+#: the heartbeat leaves (hal_chain.HalChain.opens / closes; the chain's owner
+#: registers it before the first connect)
+_order_opens: Callable[[Optional[float]], bool] = lambda _within: True
+_order_closes: Callable[[], None] = lambda: None
+
+
+def _order_tells(opens: Callable[[Optional[float]], bool], closes: Callable[[], None]) -> None:
+    global _order_opens, _order_closes
+    _order_opens, _order_closes = opens, closes
+
+
 _reader_is_stale = _hal_bridge.reader_is_stale
 
 

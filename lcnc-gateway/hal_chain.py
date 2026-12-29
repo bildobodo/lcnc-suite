@@ -10,6 +10,11 @@ hangs is. The heartbeat is then not sent at ALL, `connected` alone: a level
 sent again is an edge at the pin wherever the frame before it was lost (Codex
 R897 MT-I415). The same until an E-Stop's `connected: false` has arrived.
 
+LOST: the way to LinuxCNC is gone, nobody knows what the machine still does.
+`connected: false` from then on and no edge, so HAL trips within its half
+second; neither a screen nor a reset lifts it — only `regain`, once a new
+writer has proven LinuxCNC at rest in its E-Stop.
+
 Lock order: the bridge's stream → this one. Under it nothing is sent, waited
 for (but an edge's end, which lets it go) or taken. Imports nothing of the
 gateway."""
@@ -40,6 +45,7 @@ class HalChain:
         self._level: Optional[bool] = False
         self._held = False       # an E-Stop of the UI, until its reset
         self._told = False       # … and its `connected: false` has arrived
+        self._lost: Optional[str] = None     # why no command reaches LinuxCNC any more
         self._open = 0           # orders to LinuxCNC between send and answer
         self._flying = 0         # edges decided and not yet out
 
@@ -50,7 +56,25 @@ class HalChain:
     @property
     def connected(self) -> bool:
         """What `webui-safety.connected` says."""
-        return self._beating() and not self._held
+        return self._beating() and not self._held and self._lost is None
+
+    @property
+    def lost(self) -> Optional[str]:
+        return self._lost
+
+    def lose(self, why: str) -> None:
+        """No frame decided from here on says the gateway is well."""
+        with self._small:
+            if self._lost is None:
+                self._lost = why
+
+    def regain(self) -> None:
+        """A new writer is proven: what holds the chain down now is the hold,
+        until the operator's reset."""
+        with self._small:
+            if not self._held:
+                self._told = False
+            self._held, self._lost = True, None
 
     def hold(self) -> None:
         """An E-Stop: every frame decided from here on says `connected: false`."""
@@ -80,7 +104,7 @@ class HalChain:
             with self._small:
                 low[0] = last or not self.connected
                 pins = {"connected": not low[0]}
-                if self._open or (self._held and not self._told):
+                if self._open or self._lost is not None or (self._held and not self._told):
                     return pins
                 level = up(self._level)
                 if level != self._level:
@@ -134,10 +158,11 @@ class HalChain:
         return Frame("connected", decide, over)
 
     def pulse(self, estop_since: Callable[[], bool]) -> Frame:
-        """The latch's reset; none once an E-Stop came after who asks for it."""
+        """The latch's reset; none once an E-Stop came after who asks for it,
+        and none while LinuxCNC cannot be reached."""
         def decide() -> Optional[dict]:
             with self._small:
-                return None if estop_since() else {"trip_reset": True}
+                return None if self._lost is not None or estop_since() else {"trip_reset": True}
         return Frame("trip_reset", decide)
 
     # ---- an open order ----

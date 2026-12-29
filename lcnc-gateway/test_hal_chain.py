@@ -62,6 +62,32 @@ class TestTheFrames(unittest.TestCase):
         self.assertFalse(self.chain.release(lambda: since[0]))
         self.assertEqual(leaves(self.chain.now()), {"connected": False})
 
+    def test_the_way_to_linuxcnc_is_lost(self):
+        """No edge, no reset, no screen takes the chain up; a new writer
+        leaves it held down until the operator's reset."""
+        down = {"connected": False}
+        for held in (False, True):
+            with self.subTest(held=held):
+                self.setUp()
+                leaves(self.chain.beat())
+                if held:
+                    self.chain.hold()
+                    leaves(self.chain.now())          # it was told: beats went on
+                made = [self.chain.beat(), self.chain.now(), self.chain.end(), self.chain.last()]
+                self.chain.lose("no answer")
+                self.chain.lose("the process ended")
+                self.assertEqual(([leaves(f) for f in made], self.chain.lost), ([down] * 4, "no answer"))
+                self.assertIsNone(leaves(self.chain.pulse(lambda: False)))
+                self.assertTrue(self.chain.release(lambda: False))
+                self.assertEqual((leaves(self.chain.now()), leaves(self.chain.beat())), (down, down))
+                self.chain.regain()
+                self.assertEqual((leaves(self.chain.beat(), None), leaves(self.chain.beat())), (down, down),
+                                 "no edge before `connected: false` has arrived")
+                self.assertEqual((leaves(self.chain.beat())["connected"], self.chain.held, self.chain.lost),
+                                 (False, True, None))
+                self.assertTrue(self.chain.release(lambda: False))
+                self.assertEqual(leaves(self.chain.now()), {"connected": True})
+
     def test_a_dead_heartbeat_is_not_taken_up_by_the_reset(self):
         self.lives = False
         self.assertTrue(self.chain.release(lambda: False))

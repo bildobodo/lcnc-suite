@@ -1787,6 +1787,8 @@ class TheBootConnectAtImport(unittest.TestCase):
                 "inst = session_bind.instance_for_pid(os.getpid())\n"
                 "session_bind.discover_instance = lambda *a, **k: (inst, [inst])\n"
                 "import linuxcnc\n"
+                "import gw_instance\n"
+                "gw_instance._start_writer = lambda _instance: linuxcnc.command()\n"
                 "class Ini:\n"
                 "    def __init__(self, path): pass\n"
                 "    def find(self, s, k): return 'XYZ' if k == 'WEBUI_JOINT_AXES' else None\n"

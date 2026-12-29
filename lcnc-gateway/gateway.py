@@ -610,6 +610,7 @@ import gw_coords
 import gw_toolsetter
 import gw_start
 import gw_lane
+import gw_regain
 import gw_sources
 import gw_settings
 import gw_files
@@ -632,6 +633,7 @@ _LEFT_CODES = frozenset({1000, 1001, 1005})
 #: what the HAL chain hears of this gateway: the heartbeat's level, `connected`,
 #: the hold of a UI E-Stop (hal_chain.py: decided when a frame leaves)
 _chain = HalChain(lambda: _hb_life.beating)
+gw_state._order_tells(opens=lambda within: _chain.opens(within), closes=lambda: _chain.closes())
 
 
 #: the trip bundler, next to this checkout's gateway (P3)
@@ -1070,7 +1072,7 @@ def _safety_chain_reason() -> Optional[str]:
     # A helper that refused our hello (duplicate / unbound / ended) or one
     # that predates session binding rides the same banner as the estop-loop
     # check — the chain is not what the operator thinks it is.
-    extra = [r for r in (_estop_loop_reason, gw_state._hal_bridge.helper_status_reason()) if r]
+    extra = [r for r in (gw_regain.regain_banner(), _estop_loop_reason, gw_state._hal_bridge.helper_status_reason()) if r]
     return evaluate_safety_chain(
         grace_expired=(time.monotonic() - _gw_start_mono) > _SAFETY_CHAIN_GRACE_SEC,
         watchdog_connected=gw_state._hal_bridge.watchdog_connected,
@@ -1858,12 +1860,7 @@ async def _status_poller():
                 pid = await loop.run_in_executor(_connect_pool, gw_instance._get_lcnc_pid)
                 if pid is not None and await loop.run_in_executor(_connect_pool, gw_instance.try_connect_lcnc):
                     _reconnect_fails = 0
-                    _hal_connect()
-                    # Re-push extra pins: the kins pin needs STAT (INI path),
-                    # so a reader that connected before LinuxCNC did must be
-                    # reconfigured now.
-                    gw_state.register_bg_task(asyncio.create_task(_reader_configure_extra_pins()))
-                    gw_state.register_bg_task(asyncio.create_task(gw_zeros._ensure_prov_var_rows()))
+                    _connection_made()
                     _poll_fails = 0
                 else:
                     if pid is not None and gw_instance._ever_connected:
@@ -2519,7 +2516,30 @@ _read_var_file = _status_runtime_mod.read_var_file
 gw_link._link_tells(gw_facts._session.clear, gw_files._forget_the_program_folder, gw_state._status_runtime.invalidate_var_file_path)
 gw_instance._instance_tells(gw_instance._InstanceTells(
     launcher=lambda: _launcher_bind, source=lambda: _message_source, let_go=gw_sources._forget_the_tool_table,
-    connected=lambda: gw_state._status_runtime.reset_warn_flags(), changed=lambda: gw_state._status_runtime.invalidate_wcs_mtime()))
+    connected=lambda: gw_state._status_runtime.reset_warn_flags(), changed=lambda: gw_state._status_runtime.invalidate_wcs_mtime(),
+    is_lost=lambda: _chain.lost is not None, lost=gw_regain.writer_lost))
+
+
+def _latch_read() -> Tuple[Any, Optional[float]]:
+    """The newest reading of the safety latch, and when it began."""
+    latched, basis = trip_latch_input(_reader_state_now(), time.monotonic(), gw_state._hal_bridge.stale_sec)
+    read = basis["read"]
+    return (latched, read[0]) if read and not basis["stale"] else (None, None)
+
+
+def _connection_made() -> None:
+    """What follows every new connection to LinuxCNC, on the loop."""
+    _hal_connect()
+    # Re-push extra pins: the kins pin needs STAT (INI path),
+    # so a reader that connected before LinuxCNC did must be
+    # reconfigured now.
+    gw_state.register_bg_task(asyncio.create_task(_reader_configure_extra_pins()))
+    gw_state.register_bg_task(asyncio.create_task(gw_zeros._ensure_prov_var_rows()))
+
+
+gw_regain._regain_tells(gw_regain._RegainTells(
+    chain=lambda: _chain, latch=lambda: _latch_read(), spawn=lambda task: gw_state.register_bg_task(task), done=lambda: _connection_made(),
+    run=lambda fn: asyncio.get_running_loop().run_in_executor(_connect_pool, fn)))
 
 # Best-effort connection at startup (gateway still runs if LinuxCNC isn't up yet)
 _trace.emit("boot.lcnc_connect_start")
@@ -5873,7 +5893,7 @@ async def _rest_first(client: "ClientState", msg: Mapping[str, Any], place: int)
         except Exception as e:  # noqa: BLE001 - the write's own poll says it
             _trace.emit_exc("policy.rest_poll_failed", e)
             return True
-        if not controller_settling(gw_lane._rest_fields(conn.stat), gw_link._cmd_serial(conn.cmd), gw_lane._CONTROLLER_CONSTS):
+        if not conn.cmd.busy and not controller_settling(gw_lane._rest_fields(conn.stat), gw_link._cmd_serial(conn.cmd), gw_lane._CONTROLLER_CONSTS):
             return True
         if stopped:
             return False
@@ -10764,7 +10784,7 @@ def _comp_on_refusal(armed: bool, the_map: Callable[[], Optional[str]]) -> Optio
     why = _no_map_here(read) or gw_state._gate_on("ready", read, armed)
     if why:
         return why
-    if gw_start._source_claims or not serial_reached(gw_link.safe_get("echo_serial_number", None), gw_link._cmd_serial(gw_link.link().cmd)):
+    if gw_start._source_claims or gw_link.link().cmd.busy or not serial_reached(gw_link.safe_get("echo_serial_number", None), gw_link._cmd_serial(gw_link.link().cmd)):
         return _COMP_STARTING
     return the_map()
 
@@ -11283,6 +11303,7 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
         await _in_page_pool(gw_settings.load_settings)      # the settings file, once: no status cycle reads it
     except Exception as e:  # noqa: BLE001 - each reader says it
         _trace.emit_exc("settings.first_read_failed", e)
+    gw_regain._regain_runs_on(asyncio.get_running_loop())
     _start_status_poller()
     # The stop lane (central Abort): ONE gateway-owned task writes every
     # Abort / E-Stop from its arrival on, independent of any socket.
@@ -11425,6 +11446,13 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
         print(f"[SHUTDOWN] {_elapsed()} sent final HAL state heartbeat=False connected=False", flush=True)
     except Exception as e:
         print(f"[SHUTDOWN] {_elapsed()} final _hal_send failed: {e}", flush=True)
+
+    # …and nothing sends to LinuxCNC any more: the writer process ends (by
+    # itself too, should this not come back in time)
+    try:
+        await asyncio.wait_for(asyncio.to_thread(gw_instance._end_writer), timeout=2.0)
+    except Exception as e:  # noqa: BLE001 - the shutdown goes on
+        print(f"[SHUTDOWN] {_elapsed()} the writer process did not end: {type(e).__name__}", flush=True)
 
     # 5. Disconnect HAL sockets (must follow step 4 — _hal_send needs the socket).
     gw_instance._hal_disconnect()

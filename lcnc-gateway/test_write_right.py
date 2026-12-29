@@ -200,6 +200,7 @@ HAL_SITES = {
     ("_hal_send", "_hal_write"): (1, "the one way a command's message leaves: its callers are asked"),
     ("_hal_send", "_heartbeat_loop"): (2, "sign of life, and its end"),
     ("_hal_send", "_estop_holds_hal"): (1, "E-Stop (a stop)"),
+    ("_hal_send", "_tell_the_loss"): (1, "no command reaches LinuxCNC: the chain falls"),
     ("_hal_send", "_cmds_machine_state"): (2, "reset: require_armed right before the pulse; then its follow-up"),
     ("_hal_send", "lifespan"): (1, "sign of life: the end"),
     ("_hal_send", "_comp_word_back"): (1, "the word taken back: the program did not go on by it; closes, moves nothing"),
@@ -311,10 +312,11 @@ class TestTheSourceKeepsTheLists(unittest.TestCase):
                          "a new write: whose right does it carry? Name it in NML_SITES")
 
     def test_nml_leaves_at_one_place(self):
-        """`conn.cmd.<write>`: the one getattr in _cmd_blocking's thread."""
-        at = [w for name, w, n in self.src.calls if name == "getattr" and n.args
-              and isinstance(n.args[0], ast.Attribute) and n.args[0].attr == "cmd" and len(n.args) == 2]
-        self.assertEqual(at, ["_cmd_blocking._send"])
+        """The writer process gets its orders in _cmd_blocking's thread — and
+        the E-Stop by which a new one proves LinuxCNC at rest (gw_regain)."""
+        at = [w for name, w, n in self.src.calls if name == "write" and isinstance(n.func, ast.Attribute)
+              and ast.unparse(n.func.value) in ("conn.cmd", "writer")]
+        self.assertEqual(at, ["_cmd_blocking._write", "_at_rest"])
 
     BY_NAME = ("_admitted_hal_call", "_sim_trip_sequence")
     WRITERS = BY_NAME + ("_hal_send", "_hal_write", "_admitted_hal_write", "_reader_request", "_cmd_blocking",
@@ -2249,13 +2251,14 @@ class TestAMoveOffThatMayRun(_SL):
         self.assertTrue(self.send_as({"cmd": "jog_stop", "axis": 0})["ok"])
         self.assertEqual([w[:3] for w in self.jog_writes()], [(JI, 1, 0), (JS, 1, 0)])
 
-    def test_without_a_new_serial_an_operators_stop_still_reaches_it(self):
+    def test_its_own_stop_that_does_not_go_out_loses_the_writer(self):
+        """… and with it the HAL chain (test_regain.py): the booking stays."""
         self.cmd.broken.add("jog")
-        self.assertFalse(self.jog(1, axis=0, vel=5.0)["ok"])              # its own stop did not go out either
+        self.assertFalse(self.jog(1, axis=0, vel=5.0)["ok"])
         self.assertEqual((gw_lane._move_off.phase, gw_lane._jogs.rows[0][:2]), ("unclear", (1, 0)))
         self.cmd.broken.clear()
-        self.assertTrue(self.send_as({"cmd": "jog_stop", "axis": 0})["ok"])
-        self.assertEqual((len(self.stops()), gw_lane._jogs.rows), (2, {}))
+        self.assertEqual(self.send_as({"cmd": "jog_stop", "axis": 0})["error"], gw_lane.NO_WRITER)
+        self.assertEqual((len(self.stops()), gw_lane._jogs.rows[0][:2]), (1, (1, 0)))
 
     def test_a_stop_that_failed_leaves_it_unclear(self):
         with self.raising(JI, JS):

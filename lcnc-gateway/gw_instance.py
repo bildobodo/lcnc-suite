@@ -10,11 +10,12 @@ import os
 import subprocess
 import threading
 import linuxcnc
-from typing import Any, Callable, NamedTuple, Optional, Tuple, cast
+from pathlib import Path
+from typing import Any, Callable, NamedTuple, Optional, Tuple
 import lcnc_trace as _trace
 import session_bind as _session_bind
 from side_read import SideRead
-from command_channel import CommandChannel
+from command_writer import CommandWriter
 import gw_facts
 import gw_state
 import gw_link
@@ -136,6 +137,8 @@ class _InstanceTells(NamedTuple):
     connected: Callable[[], None]       # a Link was published
     let_go: Callable[[], None]          # the LinuxCNC there was is gone, or another one is there
     changed: Callable[[], None]         # its pid is another one than at the last look (or none)
+    is_lost: Callable[[], bool]         # … is that so now? Then gw_regain connects, nobody else
+    lost: Callable[[str], None]         # no command reaches LinuxCNC any more: any thread, under the writer's lock
 
 
 _instance_told: Optional[_InstanceTells] = None
@@ -295,15 +298,55 @@ def _on_instance_ended(where: str) -> None:
                    f"this gateway will not re-bind; shutting down")
 
 
+#: the writer process (command_child.py) and the binding it must find: this one's
+_WRITER_PROGRAM: Tuple[str, ...] = (sys.executable, "-B", str(Path(__file__).with_name("command_child.py")),
+                                    str(getattr(linuxcnc, "__file__", None)))
+#: the one writer whose child may live, and how many there were
+_writer: Optional[CommandWriter] = None
+_writer_gen = 0
+
+
+def _start_writer(instance: Optional[Tuple[int, int]]) -> CommandWriter:
+    """A new writer process at this LinuxCNC. The one before is gone first:
+    never two that send. Raises: there is none. Waits; under _connect_lock."""
+    global _writer, _writer_gen
+    _end_writer()
+    _writer_gen += 1
+    new = CommandWriter(_writer_gen, _WRITER_PROGRAM, on_lost=_tells_of_the_instance().lost)
+    new.start()
+    _writer = new
+    if (new.nmlfile, new.instance) != (linuxcnc.nmlfile, instance):
+        raise RuntimeError(f"the writer process found another LinuxCNC: {new.nmlfile} {new.instance}")
+    _trace.emit("lcnc.writer_started", gen=_writer_gen, pid=new.pid)
+    return new
+
+
+def _end_writer() -> None:
+    """The writer's child ends, the order in hand first. Waits: a thread's."""
+    global _writer
+    old, _writer = _writer, None
+    if old is not None:
+        code = old.close()
+        _trace.emit("lcnc.writer_ended", gen=old.gen, pid=old.pid, code=code, why=old.lost)
+
+
 def try_connect_lcnc() -> bool:
     """One attempt at a time (_connect_lock — the WS endpoint and the poller
     may both connect); see _try_connect_lcnc."""
+    found = gw_link._link
     with _connect_lock:
+        if gw_link._link is not None and gw_link._link is not found:
+            return True        # another caller's, made while this one waited
+        if _tells_of_the_instance().is_lost():
+            return False       # the way back has its own proofs
         return _try_connect_lcnc()
 
 
-def _try_connect_lcnc() -> bool:
+def _try_connect_lcnc(proven: Optional[Callable[[CommandWriter, linuxcnc.stat], None]] = None) -> bool:
     """Attempt to connect to LinuxCNC. Returns True on success.
+
+    `proven`: after a writer was lost (gw_regain.py) — what must hold on the
+    new channels before they are published; it raises.
 
     Bind-once: the first success records the instance; a later connect to a
     DIFFERENT instance is refused (and ends the process) unless rebind is
@@ -334,8 +377,6 @@ def _try_connect_lcnc() -> bool:
         write_status = linuxcnc.stat()   # the write thread's own (Link, Codex R695 MT-I145)
         watch_status = linuxcnc.stat()   # the poller's own, for the open spindle records
         file_status = linuxcnc.stat()    # … and of the thread that writes a file (3b-3)
-        # to every caller the binding's own channel, but for how it waits
-        cmd = cast(linuxcnc.command, CommandChannel(linuxcnc.command()))
         err = tells.source()     # never error_channel(): err_reader.py is its only reader (F-FLOOD)
         stat.poll()  # verify it actually works
         write_status.poll()
@@ -365,8 +406,13 @@ def _try_connect_lcnc() -> bool:
                         old=list(_bound_instance), new=list(inst) if inst else None)
             print(f"[SAFETY] re-binding to a new LinuxCNC instance {inst} (WEBUI_ALLOW_REBIND)", flush=True)
             _bound_instance = inst
+        # LinuxCNC's command channel is the writer process' alone
+        cmd = _start_writer(inst)
+        if proven is not None:
+            proven(cmd, stat)
         if gw_link._publish_link(stat, write_status, watch_status, file_status, cmd, err, pid,
                          gw_facts._first_facts(stat)) is None:
+            _end_writer()
             return False   # the bound instance ended meanwhile: nothing published
         _lcnc_pid = pid
         _ever_connected = True
@@ -377,8 +423,13 @@ def _try_connect_lcnc() -> bool:
         return True
     except Exception as e:
         print(f"[VINIT] try_connect_lcnc FAILED: {e}", flush=True)
+        if proven is not None:
+            _end_writer()
+            _trace.emit("lcnc.writer_not_proven", level="warn", why=str(e))
+            return False          # the status goes on where it was
         if gw_link._link is found:
             gw_link._revoke_link(f"connect failed: {type(e).__name__}")
+            _end_writer()
         _lcnc_pid = None
         return False
 

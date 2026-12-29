@@ -58,6 +58,8 @@ from unittest import mock
 
 import linuxcnc
 
+import command_wire
+import command_writer
 import err_client
 import gateway
 import gw_link
@@ -106,6 +108,102 @@ def source(raw: Any = None) -> Any:
     for a test that builds a Link itself. A source passes unchanged."""
     raw = linuxcnc.error_channel() if raw is None else raw
     return raw if hasattr(raw, "admission") else PollSource(raw)
+
+
+class InProcess:
+    """TEST SUPPORT ONLY — the writer's contract (command_writer.CommandWriter)
+    over a test's fake command channel, in this process: the call is made in
+    the write's own thread, once the last question has given and its gate let
+    go. test_writer_contract.py runs both through the same cases. Every other
+    name is the fake's."""
+    _OWN = ("raw", "lost", "gen", "_turn", "_mine", "_closing")
+
+    def __init__(self, raw: Any) -> None:
+        for name, value in (("raw", raw), ("lost", None), ("gen", 0), ("_turn", threading.Lock()), ("_mine", None)):
+            object.__setattr__(self, name, value)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(object.__getattribute__(self, "raw"), name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name in self._OWN:
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self.raw, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        delattr(self.raw, name)
+
+    @property
+    def busy(self) -> bool:
+        return self._turn.locked() and self._mine != threading.get_ident()
+
+    def write(self, name: str, args: tuple, *, begin: Any, last: Any, over: Any, stop: bool = False, owed: bool = False,
+              wait: float = 0.0, good_until: Any = None, opens: Any = lambda: True, closes: Any = lambda: None) -> Any:
+        command_wire.arguments(args)
+        with self._turn:
+            self._mine = threading.get_ident()
+            if self.lost is not None:
+                raise command_writer.NotSent(f"no writer: {self.lost}")
+            if not opens():
+                closes()
+                raise command_writer.NotSent("the heartbeat's edge did not end")
+            closes()
+            begin()
+            if not opens():
+                raise command_writer.NotSent("the heartbeat's edge did not end")
+            sent, back = False, []
+            try:
+                until: list = []
+
+                def give() -> Any:
+                    until.append(float("inf") if stop or good_until is None else good_until())
+                    return back.append
+                why = last(give)
+                if why is not None:
+                    raise command_writer.Refused(why)
+                if back:
+                    raise command_writer.TakenBack(back[0])
+                if time.monotonic() >= until[0]:
+                    raise command_writer.NotSent("the writer took it too late")
+                called = self._call(name, args)
+                sent = called.after != called.before
+                return called
+            except command_writer.Refused:
+                sent = not owed
+                raise
+            finally:
+                if stop and not sent:
+                    self.lost = f"a stop did not go out: {name}"
+                closes()
+                over()
+
+    def _call(self, name: str, args: tuple) -> Any:
+        before, raised = getattr(self.raw, "serial", None), None
+        try:
+            getattr(self.raw, name)(*args)
+        except Exception as e:  # noqa: BLE001 - as the child says it
+            raised = (type(e).__name__, str(e))
+        after = getattr(self.raw, "serial", None)
+        # a fake that counts nothing: it was called
+        called = (command_writer.Called(before, after, None if after == before else True)
+                  if isinstance(before, int) and isinstance(after, int) else command_writer.Called(0, 1, True))
+        if raised is not None:
+            raise command_writer.BindingRaised(*raised, called)
+        return called
+
+    def wait_complete(self, _serial: int, timeout: float) -> int:
+        return self.raw.wait_complete(timeout)
+
+
+def writer(raw: Any) -> Any:
+    """A Link's writer over a fake command channel; one passes unchanged."""
+    return raw if isinstance(raw, InProcess) else InProcess(raw)
+
+
+def raw_command(cmd: Any) -> Any:
+    """The test's fake channel behind a Link's writer."""
+    return cmd.raw if isinstance(cmd, InProcess) else cmd
 
 
 def raw_channel(err: Any) -> Any:
@@ -467,16 +565,16 @@ def _channels(stat: Any, cmd: Any = None) -> tuple[Any, Any, Any, Any]:
 
 def link_over(stat: Any, cmd: Any, err: Any, seq: int) -> gw_link.Link:
     """A Link over the test's fakes."""
-    status, write_status, watch_status, file_status = _channels(stat, cmd)
+    status, write_status, watch_status, file_status = _channels(stat, raw_command(cmd))
     return gw_link.Link(status=status, write_status=write_status, watch_status=watch_status, file_status=file_status,
-                        cmd=cmd, err=err, pid=None, seq=seq)
+                        cmd=writer(cmd), err=err, pid=None, seq=seq)
 
 
 def publish(stat: Any, cmd: Any = None, err: Any = None) -> Optional[gw_link.Link]:
     """The gateway's OWN publish (_publish_link: its traces, its cleared
     caches) of a Link over these fakes — the test restores (restore_after)."""
     cmd = cmd or linuxcnc.command()
-    return gw_link._publish_link(*_channels(stat, cmd), cmd, err or linuxcnc.error_channel(), None,
+    return gw_link._publish_link(*_channels(stat, raw_command(cmd)), writer(cmd), err or linuxcnc.error_channel(), None,
                                  gw_facts._first_facts(stat))
 
 
@@ -581,7 +679,7 @@ def current() -> FakeConnection:
     current_link = gw_link._link
     if current_link is None:
         raise AssertionError("no connection installed — connect_fake first")
-    return FakeConnection(stat=raw_status(current_link.status), cmd=current_link.cmd, err=raw_channel(current_link.err))
+    return FakeConnection(stat=raw_status(current_link.status), cmd=raw_command(current_link.cmd), err=raw_channel(current_link.err))
 
 
 def _kept(stat: Any, cmd: Any, err: Any) -> FakeConnection:
@@ -590,7 +688,7 @@ def _kept(stat: Any, cmd: Any, err: Any) -> FakeConnection:
     conn = FakeConnection()
     installed = gw_link._link
     if installed is not None:
-        conn.stat, conn.cmd, conn.err = raw_status(installed.status), installed.cmd, raw_channel(installed.err)
+        conn.stat, conn.cmd, conn.err = raw_status(installed.status), raw_command(installed.cmd), raw_channel(installed.err)
     if stat is not None:
         conn.stat = stat
     if cmd is not None:

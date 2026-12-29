@@ -121,7 +121,8 @@ class CommandWriter:
         self.gen, self._program, self._clock = gen, list(program), clock
         self._order_s, self._send_s, self._slack_s = limits
         self._on_lost, self._closing = on_lost, False
-        self._turn = threading.Lock()                      # one order at a time
+        self._turn = threading.Lock()                      # one order at a time …
+        self._mine: Optional[int] = None                   # … whose thread this is
         self._news = threading.Condition()                 # what the reader heard, below
         self._n = 0                                        # the newest order's number …
         self._stage = ""                                   # … ordered, ready, granted
@@ -280,6 +281,7 @@ class CommandWriter:
         the child; `opens` False: not now, nothing is sent."""
         message = {"name": name, "args": arguments(args), "wait": wait}
         with self._turn:
+            self._mine = threading.get_ident()
             if self.lost is not None or self._closing:
                 raise NotSent(f"no writer: {self.lost or 'closing'}")
             n = self._n + 1
@@ -455,6 +457,12 @@ class CommandWriter:
             say(self._sock, what, self.gen, socket.MSG_DONTWAIT, n=n, **more)
         except OSError as e:
             self._lose(f"the writer cannot be told: {type(e).__name__}")
+
+    @property
+    def busy(self) -> bool:
+        """An order is open, of another thread than the one that asks: `serial`
+        is still the number before it."""
+        return self._turn.locked() and self._mine != threading.get_ident()
 
     # --- LinuxCNC's answer -----------------------------------------------------------
     def wait_complete(self, serial: int, timeout: float) -> int:

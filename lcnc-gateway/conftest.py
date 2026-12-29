@@ -131,13 +131,15 @@ def _no_host_nml_and_the_connection_as_found(request):
     gw, known, gw_state, gw_instance, gw_start, gw_lane, gw_drift, gw_turn, gw_scan = (
         sys.modules.get(name) for name in ("gateway", "gw_facts", "gw_state", "gw_instance", "gw_start", "gw_lane",
                                            "gw_drift", "gw_turn", "gw_scan"))
-    saved_probe = before = source_before = trip_before = None
+    saved_probe = saved_writer = before = source_before = trip_before = None
     read_ini = stop_limits = status_basis = None
     claims_before: list = []
     kept = {name: (held, getattr(held, name)) for name in KEPT_PER_LINK for held in _parts() if name in vars(held)}
     session = None if known is None else _session_as_found(known._session)
     if gw is not None and known is not None and gw_instance is not None:
-        saved_probe = gw_instance._nml_connectable
+        saved_probe, saved_writer = gw_instance._nml_connectable, gw_instance._start_writer
+        # never a process at the host's LinuxCNC
+        gw_instance._start_writer = lambda _instance: link_fixture.writer(sys.modules["linuxcnc"].command())
         gw_instance._nml_connectable = _host_nml_unreachable
         core = sys.modules["gw_link"]
         before = core._link
@@ -181,7 +183,7 @@ def _no_host_nml_and_the_connection_as_found(request):
         link_fixture.RESTS = getattr(request.module, "CONTROLLER_RESTS", False) is True
     yield
     if gw is not None and known is not None:
-        gw_instance._nml_connectable = saved_probe
+        gw_instance._nml_connectable, gw_instance._start_writer = saved_probe, saved_writer
         known._read_ini_config = read_ini
         gw._stop_limits = stop_limits
         gw._status_basis = status_basis

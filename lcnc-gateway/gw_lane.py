@@ -8,9 +8,11 @@ Used as `gw_lane.name`, never `from gw_lane import` (gateway_source.py)."""
 from command_policy import NOT_ARMED
 import arming as _arming
 import asyncio
+import builtins
 import time
 import os
 import contextlib
+import functools
 import contextvars
 import threading
 import linuxcnc
@@ -27,6 +29,7 @@ from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, STATE_UNKN
 from probe_book import PROBE_KEYS, ProbeBook
 from rfl_spindle import SpindleBook
 import soft_limit as _sl
+from command_writer import BindingRaised, Called, Lost, NotSent, ORDER_S, Refused, TakenBack, Unknown
 from write_gate import Asker, OVERTAKEN
 from jog_lease import JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK
 import status_runtime as _status_runtime_mod
@@ -49,14 +52,11 @@ _CMD_WAIT_TIMEOUT = 2.0
 
 # _cmd_blocking waits in slices this long: a cancel (abort/estop preemption,
 # disconnect) lands after the current slice instead of after the whole wait.
-# The wait itself lets the event loop run (command_channel.py: LinuxCNC's own
-# wait_complete() held the GIL for the slice, and the loop stood).
+# The writer process looks for the answer; here only this thread waits.
 _CMD_WAIT_SLICE = 0.05
 
 
-# …and the pause between two slices. It was the loop's only time while the wait
-# held the GIL (without it a mode switch of 0.25–0.36 s left the message
-# reader's pings unread past their 0.3 s); it stays for a channel that does.
+# …and the pause between two slices.
 _CMD_WAIT_BREATH = 0.005
 
 
@@ -272,6 +272,26 @@ class _NotSent(gw_state._WriteRefused):
     emcmodule.cc; CMS::write_raw numbers each written message anew)."""
 
 
+class _NotReady(gw_state._WriteRefused):
+    """No writer to send it, before its admission was asked."""
+
+
+class _Unproven(RuntimeError):
+    """The writer was lost with this command open, or LinuxCNC read nothing:
+    it may have gone out. NOT a write that did not (_NOT_WRITTEN)."""
+
+
+def _the_bindings(e: BindingRaised) -> Exception:
+    """What LinuxCNC's binding raised in the writer process, as here."""
+    kind = linuxcnc.error if e.kind == "error" else getattr(builtins, e.kind, None)
+    if isinstance(kind, type) and issubclass(kind, Exception):
+        try:
+            return kind(e.text)
+        except TypeError:          # one that is not made of a text (UnicodeEncodeError)
+            pass
+    return RuntimeError(f"{e.kind}: {e.text}")
+
+
 class _HeldBack(_NotSent):
     """The gate held the write back behind its begin (write_gate.py): the
     call was never made."""
@@ -406,13 +426,13 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
     failed", which is not the API: the first rc check written against it
     counted every success as a failure. Use _cmd_rc_failed.)
 
-    The wait is the binding's looks with a sleep of the gateway's between them
-    (command_channel.py): the event loop runs beside it. It goes in
-    _CMD_WAIT_SLICE slices — repeated wait_complete(t) calls ask for the same
-    serial (N slices ≡ one long wait to 10 ms) —, so that a cancel lands
-    after the current one. The command WRITE `cmd_fn(*args)` is never
-    interrupted, and the binding holds the GIL through it (up to 5 s, until
-    LinuxCNC echoes its number).
+    The command goes out through the writer process (command_writer.py): the
+    binding holds ITS GIL until LinuxCNC has echoed the number, up to 5 s, and
+    nothing here waits but this thread. The writer looks for LinuxCNC's answer
+    and names the number with it; the wait here goes in _CMD_WAIT_SLICE
+    slices, so that a cancel lands after the current one. The write itself is
+    never interrupted. One nobody knows the end of raises _Unproven: its start
+    stays claimed as `unknown`, and the writer is lost (gw_instance).
 
     `admit`: the write's last check — a program start's (button gates BG-09 /
     BG-12, Codex R206/R207), a mode switch's and a manual command's (R217) —
@@ -611,7 +631,59 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
         if run_basis is not None:
             run_basis["state"] = "unsent"   # no run
 
-    def _send() -> None:
+    def _write(begin: Callable[[], None], begun: Callable[[], bool]) -> Called:
+        """The order to the writer process (command_writer.py), its end in
+        this lane's words."""
+        try:
+            called = conn.cmd.write(
+                command.name, args, begin=begin, last=lambda give: gw_link._gate.passes(order, _last_word, give),
+                over=gw_link._gate.taken, stop=order.final, owed=is_stop, wait=float(wait or 0.0),
+                good_until=None if lease_key is None else functools.partial(_lease_deadline, lease_key),
+                opens=lambda: gw_state._order_opens(None if order.final else ORDER_S), closes=gw_state._order_closes)
+        except TakenBack as e:         # in the words of what took it
+            why = gw_link._gate.passes(order, _last_word) or NOT_SENT
+            _trace.emit("lcnc.write_held_back", level="info", op=command.name, at="grant", reason=why, by=str(e))
+            raise (_Overtaken if why == OVERTAKEN else _HeldBack)(why) from None
+        except Refused as e:
+            why = str(e)
+            _trace.emit("lcnc.write_held_back", level="info", op=command.name, at="last", reason=why)
+            raise (_Overtaken if why == OVERTAKEN else _HeldBack)(why) from None
+        except NotSent as e:
+            _trace.emit("lcnc.write_not_sent", level="error" if conn.cmd.lost else "warn", op=command.name,
+                        reason=str(e), begun=begun())
+            why = NO_WRITER if conn.cmd.lost else NOT_SENT
+            raise (_NotSent if begun() else _NotReady)(why) from None
+        except Unknown as e:
+            _trace.emit("lcnc.write_unknown", level="error", op=command.name, reason=str(e))
+            raise _Unproven(UNPROVEN) from None
+        except BindingRaised as e:
+            raise _the_bindings(e) from None
+        if called.after == called.before:
+            _trace.emit("lcnc.write_not_sent", level="error", op=command.name, serial=called.before)
+            raise _NotSent(NOT_SENT)
+        return called
+
+    def _went_wrong(e: BaseException, obs: Any) -> None:
+        """Behind the begin: its effect was booked and stays unknown."""
+        not_sent = isinstance(e, _NotSent)
+        _stallnote.end(_stallnote.NOT_SENT if not_sent else _stallnote.RAISED)
+        gw_coords._coord_write_failed(conn)
+        if obs is not None:
+            _actions.failed(obs)   # never "not written"
+        # proven not sent, or refused by the binding: no start. Else nobody
+        # knows — the start is held for as long as no new writer has proven
+        # LinuxCNC at rest, and its run record proves no run
+        state = "unknown" if isinstance(e, _Unproven) else "unsent"
+        if claim is not None:
+            claim.state = state
+        if run_basis is not None:
+            run_basis["state"] = state
+        if raised is not None:
+            # the caller's own, once the lane's books are kept: it may fail.
+            # They may not: a jog's stop is booked here
+            raised(e)
+
+    def _send() -> Called:
         """The decision and the write, to the end of its booking."""
         # an input write's observer, PENDING before the write (P2b-3)
         obs = (_actions.begin(in_action, in_class, command.name,
@@ -628,37 +700,37 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
             if stopped is not None and stopped():
                 _refused_before()
                 raise gw_state._WriteRefused(gw_state.STOP_CAME_BEHIND)
-        _unless_stopped()
-        mine = None if is_stop else getattr(gw_link._writing, "mine", None)
-        own = mine is not None and mine[0] is conn    # this thread's own channel
-        if own:
-            # the Link's config facts, BEFORE the window (R749 MT-I209) and
-            # before the Link's compare: they may wait, and a write without
-            # an admission compares its Link only once
-            gw_state._write_prework(conn)
-        # The Link is current before the admission AND after it: a Link is
-        # published once, so the admission (which reads the controller through
-        # the published Link) read THIS one, and the write goes to it.
-        if not gw_link._link_is_current(conn):
-            _refused_before()
-            raise gw_state._WriteRefused(gw_link.LINK_CHANGED)
-        # The start fence's lifetime (start message v3 §E, Codex R503 Q-C8):
-        # from its set as the admission's last term through the write — the
-        # second link compare, the begin, the probe booking, the coordinate
-        # booking, `began` and the call, an exception in any of them included.
-        # Released by ITS owner only (a no-op when this start never set it).
-        # ONE image for the decision (3b-2 B, Codex R748 MT-I206): the
-        # admission, the write's right and the booking read ONE poll and ONE
-        # reader snapshot — released after the booking: `began` records the
-        # write's begin as late as it can (a load's file before its open,
-        # R701 MT-I150), the call and its proof read anew. A stop keeps its
-        # own path.
         held: Optional[gw_link._WriteStatus] = None
-        if own and mine is not None:
-            window: gw_link._WriteStatus = mine[1]
-            window.hold()
-            held = window
-        try:
+        begun = False
+
+        def _begin() -> None:
+            """The admission and the bookings, with the writer ready: what
+            refuses it is raised, and nothing went out."""
+            nonlocal held, begun
+            _unless_stopped()
+            mine = None if is_stop else getattr(gw_link._writing, "mine", None)
+            own = mine is not None and mine[0] is conn    # this thread's own channel
+            if own:
+                # the Link's config facts, BEFORE the window (R749 MT-I209) and
+                # before the Link's compare: they may wait, and a write without
+                # an admission compares its Link only once
+                gw_state._write_prework(conn)
+            # The Link is current before the admission AND after it: a Link is
+            # published once, so the admission (which reads the controller through
+            # the published Link) read THIS one, and the write goes to it.
+            if not gw_link._link_is_current(conn):
+                _refused_before()
+                raise gw_state._WriteRefused(gw_link.LINK_CHANGED)
+            # ONE image for the decision (3b-2 B, Codex R748 MT-I206): the
+            # admission, the write's right and the booking read ONE poll and ONE
+            # reader snapshot — released after the booking: `began` records the
+            # write's begin as late as it can (a load's file before its open,
+            # R701 MT-I150), the call and its proof read anew. A stop keeps its
+            # own path.
+            if own and mine is not None:
+                window: gw_link._WriteStatus = mine[1]
+                window.hold()
+                held = window
             if admit is not None:
                 try:
                     refused = admit()
@@ -725,36 +797,24 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
                     _refused_before()   # nothing written; what the begin booked stays unknown
                     raise
             gw_state._note_write()   # the quiet send's hold (Q-F16-1 v3.1 A)
-            before = gw_link._cmd_serial(conn.cmd)
-            try:
-                why_late = gw_link._gate.passes(order, _last_word)
-                if why_late:
-                    _trace.emit("lcnc.write_held_back", level="info", op=command.name, at="last", reason=why_late)
-                    raise (_Overtaken if why_late == OVERTAKEN else _HeldBack)(why_late)
-                noted = _stallnote.RAISED
-                _stallnote.begin(_note_kind(command.name, args))   # the ONE place a command goes to LinuxCNC
-                try:
-                    getattr(conn.cmd, command.name)(*args)
-                    sent = before is None or gw_link._cmd_serial(conn.cmd) != before
-                    noted = _stallnote.RETURNED if sent else _stallnote.NOT_SENT
-                finally:
-                    _stallnote.end(noted)
-                if not sent:
-                    _trace.emit("lcnc.write_not_sent", level="error", op=command.name, serial=before)
-                    raise _NotSent(NOT_SENT)
-            except BaseException as e:
-                gw_coords._coord_write_failed(conn)  # booked at the begin: its effect stays unknown
-                if obs is not None:
-                    _actions.failed(obs)   # its effect is unknown — never "not written"
-                if claim is not None:
-                    claim.state = "unsent"   # nothing reached the controller
-                if run_basis is not None:
-                    run_basis["state"] = "unsent"   # no run
-                if raised is not None:
-                    # the caller's own, once the lane's books are kept: it may fail.
-                    # They may not: a jog's stop is booked here
-                    raised(e)
-                raise
+            begun = True
+            _stallnote.begin(_note_kind(command.name, args))   # the ONE place a command goes to LinuxCNC
+
+        # The start fence's lifetime (start message v3 §E, Codex R503 Q-C8):
+        # from its set as the admission's last term through the write — the
+        # second link compare, the begin, the probe booking, the coordinate
+        # booking, `began` and the call, an exception in any of them included.
+        # Released by ITS owner only (a no-op when this start never set it).
+        try:
+            called = _write(_begin, lambda: begun)
+        except BaseException as e:
+            if begun:
+                _went_wrong(e, obs)
+            elif isinstance(e, _NotReady):     # its admission was never asked
+                _refused_before()
+            raise
+        else:
+            _stallnote.end(_stallnote.RETURNED)
             gw_coords._coord_write_ended(conn, getattr(conn.cmd, "serial", None), command.name)
             gw_state._note_write()   # …and again from the write's end
         finally:
@@ -773,13 +833,14 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
             claim.state = "sent"
         if written is not None:
             written()   # last, as above
+        return called
 
     def _run() -> int:
         # the trace's output waits for its file's lock: this thread's records
         # are kept, each with its own time, until the write is out and booked
         # — a stop's too (3b-2 B, Codex R750 MT-I211)
         with _trace.hold_output():
-            _send()
+            called = _send()
         if wait is None:
             return 0
         deadline = time.monotonic() + float(wait)
@@ -787,7 +848,10 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return -1
-            rc = conn.cmd.wait_complete(min(_CMD_WAIT_SLICE, remaining))
+            try:
+                rc = conn.cmd.wait_complete(called.after, min(_CMD_WAIT_SLICE, remaining))
+            except Lost:
+                return -1        # it went out; no answer will come. Its booking stands
             if rc != -1:
                 gw_coords._coord_completion(rc, command)   # an own ERROR ran the error path (v3 §2.4 d)
                 if answered is not None:
@@ -1041,6 +1105,12 @@ def _lease_write_refusal(lease_key: Tuple[str, int]) -> Optional[str]:
     return _lease_word(lease_key, gw_link._link_is_current)
 
 
+def _lease_deadline(lease_key: Tuple[str, int]) -> float:
+    """Until when a grant under this lease is good; none: it is not."""
+    lease = gw_state._jog_leases.get(lease_key)
+    return float("-inf") if lease is None else lease.deadline
+
+
 def _lease_word(lease_key: Tuple[str, int], is_current: Callable[[Any], bool]) -> Optional[str]:
     """… plain reads, asked under the gate's lock too (`is_current` =
     gw_link._is_link)."""
@@ -1203,6 +1273,10 @@ def _interp_idle_refusal() -> Optional[str]:
 
 #: a command LinuxCNC's channel did not take (_NotSent)
 NOT_SENT = "Not sent to LinuxCNC — try again"
+#: … because nothing gets there any more; the banner says what follows
+NO_WRITER = "LinuxCNC cannot be reached — see the banner"
+#: a command nobody knows the end of
+UNPROVEN = "LinuxCNC did not answer — outcome unknown"
 
 
 #: A write that did not go out, however its sequence noticed: refused in its
@@ -1244,5 +1318,7 @@ def _due_refusal(conn: Optional[gw_link.Link], still: bool = False) -> Optional[
     `still`: the machine must stand too (a synch, a switch)."""
     if conn is None:
         return gw_link.LINK_CHANGED
+    if conn.cmd.busy:
+        return MACHINE_BUSY     # a command is on its way: its number is not known yet
     return (controller_rest_refusal(_rest_fields(conn.stat), gw_link._cmd_serial(conn.cmd), _CONTROLLER_CONSTS)
             or (_still_refusal(conn.stat) if still else None))
