@@ -535,6 +535,7 @@ class TestTheCommandBuffer(_Regain):
                 ("another kind", QUEUED.replace("SHMEM", "FILEMEM"), False),
                 ("too early", "B emcCommand SHMEM queue 8192 0 0 1 16 1001\n", False), ("empty", "", False),
                 ("a B line of another name before it", "B2" + PLAIN[1:] + QUEUED, False), ("no B line", "P" + QUEUED[1:], False),
+                ("another first word", "B2" + QUEUED[1:], False),
                 ("behind what is read at once", PLAIN.rstrip().ljust(254) + "queue\n", False)):
             with self.subTest(name):
                 self.assertEqual(no_command_queue(text.encode()) is None, queue)
@@ -558,6 +559,12 @@ class TestTheCommandBuffer(_Regain):
         with mock.patch.object(linuxcnc, "nmlfile", os.path.join(link, "linuxcnc.nml")):
             self.assertIn("over a link", self.found())
         self.assertIn("over a link", gw_instance._command_buffer(os.path.join(link, "machine.ini"), (4242, 99))[0])
+
+    def test_an_nml_file_changed_since(self):
+        start = time.time() - 60
+        with mock.patch.object(gw_instance, "_wall_start", lambda _i: start), \
+                mock.patch.object(gw_instance.os, "stat", lambda *_a, **_k: SimpleNamespace(st_mtime=start - 60, st_ctime=start - 60)):
+            self.assertEqual(self.found(), "its NML file is younger than LinuxCNC")
 
     def test_an_ini_changed_since(self):
         """It may have named another file as LinuxCNC started."""
