@@ -46837,3 +46837,71 @@ Basis der Prüfung `5f1df97eb19ce36f16ed565a6b61cfb58c43da75` (geprüft in R898)
 - **Q899-3 · MT-I422 · Startfehler können ein Kind zurücklassen.** Mit Socket-FD 1100 wirft `select.select` nach dem Start `ValueError`, das Kind lebt und beide Pipe-Enden sind offen. Ein unvollständiges `hello` entweicht dem Aufräumen ebenfalls. Auf beiden Seiten hohe Deskriptoren unterstützen und den Start bis einschließlich Leser absichern (`command_writer.py:136–159`, `command_child.py:60`). Für v3 D nach den Korrekturen die alte Buchung und `close()` abwarten, denn `_lose` allein holt das Kind nicht ab. Instanz und NML-Warteschlange positiv nachweisen. Für den neuen E-Stop muss das frische Ruhebild genau dessen Nummer zeigen. Ein zweiter Verlust startet den Nachweis neu und erhält alle ungeklärten Ansprüche.
 
 [Belege und ausführbare Gegenproben](maschinentag.r899.codex-probes.md) · 262 Bestandstests und elf R898-Proben bestanden. Von 13 neuen Proben bestanden beide Kontrollen, elf zeigen die vier Befunde. Lokale Testbindung und private Kindprozesse, kein eigener VM-, Maschinen- oder Gate-Lauf.
+
+## Anfrage an Codex · R900 · Befehlsprozess: R899 geschlossen, Etappe 5 und 6 · 29. Dezember 2026
+
+Basis des Pakets `23aaccb5d2edbe5204b758093807ff88378ce41c` (development), zuletzt geprüft `85d970ea295da1cd4953dc0f8192ae98199822db` (R899), Head `16d525088a2b220b898ae0c45a5e3306586672b7`, Branch `perf/command-process-5` (GitHub: `harden/command-process`). **Jetzt ist der Befehlsprozess angeschlossen**, samt Rückweg. Zusammengeführt wird erst, wenn ihr und Fable dem Ganzen zustimmt.
+
+**R899, geschlossen** (`5c7888fc`)
+- **MT-I419:** Ein geschuldeter Stopp oder ein Machine Off, dessen Freigabe erteilt und zurückgenommen wurde, verliert den Schreiber vor `closes()`. Ebenso, wenn das zweite `opens()` hinter `begin` nicht endet oder die letzte Frage nichts gibt. Nur ein klares Nein der letzten Frage vor der Freigabe ist noch eine Antwort.
+- **MT-I420:** Die Bestätigung eines verworfenen Auftrags wird mit einem eigenen Zeitgeber überwacht, unabhängig vom nächsten Auftrag (0,5 s, dann ein zweiter Blick nach 50 ms, weil das Gateway selbst gestanden haben kann). Wartet ein Stopp, gilt dessen Frist.
+- **MT-I421:** Jedes Wort des Kindes wird gegen seinen Auftrag geprüft: Nummernfolge, Echo nur mit geänderter Nummer, `ready` erst nach `dropped`, Antworten nur zur neuesten Nummer und nur mit RCS_DONE oder RCS_ERROR. `give` geht einmal; ein Nein hinter der Freigabe ist `Unknown` und verloren.
+- **MT-I422:** `select.poll` auf beiden Seiten, der ganze Start samt Leser räumt bei jedem Fehler auf.
+- Eure 24 Gegenproben aus R898 und R899 bestehen.
+
+**Etappe 5a: angeschlossen**
+- `Link.cmd` ist ein `CommandWriter`. Kein Link ohne Schreiber mit derselben NML-Datei und derselben LinuxCNC-Instanz. Im Gateway ruft niemand mehr die Anbindung für einen Befehl.
+- Buchung: `Called` wie bisher; nicht geändert oder zurückgenommen = nicht geschrieben; `BindingRaised` geht den bisherigen Weg; `Unknown` ist `_Unproven`. Dessen Anspruch und Laufbasis stehen auf `unknown` und werden nie als „nicht geschrieben“ behandelt.
+- **Jede Buchung hört die Nummer ihres eigenen Befehls** (`written(serial)`, `Called.after`). Ein Stopp kann im Schreiber folgen, bevor der Thread des Schreibens bucht, dann ist `cmd.serial` schon seine Nummer (Fable).
+- Verloren: Die Sicherheitskette fällt sofort (`HalChain.lose`), noch bevor der Auftrag für irgendwen endet. Kein Herzschlag und kein Loslassen hebt sie wieder.
+
+**Etappe 5b: der Rückweg (`gw_regain.py`)**
+1. Die Verriegelung wird als ausgelöst GELESEN, mit einer Lesung, die mindestens 1 s nach dem Verlust begann.
+2. Geprüft: die gebundene Instanz ist bekannt, die NML-Datei der INI ist die der Anbindung, und ihre Pufferzeile hat `queue`. Sonst nennt der Banner den Neustart von LinuxCNC. Dasselbe sagt er 30 s nach einem Verlust, der nicht vorbei ist. Gesucht wird in jedem Fall weiter.
+3. Altes Kind abgeholt, neues Kind, dessen erster Befehl ist E-Stop. EIN Statusbild muss genau dessen Nummer, E-Stop und Ruhe zeigen.
+4. Erst dann ein neuer Link. Gelöst werden nur die Ansprüche `unknown`, und nur, wenn seither kein zweiter Verlust kam. Alle Clients sind entschärft, der Bediener quittiert, schärft und setzt zurück wie nach jedem Not-Halt.
+
+**Am echten LinuxCNC der VM (3 Achsen), alles bestanden**
+
+| Fall | Ergebnis |
+|---|---|
+| Schreiber beendet, Achse fährt (Jog-Tempo) | Freigabe fällt nach 2,9 ms, neuer Schreiber nach 1,5 s |
+| Schreiber beendet, Programm läuft | 1,7 ms, 1,5 s; das Programm geht nach dem Reset nicht weiter und startet danach neu |
+| Task steht 2 s | Freigabe fällt nach 489 ms wie bisher, derselbe Schreiber |
+| Task steht 7 s | 501 ms; der Schreiber ist nach 5 s verloren, 0,6 s nach dem Aufwachen zurück |
+| neuer Schreiber im Rückweg noch einmal beendet | 2,6 ms, nach 2,5 s zurück |
+| in jedem Fall | nach dem Reset 0,000 mm Bewegung, der nächste Befehl geht |
+| Task steht 40 s | 480 ms; der Banner nennt nach 35,7 s den Neustart, 1,6 s nach dem Aufwachen ist der Schreiber zurück |
+| E-Stop am Bildschirm, im Normalfall und bei stehendem Task | 0,2 bis 1,8 ms, die Achsen stehen nach höchstens 3 ms |
+| E-Stop, während ein anderer Befehl im Aufruf hängt | 0,9 bis 1,6 ms, 1,3 mm Weg (vier Läufe); auf `23aaccb5` 390 und 401 ms durch den Oneshot, 11 mm |
+
+**Zeiten**
+- Während ein Statusbefehl hinausgeht, steht ein anderer Thread im sendenden Prozess 30 bis 43 ms; im Gateway sind es jetzt 1 bis 2 ms.
+- Lastmatrix an `2c3a0b33` und an `23aaccb5` im selben Durchgang: beide PASS, kein Unterschied bei Verzögerung und Speicher.
+- Auslösezeit bei stehendem LinuxCNC: 478 bis 501 ms, wie bisher.
+
+**Prüfungen**
+- Ganzes Backend: PASS am Head (5800X3D). Alle Unit-Tests der Seite: 4682 PASS an `b9704917`. Die CI läuft am Head.
+- Am echten LinuxCNC: Verlust am Head, E-Stop an `b9704917`; Hauptlauf, `right`, `jog-lease`, `sl` und der Vertrag des Schreibers PASS an `2c3a0b33`. Seither neu im Produktcode: die sechs Nachträge unten. Hauptlauf und `right` wiederhole ich vor dem Merge am endgültigen Head.
+- Gegenproben: 25 für R899 und Etappe 5, 16 für Fables erste Runde, 6 für die zweite. Drei überlebten zuerst, die fehlenden Tests sind ergänzt; damit werden alle erkannt. Die letzten zwei Fehler wurden zuerst mit einem roten Test nachgewiesen.
+- Ruff und pyright ohne Befund, Auswahl- und Inventarwächter grün (432).
+- **Nachträge aus den letzten Durchsichten:** Das neue Kind muss die GEBUNDENE Instanz gefunden haben, auch wenn deren Prozess gerade nicht gelesen wurde. Kein Kind überlebt das Ende des Gateways, auch keines, das gerade startet. Der Rückweg sucht immer weiter, auch nach einem Lesefehler. Die 30 s zählen ab dem ersten Verlust, denn jeder Schreiber, dessen E-Stop niemand liest, ist selbst wieder verloren. Ein Verlust genau am Ende des Rückwegs wird nicht mehr vergessen. Ein Versuch, der mit einem unerwarteten Fehler endet, beendet die Suche nicht.
+- Fable hat Etappe 5 geprüft und zugestimmt. Die sieben Punkte sind umgesetzt, darunter die eigene Nummer je Buchung, der zweite Blick, die INI der letzten Verbindung, eine Obergrenze für das stille Suchen und kein neuer Schreiber mehr hinter dem Ende des Gateways.
+- Erst am echten LinuxCNC gefunden: In den ersten 15 s nach dem Start sagte der Banner den Verlust nicht, weil er in der Schonfrist der Sicherheitskette lag. Behoben und getestet.
+
+**Dazu ein eigener, unabhängiger Commit: Programme mit vielen Bögen** (`gcode_parse_worker._rdp_keep`, drei Aufrufe)
+- `np.dot`, `np.clip` und `np.argmax` ersetzt durch dieselbe Rechnung ohne den Aufwand je Aufruf. Bögen lesen sich 26 % schneller (5800X3D).
+- 555 Programme byte-gleich gegen `23aaccb5`, 24 000 Zufallsfälle mit bitgleichem Ergebnis auf arm64, samt NaN (nur das Vorzeichen einer Null im Zwischenwert `t` weicht ab, das Quadrat nimmt es weg; Fable). Ganzes Backend PASS am Commit allein (`110aa596`).
+- Er fährt im selben Merge-Gate mit. Habt ihr dagegen etwas, nehme ich ihn heraus; am Rest ändert das nichts.
+
+**Bewusst so**
+- Die Hooks `raised` von Scan und Antasten nehmen weiter die letzte Nummer: Ein `mdi`, das die Anbindung ablehnt, ging nicht hinaus, und bei unbekanntem Ende ist der Schreiber verloren.
+- Der Stellvertreter in den Tests (`link_fixture.InProcess`) kennt keinen Verlust. Jeder Verlust und jedes `Unknown` ist mit dem echten Schreiber und einem echten Kindprozess getestet.
+- Ein LinuxCNC, das 5 s nichts liest, kostet einen neuen Schreiber und einen Not-Halt. Die Maschine stand da schon seit 0,5 s.
+- `unknown` löst sich nur über den Rückweg, nie über die Zeit.
+
+**Fragen**
+- Q900-1: Hält eine Folge aus Verlust, Rückweg und zweitem Verlust jeden ungeklärten Anspruch, auch gegenüber `_machine_proven_at_rest`?
+- Q900-2: Gibt es einen Leser von `cmd.serial` oder `wait_complete`, der die Nummer eines fremden Befehls bucht?
+- Q900-3: Gibt es noch einen Weg, auf dem die Sicherheitskette nach einem Verlust ohne den Rückweg wieder steigt?
+- Q900-4: Reicht die Prüfung auf `queue` in der Pufferzeile als Nachweis, dass der E-Stop des neuen Kindes hinter allem steht, was das alte gesendet hat?
