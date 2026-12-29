@@ -191,12 +191,14 @@ PROGRAM = ("editor-guards", "run-hold", "safety-during-edit", "input-session",
            "start-cost", "mdi-send-hold", "status-truth")
 TOOLS = ("example-tool-library", "freecad-import", "tool-geometry", "tool-holder", "tool-marker",
          "tool-import", "tool-table-read", "tool-preview", "tool-edit", "tool-load", "tool-forms", "field-states")
-TOOLSETTER = ("toolsetter-setup", "g30", "forms", "toolsetter.viewer", "feature-switches")
-PROBING = ("probe-click", "surface-guide", "probe-calibration", "probe-visual", "compensation", "forms", "disarmed", "tabs", "feature-switches", "settings-save")
-SETUP = ("offsets", "touchoff", "setup-gates", "setup-layout", "choices", "nine-axis", "strip-actions")
+TOOLSETTER = ("toolsetter-setup", "g30", "forms", "toolsetter.viewer", "feature-switches", "record-render")
+PROBING = ("probe-click", "surface-guide", "probe-calibration", "probe-visual", "compensation", "forms", "disarmed", "tabs", "feature-switches", "settings-save",
+           "record-render", "page-owners")
+SETUP = ("offsets", "touchoff", "setup-gates", "setup-layout", "choices", "nine-axis", "strip-actions", "strip-render")
 STRIP = ("joint-jog", "keyboard-guards", "touch-hold", "hold-stall", "hold-stall-mouse", "touch-surface", "armed", "disarmed",
          "choices", "setup-layout", "safety-during-edit", "setup-gates", "input-session", "strip-actions",
-         "jog-buttons", "strip-fit", "press-release", "jog-lease", "soft-limit", "slider-touch", "slider-mouse", "status-truth", "jog-pages")
+         "jog-buttons", "strip-fit", "press-release", "jog-lease", "soft-limit", "slider-touch", "slider-mouse", "status-truth", "jog-pages",
+         "strip-render", "page-owners")
 SETTINGS = ("forms", "devices", "appearance", "select-writes", "tabs", "disarmed", "feedback-channels",
             "keyboard-guards", "scenes.viewer", "feature-switches", "settings-save", "field-states")
 MACROS = ("macros", "devices", "run-hold", "disarmed", "feature-switches")
@@ -247,7 +249,7 @@ RULES: tuple[Rule, ...] = (
          none="no product code", final=True),
 
     # ── Central: every surface or every connection depends on it ─────────
-    Rule(src("style.css", "assets/**", "main.ts", "settingsMigration.ts", "App.vue", "lcncWs.ts", "wsWorker.ts",
+    Rule(src("style.css", "assets/**", "main.ts", "settingsMigration.ts", "App.vue", "pageLayout.ts", "pageBulkReads.ts", "lcncWs.ts", "wsWorker.ts",
              "lcncApi.ts", "auth.ts", "connKey.ts", "ws/**", "modalRegistry.ts",
              "DialogFrame.vue", "TabNav.vue", "TabPanel.vue", "tabIds.ts", "ChoiceGroup.vue",
              "MachineChoice.vue", "choiceGroup.ts", "btnHint.ts", "FloatingOverlays.vue",
