@@ -25,6 +25,8 @@ import {
 
 
 const props = defineProps<{
+  /** The held strip layout, applied to this root element without a component directive. */
+  shown?: boolean;
   /** Send a task-mode / kinematics-frame choice; its req_id (fire()) — the
    *  group correlates the reply with its option (Codex R25 OP-I04). */
   modeAct: (mode: number, again: boolean) => string | null;
@@ -586,7 +588,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
 </script>
 
 <template>
-  <div class="stripSection">
+  <div v-show="props.shown !== false" class="stripSection">
     <!-- Before homing (package E) the head states the joint jog and its cap
          in ITS OWN LINE: never a second one (it moved the buttons in the
          narrow portrait strip) — cut with an ellipsis, the whole in the title. -->

@@ -3277,7 +3277,7 @@ watch(viewerGcode, (newGcode) => {
 
       <DisplayPart name="Jog">
       <JogStrip
-        v-show="stripVis('jog')"
+        :shown="stripVis('jog')"
         data-strip="jog"
         :axes="axes"
         :jogVel="shownJogVel"
@@ -3308,7 +3308,7 @@ watch(viewerGcode, (newGcode) => {
 
       <DisplayPart name="Setup">
       <SetupStrip
-        v-show="stripVis('setup')"
+        :shown="stripVis('setup')"
         data-strip="setup"
         :axes="axes"
         :workPos="workPos"
