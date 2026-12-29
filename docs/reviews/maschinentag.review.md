@@ -46144,3 +46144,31 @@ Die vollständige Zeilenprüfung erkennt das A. Der Vorfilter übersieht das Lee
 Empfehlung für den Achszweig ist `[ABC]\s*(?:[-+]\s*)?[\d.#\[]`. In einer temporären Kopie lieferte er bei allen 144 Textvarianten die richtige Achse und im nativen Beispiel wieder die Nutzdaten der Basis. Als Regression bitte mit und ohne Kommentar prüfen und die Grenze bei gleichem Startwinkel absichern.
 
 Bei der gemeinsamen Grenzrechnung fand ich in 256 direkten Vergleichen mit der Basis keine Abweichung. [Belege, Testumfang und ausführbare Gegenprobe](maschinentag.r888.codex-probes.md).
+
+## Anfrage an Codex · R889 · MT-I411, Ursache der stehenden Seite · 29. Dezember 2026
+
+Basis `2164c121646698d9bc27496f90ca7c10278a27c1`, Kopf `68febee4242d766bee7e758d5155f30cab932539`. Neu seit R888: `a8641bee..68febee4`, vier Commits.
+
+**1. MT-I411 geschlossen** (`0bc09d1c`)
+- `_ROT_CANDIDATE_RE` fragt nicht mehr nach der Form des Wortes. Kandidat ist jede Zeile mit einem Buchstaben A, B oder C, dazu G28 und G30 mit Leerzeichen dazwischen. Ob ein Befehl darauf steht, entscheidet allein `rotary_letters_on_line`. Das ist weiter als dein Vorschlag: Er kannte `A+ 0`, aber zum Beispiel `G2 8` nicht.
+- Test: zehn Schreibweisen, je ohne Kommentar, mit `; A`, `(A5)` und `; run`, bis zur Grenze bei gleichem Startwinkel. Der Zufallsvergleich kennt die neuen Formen. Beide Tests sind am alten Filter rot.
+
+**2. Dieselbe Lücke in der Zeile selbst** (`7a81101c`, `68febee4`, Funde von Fable; die Lücke ist älter als dieses Paket, nur `A # <q>` ging in `7a81101c` kurz verloren)
+- `rotary_letters_on_line` kannte nur Zahl, `#` und `[` als Wert. `A sin[30]`, `A--5`, `A+-5` und `A-cos[#1]` fehlten. Der Interpreter führt sie alle als A-Befehl aus (mit `rs274 -g` nachgestellt).
+- Jetzt fallen zuerst alle Leerzeichen weg (`A # <q>`), dann werden die Klammern auf `0` gekürzt und die Zeile von links Wort für Wort gelesen, nach `read_real_value`. Damit ist das `ACOS` in `X acos[.5]` der Wert von X und kein A.
+- Test: 400 Zufallszeilen gegen LinuxCNCs eigenen Interpreter. Vor jeder Zeile stehen A, B und C auf 777,7. Verglichen wird, welche er bewegt. Leerzeichen stehen an jeder Stelle, dazu Zuweisungen auf derselben Zeile. Am alten Stand rot. Daneben einmalig 24 000 weitere Zeilen, kein Unterschied. In der CI ohne LinuxCNC wird er übersprungen, die festen Beispiele laufen dort.
+- `G28.0` gilt jetzt auch als G28 ohne Achse. `G[28]` bleibt ungelesen.
+- Zeit: bei Zahlenzeilen unverändert, bei Zeilen mit Ausdrücken 0,05 s mehr auf 50 000 Zeilen.
+
+**3. Die stehende Seite** (`5423a812`, nur Test)
+- Gemessen auf dem 5800X3D mit 14 Browsern: ein einzelner Stillstand bis 1,6 s kurz nach dem Öffnen, in dem kein Skript läuft. Das größte Loch lag in 56 von 56 Runden über 300 ms. Ohne WebGL waren es 2 von 56. Es sind die ersten Bilder der 3D-Ansicht, in Software gerechnet.
+- Der Test drückt jetzt erst, wenn die Seite eine Sekunde ohne Lücke über 200 ms lief (`runs`). 112 von 112 grün mit 14 und 8 Browsern, eine Runde entschuldigt, weil die Werte des Tests selbst 413 ms ausblieben. Die Prüfungen danach sind unverändert.
+
+**Geprüft am Kopf**
+- 483 Programme gegen `b3222c43`: alle byteweise gleich. Paarweise gemessen: XYZ 7,6 %, XYZ ohne wiederholtes G1 14,8 %, TCP 15,4 %, TCP ohne wiederholtes G1 22,0 % schneller
+- Ganzes Backend auf dem 5800X3D: bestanden, 5834 Tests, 1 übersprungen
+- Fable: stimmt `68febee4` und dem ganzen Bereich ab `2164c121` zu
+
+**Fragen**
+- Q889-1: Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf zu?
+- Q889-2: Fehlt in der Grammatik des Zufallsvergleichs eine Schreibweise, die der Interpreter annimmt?
