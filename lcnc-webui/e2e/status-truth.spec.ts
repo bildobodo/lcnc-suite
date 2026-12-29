@@ -246,18 +246,33 @@ const stood = (page: Page) => page.locator(".hudWork[data-pos-axis='0']").evalua
   setInterval(tick.came, 20);
   w.__stood = () => ({ x: x.most(), page: tick.most() });
 });
+/** The page has run for a second without standing. The viewer's first frames,
+ *  drawn in software here, hold it up to 1.6 s with no script running, often
+ *  only after its first picture (measured 2026-12-29: 56 of 56 rounds under
+ *  load; two without WebGL). */
+const runs = (page: Page) => page.evaluate(() => new Promise<void>(done => {
+  let last = performance.now(), since = last;
+  const tick = setInterval(() => {
+    const now = performance.now();
+    if (now - last > 200) since = now;
+    last = now;
+    if (now - since > 1000) { clearInterval(tick); done(); }
+  }, 20);
+}));
 const stoodFor = (page: Page) => page.evaluate(() => (window as unknown as { __stood: () => Stood }).__stood());
 
 test("a moving axis on a live display: held for six seconds, nothing ends it", async ({ page }, info) => {
   // Values that stop coming for half a second end the jog, rightly (the CI's
-  // did, 2026-12-28), and so does a page that stands as a whole (X stood 572 ms
-  // once in a merge gate, why is not known): such a round had no live display and is held
+  // did, 2026-12-28), and so does a page that stands as a whole, as it does
+  // while the viewer draws its first frames: the hold waits for those (`runs`),
+  // and a round in which it stands all the same had no live display and is held
   // again. A display that stands while the page's own tick runs fails at once,
   // a page that stands in every round at the third — and every round sends one
   // start and one end, nothing else.
   test.setTimeout(60_000);
   for (let round = 1; ; round++) {
     await open(page);
+    await runs(page);
     await press(page, "X+"); await started();
     await stood(page);
     const until = Date.now() + 6_000;
