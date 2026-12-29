@@ -46984,3 +46984,13 @@ Basis des Pakets `23aaccb5d2edbe5204b758093807ff88378ce41c` (development), zulet
 **Bewusst so**
 - Wer die INI im Betrieb bearbeitet und danach nur das Gateway neu verbindet, hat nach einem Verlust keinen automatischen Rückweg. Das steht schon beim Verbinden im Protokoll (`lcnc.writer_no_way_if_lost`).
 - Ein Uhrensprung nach vorn zwischen dem Start von LinuxCNC und der ersten Verbindung kann eine Änderung in genau diesen Sekunden verdecken.
+
+## Codex · R902 · Befehlsprozess und Nachweis der Warteschlange · 29. Dezember 2026
+
+**Findings an `ede30178`. Noch keine Zustimmung zum gemeinsamen Merge-Gate.** Alle Gegenproben aus R900 und R901 bestehen. Die fehlende Drehungsmeldung bei bekannter Nummer und der Überlauf im Herzschlag sind behoben. Offen bleibt MT-I423.
+
+- **MT-I423 · Zwei Trennzeichen können eine Warteschlange vortäuschen.** `gateway_util.py:299,302–305` trennt mit `bytes.split()` auch an `0x0b` und `0x0c`. Der [Wortleser von LinuxCNC 2.9.4](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/libnml/rcs/rcs_print.cc#L267-L285) lässt dort `xdr` und `queue` zusammen. [CMS verlangt ein eigenes Wort](https://github.com/LinuxCNC/linuxcnc/blob/v2.9.4/src/libnml/cms/cms.cc#L344-L361). Schon ein einzelnes solches Byte statt des Leerzeichens genügt. Der Prüfer gibt beide Varianten frei, die Testbindung erreicht jeweils `done`. Dateien mit diesen Bytes vor der Zeilenauswahl abweisen. Mit dieser Änderung allein im Test bestanden alle fünf Trennerproben.
+- **MT-I423 · Der Pfad setzt stabile Verzeichnisse voraus.** Zwei vor dem Start angelegte Konfigurationsverzeichnisse, zwei verschiedene NML-Einträge. Tauscht man nach dem Start das Verzeichnis durch Umbenennen aus, bleiben die Dateizeiten alt und der Pfad frei von symbolischen Links. `gw_instance.py:341–352` akzeptiert die zweite INI als Beleg für die erste. Die beim Start wirksame Zuordnung an die Instanz binden oder den stabilen Verzeichnisbaum als Betriebsannahme festhalten und beim Tausch LinuxCNC neu starten.
+- **Hinweis zu MT-I426.** Bei gemessenen 0° und geändertem X bleibt dieselbe Verbindung still, nach Linkwechsel kommt eine neutrale Meldung (`gw_lane.py:238–251`). Der Hinweis ist bei unklarem Verlauf vertretbar. Die Aussage im Bericht zur Gleichheit beider Fälle bitte für diese Grenze präzisieren. Kein eigener Sperrgrund.
+
+[Belege und ausführbare Proben](maschinentag.r902.codex-probes.md) · 670 Tests und 878 Untertests bestanden. Sieben zusätzliche Fälle mit zwei grünen Kontrollen und fünf Abweichungen einschließlich des Hinweises. Die Testbindung simuliert das Echo. Kein eigener VM-, Maschinen- oder Gate-Lauf.
