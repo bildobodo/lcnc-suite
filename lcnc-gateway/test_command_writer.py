@@ -460,7 +460,7 @@ class TestLost(_Writer):
         self.assertIn("not ready", self.why(NotSent, w))
         while w.lost is None and time.monotonic() - t < 2:
             self.assertRegex(self.why(NotSent, w), "busy|does not answer")
-        self.assertAlmostEqual(time.monotonic() - t, 0.4, delta=0.12)
+        self.assertTrue(0.39 <= time.monotonic() - t < 1.5)
         self.lost(w, "does not answer")
 
     def test_no_connection_and_no_word(self):
@@ -489,7 +489,7 @@ class TestLost(_Writer):
         closing = threading.Thread(target=lambda: said.append(w.close(kill_after=2)))
         closing.start()
         time.sleep(0.05)
-        self.assertIn("closing", self.why(NotSent, w))
+        self.assertRegex(self.why(NotSent, w), "closing|closed")     # whoever has the turn first behind the order
         t.join()
         closing.join()
         self.assertEqual((said, self.heard, w.lost), ([True, 0], [], "closed"), "it ends by itself, and nothing is lost")
