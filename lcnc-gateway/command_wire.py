@@ -26,10 +26,10 @@ MAX_MESSAGE = 16384
 _GRANT = struct.Struct("=QQd")
 GRANT_SIZE = _GRANT.size
 
-#: the binding's own numbers (EMC_COMMAND_TIMEOUT and _DELAY; RCS_DONE of
-#: rcs.hh; -1: no answer in time)
+#: the binding's own numbers (EMC_COMMAND_TIMEOUT and _DELAY; RCS_DONE and
+#: RCS_ERROR of rcs.hh; -1: no answer in time)
 SEND_S, DELAY_S = 5.0, 0.01
-RCS_DONE, NO_ANSWER = 1, -1
+RCS_DONE, RCS_ERROR, NO_ANSWER = 1, 3, -1
 
 
 class Broken(Exception):

@@ -3,6 +3,7 @@ command_child.py, command_wire.py): two real processes, a real pipe — and a
 stand-in for LinuxCNC (fake_command_child.py). Every order ends, what is said
 to be not sent was not sent, and a permission that ends takes it back."""
 import contextlib
+import fcntl
 import json
 import os
 import random
@@ -18,6 +19,7 @@ import unittest.mock
 from collections import Counter
 
 import command_wire as wire
+import command_writer
 from command_writer import BindingRaised, Called, CommandWriter, Lost, NotSent, Refused, TakenBack, Unknown
 from write_gate import EVERYTHING, Gate, Order
 
@@ -194,15 +196,15 @@ class TestWhatIsNotSent(_Writer):
         w = self.writer()
         for at in (1, 2):
             with self.subTest(at=at):
-                asked, closed = [], []
+                asked, closed, over = [], [], []
 
                 def opens():
                     asked.append(1)
                     return len(asked) != at
                 with self.assertRaises(NotSent):
-                    w.write("mdi", ("G0",), begin=lambda: None, last=self.fail, over=self.fail, opens=opens,
-                            closes=lambda: closed.append(1))
-                self.assertEqual(len(closed), at - 1, "what was opened is closed")
+                    w.write("mdi", ("G0",), begin=lambda: None, last=self.fail, over=lambda: over.append(1),
+                            opens=opens, closes=lambda: closed.append(1))
+                self.assertEqual((len(closed), len(over)), (at - 1, at - 1), "what was opened is closed")
         self.assertEqual(self.names(), [])
         self.goes_on(w)
 
@@ -355,9 +357,9 @@ class TestLost(_Writer):
                     self.goes_on(w)
 
     def test_its_connection_ends_at_any_moment_of_it(self):
-        """The same end, whether the last question hears of it or the grant
-        is read back: a no, and the loss of an owed one (plan v6). Taken by
-        the child it went out."""
+        """Heard by the last question it is a no, and the loss of an owed one
+        (plan v6); read back out of the pipe it had been given: a loss (plan
+        v5 A6, Codex R899 MT-I419). Taken by the child it went out."""
         for owed in (False, True):
             for at in ("before", "in the pipe", "taken"):
                 with self.subTest(at=at, owed=owed):
@@ -381,8 +383,24 @@ class TestLost(_Writer):
                     else:
                         self.why(Refused if at == "before" else TakenBack, w, begin=lambda: self.stopped(w), **how)  # noqa: B023
                         self.assertEqual(self.names(), [])
-                    self.assertEqual(len(self.heard), int(owed and at != "taken"))
+                    self.assertEqual([was_open for _why, was_open in self.heard], [True] * (at == "in the pipe" or (owed and at == "before")))
+                    self.ends(w)              # …a child that stands is lost for its silence, later
                     self.setUp()
+
+    def test_a_stop_past_its_begin_that_cannot_be_given(self):
+        """The heartbeat's edge does not end, or the question gives nothing."""
+        for edge in (lambda: False, lambda: 1 / 0, None):
+            with self.subTest(edge=edge):
+                w, self.heard, said = self.writer(), [], []
+
+                def opens():
+                    said.append("opens")
+                    return edge is None or "begin" not in said or edge()  # noqa: B023
+                with self.assertRaises((NotSent, ZeroDivisionError)):
+                    w.write("abort", (), stop=True, begin=lambda: said.append("begin"), last=lambda _give: None,  # noqa: B023
+                            over=lambda: said.append("over"), opens=opens, closes=lambda: said.append("closes"))  # noqa: B023
+                self.assertEqual(said, ["opens", "closes", "begin", "opens", *(["closes"] if edge is None else []), "over"])
+                self.lost(w, "a stop did not go out")
 
     def test_an_ordinary_one_loses_nothing(self):
         w = self.writer()
@@ -401,6 +419,7 @@ class TestLost(_Writer):
     def test_a_word_that_does_not_carry_what_it_says(self):
         """Every end is one of the four, whatever is said (Fable F2)."""
         for wrong in ({"after": "gone"}, {"after": "41"}, {"before": None}, {"echo": "gone"}, {"echo": "yes"},
+                      {"echo": 1}, {"before": 41}, {"before": 39}, {"after": 39}, {"after": 40}, {"after": 40, "echo": False},
                       {"raised": "gone"}, {"raised": ["ValueError"]}, {"raised": {"a": 1}}, {"n": True}, {"n": "gone"}):
             with self.subTest(wrong=wrong):
                 self.heard = []
@@ -408,6 +427,78 @@ class TestLost(_Writer):
                 self.why(Unknown, w)
                 self.assertIn("Broken", w.lost)
                 self.assertEqual(self.heard, [(w.lost, True)])
+
+    def spoils(self, w, does):
+        """What `does` returns for a word is heard in its place."""
+        real = w._heard
+
+        def heard(msg):
+            for m in does(msg):
+                real(m)
+        self.enterContext(unittest.mock.patch.object(w, "_heard", heard))
+
+    def test_a_word_that_does_not_fit(self):
+        """Codex R899 MT-I421: before anything is booked."""
+        n = 41
+
+        def beside(more, at="called"):
+            return lambda msg: [msg, {"g": 7, **more}] if msg["w"] == at else [msg]
+        for name, does in {
+            "an answer to none of it": beside({"w": "answer", "serial": n + 1, "rc": 3}),
+            "an answer to an older one": beside({"w": "answer", "serial": n - 1, "rc": 1}),
+            "an answer that is no end": beside({"w": "answer", "serial": n, "rc": 2}),
+            "no answer said": beside({"w": "answer", "serial": n, "rc": -1}),
+            "called twice": beside({"w": "called", "n": 1, "before": n, "after": n + 1, "echo": True, "raised": None}),
+            "a second ready": beside({"w": "ready", "n": 1}), "a hello": beside({"w": "hello"}),
+            "a drop nobody asked for": beside({"w": "dropped", "n": 1}),
+        }.items():
+            with self.subTest(name):
+                self.heard = []
+                w = self.writer()
+                self.spoils(w, does)
+                with contextlib.suppress(Unknown):
+                    self.assertEqual(self.write(w, args=("never",), wait=0.5).after, n)
+                with self.assertRaises(Lost):
+                    w.wait_complete(n, 1.0)
+                self.lost(w, "Broken")
+
+    def test_the_words_of_a_dropped_order(self):
+        """`ready`, then `dropped`, and both before the next order's `ready`:
+        a stop is not given to a child that owes one (plan v4 A7)."""
+        for name, does, last in (
+                ("dropped is missing", lambda m: [] if m["w"] == "dropped" else [m], None),
+                ("called for all that", lambda m: [{"w": "called", "g": 7, "n": 1, "before": 40, "after": 41, "echo": True, "raised": None}]
+                 if m["w"] == "dropped" else [m], None),
+                ("a second ready", lambda m: [{"w": "ready", "g": 7, "n": 1}] if m["w"] == "dropped" else [m], None)):
+            with self.subTest(name):
+                self.heard = []
+                w = self.writer()
+                self.spoils(w, does)
+                self.why(Refused, w, last=last or (lambda _g: "no"))
+                self.why(NotSent, w, "abort", (), stop=True)
+                self.assertEqual(self.names(), [])
+                self.lost(w, "Broken")
+
+    def test_the_last_question_gives_once_or_says_no(self):
+        def waits(w, give, then):
+            give()
+            end = time.monotonic() + 1
+            while w._result is None and time.monotonic() < end:
+                time.sleep(0.001)
+            return then()
+        for name, last, kind, lost in (("a no behind its grant", lambda w, give: waits(w, give, lambda: "no"), Unknown, "refused behind"),
+                                       ("twice", lambda w, give: waits(w, give, give), Unknown, "failed behind"),
+                                       ("nothing", lambda _w, _give: None, NotSent, None)):
+            with self.subTest(name):
+                self.heard = []
+                w = self.writer()
+                n = len(self.calls())
+                self.why(kind, w, last=lambda give: last(w, give))  # noqa: B023
+                self.assertEqual(len(self.calls()) - n, int(lost is not None))
+                if lost:
+                    self.lost(w, lost)
+                else:
+                    self.goes_on(w)
 
     def test_a_take_back_that_fails(self):
         """Another grant in the pipe: whoever takes back hears it, the order's
@@ -463,6 +554,35 @@ class TestLost(_Writer):
         self.assertTrue(0.39 <= time.monotonic() - t < 1.5)
         self.lost(w, "does not answer")
 
+    def test_a_mute_one_is_noticed_with_no_order_behind_it(self):
+        """Codex R899 MT-I420: not ready, or ready and mute behind the drop."""
+        for name, how in {"not ready": lambda w: (self.stopped(w), self.why(NotSent, w)),
+                          "no word on the drop": lambda w: self.why(Refused, w, begin=lambda: self.stopped(w), last=lambda _g: "no")}.items():
+            with self.subTest(name):
+                w, self.heard = self.writer(limits=(0.05, 5.0, 0.3)), []
+                how(w)
+                t = time.monotonic()
+                while w.lost is None and time.monotonic() - t < 2:
+                    time.sleep(0.005)
+                self.assertTrue(0.25 <= time.monotonic() - t < 1.5)
+                self.lost(w, "does not answer")
+
+    def test_but_not_while_a_stop_waits_for_it(self):
+        """… which has its own limit, and goes out once the child goes on."""
+        w = self.writer(limits=(0.05, 5.0, 0.2))
+        self.stopped(w)
+        self.why(NotSent, w)
+        threading.Timer(0.5, os.kill, (w.pid, signal.SIGCONT)).start()
+        self.goes_on(w)
+        self.assertEqual((w.lost, self.write(w).echo), (None, True))
+
+    def test_nor_one_that_answered_the_drop(self):
+        w = self.writer(limits=(0.05, 0.6, 0.1))
+        self.why(Refused, w, last=lambda _g: "no")
+        time.sleep(0.2)
+        self.write(w, begin=lambda: time.sleep(0.2))
+        self.assertIsNone(w.lost)
+
     def test_a_word_of_it_begins_the_count_anew(self):
         w = self.writer(limits=(0.05, 0.6, 0.8))
         self.goes_on(w)
@@ -478,6 +598,42 @@ class TestLost(_Writer):
         with unittest.mock.patch("command_writer.START_S", 0.3), self.assertRaisesRegex(Lost, "no word"):
             self.writer("mute")
         self.assertEqual(self.heard, [], "what never was is not lost")
+
+    def test_a_start_that_fails_leaves_nothing(self):
+        """Codex R899 MT-I422: no child, no descriptor, whatever it was."""
+        def says(**wrong):
+            real = wire.hear
+
+            def hear(*a):
+                msg = real(*a)
+                return {k: v for k, v in {**msg, **(wrong if msg["w"] == "hello" else {})}.items() if v != "gone"}
+            return unittest.mock.patch("command_writer.hear", hear)
+        fails = unittest.mock.Mock(side_effect=RuntimeError("can't start new thread"))
+        for name, patch in {"no number": says(serial="gone"), "no pid": says(pid=None), "another's pid": says(pid=1), "no file": says(nmlfile=None),
+                            "half an instance": says(instance=[4242]), "instance unsaid": says(instance="gone"),
+                            "no reader": unittest.mock.patch("command_writer.threading.Thread", return_value=unittest.mock.Mock(start=fails)),
+                            "no pipe": unittest.mock.patch("command_writer.os.pipe", side_effect=OSError("too many")),
+                            "no process": unittest.mock.patch("command_writer.subprocess.Popen", side_effect=OSError("no memory"))}.items():
+            with self.subTest(name):
+                w, before = CommandWriter(1, [sys.executable, "-B", CHILD, self.log, ""]), os.listdir("/proc/self/fd")
+                with patch, self.assertRaises(Lost):
+                    w.start()
+                self.assertEqual((w._pipe, w._proc is None or w._proc.poll() is not None), ((-1, -1), True))
+                self.assertEqual(len(os.listdir("/proc/self/fd")), len(before))
+
+    def test_high_descriptors(self):
+        """More than 1023 files are open: both ends hear all the same."""
+        real, pipe = socket.socketpair, os.pipe
+
+        def up(fd):
+            with os.fdopen(fd, "rb", buffering=0) as f:
+                return fcntl.fcntl(f, fcntl.F_DUPFD_CLOEXEC, 1100)
+        with unittest.mock.patch.object(socket, "socketpair", lambda *a: tuple(socket.socket(fileno=up(s.detach())) for s in real(*a))), \
+                unittest.mock.patch.object(command_writer.os, "pipe", lambda: tuple(up(fd) for fd in pipe())):
+            w = self.writer()
+        self.assertGreater(min(w._sock.fileno(), *w._pipe), 1023)
+        self.assertEqual(self.write(w).echo, True)
+        self.goes_on(w)
 
     def test_the_child_opens_nothing_on_another_binding(self):
         """A test's stand-in, or a second LinuxCNC on the path."""

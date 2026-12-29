@@ -22,8 +22,8 @@ child had it before.
 
 LOST is for good: this object sends nothing more, and its child is killed —
 one that hangs or stands must not call anything later. The child ended or does not
-answer, LinuxCNC read nothing — or a STOP did not provably go out: a machine
-whose stops do not arrive must not run on. `on_lost` hears it BEFORE the order
+answer, what it says does not fit its order, LinuxCNC read nothing — or a STOP
+did not provably go out: a machine whose stops do not arrive must not run on. `on_lost` hears it BEFORE the order
 ends for anybody: before `closes`, so no heartbeat stands between, and before
 the caller. A writer that is closed, or never started, is not lost."""
 from __future__ import annotations
@@ -35,14 +35,15 @@ import socket
 import subprocess
 import threading
 import time
-from typing import Any, Callable, Dict, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, NamedTuple, Optional, Sequence, Tuple
 
-from command_wire import GRANT_SIZE, NO_ANSWER, RCS_DONE, SEND_S, Broken, Grant, arguments, hear, say
+from command_wire import GRANT_SIZE, NO_ANSWER, RCS_DONE, RCS_ERROR, SEND_S, Broken, Grant, arguments, hear, say
 from serials import serial_reached
 
 #: an ordinary order: `ready` within, and how long its grant is good
 ORDER_S = 0.1
-#: a stop's `ready`, and what a call may take beyond the binding's own limit
+#: what a stop's `ready` and a call may take beyond the binding's own limit, and
+#: how long a child that nothing holds may owe the word of an order dropped
 SLACK_S = 0.5
 #: how long a close waits for the order in hand: the longest call and its admission
 CLOSE_S = 12.0
@@ -90,16 +91,24 @@ class BindingRaised(Exception):
         self.kind, self.text, self.called = kind, text, called
 
 
+def _whole(*those: object) -> bool:
+    return all(type(a) is int for a in those)
+
+
 def _reads(msg: Dict[str, Any]) -> bool:
     """Does it carry what its word promises?"""
-    what = msg["w"]
+    what, before, after, raised = msg["w"], msg.get("before"), msg.get("after"), msg.get("raised", "")
+    if what == "hello":
+        found = msg.get("instance", "")
+        return (_whole(msg.get("pid"), msg.get("serial")) and isinstance(msg.get("nmlfile"), str)
+                and (found is None or (isinstance(found, list) and len(found) == 2 and _whole(*found))))
     if what == "answer":
-        return type(msg.get("serial")) is int and type(msg.get("rc")) is int
-    if type(msg.get("n")) is not int:
+        return _whole(msg.get("serial")) and _whole(msg.get("rc")) and msg["rc"] in (RCS_DONE, RCS_ERROR)
+    if not _whole(msg.get("n")):
         return False
-    raised = msg.get("raised", "")
     return what != "called" or (
-        type(msg.get("before")) is int and type(msg.get("after")) is int and msg.get("echo", "") in (None, True, False)
+        _whole(before, after) and serial_reached(after, before)
+        and ("echo" in msg and (msg["echo"] is None or (type(msg["echo"]) is bool and after != before)))
         and (raised is None or (isinstance(raised, list) and [type(t) for t in raised] == [str, str])))
 
 
@@ -119,8 +128,8 @@ class CommandWriter:
         self._result: Optional[Dict[str, Any]] = None      # … its late / called
         self._back: Optional[Tuple[int, NotSent]] = None   # the order taken back, and its end
         self._broken: Optional[str] = None                 # a take-back that failed (the pipe says nonsense)
-        self._mute: Optional[float] = None                 # since when the child owes a word
-        self._closed: Set[int] = set()                     # dropped, not yet confirmed
+        self._closed: Optional[Tuple[int, bool]] = None    # dropped, not yet confirmed: its number, `ready` heard
+        self._stop_waits = False                           # … and a stop waits behind it, with its own limit
         self._answer: Tuple[Optional[int], int] = (None, NO_ANSWER)     # LinuxCNC's newest: number, state
         self.serial = 0                                    # the last number sent, as the child said
         self.lost: Optional[str] = None
@@ -135,28 +144,33 @@ class CommandWriter:
     # --- the process ---------------------------------------------------------------
     def start(self) -> None:
         """Start the child and hear its hello. Raises Lost."""
-        ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
-        self._sock, self._pipe = ours, os.pipe()
-        for fd in self._pipe:
-            os.set_blocking(fd, False)
         try:
+            self._sock, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
             with theirs:
+                self._pipe = os.pipe()
+                for fd in self._pipe:
+                    os.set_blocking(fd, False)
                 self._proc = subprocess.Popen(
                     [*self._program, str(theirs.fileno()), str(self._pipe[0]), str(self.gen), str(os.getpid())],
                     pass_fds=(theirs.fileno(), self._pipe[0]), stdin=subprocess.DEVNULL, process_group=0)
-            if not select.select([ours], [], [], START_S)[0]:
+            there = select.poll()           # select() ends at descriptor 1023
+            there.register(self._sock, select.POLLIN)
+            if not there.poll(START_S * 1000):
                 raise Lost("no word from the writer process")
-            msg = hear(ours, self.gen)
+            msg = hear(self._sock, self.gen)
             if msg["w"] != "hello":
                 raise Lost(str(msg.get("why") or msg["w"]))
-        except (Lost, Broken, EOFError, OSError) as e:
+            if not _reads(msg) or msg["pid"] != self._proc.pid:
+                raise Broken(f"a hello that does not read: {str(msg)[:120]}")
+            self.pid, self.nmlfile, self.serial = msg["pid"], msg["nmlfile"], msg["serial"]
+            self.instance = None if msg["instance"] is None else (msg["instance"][0], msg["instance"][1])
+            reader = threading.Thread(target=self._read, name=f"cmd-writer-{self.gen}", daemon=True)
+            reader.start()
+            self._reader = reader
+        except Exception as e:  # noqa: BLE001 - whatever it was: no child and no descriptor stays
             self._ends(str(e) or "the writer process ended")
             self.close()
             raise Lost(self.lost) from e
-        self.pid, self.nmlfile, self.serial = msg["pid"], msg["nmlfile"], msg["serial"]
-        self.instance = None if msg["instance"] is None else (msg["instance"][0], msg["instance"][1])
-        self._reader = threading.Thread(target=self._read, name=f"cmd-writer-{self.gen}", daemon=True)
-        self._reader.start()
 
     def close(self, kill_after: float = 0.5) -> Optional[int]:
         """No order from now on, the one in hand to its end; the child ends
@@ -220,23 +234,22 @@ class CommandWriter:
             self._sock.close()
 
     def _heard(self, msg: Dict[str, Any]) -> None:
-        what, n = msg["w"], msg.get("n")
+        what, n = msg["w"], msg.get("n", 0)        # an answer has none
         if not _reads(msg):
             raise Broken(f"a {what} that does not read: {str(msg)[:120]}")
-        self._mute = None
-        if what == "answer":
+        closed = self._closed
+        if what == "answer" and msg["serial"] == self.serial:       # the newest it sent: it says both in order
             self._answer = (msg["serial"], msg["rc"])
-        elif n in self._closed and what in ("ready", "dropped"):    # what a closed order still says
-            if what == "dropped":
-                self._closed.discard(n)
-        elif n == self._n and what == "ready" and self._stage == "ordered":
+        elif closed is not None and n == closed[0] and what == ("dropped" if closed[1] else "ready"):
+            self._closed = None if closed[1] else (n, True)         # what a closed order still says
+        elif closed is None and n == self._n and what == "ready" and self._stage == "ordered":
             self._stage = "ready"
-        elif n == self._n and what in ("late", "called") and self._stage == "granted" and self._result is None:
-            if what == "called":
-                self.serial = msg["after"]
+        elif (n == self._n and what in ("late", "called") and self._stage == "granted" and self._result is None
+              and not self._is_back(n) and msg.get("before", self.serial) == self.serial):
+            self.serial = msg.get("after", self.serial)
             self._result = msg
         else:
-            raise Broken(f"{what} {n} while {self._n} is {self._stage}")
+            raise Broken(f"{what} {n or msg.get('serial')} while {self._n} is {self._stage}, {closed} closed, {self.serial} sent")
 
     def _hears(self, there: Callable[[], bool], end: float, look: Optional[float] = None) -> bool:
         """Wait until `there`, the writer is lost or `end` — with `look`, no
@@ -259,7 +272,8 @@ class CommandWriter:
         is left to take back; called before another one can begin. `stop`: it
         is waited for as long as the child may be busy, its grant never ends
         and is never taken back here; past `begin` it goes out, or the writer
-        is lost — a no of `last` alone is an answer, unless the stop is `owed`.
+        is lost — a no of `last` alone is an answer, unless the stop is `owed`;
+        a grant taken back is none: it had been given.
         `wait`: for so long the child looks for
         LinuxCNC's answer. `good_until`: the grant's own end (a lease's).
         `opens` / `closes`: around the two stretches in which this waits for
@@ -272,24 +286,34 @@ class CommandWriter:
             self._asks(n, message, stop, opens, closes)
             try:
                 begin()
-                if not opens():
-                    raise NotSent("the heartbeat's edge did not end")
             except BaseException:
                 self._drop(n)
                 raise
-            sent = False
+            sent = opened = False
             try:
+                opened = self._opened(n, opens)
                 called = self._calls(n, name, stop, last, good_until)
                 sent = called.after != called.before
                 return called
-            except Refused:             # by the question, or by what took it back behind it
-                sent = not owed
+            except Refused as e:        # a no before anything was given is an answer
+                sent = not owed and not isinstance(e, TakenBack)
                 raise
             finally:
                 if stop and not sent:
                     self._lose(f"a stop did not go out: {name}")
-                closes()
+                if opened:
+                    closes()
                 over()
+
+    def _opened(self, n: int, opens: Callable[[], bool]) -> bool:
+        try:
+            if opens():
+                return True
+        except BaseException:
+            self._drop(n)
+            raise
+        self._drop(n)
+        raise NotSent("the heartbeat's edge did not end")
 
     def _asks(self, n: int, message: Dict[str, Any], stop: bool, opens: Callable[[], bool],
               closes: Callable[[], None]) -> None:
@@ -300,14 +324,9 @@ class CommandWriter:
             end = self._clock() + (self._send_s + self._slack_s if stop else self._order_s)
             with self._news:
                 # ONE closed order may be unconfirmed; a stop waits for none
-                free = stop or self._hears(lambda: not self._closed, end)
-                mute = not free and self._mute is not None and self._clock() - self._mute >= self._slack_s
-            if mute:                    # nothing keeps it: no order is open
-                self._lose("the writer does not answer")
-            if not free:
-                raise NotSent(self.lost or "the writer is busy")
-            with self._news:
-                self._mute = self._mute or self._clock()
+                if not stop and not self._hears(lambda: self._closed is None, end):
+                    raise NotSent(self.lost or "the writer is busy")
+                self._stop_waits = stop
                 self._n, self._stage, self._result = n, "ordered", None
             self._tell("order", n, **message)
             with self._news:
@@ -320,6 +339,7 @@ class CommandWriter:
                 self._drop(n)
             raise NotSent(self.lost or "the writer is not ready")
         finally:
+            self._stop_waits = False
             closes()
 
     def _calls(self, n: int, name: str, stop: bool, last: Last,
@@ -330,6 +350,8 @@ class CommandWriter:
 
         def give() -> TakeBack:
             nonlocal until, given
+            if given:
+                raise RuntimeError("given twice")
             if not stop:
                 until = self._clock() + self._order_s
                 if good_until is not None:
@@ -346,8 +368,13 @@ class CommandWriter:
                 raise Unknown(self.lost) from e
             self._drop(n)                 # …or the pipe did not take it: it holds nothing
             raise
-        if why is not None:
+        if given and why is not None:     # a defect too: it may be called by now
+            self._lose("the last question refused behind its grant")
+            raise Unknown(self.lost)
+        if not given:
             self._drop(n)
+            if why is None:
+                raise NotSent("the last question gave nothing")
             raise Refused(why)
         end = self._clock() + (2 if name == "program_open" else 1) * self._send_s + self._slack_s   # …it sends two
 
@@ -405,9 +432,22 @@ class CommandWriter:
             self._take_back(n, NotSent(why))
 
     def _drop(self, n: int) -> None:
+        """This order is over; the child still owes its word on it, and nothing
+        holds it: that is watched, whether or not another order comes."""
         with self._news:
-            self._closed.add(n)
+            self._closed, self._stage = (n, self._stage != "ordered"), "dropped"
         self._tell("drop", n)
+        watch = threading.Timer(self._slack_s, self._still_mute, (n,))
+        watch.daemon = True
+        try:
+            watch.start()
+        except RuntimeError as e:         # no thread to be had: unwatched is not known
+            self._lose(f"the writer cannot be watched: {e}")
+
+    def _still_mute(self, n: int) -> None:
+        with self._news:                  # a stop that waits by now ends this itself
+            if self._closed is not None and self._closed[0] == n and not self._stop_waits:
+                self._lose("the writer does not answer")
 
     def _tell(self, what: str, n: int, **more: Any) -> None:
         assert self._sock is not None

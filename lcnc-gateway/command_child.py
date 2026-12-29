@@ -55,9 +55,11 @@ class Child:
     def run(self) -> None:
         """Until the gateway is gone (returns) or talks nonsense (raises)."""
         while True:
-            fds = [self._sock.fileno()] + ([self._grants] if self._order is not None else [])
+            ears = select.poll()          # select() ends at descriptor 1023
+            for fd in [self._sock.fileno()] + ([self._grants] if self._order is not None else []):
+                ears.register(fd, select.POLLIN)
             wait = IDLE_S if self._until is None else max(0.0, self._next - self._clock())
-            there = select.select(fds, [], [], wait)[0]
+            there = [fd for fd, _what in ears.poll(wait * 1000)]
             try:
                 if self._grants in there:
                     self._granted()
