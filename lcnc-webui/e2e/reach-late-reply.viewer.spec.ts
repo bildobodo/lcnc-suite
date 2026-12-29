@@ -75,12 +75,25 @@ test("a reach reply from the old model cannot replace the new model's envelope",
   const held = () => page.evaluate(() => window.__reachDelivery.held.map(m => m.id));
   await status(250);
   await ctl({ op: "raw", frame: { type: "settings_changed", settings: { viewer: { layers: { reachRoom: true, reachPart: false } } } } });
-  await expect.poll(async () => (await held()).length, { timeout: 30_000 }).toBeGreaterThan(0);
-  const first = (await held()).at(-1)!;
-  await page.evaluate(id => window.__reachDelivery.release(id, false), first);
   await page.evaluate(() => window.__viewerDiag!.setView!("z+"));
   await cameraStands(page, [0, 0, 1]);
-  await expect.poll(() => direction(page, "dx"), { message: "positive control: delivered room envelope is drawn" }).toBeGreaterThan(0.95);
+  // A reply from setup may already be held when the initial status changes
+  // its inputs. Deliver the current request until the positive control draws.
+  let first = 0;
+  await expect.poll(async () => {
+    const delivered = await page.evaluate(() => {
+      const p = window.__reachDelivery, latest = p.requests.at(-1);
+      if (latest?.shift === 0 && p.held.some(m => m.id === latest.id)) {
+        p.release(latest.id, false);
+        return latest.id;
+      }
+      return 0;
+    });
+    if (delivered) first = delivered;
+    await framesDrawn(page);
+    return direction(page, "dx");
+  }, { timeout: 30_000, message: "positive control: delivered room envelope is drawn" }).toBeGreaterThan(0.95);
+  expect(first).toBeGreaterThan(0);
 
   // Codex R886 MT-I410: other limits, and back before their reply — no new
   // request is needed, the outline drawn is the right one again. X tells that
