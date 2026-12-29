@@ -858,7 +858,7 @@
              "status:data.joints_beyond_limit"]},
   {"id": "SYS-CONFIG", "area": "system", "name": "Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile",
    "atoms": ["ini:AXIS_*=4", "ini:JOINT_*=4", "ini:TRAJ/LINEAR_UNITS", "ini:TRAJ/MAX_*_VELOCITY=2",
-             "ini:KINS/KINEMATICS", "ini:EMCMOT/SERVO_PERIOD", "ini:HAL/HALCMD", "ini:RS274NGC/*=5", "profile:*=3", "status:config_warning"]}
+             "ini:KINS/KINEMATICS", "ini:EMCMOT/SERVO_PERIOD", "ini:HAL/HALCMD", "ini:EMC/NML_FILE", "ini:RS274NGC/*=5", "profile:*=3", "status:config_warning"]}
  ],
  "excludedAtoms": {}
 }

@@ -266,6 +266,9 @@
      "id": "ini:DISPLAY/WEBUI_TABLE_AXES"
     },
     {
+     "id": "ini:EMC/NML_FILE"
+    },
+    {
      "id": "ini:EMCIO/DB_PROGRAM"
     },
     {
