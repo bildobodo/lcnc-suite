@@ -9193,24 +9193,9 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         # PLAN_RUN re-opens task.file (emctaskmain.cc:2302), from line 1.
         # Phase markers (B8) subdivide load_file so the lag monitor pins
         # which step holds the loop.
-        # Fire-and-forget (no wait_complete). milltask opens the file in its
-        # OWN process; our `wait=5` just polled it via CMD.wait_complete — and
-        # the LinuxCNC C binding HOLDS THE GIL across that poll, so the
-        # `to_thread` offload could not free the loop (a 44 MB open stalled it
-        # 62 ms — `load_file.program_open` dominated the lag.window; a larger
-        # file or slower disk scales straight toward the 500 ms watchdog trip).
-        # The program_open SEND is a microsecond NML write. Completion is
-        # observed via the status stream (interp_state + file) and the preview
-        # re-parses from disk independently — same contract as the tool_change
-        # fire-and-forget path. Open failures surface on the error channel.
-        # CORRECTION (perf matrix 2026-09-12, wait=None in place): the phase
-        # still owned a 51 ms lag.window on the 40 MB file. The binding's
-        # send (emcSendCommand) waits for task to ECHO the command's serial
-        # number before returning, sleeping with the GIL held, and task
-        # echoes only after its cycle has handled the open — so the "send"
-        # scales with task's open time, not with our polling. Under the
-        # 500 ms budget by ~10×; the off-loop candidate is a subprocess or
-        # a GIL-releasing send, not more wait tuning.
+        # task echoes the open only once its cycle has handled it, so the send
+        # takes as long as the open does (51 ms for 40 MB) — in the writer
+        # process, not here.
         gw_phase._set_phase("load_file.program_open")
         # The load context: only this makes the file the loaded program
         # (LoadedProgram — STAT.file flips alone never do). It is entered at
@@ -9237,8 +9222,7 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
                 opened = False
         try:
             # The open's own status settles it: task has handled the open
-            # when the send returns, so the first wait slice answers
-            # (sliced — never a GIL-held wait_complete).
+            # when the send returns, so the first wait slice answers.
             await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.program_open, abs_path), wait=5,
                                 admit=gw_lane._interp_idle_refusal, began=open_begins, answered=open_answers,
                                 raised=open_failed)
@@ -11789,7 +11773,7 @@ _mode_ignored_seq = 0
 # echo, another Link, no deciding poll in time: unknown — never a guessed
 # outcome. Waited in cancellable asyncio sleeps (estop / abort preempt the
 # handler, _preempt_inflight), never in wait_complete slices (they hold the
-# GIL). No retry; no emc-enable-in pre-check (issue #15).
+# command lock). No retry; no emc-enable-in pre-check (issue #15).
 #: the controller takes the write within this (its echo)
 ESTOP_RESET_ECHO_S = 1.0
 #: after the echo: LinuxCNC leaves ESTOP through iocontrol (the reset sets
