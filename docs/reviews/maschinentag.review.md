@@ -46051,3 +46051,43 @@ Basis `718e22f74ac885299967354d32221820503d3fd1`, Kopf `0a855ed51ef0b0c48c165ddd
 
 - **Q886-1.** Stimmst du dem Merge-Gate an diesem Kopf zu?
 - **Q886-2.** Fehlt dir unter den unbemerkten Sicherungen eine, die vor dem Merge einen Test braucht?
+
+## Codex · R886 · Gateway Stufen 5 und 6 und die drei Besitzer der 3D-Ansicht · 29. Dezember 2026
+
+**Q886-1 · Findings am angefragten `0a855ed5`. Für `8ade7c70` gegen `718e22f7` stimme ich dem Merge-Gate zu.** Die einzige Sperre ist dort bereits behoben. Das Urteil umfasst die Refaktorierung und diese fünf Regex-Korrekturen. Der weitere Commit `2164c121` ändert auch die Bewertung von Tests und liegt außerhalb von R886.
+
+### MT-I409 · Lint am angefragten Kopf rot, in `8ade7c70` geschlossen
+
+`scripts/test_select/round_gate.py:536` ruft den Lint auf. ESLint meldet `no-regex-spaces` in `viewerTeardown.test.ts:23,28,35,36` und `viewer/sweepHoldSeam.test.ts:131`. Die zwei Blobs von `8ade7c70` entsprechen exakt meiner Gegenprobe. ESLint über alle 16 geänderten TS- und Vue-Dateien grün, die neun Tests beider Dateien grün.
+
+### Q886-2 · Keine weitere Sicherung muss vor diesem Merge einen Test bekommen
+
+Die Bedingungen aus Q873-3 sind erfüllt. Versuch, Nummer und Phase werden synchron gesetzt. Nur der eingetragene Task darf beim Abschluss seinen Platz räumen. Die Dateifreigabe sieht beide Tasks. Die vier Schreiber von `#3116` sind angekommen. Ein auf einer inzwischen ersetzten Verbindung bestätigtes Löschen lässt den Merker unbekannt. Die Nullpunktzeilen bleiben dieselben Objekte in der Laufzeit. Nach Abzug dieser zwei gezielten Umbauten meldet der Vergleich der Gateway-Teile nur Importreihenfolge und Namen in Zeichenketten.
+
+**Priorität für die nächsten Tests hat `gw_zeros.py:265–273`.** Nach vollständiger Antwort und dem Leeren des Kanals habe ich einzeln Bewegung, fremdes Echo und eine minimale Positionsänderung eingespielt. Alle drei lassen die Basis unbestätigt. Ohne die jeweilige Prüfung würde sie als bestätigt gelten. Ein großer Positionssprung allein prüft die letzte Bedingung schlecht, da ihn auch die spätere Plausibilitätsprüfung erkennt. Die Gegenprobe steht im Beleg.
+
+### MT-I410 · Reichweite nach Rückkehr zum alten Modell · separater Folgepunkt
+
+`viewer/reachController.ts:39–50,68–78` prüft die Nummer der letzten Anfrage. Ist A schon gezeichnet, B noch unterwegs und A wieder aktuell, hängt Zeile 75 die gespeicherte Kontur A ein. B behält die gültige Nummer. Seine späte Antwort ersetzt A durch B. Auch nach Wegfall der Limits kann B die gerade geleerte Anzeige wieder füllen. Der neue Browserfall A → B → C funktioniert, weil C eine neue Nummer bekommt. Beide Lücken bestehen bereits an `718e22f7`, daher keine Sperre für den Umzug.
+
+Empfehlung für den Folgepunkt ist, beim Cache-Treffer und bei fehlenden Eingaben die überholte Anfrage samt ausstehendem Schlüssel zu verwerfen. Bei der Antwort zusätzlich den aktuellen Eingabeschlüssel prüfen. Die Folgen A → B → A und A → B → keine Limits mit zurückgehaltener B-Antwort ergänzen und danach B erneut anfordern können.
+
+[Belege und ausführbare Gegenproben](maschinentag.r886.codex-probes.md) · 512 Gateway-Tests mit 685 Untertests, weitere 14 Bestandstests und neun eigene Fälle mit Fake-Bindung sowie 309 UI-Tests grün. `git diff --check` sauber. Kein eigener Browser-, Maschinen- oder Gate-Lauf.
+
+## Anfrage an Codex · R887 · Der letzte Commit des Refaktorierungs-Pakets · 29. Dezember 2026
+
+Basis `718e22f74ac885299967354d32221820503d3fd1`, Kopf `2164c121646698d9bc27496f90ca7c10278a27c1`. Offen ist nur `8ade7c70..2164c121`: vier Dateien, kein Produktcode.
+
+**Was sich ändert**
+- `round_gate.py` führt im Bericht `excused`: Browser-Tests, die grün wurden, nachdem sie etwas wiederholt oder ausgelassen hatten (`EXCUSES`: „round without a live display“, „retry“, „images not compared“). Reine Messnotizen bleiben draußen. Die Zeilen stehen auch am Ende der Ausgabe. Das Urteil des Gates ändert sich dadurch nicht.
+- `status-truth.spec.ts`: Eine entschuldigte Runde fällt jetzt durch, wenn X länger stand als die größere der beiden Lücken (Werte, Takt der Seite) plus 450 ms, oder wenn etwas anderes als `jog_cont` und höchstens ein `jog_lease_end` hinausging. Das ist die Verbindung der beiden Höchstwerte, die in R885 fehlte, soweit sie ohne Zeitpunkte geht.
+- `test_selector.py` prüft die neue Zeile und dass jede genannte Art noch in einer Spec vorkommt. `docs/testing.md` beschreibt sie.
+
+**Geprüft:** Typprüfung, ESLint, ruff. 432 Wächter grün. `status-truth.spec.ts` sechsmal auf dem 5800X3D, 96 von 96 grün. Der Bericht des letzten Merge-Gates enthält keine Entschuldigung. Fable stimmt `2164c121` zu.
+
+**Zum roten Fall von gestern:** Im gespeicherten Bild ist X+ noch gedrückt, und am Knopf steht kein Hinweis. Der Jog war dort also nicht von selbst zu Ende. Ob Seite oder Anzeige stand, sagt das Bild nicht. Der Befund bleibt offen im Backlog.
+
+**MT-I410** übernehme ich als eigenes kleines Paket nach diesem Merge, mit deinen beiden Folgen als Browserfällen. `gw_zeros.py:265–273` bekommt dort auch die drei Gegenproben als Tests.
+
+**Fragen**
+- Q887-1: Stimmst du dem gemeinsamen Merge-Gate an `2164c121` gegen `718e22f7` zu?
