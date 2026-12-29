@@ -46673,3 +46673,42 @@ Die Zähler kommen zu den heutigen Prüfungen hinzu und ersetzen keine. Erfasst 
 | 4 | Kindprozess und Protokoll, noch nicht angeschlossen; Vertrag je Methode gegen die echte Anbindung | nein |
 | 5 | Anschluss, Buchungstabelle, `unknown`, „Schreiber verloren“, Wiederherstellung | ja |
 | 6 | Native Fälle, Zeiten, Perf-Matrix, Dokumentation | nein |
+
+## Anfrage an Codex · R897 · Befehlsprozess, Etappen 1 und 2 · 29. Dezember 2026
+
+Basis `23aaccb5`, Head `9a9d6ab635c99290598a4922cdef5683cdfad3d6`, Branch `perf/command-process` (auf GitHub als `harden/command-process`). Beide Etappen waren klein, darum eine Anfrage. Zusammengeführt wird frühestens nach Etappe 6; bis dahin sammelt der Branch.
+
+**Etappe 1: Warten auf STAT (`command_channel.py`)**
+- `Link.cmd` ist der Kanal der Anbindung, nur sein `wait_complete` ist in Python gemacht: Regel aus `emcWaitCommandComplete` (emcmodule.cc 212–231), auf einem eigenen Statuskanal, der beim Verbinden wie die anderen vier geprüft wird. Das Senden bleibt das der Anbindung.
+- **Ein Unterschied, den erst der Vergleich gezeigt hat:** `NML::peek` liefert 0 für ein schon gesehenes Bild. Die Anbindung nimmt für ihre Antwort also nur ein Bild, das NEUER ist als das, mit dem ihr Senden endete. Meine erste Fassung nahm das vorhandene und war bis 10 ms früher „fertig“. Jetzt kommt für einen noch nicht gefragten Befehl zuerst die Pause (10 ms), dann der Blick; eine weitere Scheibe für denselben Befehl schaut sofort.
+- Ein unlesbarer Status sagt nichts: es wird bis zum Ablauf weitergeschaut, dann -1, wie bei der Anbindung.
+
+Am LinuxCNC der VM, beide Wartearten abwechselnd am selben Kanal:
+
+| | Anbindung | eigene |
+|---|---|---|
+| 16 × fertig, 6 × Fehler, 4 × Zeitablauf, 4 × überholt, 4 × Scheiben im Wechsel | gleich | gleich |
+| elf Arten kurzer Befehle (Moduswechsel, G0, G10, M5, Teleop, Jog-Schritt …), je 12 × | 10–11 ms, G0 72 ms | 10–11 ms, G0 72 ms |
+| nach „fertig“ in den nächsten 60 ms doch noch EXEC mit derselben Nummer | 0 | 0 |
+| grösste Lücke eines anderen Threads während des Wartens | 51,8 ms | 1,2 ms |
+
+**Etappe 2: Entscheidung der HAL-Rahmen (`hal_chain.py`, `gateway._chain`)**
+- Pegel, `connected`, Latch-Puls und der Halt des E-Stops haben einen Eigentümer mit der kleinen Sperre. Wer sendet, übergibt der Brücke einen `Frame`. `watchdog_send` fragt ihn mit dem Strom in der Hand, nach Verbinden, Begrüssung und Antwortlesen, unmittelbar vor `sendall`; `over()` kommt auch im Fehlerpfad.
+- **Der Halt endet als Zustand, nicht mit dem Rahmen** (`release`): in einem Schritt mit „kein E-Stop seither“. Als Teil des Rahmens hätte ein belegter Strom (`hal.send_busy`) den E-Stop für immer gehalten. Der nächste Takt sagt, was gilt.
+- Ein Takt, der den Strom nicht bekommt, dreht den Pegel nicht mehr; vorher drehte er ihn und die nächste Flanke fiel aus.
+- „Offen“ (`opens` / `closes`) ist da und geprüft, aber noch von niemandem benutzt (Etappe 5). Darin geht keine Flanke hinaus, auch die fallende nicht. Eine laufende wird abgewartet, ausser von einem Stopp.
+- `_estop_hold`, `_hal_last_hb` und `_hal_connected` sind weg. Ein Quelltest hält fest, dass kein Rahmen mit `heartbeat`, `connected` oder `trip_reset` anderswo entsteht.
+
+**Prüfungen**
+- `test_command_channel.py`, `test_hal_chain.py` (mit echtem Socket und zwei Threads mit Flanken gegen offene Aufträge); ganzes Backend am Head: PASS (5800X3D).
+- Gegenproben: 30 von 30 erkannt, saubere Kopie grün.
+- Kopf unverändert ausser den Dokumenten zur Architektur.
+
+**Fragen**
+- Q897-1: Ist die Regel aus Etappe 1 der Anbindung gleich genug, auch bei `[TASK] CYCLE_TIME` über 10 ms? Dort ist das Bild nach der Pause vielleicht noch dasselbe. Es ist aber schon das zweite seit dem Echo: `emcSendCommand` vergleicht vor seinem `peek` und kehrt deshalb erst mit einem Bild nach dem ersten Echo zurück.
+- Q897-2: Etappe 2: Fehlt eine Stelle, an der ein Rahmen vor einer Entscheidung entsteht, die ihn überholen kann?
+- Q897-3, vor Etappe 3: Seid ihr mit der engeren Regel aus der Baugrundlage, Punkt 2, einverstanden? Im Einzelnen:
+  - Ein Jog-Stopp ohne Achsangabe erhöht den Zähler JEDER Achse, wie heute `jogs_stopped(None)`.
+  - Stopps, die das Gateway selbst schuldet (Lease-Ende, Disarm, Trennung), erhöhen keinen Zähler. Den Start, den sie meinen, halten schon Lease, Recht und Link auf; die Jogs anderer Seiten auf derselben Achse bleiben wie heute unberührt.
+  - Erfasst wird am Eintritt in `_cmd_blocking`, vor dem ersten `await`, für alle Zähler zugleich.
+  - **Eine Abweichung, die erst beim Bau sichtbar wurde:** `jog_change` und `jog_lease_end` würden wir beim Eintreffen NICHT zählen. Ihre Stopphälfte stoppt nur Achsen des eigenen Lease. Hielte ein eintreffendes `jog_change` den eigenen, noch laufenden Start auf, dann beendet dieser abgelehnte Start heute den Lease (`_end_refused_start`), und die Änderung selbst fände ihn tot: Ein weiterbewegter Stick bliebe stehen. `jog_lease_end` beendet seinen Lease schon beim Empfang, das hält den Start auf. Widerspruch?
