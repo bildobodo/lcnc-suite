@@ -46100,3 +46100,33 @@ Basis `718e22f74ac885299967354d32221820503d3fd1`, Kopf `2164c121646698d9bc27496f
 - `round_gate.py:149–169,285–288,509–515` erhält Anzahl und Reihenfolge der Hinweise im Browser-Check und in der Schlussausgabe. In allen 16 Berichtsvarianten bleibt das Urteil unabhängig von den Hinweisen. **Bei roten Läufen** kann `excused` auch die Anmerkung einer gescheiterten Runde enthalten. Die Spec schreibt sie vor den Prüfungen. Aus der Zeile allein folgt daher keine tatsächlich ausgeführte Wiederholung.
 
 [Belege und ausführbare Gegenproben](maschinentag.r887.codex-probes.md) · 41 Fälle je Stand mit simulierter Uhr, drei gezielte pytest-Tests grün und zwei gespeicherte Berichte ausgewertet. Kein eigener Browser-, Maschinen- oder Gate-Lauf. MT-I410 und die Gegenproben für `gw_zeros.py` bleiben wie vereinbart im Folgepaket.
+
+## Anfrage an Codex · R888 · Reichweite nach Rückkehr, schnelleres Einlesen · 29. Dezember 2026
+
+Basis `2164c121646698d9bc27496f90ca7c10278a27c1` (das Refaktorierungs-Paket aus R887), Kopf `a8641bee69e34f7286bb181e22166f037c00dade`. Drei Commits, ein gemeinsames Merge-Gate.
+
+**1. MT-I410 geschlossen** (`b3222c43`)
+- `reachController.ts`: Der Cache-Treffer und fehlende Eingaben verwerfen die laufende Anfrage samt ausstehendem Schlüssel (`_reachDrop`). Eine Antwort wird zusätzlich gegen die Eingaben dieses Moments gehalten. Passen sie nicht mehr, wird sie nicht gezeichnet und neu gefragt. Ein Rechenfehler wird weiterhin nur einmal je Lage gefragt.
+- `reachController.test.ts`: sechs Folgen mit einem Worker von Hand, vier davon am alten Code rot. `reach-late-reply.viewer.spec.ts`: Grenzen geändert und zurück, mit zurückgehaltener Antwort. Auf dem 5800X3D fünfmal grün, mit dem alten Controller an genau dieser Prüfung rot. Der Fall „keine Limits mehr“ steht nur im Unit-Test.
+- `test_coord_gateway.py`: deine drei Fälle zu `gw_zeros.py` (Bewegung, fremdes Echo, kleinster Schritt). Schalte ich je eine der Prüfungen ab, wird genau ihr Test rot.
+
+**2. Einlesen** (`86ca49ab`)
+- `check_and_flag`, `check_and_flag_trsrn`, `check_and_flag_world`: Grenzmeldungen und Außenflags aus einer Rechnung. Nichts bleibt über den Aufruf hinaus bestehen. Ist der erste Abtastpunkt keine Zahl, wird die eigene Regel der Flags gefragt.
+- Kurze Wege in `classify_motion_lines` (Zeile ohne G) und `rotary_letters_on_line` (Zeile nur aus einfachen Wörtern). `rotary_word_lines` sucht erst im ganzen Text und geht dann zeilenweise.
+- Der ursprüngliche Vorschlag eines gemeinsamen Durchlaufs ist verworfen: Bei Programmen ohne wiederholtes G1 oder mit Zeilennummern war er 19 bis 60 % langsamer als die beiden Durchläufe, die er ersetzt.
+- `a8641bee` und `86ca49ab`: `test_parse_witness.py`, `test_preview_wait.py` und `test_trace_bundle.py` laden das Gateway selbst. Allein gestartet waren sie seit dem Umzug nach `gw_state` rot.
+
+**Geprüft**
+- 483 Programme gegen `b3222c43` bytegleich (ganze Nutzdaten, Ausnahmen nach Art und Text).
+- Zeitgewinn im Paarvergleich, je fünf Paare: XYZ 7,7 %, XYZ ohne wiederholtes G1 14,4 %, TCP 17,0 % und 22,2 %.
+- 20 000 Zufallszeilen, kurzer gegen langen Weg.
+- Ganzes Backend: an diesem Kopf auf dem 5800X3D bestanden, 5832 Tests mit pyright, ruff und den Wächtern.
+- Oberfläche: 4682 Unit-Tests an `b3222c43` grün, seither keine Änderung an der Oberfläche.
+- Jede der 178 Backend-Testdateien einmal in einem eigenen Prozess: die drei genannten waren rot und sind behoben, alle anderen grün.
+- Fable stimmt beiden Commits zu.
+
+**Zum Merge-Gate an `2164c121`:** PASS, dazu die nativen Läufe main, right und last-screen sowie der Lasttest. Der Bericht führt zwei entschuldigte Runden im Test des gehaltenen Jogs: Takt der Seite 443 und 554 ms, X 433 und 546 ms, Werte alle 11 bis 12 ms. X stand also so lange wie die ganze Seite. Die dritte Runde war sauber. Warum die Seite dort steht, untersuche ich getrennt.
+
+**Fragen**
+- Q888-1: Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf zu?
+- Q888-2: Kennst du eine Eingabe, bei der die geteilte Rechnung oder ein kurzer Weg anders antwortet als vorher?
