@@ -265,9 +265,9 @@ def _rdp_keep(points, anchors, eps_sq, times=None, wire=None, weights=None) -> L
             if seg_len_sq > 0.0:
                 along = (rel @ seg) / seg_len_sq
                 # np.clip(along, 0, 1), without what it asks per call: this runs
-                # once per span, 240 000 times for 4 000 arcs. The same numbers
-                # to the bit, NaN and the signed zero too: keep the order of the
-                # operands, the matmul above and the reduction below.
+                # once per span, 240 000 times for 4 000 arcs. The same distances
+                # to the bit, NaN too (a zero's sign in `t` is squared away): keep
+                # the order of the operands, the matmul above, the reduction below.
                 t = np.minimum(np.maximum(along, 0.0), 1.0)
                 proj = p0 + t[:, None] * seg
                 diff = interior - proj

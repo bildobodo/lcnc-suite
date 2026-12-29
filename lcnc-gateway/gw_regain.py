@@ -129,21 +129,31 @@ def regain_banner() -> Optional[str]:
 
 async def _regain() -> None:
     """Until the way is back or the instance has ended. What stands in it may
-    pass (a file not read once): it is looked for on and on."""
+    pass (a file not read once, an attempt that failed): it is looked for on
+    and on, by this one task — no further loss comes without a new writer."""
     assert _regain_told is not None
     while _regain_told.chain().lost is not None and not gw_link._instance_ended:
-        why, tripped = None, _tripped()
-        if tripped:
-            async with gw_turn._errand_turn():      # no command is between its write and its bookings
-                why = await _regain_told.run(_no_way)
-                if why is None and await _regain_told.run(_regained):
-                    _no_way_is(None)
-                    _regain_told.done()
-                    continue          # over, unless this writer was lost since: told while this task ran
+        tripped, why = _tripped(), None
+        try:
+            if tripped:
+                why = await _one_attempt()
+        except Exception as e:  # noqa: BLE001 - said, and tried again
+            why = f"the attempt failed: {type(e).__name__}: {e}"
+            _trace.emit("lcnc.writer_attempt_failed", level="error", why=why)
         if why is None and time.monotonic() - _lost_since > LONG_S:
             why = "LinuxCNC proves no rest" if tripped else "the safety latch is not read as tripped"
-        _no_way_is(why)
+        _no_way_is(why if _regain_told.chain().lost is not None else None)
         await asyncio.sleep(AGAIN_S if tripped else 0.1)
+
+
+async def _one_attempt() -> Optional[str]:
+    """Why there is no way back. The chain says whether this one was it."""
+    assert _regain_told is not None
+    async with gw_turn._errand_turn():      # no command is between its write and its bookings
+        why: Optional[str] = await _regain_told.run(_no_way)
+        if why is None and await _regain_told.run(_regained):
+            _regain_told.done()
+        return why
 
 
 def _no_way_is(why: Optional[str]) -> None:

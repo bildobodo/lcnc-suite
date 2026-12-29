@@ -465,6 +465,23 @@ class TestTheWayBack(_Regain):
         with mock.patch.object(gw_regain, "_regained", regained):
             self.loses(then)
 
+    def test_an_attempt_that_raises_is_not_the_last(self):
+        real, times = gw_regain._regained, []
+
+        def regained():
+            times.append(1)
+            if len(times) == 1:
+                raise OSError("no process to be had")
+            return real()
+
+        async def then():
+            await self.until(lambda: gw_regain.regain_banner() == gw_regain.LOST_FOR_GOOD)
+            self.assertIn("no process to be had", gw_regain._for_good)
+            await self.until(self.back)
+            self.assertEqual((len(times), gw_regain.regain_banner()), (2, None))
+        with mock.patch.object(gw_regain, "_regained", regained):
+            self.loses(then)
+
     def test_no_way_back(self):
         """A command buffer that is no queue, or one this gateway does not know."""
         for path, text in ((self.nml, "B emcCommand SHMEM localhost 8192 0 0 1 16 1001 TCP=5005 xdr confirm_write serial\n"),
