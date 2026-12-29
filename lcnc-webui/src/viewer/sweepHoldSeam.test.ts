@@ -128,7 +128,7 @@ describe("the measurement's maxSamples seam is diag only and off by default (dev
 
   it("its value is declared WITHOUT an initializer and written only inside the seam", () => {
     expect(viewer, "declared once, no initializer: off by default")
-      .toMatch(/\n  let _colMaxSamplesDiag: number \| undefined;/);
+      .toMatch(/\n {2}let _colMaxSamplesDiag: number \| undefined;/);
     expect(positions(viewer, /\blet _colMaxSamplesDiag\b/g).length, "one declaration").toBe(1);
     const seam = maxSeam();
     const writes = positions(viewer, /\b_colMaxSamplesDiag\s*(=(?!=)|\+\+|--|\+=|-=|\?\?=|\|\|=)/g);

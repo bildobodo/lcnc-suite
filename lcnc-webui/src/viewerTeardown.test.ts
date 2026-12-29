@@ -20,20 +20,20 @@ it("the viewer's teardown ends every timer it may have started", () => {
   expect(teardown).toContain("_partFrame.dispose()");
   const ended = teardown
     + [...src.matchAll(/^onUnmounted\(\(\) => .*$/gm)].map(m => m[0]).join("\n");
-  const reachEnded = reach.match(/function dispose\(\) \{[\s\S]*?\n  \}/)?.[0];
+  const reachEnded = reach.match(/function dispose\(\) \{[\s\S]*?\n {2}\}/)?.[0];
   expect(reachEnded).toBeDefined();
   expect(reachEnded).toContain("_reachWorker?.terminate()");
   expect(reach).toMatch(/return \{\s*_reachRequest, _reachSchedule, setReachSoup, dispose,/);
 
-  const partFrameEnded = partFrame.match(/function dispose\(\) \{[\s\S]*?\n  \}/)?.[0];
+  const partFrameEnded = partFrame.match(/function dispose\(\) \{[\s\S]*?\n {2}\}/)?.[0];
   expect(partFrameEnded).toBeDefined();
   expect(partFrameEnded).toContain("_pfWorker?.terminate()");
   expect(partFrameEnded).toContain("_pfLoadedFor = null");
   expect(partFrame).toContain("function clearHeldReplies() { _pfHeldReplies.length = 0; }");
   expect(partFrame).toMatch(/return \{\s*prepare, releasePartFrameReplies, clearHeldReplies, dispose,/);
 
-  const collisionDispose = collision.match(/function dispose\(\) \{[\s\S]*?\n  \}/)?.[0];
-  const collisionProgressEnd = collision.match(/function _colProgressEnd\(\) \{[\s\S]*?\n  \}/)?.[0];
+  const collisionDispose = collision.match(/function dispose\(\) \{[\s\S]*?\n {2}\}/)?.[0];
+  const collisionProgressEnd = collision.match(/function _colProgressEnd\(\) \{[\s\S]*?\n {2}\}/)?.[0];
   expect(collisionDispose).toBeDefined();
   expect(collisionDispose).toContain("_colWorker?.terminate()");
   expect(collisionDispose).toContain("_colProgressEnd()");
