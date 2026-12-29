@@ -48,6 +48,8 @@ from dataclasses import dataclass, field
 from collections import OrderedDict
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
+from write_gate import Gate
+
 #: the lease's validity (operator decision Q423-1, 2026-11-21): at 3000 mm/min
 #: 500 ms are 25 mm of travel; the real overrun after a page stops renewing is
 #: larger by the transport, the stop's processing and the deceleration (it is
@@ -139,12 +141,14 @@ class Lease:
 
 
 class LeaseTable:
-    """Every lease of every connection. Not thread-safe by locking: the event
-    loop thread mutates it; a write thread only READS one lease's `state` and
-    `deadline` (is_live) — single attribute reads under the GIL."""
+    """Every lease of every connection. The event loop thread mutates it; a
+    write thread only READS one lease's `state` and `deadline` (is_live) —
+    single attribute reads. A lease ENDS in the gate's block (write_gate.py):
+    wholly before a write's last question or wholly after it."""
 
-    def __init__(self, ttl: float = JOG_LEASE_TTL_S) -> None:
+    def __init__(self, ttl: float = JOG_LEASE_TTL_S, gate: Optional[Gate] = None) -> None:
         self.ttl = ttl
+        self._gate = gate if gate is not None else Gate()
         self._leases: Dict[LeaseKey, Lease] = {}
         self._max_id: Dict[str, int] = {}
 
@@ -221,8 +225,7 @@ class LeaseTable:
         forgot the lease — or None when unknown."""
         lease = self._leases.get(key)
         if lease is not None and lease.state == "live":
-            lease.state = "ended"
-            lease.ended_by = by
+            self._ends(lease, "ended", by)
         return lease
 
     def unsettled(self, by: Tuple[str, ...], conn_key: Optional[str] = None) -> List[Lease]:
@@ -259,8 +262,7 @@ class LeaseTable:
         gone = self.leases_of(conn_key)
         for lease in gone:
             if lease.state == "live":
-                lease.state = "ended"
-                lease.ended_by = "disconnect"
+                self._ends(lease, "ended", "disconnect")
         self._max_id.pop(conn_key, None)
         return gone
 
@@ -282,10 +284,15 @@ class LeaseTable:
     def _alive(lease: Lease, now: float) -> bool:
         return lease.state == "live" and now < lease.deadline
 
-    @staticmethod
-    def _mark_dead(lease: Lease, now: float) -> None:
+    def _ends(self, lease: Lease, state: str, by: Optional[str] = None) -> None:
+        """The ONE place a lease stops living."""
+        with self._gate.ending(by or state, lease=lease.key):
+            lease.state = state
+            lease.ended_by = by
+
+    def _mark_dead(self, lease: Lease, now: float) -> None:
         if lease.state == "live":
-            lease.state = "expired"
+            self._ends(lease, "expired")
             lease.extra.setdefault("dead_at", now)
 
 

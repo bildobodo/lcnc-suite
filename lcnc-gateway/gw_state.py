@@ -31,6 +31,7 @@ from types import SimpleNamespace
 from typing import Any, Callable, Dict, FrozenSet, Mapping, Optional, Tuple, cast
 import lcnc_trace as _trace
 import side_read
+from write_gate import Order
 from err_notes import MessageNotes
 import coord_basis as _cb
 from gateway_util import evaluate_trip_latch
@@ -181,7 +182,7 @@ _shared_status: Optional["StatusPayload"] = None
 
 #: the jog leases of every connection (jog_lease.py) — the event loop
 #: mutates them; a write thread reads one lease (is_live)
-_jog_leases = _LeaseTable()
+_jog_leases = _LeaseTable(gate=gw_link._gate)
 
 
 # The poller's last tick, published as ONE object with ONE rebind (package 3b
@@ -509,7 +510,7 @@ def _writer_refusal(conn_key) -> Optional[str]:
 
 
 #: the order of every frame and every stop, and how far a stop has passed it
-_arrivals = _arming.Arrivals()
+_arrivals = _arming.Arrivals(gw_link._gate)
 
 
 #: compensation switched ON: Z takes the map's value
@@ -582,15 +583,48 @@ def _write_refusal(call: Tuple[Any, ...] = (), job: Optional[_cb.ReadJob] = None
     No right at all is a defect: refused and traced loudly. A stop is never
     asked."""
     right = _write_right.get()
+    why = _right_word(right, call, job, gw_link._link_is_current)
     if right is None:
         _trace.emit("write.no_right", level="error", call=str(call[0]) if call else None)
+    elif why == _arming.NO_RIGHT:
+        _trace.emit("write.outside_follow_up", level="error", name=getattr(right, "name", None),
+                    call=[str(c)[:80] for c in call])
+    return why
+
+
+def _right_word(right: Any, call: Tuple[Any, ...], job: Optional[_cb.ReadJob],
+                is_current: Callable[[Any], bool]) -> Optional[str]:
+    """What `right` says to this write now: plain reads, no trace — asked
+    under the gate's lock too, with `is_current` = gw_link._is_link."""
+    if right is None:
         return _arming.NO_RIGHT
     if isinstance(right, _arming.CommandRight):
-        return right.refusal(gw_link._link_is_current, gw_link.LINK_CHANGED) or _stopped_since(right, call, job)
-    why = right.refusal(gw_link._link_is_current, gw_link.LINK_CHANGED, call, job)
-    if why == _arming.NO_RIGHT:
-        _trace.emit("write.outside_follow_up", level="error", name=right.name, call=[str(c)[:80] for c in call])
-    return why
+        return right.refusal(is_current, gw_link.LINK_CHANGED) or _stopped_since(right, call, job)
+    return right.refusal(is_current, gw_link.LINK_CHANGED, call, job)
+
+
+#: a jog start's axes, as the page counts them: a jog stop of one of them
+#: holds back every write of the start, its preparation too (_start_jogs)
+_jog_axes: contextvars.ContextVar[FrozenSet[int]] = contextvars.ContextVar("jog_axes", default=frozenset())
+
+
+def _order(conn: gw_link.Link, call: Tuple[Any, ...], job: Optional[_cb.ReadJob] = None,
+           lease: Optional[Tuple[str, int]] = None, follows: bool = False, asks: bool = False,
+           starts: Optional[int] = None) -> Order:
+    """The running write as the gate knows it, noted as it BEGINS — on the
+    event loop, before its first await. `held`: it carries the right of a
+    received command. Not a stop, not what switches off, not a follow-up, and
+    not the line that belongs behind the gateway's own M6 (`follows`): taken
+    back, the tool would be changed and the old length stay in effect."""
+    right = _write_right.get()
+    own = right if isinstance(right, _arming.CommandRight) else None
+    held = own is not None and own.received is not None and not _stop_write.get() and not follows
+    return Order(link=conn, client=own.client if own is not None else None, lease=lease, held=held,
+                 starts=starts, received=own.received if own is not None else None,
+                 axes=_jog_axes.get() if held else frozenset(),
+                 marks=_stop_marks(own, call, job) if held and own is not None else frozenset(),
+                 asks=asks, seen=gw_link._gate.seen,
+                 stopped=STOP_CAME_FIRST if own is not None and own.cmd in _JOG_STARTS else STOP_CAME_BEHIND)
 
 
 _STATUS_NOT_READ = "Machine status not read — try again"

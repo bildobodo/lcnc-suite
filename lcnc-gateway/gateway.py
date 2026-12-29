@@ -103,7 +103,7 @@ from gateway_util import (
     TELEMETRY_BODY_MAX,
 )
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
-from command_policy import HOMING_UNKNOWN, needs_rest, command_effect, NOT_ARMED, MOTION_UNKNOWN, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, CALIBRATION_GATE, COMMAND_GATES, STATELESS_GATES, validate_payload, widen_stop, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons
+from command_policy import HOMING_UNKNOWN, needs_rest, command_effect, NOT_ARMED, MOTION_UNKNOWN, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, CALIBRATION_GATE, COMMAND_GATES, STATELESS_GATES, validate_payload, widen_stop, MAX_AXES, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons
 from tool_table import (
     parse_tool_table,
     tool_table_bytes,
@@ -120,6 +120,7 @@ import start_ask as _sa
 from cal_runs import (CAL_ROUTINES, COUNTER_FILE, NOT_SETTLED, CalRun, CounterError, WHY_ABORT, WHY_ESTOP, WHY_OFF, reserve_run, size_of)
 from probe_book import OFFSET_KEY, PROBE_KEYS, routine_effect, routine_reads_offset
 import arming as _arming
+from write_gate import EVERY_JOG, Stop
 from rfl_spindle import Image as SpindleImage, Record as SpindleRecord, image_of as spindle_image_of
 import jog_lease as _jog_lease_mod
 import soft_limit as _sl
@@ -4422,12 +4423,22 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
         box["rec"].written(getattr(lk.cmd, "serial", None), time.monotonic())
         book()
 
-    def raised(_e: BaseException) -> None:
-        box["rec"].write_raised()
-        book()
+    def raised(e: BaseException) -> None:
+        rec = box["rec"]
+        if isinstance(e, gw_lane._HeldBack):
+            rec.held_back()
+        else:
+            rec.write_raised()
+        if not isinstance(e, gw_lane._Overtaken):
+            book()
     try:
         rc = await gw_lane._cmd_blocking(lk, gw_link.op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, 1, joint, sign * speed, distance),
-                                 wait=None, admit=jog_admit, began=began, written=written, raised=raised)
+                                 wait=None, admit=jog_admit, began=began, written=written, raised=raised,
+                                 starts=axis if held else None)
+    except gw_lane._Overtaken:
+        if "rec" in box:
+            box["rec"].end_gesture("overtaken")     # it never ran: the stick may come back to it
+        return _overtaken_reply("move_off", lease_key, [axis])
     except gw_lane._NOT_WRITTEN as refused:
         return {"ok": False, "error": str(refused)}
     _trace_jog("move_off", axis, 1, joint, vel=sign * speed, dist=distance, rc=rc, target=target, p0=p,
@@ -4445,9 +4456,11 @@ async def _start_jogs(cmd: str, armed: bool, entries,
     fence with it. The stops inside a start set their own (_send_jog_stop)."""
     lease_tok = gw_lane._write_lease.set(lease_key)
     stop_tok = gw_state._stop_write.set(False)
+    axes_tok = gw_state._jog_axes.set(frozenset(axis for axis, _vel, _dist in entries))
     try:
         return await _start_jogs_admitted(cmd, armed, entries, lease_key)
     finally:
+        gw_state._jog_axes.reset(axes_tok)
         gw_state._stop_write.reset(stop_tok)
         gw_lane._write_lease.reset(lease_tok)
 
@@ -4486,12 +4499,24 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
     refusal) and last before each one (_write_lease), and booked with it. A
     start refused at any of its writes returns the reason alone; what it and
     its gesture already wrote is stopped in ONE place, handle_command's
-    _end_refused_start."""
+    _end_refused_start.
+
+    OVERTAKEN is no refusal (Codex R897 MT897-01): the gesture has left an
+    axis of this start since — a stick that goes on with another. That axis
+    alone is not started, up to its write's last question; the rest runs, the
+    lease lives, and the answer names it (`overtaken`). What is out by then
+    the change's own stop ends."""
     if lease_key is not None:
         why = _not_shown() or gw_lane._lease_write_refusal(lease_key)
         if why:
             return _lease_refused(why)
-    right, axes = gw_state._write_right.get(), frozenset(axis for axis, _vel, _dist in entries)
+    right = gw_state._write_right.get()
+    left = gw_link._gate.left(lease_key, right.received if isinstance(right, _arming.CommandRight) else None)
+    overtaken = [axis for axis, _vel, _dist in entries if axis in left]
+    entries = [e for e in entries if e[0] not in left]
+    if not entries:
+        return _overtaken_reply(cmd, lease_key, overtaken)
+    axes = frozenset(axis for axis, _vel, _dist in entries)
     read = gw_state._controller_read(armed)
     why = gw_state._gate_on("jog", read, armed) or _turn_refusal(read.state, axes)
     if why:
@@ -4618,13 +4643,20 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
                 # MT-I157) — HERE, in the write's thread: the command may have
                 # ended meanwhile, and nobody reads its exception (R704 MT-I160)
                 nonlocal unclear
+                if isinstance(e, gw_lane._Overtaken):
+                    return                  # never made: what ran there before is the change's to stop
                 if not isinstance(e, gw_lane._NotSent):
                     unclear = axis
                 book(sent=False)
                 _trace.emit_exc("jog.write_failed", e, cmd=cmd, axis=axis)
             jog = (gw_link.op(linuxcnc.command.jog, linuxcnc.JOG_CONTINUOUS, jf, arg, vel) if dist is None
                    else gw_link.op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, jf, arg, vel, dist))
-            rc = await gw_lane._cmd_blocking(lk, jog, wait=None, admit=jog_admit, written=book, raised=raised)
+            try:
+                rc = await gw_lane._cmd_blocking(lk, jog, wait=None, admit=jog_admit, written=book, raised=raised,
+                                                 starts=axis if dist is None else None)
+            except gw_lane._Overtaken:
+                overtaken.append(axis)
+                continue
             _trace_jog(cmd, axis, jf, arg, vel=vel, dist=dist, rc=rc,
                        lease=lease_key[1] if lease_key is not None and dist is None else None)
     except Exception as cut:
@@ -4643,7 +4675,14 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
             raise
         why = str(cut)
         return _lease_refused(why) if why in (JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK) else {"ok": False, "error": why}
-    return {"ok": True}
+    return _overtaken_reply(cmd, lease_key, overtaken) if overtaken else {"ok": True}
+
+
+def _overtaken_reply(cmd: str, lease_key: Optional[Tuple[str, int]], axes: List[int]) -> Dict[str, Any]:
+    """The answer of a start whose `axes` its gesture had left before they
+    went out: done as far as it is still wanted."""
+    _trace.emit("jog.start_overtaken", level="info", cmd=cmd, lease=lease_key[1] if lease_key else None, axes=axes)
+    return {"ok": True, "overtaken": sorted(axes)}
 
 
 def _cut_steps_said(axes: List[int], sent: int, unclear: bool, letters: Sequence[str], cut: Exception) -> str:
@@ -5537,11 +5576,12 @@ def _revoke(client: "ClientState", why: str, echo: Optional[Dict[str, Any]] = No
 
     `echo`: the disarm frame's request id (_req_echo) — it is answered when
     its stop has ended."""
-    client.revocation += 1
     was, lk = client.armed, client.armed_link
     hb_age = time.monotonic() - client.last_hb_mono
-    client.armed = False
-    client.armed_link = None
+    with gw_link._gate.ending(why, client=client):
+        client.revocation += 1
+        client.armed = False
+        client.armed_link = None
     ended = _end_client_leases(client.conn_key, why=why)
     if why not in ("disconnect", "shutdown"):
         _tell_leases_ended(client, ended, why)
@@ -5693,13 +5733,53 @@ def _beside_reader(client: "ClientState", msg: Dict[str, Any],
 ESTOP_HAS_THE_WORD = "E-Stop pressed — reset again"
 
 
-def _stop_came(client: "ClientState") -> None:
+def _arrival_holds(msg: Mapping[str, Any], conn_key: Optional[str] = None, received: Optional[int] = None) -> Stop:
+    """What a stop holds back from its arrival on (write_gate.py), the central
+    ones apart (_stop_arrival): the marks and the axes its turn holds back. An
+    unreadable target is every axis, as in its turn (widen_stop). A
+    jog_change and a jog_lease_end are nobody else's: a change overtakes what
+    its OWN living lease started before (`received`: its place) on the axes it
+    stops, and on nothing else — held back like by a stop, the older start
+    would end the lease both live on, and a stick moved on would stand still.
+    An ended lease refuses its starts by itself. What switches off holds
+    nothing back before it is admitted. All of them end a write of this page
+    that asks for itself (`asking`: _stop_came)."""
+    cmd = str(msg.get("cmd"))
+    if cmd == "jog_change":
+        lease, stops = _jog_lease_mod.lease_id_of(msg.get("lease")), msg.get("stop")
+        axes = ([a for a in stops if isinstance(a, int) and not isinstance(a, bool) and 0 <= a < MAX_AXES]
+                if isinstance(stops, list) else [])
+        if conn_key is None or lease is None or received is None or not axes:
+            return Stop()
+        key = (conn_key, lease)
+        return Stop(axes=frozenset(axes), lease=key, received=received) if gw_state._jog_leases.is_live(
+            key, time.monotonic()) else Stop()
+    mark = _STOP_MARK.get(cmd)
+    if mark is not None:
+        return Stop(marks=frozenset({mark}))
+    if cmd not in ("jog_stop", "jog_stop_multi"):
+        return Stop()
+    try:
+        read, _fault, every = widen_stop(cmd, msg, _stop_limits())
+        if every:
+            return EVERY_JOG
+        named: Any = read["axes"] if cmd == "jog_stop_multi" else [read["axis"]]
+        return Stop(axes=frozenset(finite_int(a, lo=0) for a in named))
+    except Exception as e:  # noqa: BLE001 - the stop itself is still to be queued: never lost here
+        _trace.emit_exc("stop.target_unread", e, cmd=cmd)
+        return EVERY_JOG
+
+
+def _stop_came(client: "ClientState", msg: Mapping[str, Any], received: Optional[int] = None) -> None:
     """A command that waits for no settings was received — a stop, what
     switches off: nor does it wait behind one that does (_settings_first).
     Also where the full queue turns it away. On EVERY connection a command
     that waits for the rest begins no more, from the receipt on: this one's
-    worker may be busy yet (Codex R757 MT-I218)."""
-    client.stop_came = _place_in_line()
+    worker may be busy yet (Codex R757 MT-I218). And a write under way that
+    this stop holds back in its turn goes out no more (_arrival_holds)."""
+    place = _place_in_line()
+    with gw_link._gate.arriving(str(msg.get("cmd")), _dc_replace(_arrival_holds(msg, client.conn_key, received), asking=client)):
+        client.stop_came = place
     _settling_ends(client.stop_came)
     _wake(client)
 
@@ -5802,7 +5882,8 @@ def _connection_ends(client: "ClientState", why: str) -> bool:
     The first reason stands. True: this call decided it."""
     first = client.ending is None
     if first:
-        client.ending = why
+        with gw_link._gate.ending(why, client=client):
+            client.ending = why
     _revoke(client, "shutdown" if why == "shutdown" else "disconnect")
     if not _kept_at_disconnect(client.cmd_inflight_msg):
         _sign_abort(client)
@@ -12943,9 +13024,11 @@ def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -
     R505 Q-C2, R506 Q2-C1). Synchronous — ONE loop step, no await, no lock —
     and run in FULL at every arrival, a join and one past the origin bound
     too (R506: what began between two Aborts must not survive the second):
-      0. an E-Stop lets the HAL chain down, now, and no reset received before
-         it takes it up again (status truth stage 2: a LinuxCNC that hangs in
-         a command holds the lock, and the stop's turn never comes),
+      0. from here on no write of a received command that began before goes
+         out (write_gate.py); an E-Stop lets the HAL chain down, now, and no
+         reset received before it takes it up again (status truth stage 2: a
+         LinuxCNC that hangs in a command holds the lock, and the stop's turn
+         never comes),
       1. drain every connection's queue (_dropped_at_stop, Q505-1),
       2. release every dropped item's action hold — before any reply exists,
       3. void every open start ask (S1 seam),
@@ -12965,6 +13048,8 @@ def _stop_arrival(by: str, from_client: int, sender: Any, msg: Dict[str, Any]) -
         if by == "estop":                                # 0
             gw_state._arrivals.estop_came(_place_in_line())
             _estop_holds_hal("receipt")
+        else:
+            gw_state._arrivals.abort_came()
         for cid, c in list(gw_state._clients.items()):            # 1
             try:
                 items = _drain_queue(c.cmd_queue)
@@ -14061,7 +14146,8 @@ async def ws_endpoint(ws: WebSocket):
                                 # no right (R697 MT697-02). On the ENTRY's
                                 # Link: another one published since peek
                                 # looked resumes nothing (R701 MT-I147)
-                                client.revocation += 1
+                                with gw_link._gate.ending("resume", client=client):
+                                    client.revocation += 1
                                 if not _arm(client, _resume_holds.link_of(_sid)):
                                     _hold_state = "link_changed"
                             if _hold_state == "granted":
@@ -14274,7 +14360,7 @@ async def ws_endpoint(ws: WebSocket):
                     if _not is not None:
                         _right = _dc_replace(_right, not_shown=_not)   # the queued command's
                 if _rcmd in _WS_STOP_CMDS or _rcmd in _SWITCHES_OFF:
-                    _stop_came(client)
+                    _stop_came(client, msg, _right.received)
                 _depth = cmd_queue.qsize()
                 _cap = _WS_CMD_QUEUE_MAX * (4 if _rcmd in _WS_STOP_CMDS else 1)
                 if _depth >= _cap:

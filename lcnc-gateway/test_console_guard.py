@@ -404,7 +404,9 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
     #: `_actions.apply` — the action observers' marks, P2b-3: in-memory under
     #: the ledger's own lock, which never calls out and never takes _link_lock)
     #: `_keep_claims` — the start claims that go on, one assignment
-    ALLOWED = {"Link", "_link_changed", "first", "store", "_actions.apply", "_keep_claims"}
+    #: `_gate.ending` — the gate's block round the assignment of `_link`
+    #: (write_gate.py): its lock is a leaf, held for plain reads alone
+    ALLOWED = {"Link", "_link_changed", "first", "store", "_actions.apply", "_keep_claims", "_gate.ending"}
     #: who is told of every change of the Link, in this order (_link_tells)
     TOLD = ["_session.clear", "_forget_the_program_folder", "_status_runtime.invalidate_var_file_path"]
 

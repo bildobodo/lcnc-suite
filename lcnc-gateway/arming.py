@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, FrozenSet, Iterable, Optional, Tuple
 
 from command_policy import MAX_AXES, NOT_ARMED
+from write_gate import EVERYTHING, Gate, Stop
 
 #: how long a reconnecting page may take up its arming again, from the END of
 #: the jog stop its disarm or disconnect owed
@@ -125,9 +126,11 @@ class Arrivals:
     Asked at the write (the gateway's _write_refusal, a jog's class_admit).
     Numbered and moved on the event loop, read in write threads — but `power`,
     moved in the write thread of the Machine Off that was admitted, under the
-    command lock."""
+    command lock. Moved in the gate's block (write_gate.py), which also counts
+    a stop from its arrival on."""
 
-    def __init__(self) -> None:
+    def __init__(self, gate: Optional[Gate] = None) -> None:
+        self._gate = gate if gate is not None else Gate()
         self._last = 0
         self._passed = 0
         self._jogs_stopped = [0] * MAX_AXES      # per wire axis: the last stop that had its turn
@@ -145,7 +148,8 @@ class Arrivals:
 
     def stop_passed(self, received: int) -> None:
         """The stop of this number came in before its turn."""
-        self._passed = max(self._passed, received)
+        with self._gate.ending("a stop passed it", stop=EVERYTHING):
+            self._passed = max(self._passed, received)
 
     def holds_back(self, right: CommandRight) -> bool:
         return right.received is not None and right.received <= self._passed
@@ -154,8 +158,10 @@ class Arrivals:
         """An operator's jog stop of this number has its turn: for `axes`, or
         for every one (None). Booked or not: what it finds says nothing about
         what still waits."""
-        for axis in range(MAX_AXES) if axes is None else axes:
-            self._jogs_stopped[axis] = max(self._jogs_stopped[axis], received)
+        named = frozenset(range(MAX_AXES) if axes is None else axes)
+        with self._gate.ending("its jog stop", stop=Stop(axes=named)):
+            for axis in named:
+                self._jogs_stopped[axis] = max(self._jogs_stopped[axis], received)
 
     def jog_held_back(self, right: CommandRight, axes: Iterable[int]) -> bool:
         """Did a stop of one of them come after this jog was received?"""
@@ -164,7 +170,8 @@ class Arrivals:
     def stopped(self, mark: str, received: int) -> None:
         """A stop of this number has its turn. The newest counts, in whatever
         order they are worked off."""
-        self._stopped[mark] = max(self._stopped[mark], received)
+        with self._gate.ending(f"{mark} stopped", stop=Stop(marks=frozenset({mark}))):
+            self._stopped[mark] = max(self._stopped[mark], received)
 
     def held_back(self, right: CommandRight, marks: Iterable[str]) -> Optional[str]:
         """The mark whose stop came after this command was received; None:
@@ -173,11 +180,17 @@ class Arrivals:
             return None
         return next((m for m in sorted(marks) if right.received < self._stopped[m]), None)
 
+    def abort_came(self) -> None:
+        """An Abort was received: a write that began before goes out no more."""
+        with self._gate.arriving("abort", EVERYTHING):
+            pass
+
     def estop_came(self, received: int) -> None:
-        """An E-Stop was received: from here on, long before its turn at the
-        command lock, no older reset takes the machine's enable up again
-        (status truth stage 2, Codex R809)."""
-        self._estop = max(self._estop, received)
+        """An E-Stop was received: the same, and from here on, long before its
+        turn at the command lock, no older reset takes the machine's enable up
+        again (status truth stage 2, Codex R809)."""
+        with self._gate.arriving("estop", EVERYTHING):
+            self._estop = max(self._estop, received)
 
     def estop_since(self, right: Any) -> bool:
         """Was an E-Stop received after this command? A command without a

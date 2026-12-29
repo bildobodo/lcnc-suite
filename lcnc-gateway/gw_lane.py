@@ -26,6 +26,7 @@ from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, STATE_UNKN
 from probe_book import PROBE_KEYS, ProbeBook
 from rfl_spindle import SpindleBook
 import soft_limit as _sl
+from write_gate import OVERTAKEN
 from jog_lease import JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK
 import status_runtime as _status_runtime_mod
 from calc_lifetime import ActionLedger, Action as _Action, input_write_class
@@ -270,6 +271,16 @@ class _NotSent(gw_state._WriteRefused):
     emcmodule.cc; CMS::write_raw numbers each written message anew)."""
 
 
+class _HeldBack(_NotSent):
+    """The gate held the write back behind its begin (write_gate.py): the
+    call was never made."""
+
+
+class _Overtaken(_HeldBack):
+    """… because its own gesture has left the axis meanwhile, before the begin
+    or behind it: no refusal of the gesture (gateway._start_jogs)."""
+
+
 class _ByText:
     """The default of _cmd_blocking's `probe_effect`: the line's own text
     decides (never a set — None means "any")."""
@@ -376,7 +387,7 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
                         coord_job: Optional[_cb.ReadJob] = None,
                         coord_own: Optional[gw_coords._OwnParamWrite] = None,
                         run_intent: Optional[str] = None,
-                        follows: Optional[int] = None,
+                        follows: Optional[int] = None, starts: Optional[int] = None,
                         chosen: bool = False,
                         at_rest: bool = False) -> int:
     """Run one command on the Link `conn` + optional wait_complete() on a
@@ -394,8 +405,8 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
     failed", which is not the API: the first rc check written against it
     counted every success as a failure. Use _cmd_rc_failed.)
 
-    The wait is the gateway's own (command_channel.py, the binding's rule on
-    a status channel of its own): the event loop runs beside it. It goes in
+    The wait is the binding's looks with a sleep of the gateway's between them
+    (command_channel.py): the event loop runs beside it. It goes in
     _CMD_WAIT_SLICE slices — repeated wait_complete(t) calls ask for the same
     serial (N slices ≡ one long wait to 10 ms) —, so that a cancel lands
     after the current one. The command WRITE `cmd_fn(*args)` is never
@@ -424,6 +435,16 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
     `stopped`: asked first in the write's thread and last of all, after every
     read of the decision: True refuses the write with STOP_CAME_BEHIND. A stop
     may come to the lock's line while the admission polls (Codex R759 MT-I223).
+
+    The GATE (write_gate.py): the write's own order is noted here, as it
+    begins. A stop that ARRIVES since — whosever page's, before it has any
+    turn — holds it back where it is one that holds this write back in its
+    turn (Abort and E-Stop: every command's write). Asked before the begin,
+    and once more after it, in one step with everything that ends a write's
+    permission: then the write was HELD BACK, on the error path below.
+
+    `starts`: the axis this write sets going under its jog lease; one its
+    gesture has left since the command was received raises _Overtaken.
 
     `until`: asked between two slices of the wait: True ends it, unanswered.
     `answered`: called in the write's thread with LinuxCNC's own answer to the
@@ -510,6 +531,20 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
     lease_key = _write_lease.get()
     cancel = threading.Event()
     args = command.args
+    order = gw_state._order(conn, (command.name, *args), coord_job, lease_key,
+                            follows=follows is not None, asks=stopped is not None, starts=starts)
+    right = gw_state._write_right.get()
+
+    def _last_word() -> Optional[str]:
+        """Everything that ends this write's permission, once more: plain
+        reads, under the gate's lock. A stop is asked for its connection alone."""
+        if not gw_link._is_link(conn):
+            return gw_link.LINK_CHANGED
+        if is_stop:
+            return None
+        return ((_lease_word(lease_key, gw_link._is_link) if lease_key is not None else None)
+                or gw_state._right_word(right, (command.name, *args), coord_job, gw_link._is_link)
+                or (gw_state.STOP_CAME_BEHIND if stopped is not None and stopped() else None))
     in_class = input_write_class(command.name, args, _TASK_MODES)
     in_action = _current_action.get() if in_class else None
     kind = gw_start._start_kind(command.name, args)
@@ -666,6 +701,11 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
                     _refused_before()
                     raise gw_state._WriteRefused(why_right)
             _unless_stopped()
+            why_came = gw_link._gate.held_back(order)
+            if why_came:
+                _refused_before()       # a stop arrived meanwhile: nothing begins
+                _trace.emit("lcnc.write_held_back", level="info", op=command.name, at="before", reason=why_came)
+                raise (_Overtaken if why_came == OVERTAKEN else gw_state._WriteRefused)(why_came)
             # the BEGIN: the last check passed, the effect is next (P2b-3)
             if obs is not None:
                 gw_start._calc_gen.began(command.name)
@@ -686,6 +726,10 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
             gw_state._note_write()   # the quiet send's hold (Q-F16-1 v3.1 A)
             before = gw_link._cmd_serial(conn.cmd)
             try:
+                why_late = gw_link._gate.passes(order, _last_word)
+                if why_late:
+                    _trace.emit("lcnc.write_held_back", level="info", op=command.name, at="last", reason=why_late)
+                    raise (_Overtaken if why_late == OVERTAKEN else _HeldBack)(why_late)
                 noted = _stallnote.RAISED
                 _stallnote.begin(_note_kind(command.name, args))   # the ONE place a command goes to LinuxCNC
                 try:
@@ -993,10 +1037,16 @@ def _lease_write_refusal(lease_key: Tuple[str, int]) -> Optional[str]:
     deadline AHEAD at this moment — decided by the deadline, never by whether
     the expiry timer ran — nothing ended it, and the controller Link the
     lease began on is still the published one. Read in the write's thread."""
+    return _lease_word(lease_key, gw_link._link_is_current)
+
+
+def _lease_word(lease_key: Tuple[str, int], is_current: Callable[[Any], bool]) -> Optional[str]:
+    """… plain reads, asked under the gate's lock too (`is_current` =
+    gw_link._is_link)."""
     if not gw_state._jog_leases.is_live(lease_key, time.monotonic()):
         return JOG_LEASE_DEAD
     lease = gw_state._jog_leases.get(lease_key)
-    if lease is None or lease.link is None or not gw_link._link_is_current(lease.link):
+    if lease is None or lease.link is None or not is_current(lease.link):
         return JOG_LEASE_FOREIGN_LINK
     return None
 

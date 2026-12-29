@@ -806,14 +806,14 @@ class TestBesideSettingsWork(_Wire):
     def test_a_stop_in_the_moment_the_settings_end(self):
         """… counts; one from before the command is none of its."""
         async def go(stop_at):
-            c, job = types.SimpleNamespace(settings_work={}, stop_came=0, stop_wake=None, passed_by=0), asyncio.Event()
+            c, job = types.SimpleNamespace(settings_work={}, stop_came=0, stop_wake=None, passed_by=0, conn_key="c"), asyncio.Event()
             c.settings_work[3] = asyncio.ensure_future(job.wait())
 
             def place(n):
                 gw_state._write_right.set(arming.CommandRight(c, 0, None, True, n))
             place(stop_at if stop_at < 5 else 5)
             if stop_at < 5:
-                gateway._stop_came(c)
+                gateway._stop_came(c, {"cmd": "spindle_stop"})
                 place(5)
             waits = asyncio.ensure_future(gateway._settings_first(c))
             await asyncio.sleep(0)
@@ -821,7 +821,7 @@ class TestBesideSettingsWork(_Wire):
             job.set()
             if stop_at > 5:
                 place(stop_at)
-                gateway._stop_came(c)
+                gateway._stop_came(c, {"cmd": "spindle_stop"})
             return await waits
         for stop_at, begins in ((4, True), (6, False)):
             self.assertEqual(asyncio.run(go(stop_at)), begins)

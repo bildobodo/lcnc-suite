@@ -27,6 +27,7 @@ from dataclasses import field as dataclass_field
 from typing import Any, Callable, Dict, Iterator, Optional, Tuple, TypeVar
 import lcnc_trace as _trace
 from command_lock import CommandLock
+from write_gate import Gate
 
 
 class NotConnected(Exception):
@@ -358,6 +359,17 @@ def _err_now() -> Any:
     return None if current is None else current.err
 
 
+#: the one gate before every write (write_gate.py): its lock is a leaf —
+#: `_link_lock` may be held around it, never taken under it
+_gate = Gate()
+
+
+def _is_link(candidate: Any) -> bool:
+    """_link_is_current for the write's last question, asked under the gate's
+    lock: a change of `_link` is made in that lock's block too."""
+    return _link is candidate
+
+
 def _link_is_current(candidate: Link) -> bool:
     with _link_lock:
         return _link is candidate
@@ -403,7 +415,8 @@ def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, watch_stat
             _link_seq += 1
             new = Link(status=status, write_status=write_status, watch_status=watch_status, file_status=file_status,
                        cmd=cmd, err=err, pid=pid, seq=_link_seq)
-            _link = new
+            with _gate.ending("another connection", link=_link):
+                _link = new
             _link_changed()
             first()
     if new is None:
@@ -418,7 +431,8 @@ def _revoke_link(reason: str) -> None:
     before it reaches a channel (its wait, already running, stays on it)."""
     global _link
     with _link_lock:
-        old, _link = _link, None
+        with _gate.ending("connection revoked", link=_link):
+            old, _link = _link, None
         _link_changed()
     if old is not None:
         _trace.emit("lcnc.link_revoked", level="warn", seq=old.seq, reason=reason)
@@ -435,7 +449,8 @@ def _end_link(first: Callable[[], Any]) -> bool:
             return False
         _instance_ended = True
         first()
-        old, _link = _link, None
+        with _gate.ending("the instance ended", link=_link):
+            old, _link = _link, None
         _link_changed()
     if old is not None:
         _trace.emit("lcnc.link_revoked", level="warn", seq=old.seq, reason="the bound instance ended")
@@ -493,7 +508,7 @@ _cmd_lock: Optional[CommandLock] = None
 def _get_cmd_lock() -> CommandLock:
     global _cmd_lock
     if _cmd_lock is None:
-        _cmd_lock = CommandLock()
+        _cmd_lock = CommandLock(_gate)
     return _cmd_lock
 
 

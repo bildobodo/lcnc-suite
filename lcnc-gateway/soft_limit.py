@@ -405,6 +405,12 @@ class MoveOff:
             self.phase = "unclear"
             self.note("unchanged serial", new_serial)
 
+    def held_back(self) -> None:
+        """Its write was never made (write_gate.py): the next move-off is
+        free. A stop of it stays owed all the same (the caller books it)."""
+        self._spend_step()
+        self.finish("not_run")
+
     def write_raised(self) -> None:
         self._spend_step()
         self.phase = "unclear"

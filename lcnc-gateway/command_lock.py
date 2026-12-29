@@ -31,9 +31,12 @@ import collections
 import contextlib
 from typing import Any, AsyncIterator, Deque, Iterator, Optional, Tuple
 
+from write_gate import ANY_PAGE, Gate, Stop
+
 
 class CommandLock:
-    def __init__(self) -> None:
+    def __init__(self, gate: Optional[Gate] = None) -> None:
+        self._gate = gate if gate is not None else Gate()
         self._held = False        # a command has its turn
         self._open = False        # … and the door open
         self._guest = False       # a stop is in
@@ -56,7 +59,9 @@ class CommandLock:
     async def _enter(self, stop: bool, asked: bool = False) -> bool:
         """Waits for its turn; True: in as a guest of the holder."""
         mine = (asyncio.get_running_loop().create_future(), stop, asked)
-        self._line.append(mine)
+        # a stop somebody asked for ends the write that asks `stop_waits`
+        with self._gate.ending("a stop waits", stop=Stop(asking=ANY_PAGE) if asked else None):
+            self._line.append(mine)
         self._next()
         try:
             return await mine[0]

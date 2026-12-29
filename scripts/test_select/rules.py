@@ -233,7 +233,7 @@ TEST_ONLY_GLOBS = src("inventory/**", "controlScan.ts", "controlInventory.ts")
 # the status cycle and in every start, so they owe what gateway.py owes (Codex
 # R863 MT-I383, R864 Q864-1; err_notes.py has its second rule by `err_*.py`)
 GATEWAY_CORE = tuple(f"lcnc-gateway/{name}.py" for name in (
-    "session_caches", "jog_book", "cycle_parts", "side_read", "start_ask", "coord_basis", "command_channel", "hal_chain"))
+    "session_caches", "jog_book", "cycle_parts", "side_read", "start_ask", "coord_basis", "command_channel", "hal_chain", "write_gate"))
 
 RULES: tuple[Rule, ...] = (
     # ── No product code: decides alone ───────────────────────────────────
