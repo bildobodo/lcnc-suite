@@ -6,7 +6,7 @@
 // G7(c), the cheap first line beside the browser's boundary tap (G6/G7(a) in
 // e2e/checks-through.viewer.spec.ts) and the type (`PauseWhy = "diag"`): a
 // source scan. Every `pause:` / `resume:` message key of the page lives in ONE
-// function, `_colSetPaused`, which only the seam and its re-apply call, and the
+// owner function, `_colSetPaused`, which only the seam and its re-apply call, and the
 // seam's flag is set only by the seam. A new producer — a camera listener, a
 // visibility handler, a watcher on a dialog — fails here whatever it is named.
 import { describe, expect, it } from "vitest";
@@ -14,6 +14,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const SRC = new URL("../", import.meta.url).pathname;
+const OWNER = "viewer/collisionSession.ts";
 
 /** Every product source file (no tests), relative to src/. */
 function productFiles(dir = SRC, rel = ""): string[] {
@@ -57,9 +58,9 @@ const inside = (pos: number, r: { start: number; end: number }) => pos >= r.star
 const positions = (src: string, re: RegExp) => [...src.matchAll(re)].map(m => m.index!);
 
 describe("no product path pauses a collision sweep (plan checks G7(c))", () => {
-  const viewer = readFileSync(join(SRC, "ThreeViewer.vue"), "utf8");
+  const viewer = readFileSync(join(SRC, OWNER), "utf8");
 
-  it("a `{pause|resume, why}` message appears in no product file but ThreeViewer.vue's _colSetPaused", () => {
+  it("a `{pause|resume, why}` message appears in no product file but the collision owner's _colSetPaused", () => {
     const setPaused = functionBody(viewer, "_colSetPaused");
     const offenders: string[] = [];
     for (const f of productFiles()) {
@@ -69,7 +70,7 @@ describe("no product path pauses a collision sweep (plan checks G7(c))", () => {
       // and a `why` (the worker's CollisionPause / CollisionResume shape)
       for (const pos of positions(src, /\{[^{}]*\b(pause|resume)\s*:[^{}]*\}/g)
                           .filter(p => /\bwhy\b/.test(src.slice(p, src.indexOf("}", p))))) {
-        if (f === "ThreeViewer.vue" && inside(pos, setPaused)) continue;
+        if (f === OWNER && inside(pos, setPaused)) continue;
         offenders.push(`${f}@${src.slice(0, pos).split("\n").length}`);
       }
     }
@@ -111,7 +112,7 @@ describe("no product path pauses a collision sweep (plan checks G7(c))", () => {
 // setting or a product path; off by default; memory only (a reload clears it:
 // S9 in e2e/checks-through.viewer.spec.ts proves that in the browser).
 describe("the measurement's maxSamples seam is diag only and off by default (deviation 15)", () => {
-  const viewer = readFileSync(join(SRC, "ThreeViewer.vue"), "utf8");
+  const viewer = readFileSync(join(SRC, OWNER), "utf8");
   const SEAM = "setCollisionMaxSamples: (n: number | null) => {";
   function maxSeam(): { start: number; end: number } {
     const at = viewer.indexOf(SEAM);
@@ -127,7 +128,7 @@ describe("the measurement's maxSamples seam is diag only and off by default (dev
 
   it("its value is declared WITHOUT an initializer and written only inside the seam", () => {
     expect(viewer, "declared once, no initializer: off by default")
-      .toMatch(/\nlet _colMaxSamplesDiag: number \| undefined;/);
+      .toMatch(/\n  let _colMaxSamplesDiag: number \| undefined;/);
     expect(positions(viewer, /\blet _colMaxSamplesDiag\b/g).length, "one declaration").toBe(1);
     const seam = maxSeam();
     const writes = positions(viewer, /\b_colMaxSamplesDiag\s*(=(?!=)|\+\+|--|\+=|-=|\?\?=|\|\|=)/g);
@@ -135,11 +136,18 @@ describe("the measurement's maxSamples seam is diag only and off by default (dev
     for (const p of writes) expect(inside(p, seam), `a write at line ${viewer.slice(0, p).split("\n").length}`).toBe(true);
   });
 
-  it("only ThreeViewer.vue names it — no setting, store, UI or other module", () => {
-    const offenders = productFiles().filter(f => f !== "ThreeViewer.vue")
+  it("only the collision owner and its viewer diagnostic binding name it", () => {
+    const offenders = productFiles().filter(f => f !== OWNER && f !== "ThreeViewer.vue")
       .filter(f => /\b(_colMaxSamplesDiag|setCollisionMaxSamples|getCollisionMaxSamples)\b/.test(readFileSync(join(SRC, f), "utf8")));
     expect(offenders).toEqual([]);
-    // inside the viewer: the seam, its getter, the request's one option and the request's name for it
+    const component = readFileSync(join(SRC, "ThreeViewer.vue"), "utf8");
+    expect(component).toContain("const collisionDiag = _collision.createDiagnostics();");
+    expect(component).toContain("setCollisionMaxSamples: collisionDiag.setCollisionMaxSamples,");
+    expect(component).toContain("getCollisionMaxSamples: collisionDiag.getCollisionMaxSamples,");
+    expect(positions(component, /\b_colMaxSamplesDiag\b/g)).toEqual([]);
+    expect(positions(component, /\bsetCollisionMaxSamples\b/g).length).toBe(2);
+    expect(positions(component, /\bgetCollisionMaxSamples\b/g).length).toBe(2);
+    // inside the owner: the seam, its getter, the request's one option and the request's name for it
     const reads = positions(viewer, /\b_colMaxSamplesDiag\b/g).length;
     expect(reads, "declaration, seam write, getter, the option's test and value").toBe(5);
   });
@@ -149,7 +157,7 @@ describe("the measurement's maxSamples seam is diag only and off by default (dev
     expect(keys.length, "one `maxSamples:` key in the viewer").toBe(1);
     expect(keys[0]).toContain("!side && _colMaxSamplesDiag !== undefined ? { maxSamples: _colMaxSamplesDiag } : {}");
     // and no other product file sends one (the sweep and the worker only read it)
-    const senders = productFiles().filter(f => f !== "ThreeViewer.vue" && f !== "viewer/collision.ts")
+    const senders = productFiles().filter(f => f !== OWNER && f !== "viewer/collision.ts")
       .filter(f => /\bmaxSamples\s*:/.test(readFileSync(join(SRC, f), "utf8")));
     expect(senders).toEqual([]);
   });

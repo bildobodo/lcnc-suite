@@ -472,8 +472,12 @@ type Coord = {
 };
 function coordinator(track: any, wcs: any, opts: { joints?: number[] | null; why?: string | null;
                      buildFails?: boolean; postThrows?: boolean; noInit?: boolean; simOff?: boolean } = {}): Coord {
-  const file = fs.readFileSync(path.resolve(__dirname, "../ThreeViewer.vue"), "utf8");
-  const script = file.slice(file.indexOf('<script setup lang="ts">') + 24, file.indexOf("</script>"));
+  const file = fs.readFileSync(path.resolve(__dirname, "collisionSession.ts"), "utf8");
+  const ownerAst = ts.createSourceFile("collisionSession.ts", file, ts.ScriptTarget.Latest, true);
+  const owner = ownerAst.statements.find((n): n is ts.FunctionDeclaration =>
+    ts.isFunctionDeclaration(n) && n.name?.text === "createCollisionSession");
+  expect(owner?.body, "the collision owner exists").toBeTruthy();
+  const script = owner!.body!.statements.map(n => n.getText(ownerAst)).join("\n");
   const ast = ts.createSourceFile("ThreeViewer.ts", script, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const texts: string[] = [];
   for (const name of ["_startRunCheck", "_runBoundTrack", "_colPostSide", "_colOnSideMessage", "_colBaseFor", "_colWithRunSide",

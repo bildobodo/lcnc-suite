@@ -3,7 +3,7 @@
 // C2 — package 1's first-contact message is gone), the earlier preview's
 // verdict in words (_colPreviousOf, 1a), the card's context taken at the
 // request (_colContextFor, 1c). The functions come unchanged out of
-// ThreeViewer.vue (the method of startDepPayloads.test's coordinator); only
+// collisionSession.ts (the method of startDepPayloads.test's coordinator); only
 // the refs around them are given.
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -22,8 +22,12 @@ import { ContactPublisher, contactOwners, type GenerationTables } from "./contac
 import { CLK_EVERY_MS, CollisionProgressTelemetry } from "./collisionProgress";
 
 function viewerFns(names: string[], prelude: string, refs: Record<string, unknown>, exports: string[] = []): Record<string, any> {
-  const file = fs.readFileSync(path.resolve(__dirname, "../ThreeViewer.vue"), "utf8");
-  const script = file.slice(file.indexOf('<script setup lang="ts">') + 24, file.indexOf("</script>"));
+  const file = fs.readFileSync(path.resolve(__dirname, "collisionSession.ts"), "utf8");
+  const ownerAst = ts.createSourceFile("collisionSession.ts", file, ts.ScriptTarget.Latest, true);
+  const owner = ownerAst.statements.find((n): n is ts.FunctionDeclaration =>
+    ts.isFunctionDeclaration(n) && n.name?.text === "createCollisionSession");
+  expect(owner?.body, "the collision owner exists").toBeTruthy();
+  const script = owner!.body!.statements.map(n => n.getText(ownerAst)).join("\n");
   const ast = ts.createSourceFile("ThreeViewer.ts", script, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const texts = names.map(name => {
     const f = ast.statements.find(n => (ts.isFunctionDeclaration(n) && n.name?.text === name)
@@ -31,7 +35,7 @@ function viewerFns(names: string[], prelude: string, refs: Record<string, unknow
     expect(f, name).toBeTruthy();
     return f!.getText(ast).replaceAll("import.meta.url", '"https://test.invalid/ThreeViewer.js"');
   });
-  const body = ts.transpileModule(`${prelude}\n${texts.join("\n")}\nreturn { ${[...names, ...exports].join(", ")} };`,
+  const body = ts.transpileModule(`${prelude}\nconst deps = { get _unitScale() { return _unitScale; }, get _scrubLineNo() { return _scrubLineNo; }, get _scrubCum() { return _scrubCum; } };\n${texts.join("\n")}\nreturn { ${[...names, ...exports].join(", ")} };`,
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
   return new Function(...Object.keys(refs), body)(...Object.values(refs));
 }

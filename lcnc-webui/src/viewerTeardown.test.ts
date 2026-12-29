@@ -8,16 +8,17 @@ const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf
 const src = read("./ThreeViewer.vue");
 const reach = read("./viewer/reachController.ts");
 const partFrame = read("./viewer/partFrameClient.ts");
+const collision = read("./viewer/collisionSession.ts");
 
 it("the viewer's teardown ends every timer it may have started", () => {
   const at = src.indexOf("onUnmounted(() => {\n  _unmounted = true;");
   expect(at).toBeGreaterThan(0);
   const teardown = src.slice(at, src.indexOf("\n});", at));
-  expect(teardown).toContain("_colProgressEnd()");
+  expect(teardown).toContain("_collision.dispose()");
   expect(teardown).toContain("_reach.dispose()");
   expect(teardown).toContain("_partFrame.clearHeldReplies()");
   expect(teardown).toContain("_partFrame.dispose()");
-  const ended = teardown + src.match(/function _colProgressEnd\(\) \{[\s\S]*?\n\}/)![0]
+  const ended = teardown
     + [...src.matchAll(/^onUnmounted\(\(\) => .*$/gm)].map(m => m[0]).join("\n");
   const reachEnded = reach.match(/function dispose\(\) \{[\s\S]*?\n  \}/)?.[0];
   expect(reachEnded).toBeDefined();
@@ -31,8 +32,19 @@ it("the viewer's teardown ends every timer it may have started", () => {
   expect(partFrame).toContain("function clearHeldReplies() { _pfHeldReplies.length = 0; }");
   expect(partFrame).toMatch(/return \{\s*prepare, releasePartFrameReplies, clearHeldReplies, dispose,/);
 
+  const collisionDispose = collision.match(/function dispose\(\) \{[\s\S]*?\n  \}/)?.[0];
+  const collisionProgressEnd = collision.match(/function _colProgressEnd\(\) \{[\s\S]*?\n  \}/)?.[0];
+  expect(collisionDispose).toBeDefined();
+  expect(collisionDispose).toContain("_colWorker?.terminate()");
+  expect(collisionDispose).toContain("_colProgressEnd()");
+  expect(collisionProgressEnd).toBeDefined();
+  expect(collisionProgressEnd).toContain("_colProgress.reset()");
+  expect(collision).toContain("createDiagnostics, dispose, contactStats:");
+  const collisionEnded = collisionDispose! + collisionProgressEnd!
+    + [...collision.matchAll(/^\s*onUnmounted\(\(\) => .*$/gm)].map(m => m[0]).join("\n");
+
   let count = 0;
-  for (const [code, cleanup] of [[src, ended], [reach, reachEnded!], [partFrame, partFrameEnded!]]) {
+  for (const [code, cleanup] of [[src, ended], [reach, reachEnded!], [partFrame, partFrameEnded!], [collision, collisionEnded]]) {
     const names = [...code!.matchAll(/^\s*let (\w+): ReturnType<typeof set(?:Timeout|Interval)>/gm)].map(m => m[1]!);
     count += names.length;
     // Started into a name, or by telemetry whose reset ends what it starts.
