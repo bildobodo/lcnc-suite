@@ -5896,12 +5896,12 @@ def line_trust_flags(line_numbers, cls, is_rapid_stream):
 #: `_AXIS_WORD`, which requires a digit/dot/sign right after the letter and
 #: so misses `A#100`, `A[#1+2]` and `A#<ang>` — the forms a post that
 #: parameterises its rotary uses.
-# Candidate-line prefilter for rotary_word_lines: a rotary WORD, or a bare
-# G28/G30 (TWP-10, review 2026-09-14: those command every axis — the
-# per-line classifier already said so — but the prefilter searched only for
-# A/B/C words, so a bare `G30` never reached it and an equal-to-seed
-# reference return was never a rotary boundary).
-_ROT_CANDIDATE_RE = re.compile(r"[ABC]\s*[-+]?[\d.#\[]|G\s*0*(?:28|30)(?![.\d])", re.I)
+# Candidate lines of rotary_word_lines, which rotary_letters_on_line decides:
+# a letter A, B or C anywhere, or a G28/G30 (TWP-10, review 2026-09-14: bare,
+# they command every axis) with the blanks the interpreter drops. Wider than
+# the word on purpose (Codex R888 MT-I411): asked for the word's own form, it
+# missed `A+ 0`, and a line that commands A at its start angle was no boundary.
+_ROT_CANDIDATE_RE = re.compile(r"[ABC]|G[\s0]*(?:2\s*8|3\s*0)", re.I)
 #: A line as a CAM writes it: a line number, one G0-G3, then words with plain
 #: numbers and spaces between them. What this pattern does not know (comments,
 #: parameters, compact `G1A5`, further codes) goes the long way: it costs time,

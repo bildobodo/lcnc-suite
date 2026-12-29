@@ -2376,7 +2376,7 @@ class TestTextScansShortWays(unittest.TestCase):
     short way (2026-12-29); what they say is what the long way says."""
 
     WORDS = ["G0", "G1", "g01", "G00", "G2", "G3", "G4", "G10", "G28", "G30", "G43", "G92", "G92.1", "G53", "G81", "N10",
-             "n5", "M3", "F100", "S900", "X1", "Y-2.5", "z+.5", "A10", "b-3.", "C.5", "A 10", "A#1", "B[#2+1]", "U1", "I2",
+             "n5", "M3", "F100", "S900", "X1", "Y-2.5", "z+.5", "A10", "b-3.", "C.5", "A 10", "A+ 0", "G2 8", "g 30", "A#1", "B[#2+1]", "U1", "I2",
              "J-1", "R5", "P1", "L2", "X", "A", "(A5)", "(g1", "; C5", "#<a1>=3", "o<ab1> call", "%", "\u00a0", "A\u0663", "/"]
 
     @staticmethod
@@ -5021,6 +5021,19 @@ class TestRotaryCommands(unittest.TestCase):
         self.assertEqual(r, {"A": 2, "unknown": None})
         # CRLF endings and a word after a comment on the same line
         self.assertEqual(gateway_util.rotary_word_lines("G0 X1\r\nG1 X5 (r) A10\r\n"), {2: "A"})
+
+    def test_a_command_written_with_blanks_is_the_boundary(self):
+        """Codex R888 MT-I411: blanks behind the sign or in a number — the
+        interpreter drops them. At the start angle only the text tells."""
+        for line in ("G0 X1 A+ 0", "G0 X1 A + 0", "G0 X1 a -\t0.", "G0 X1 A 0", "G0 X1 A+ [0]", "G0 X1 A- #1", "G0 A+ .0 X1",
+                     "G2 8", "g 3 0", "G 0 2 8"):
+            for tail in ("", " ; A", " (A5)", " ; run"):
+                text = f"G21 G90\n{line}{tail}\n#1 = 7\nG1 X2 F100\n"
+                rows = gateway_util.rotary_word_lines(text)
+                self.assertEqual(rows, {2: "A" if "X1" in line else "ABC"}, line + tail)
+                r = gateway_util.first_rotary_commands(
+                    self._streams(self._seg(1, 1), self._seg(2, 2), self._seg(3, 4)), {"A": 0.0}, rows)
+                self.assertEqual(r, {"A": 2, "unknown": None}, line + tail)
 
     def _seg(self, seq, line, a=0.0, b=0.0, c=0.0, cons=True):
         return (seq, line, (a, b, c), cons)
