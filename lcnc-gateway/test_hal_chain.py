@@ -158,6 +158,18 @@ class TestWhatArrived(unittest.TestCase):
                 chain.hold()
                 self.assertEqual(leaves(chain.beat()), low, "the next E-Stop is told anew")
 
+    def test_a_frame_from_before_it_tells_nothing(self):
+        """Decided, then the E-Stop, then it arrives: `connected` was up in it."""
+        for made in (self.chain.beat(), self.chain.now()):
+            with self.subTest(frame=made.name):
+                chain, self.chain = self.chain, HalChain(lambda: True)
+                self.assertTrue(made.decide()["connected"])
+                chain.hold()
+                made.over(True)
+                self.assertEqual(leaves(chain.beat()), {"connected": False})
+                chain.release(lambda: False)
+                self.chain = chain
+
     def test_one_that_was_heard_costs_no_beat(self):
         self.chain.hold()
         leaves(self.chain.now())
@@ -229,6 +241,7 @@ class _Watchdog:
         self.srv.bind(self.path)
         self.srv.listen()
         self.got, self.ends = [], []
+        self.streams = []                    # what came, by the stream it came on
         self.reads = threading.Event()
         self.reads.set()
         threading.Thread(target=self.run, args=(admit,), daemon=True).start()
@@ -239,17 +252,20 @@ class _Watchdog:
             while True:
                 s, _ = self.srv.accept()
                 self.ends.append(s)
+                self.streams.append([])
                 f = s.makefile("rb")
-                f.readline()
-                if admit:
-                    s.sendall(b'{"type": "welcome"}\n')
-                threading.Thread(target=self.read, args=(f,), daemon=True).start()
+                with contextlib.suppress(OSError):       # one that is gone again: the next one is accepted
+                    f.readline()
+                    if admit:
+                        s.sendall(b'{"type": "welcome"}\n')
+                threading.Thread(target=self.read, args=(f, self.streams[-1]), daemon=True).start()
 
-    def read(self, f):
+    def read(self, f, mine):
         with contextlib.suppress(OSError, ValueError):
             for line in f:
                 self.reads.wait()
                 self.got.append(json.loads(line))
+                mine.append(self.got[-1])
 
     def close(self):
         self.reads.set()
@@ -302,10 +318,18 @@ class TestTheBridgesTurn(unittest.TestCase):
         self.assertIs(b.watchdog_send(chain.beat()), False)
         self.assertTrue(chain.opens(0.0))
         chain.closes()
-        end = time.monotonic() + 2
-        while b.watchdog_send(beat := chain.beat()) is False and time.monotonic() < end:
-            time.sleep(0.005)
-        self.assertEqual(leaves(beat), DOWN, "the new stream began with the pin up")
+        for beats in (0, 1):                              # whichever way the pin stood when it broke
+            for _ in range(beats):
+                b.watchdog_send(chain.beat())
+            if beats:                                     # the watchdog has taken the stream by then
+                b._wd_sock.close()
+                self.assertIs(b.watchdog_send(chain.beat()), False)
+            b.watchdog_send({"first": beats})
+            b.watchdog_send(chain.beat())
+            end = time.monotonic() + 2
+            while wd.streams[-1:] != (want := [[{"first": beats}, UP]]) and time.monotonic() < end:
+                time.sleep(0.005)
+            self.assertEqual(wd.streams[-1:], want)
 
         def broken():
             raise RuntimeError("planted")

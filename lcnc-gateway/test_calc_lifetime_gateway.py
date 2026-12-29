@@ -246,7 +246,8 @@ class TheOrderOfAWrite(_Base):
     """What one write asks, books and tells, one after the other (Codex R871:
     the graph of names does not show it)."""
     ASKED = ["admission", "rest", "messages", "lease", "right", "stop"]
-    BOOKED = ["coordinates", "began", "call", "coordinates sent"]
+    #: … between the begin and the call the gate's last question (write_gate.py)
+    BOOKED = ["coordinates", "began", "lease again", "stop", "call", "coordinates sent"]
 
     def setUp(self):
         super().setUp()
@@ -263,6 +264,7 @@ class TheOrderOfAWrite(_Base):
                            ("_coord_completion", "coordinates answered")):
             noted(name, word)
         noted("_lease_write_refusal", "lease", real=False)
+        noted("_lease_word", "lease again", real=False)
         token = gw_lane._write_lease.set(("a jog", 1))
         self.addCleanup(gw_lane._write_lease.reset, token)
         call = self.cmd.mdi
@@ -303,7 +305,7 @@ class TheOrderOfAWrite(_Base):
         with patch.object(gw_coords, "_coord_write_failed", lambda *_a: self.log.append("coordinates unknown")), \
                 self.assertRaises(linuxcnc.error):
             _run(self.written())
-        self.assertEqual(self.log, ["messages", "stop", *self.ASKED, "coordinates", "began", "call", "coordinates unknown",
+        self.assertEqual(self.log, ["messages", "stop", *self.ASKED, *self.BOOKED[:-1], "coordinates unknown",
                                     ("raised", "unsent")])
 
 

@@ -576,6 +576,28 @@ class TestAMoveOffHeldBack(_Arriving, _SL):
         self.assertEqual(len(self.incr_writes()), 1)
 
 
+class TestALeaseLeftInTheQueue(_SL):
+    CHANGE = {"cmd": "jog_change", "lease": 1, "stop": [0], "axes": []}
+
+    def test_nothing_is_read_or_switched_for_an_axis_already_left(self):
+        """… nor refused for it: its reason would end the gesture that goes on."""
+        self.writer.armed, self.writer.armed_link = True, gw_link.link()
+        gw_state._write_right.set(gateway._receipt_right(self.writer, "jog_cont"))
+        start = self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1})
+        gateway._stop_came(self.writer, self.CHANGE, gw_state._arrivals.next())
+        with mock.patch.object(gateway, "_jog_basis", side_effect=AssertionError("judged after all")):
+            self.assertEqual(self.send_as(start), {"ok": True, "overtaken": [0]})
+
+    def test_a_change_of_no_living_lease_is_kept_nowhere(self):
+        with mock.patch.object(gw_link._gate, "_left", {}) as kept:
+            for change in (self.CHANGE, {**self.CHANGE, "lease": "x"}):
+                gateway._stop_came(self.writer, change, gw_state._arrivals.next())
+            self.receive({"cmd": "jog_cont", "axis": 0, "vel": 5.0, "lease": 1})
+            for stop in ([], "x", [True, -1, 99, "0", None]):
+                gateway._stop_came(self.writer, {**self.CHANGE, "stop": stop}, gw_state._arrivals.next())
+            self.assertEqual(kept, {})
+
+
 class TestAJogStartNamesItsAxes(_Right):
     def test_every_write_of_it_its_preparation_too(self):
         orders = []
