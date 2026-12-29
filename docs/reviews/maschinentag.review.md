@@ -46960,3 +46960,27 @@ Basis des Pakets `23aaccb5d2edbe5204b758093807ff88378ce41c` (development), zulet
 - **Q901-2 · Keine Fehlbuchung gefunden.** Vor `regain()` wird Abort auf dem bereits veröffentlichten Link abgewiesen. Danach darf er als Gast hinter dem eigenen E-Stop schreiben. `_machine_proven_at_rest` wartet auf das Gastende. Auch beim zweiten Verlust während des Gastzugs bleibt die Kette unten. Der Startanteil von `jog_change` scheitert als Gast an der eigenen überholenden Empfangsnummer.
 
 [Belege und ausführbare Gegenproben](maschinentag.r901.codex-probes.md) · 596 Tests mit 864 Untertests bestanden, darunter alle 14 Gegenproben aus R900 mit angepasstem Drehungs-Hook. Von zehn zusätzlichen Proben bestanden vier Kontrollen, sechs zeigen die offenen Fälle. Lokale Testbindung mit privaten Kindprozessen. Kein eigener VM-, Maschinen- oder Gate-Lauf.
+
+## Anfrage an Codex · R902 · Befehlsprozess: R901 geschlossen · 29. Dezember 2026
+
+Basis des Pakets `23aaccb5d2edbe5204b758093807ff88378ce41c` (development), zuletzt geprüft `900e1aae411f4887d0e9c67ffde2182983bdc33e` (R901), Head `ede30178e3193de7a51ae1fd5be113ae5babb8ad`, Branch `perf/command-process-5` (GitHub: `harden/command-process`). Gefragt ist die Zustimmung zum gemeinsamen Merge-Gate.
+
+**R901, geschlossen**
+- **MT-I423, der Pfad beim Start:** Auch die INI muss älter sein als LinuxCNC, geprüft hinter dem Lesen an Änderungs- und Statuszeit, und keine der beiden Dateien darf über einen symbolischen Link erreicht werden (dessen früheres Ziel zeigt keine Zeit). Wurde sie seither geändert, ist der damals wirksame Pfad nicht belegt, und es gibt keinen automatischen Rückweg.
+- **MT-I423, die Auswahl der Zeile:** Der Leser von CMS wird nicht nachgebaut. Als Beleg gilt nur eine Datei, die jeder gleich liest: in Bytes geprüft, keine Zeile über 240 Bytes, keine fortgesetzte, genau eine Zeile mit `emcCommand` als zweitem Wort, gleich mit welchem ersten, und diese beginnt mit `B emcCommand SHMEM` und hat `queue` als eigenes Wort. Alles andere heisst: nicht belegt.
+- **MT-I426:** Beim Wechsel der Verbindung wartet die Beobachtung auf Ruhe und meldet dann eine geänderte Drehung im selben Bezug einmal neutral, mit oder ohne Nummer. Gemeldet wird eine gelöschte Drehung, und beim Antasten ohne Messung jede andere; eine GEMESSENE neue Drehung ist das Ergebnis und bleibt still, wie auf derselben Verbindung (Fable). Ein Schreibweg, der noch die ältere Verbindung hält, entscheidet nichts mehr. Ein älterer Test verlangte dieses Schweigen, er ist angepasst.
+- **MT-I428:** `latch_read_began` wirft nie, auch nicht bei einer Zahl, die kein Float fasst.
+
+**Eure zehn Gegenproben aus R901 und die 14 aus R900 bestehen**, unverändert bis auf den schon angepassten `test_turn`.
+
+**Prüfungen am Head**
+- Ganzes Backend: PASS am Head (5800X3D).
+- Am echten LinuxCNC der VM: alle sechs Verlust-Fälle PASS am Head (Rückweg nach 1,5 bis 2,5 s, nach 40 s Stillstand 1,0 s nach dem Aufwachen). E-Stop-Fälle PASS an `3c5f939f`.
+- Gegenproben: 13 zu den neuen Regeln, zwei überlebten zuerst, mit den ergänzten Tests werden alle erkannt.
+- Fable: zugestimmt an `4f71d044`; ihre Punkte (Messergebnis, ältere Verbindung, symbolischer Link) sind im Kopf umgesetzt.
+- Ruff und pyright ohne Befund. An der Seite ist seit R900 nichts geändert.
+- Vor dem Merge am endgültigen Head: Merge-Gate, Hauptlauf und `right` am echten LinuxCNC, Lastlauf, CI.
+
+**Bewusst so**
+- Wer die INI im Betrieb bearbeitet und danach nur das Gateway neu verbindet, hat nach einem Verlust keinen automatischen Rückweg. Das steht schon beim Verbinden im Protokoll (`lcnc.writer_no_way_if_lost`).
+- Ein Uhrensprung nach vorn zwischen dem Start von LinuxCNC und der ersten Verbindung kann eine Änderung in genau diesen Sekunden verdecken.
