@@ -43,6 +43,8 @@ class CommandChannel:
         self._clock, self._sleep = clock, sleep
         #: one image at a time: a second thread that waits looks at its own
         self._look = threading.Lock()
+        #: the command the last wait was for
+        self._asked: Any = None
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._command, name)
@@ -59,14 +61,20 @@ class CommandChannel:
 
     def wait_complete(self, timeout: float = TIMEOUT_S, /) -> int:
         """LinuxCNC's answer to the command sent LAST on this channel at the
-        call, or -1 once `timeout` is over: a look, then a sleep, as the
-        binding does it. What is sent meanwhile is another's: the number does
-        not follow it."""
+        call, or -1 once `timeout` is over. What is sent meanwhile is
+        another's: the number does not follow it.
+
+        A look, then a sleep — but for a command not asked about before the
+        sleep comes FIRST: the binding takes only an image it has not seen
+        (nml.cc `peek`: 0 for an old one), and its send has just seen the
+        newest. A command is not over on the image that says it was read."""
         serial, start = self._command.serial, self._clock()
+        looks, self._asked = serial == self._asked, serial
         while True:
-            said = self._answer(serial)
+            said = self._answer(serial) if looks else None
             if said is not None:
                 return said
+            looks = True
             self._sleep(max(0.0, min(timeout - (self._clock() - start), DELAY_S)))
             if self._clock() - start >= timeout:
                 return NO_ANSWER

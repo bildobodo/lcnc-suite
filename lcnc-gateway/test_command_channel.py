@@ -72,16 +72,24 @@ class TestTheRule(unittest.TestCase):
 
 
 class TestTheWait(unittest.TestCase):
-    def test_a_look_comes_before_the_first_sleep(self):
-        ch, clock = channel(Status((7, 1)))
-        self.assertEqual((ch.wait_complete(5.0), clock.slept), (1, []))
+    def test_a_new_command_is_not_over_on_the_image_the_send_saw(self):
+        """nml.cc `peek`: the binding's wait takes an image newer than its
+        send's; a further wait for the same command looks at once."""
+        status = Status((7, 1))
+        ch, clock = channel(status)
+        self.assertEqual((ch.wait_complete(5.0), clock.slept, status.polls), (1, [cc.DELAY_S], 1))
+        self.assertEqual((ch.wait_complete(5.0), len(clock.slept), status.polls), (1, 1, 2))
+        ch._command.serial = 8
+        status.images = [(8, 3)]
+        self.assertEqual((ch.wait_complete(5.0), len(clock.slept), status.polls), (3, 2, 3))
+        self.assertEqual(channel(Status((7, 1)))[0].wait_complete(0.0), -1, "no time for a newer image")
 
     def test_it_ends_with_the_commands_own_end(self):
         for images, want in (([(6, 1), (7, 2), (7, 2), (7, 1)], 1), ([(6, 3), (7, 2), (7, 3)], 3), ([(6, 1), (8, 2)], 1)):
             with self.subTest(images=images):
                 ch, clock = channel(Status(*images))
                 self.assertEqual(ch.wait_complete(5.0), want)
-                self.assertEqual(len(clock.slept), len(images) - 1)
+                self.assertEqual(len(clock.slept), len(images))
                 self.assertTrue(all(dt == cc.DELAY_S for dt in clock.slept))
 
     def test_no_answer_in_time(self):
@@ -91,7 +99,10 @@ class TestTheWait(unittest.TestCase):
                 ch, clock = channel(status)
                 self.assertEqual(ch.wait_complete(timeout), -1)
                 self.assertAlmostEqual(clock.now - 100.0, timeout, delta=2e-6)
-                self.assertEqual((len(clock.slept), status.polls), (sleeps, sleeps), "a look for each sleep, as the binding")
+                self.assertEqual((len(clock.slept), status.polls), (sleeps, sleeps - 1))
+                polls = status.polls
+                self.assertEqual(ch.wait_complete(timeout), -1)
+                self.assertEqual(status.polls - polls, sleeps, "a look for each sleep once it is asked again")
 
     def test_a_status_that_fails_is_looked_at_again(self):
         ch, _ = channel(Status(OSError("NML"), OSError("NML"), (7, 3)))
