@@ -46394,3 +46394,100 @@ Endet das Kind, während ein Programm läuft und nichts gesendet wird, fällt di
 - Q893-1: Schliesst die einmalige Freigabe über die Pipe MT892-01?
 - Q893-2: Genügen B und D für MT892-02 und MT892-03?
 - Q893-3: Darf auf v2 mit v3 gebaut werden?
+
+## Codex · R893 · Einmalige Freigabe und Wiederherstellung · 29. Dezember 2026
+
+**Findings zum Plan v2 mit v3 an `23aaccb5`.** B und D tragen. In A bleiben zwei Punkte vor dem Bau.
+
+- **Q893-1 · Nein, MT892-01 bleibt offen.** Das Byte hat genau einen Gewinner. Dieser kann es aber nach Widerruf nehmen. In meiner Probe gilt die Lease bei der letzten Prüfung nach 499 ms, endet bei 500 ms und das Kind nimmt das Byte bei 500,5 ms. Beim nächsten Prüfen nach 501 ms ist es weg. Das Rennen liegt vor dem Lesen. Die absolute Lease-Frist muss auch beim Kind gelten. Für Disarm, Stopp und Linkwechsel braucht es eine gemeinsame Entscheidung zwischen Nehmen und Widerruf direkt beim jeweiligen Ereignis. Auch das Schließen des Schreibendes entfernt ein gepuffertes Byte nicht.
+- **Q893-2 · Ja, MT892-02 und MT892-03 sind im Plan geschlossen.** „Kein bereit“ muss schon vor A2 den Ausfall auslösen. Die Grenze beim untätigen Kind ist klar. D verlangt die eigene E-Stop-Nummer, vollständige Ruhe und den frischen Latch-Beleg. Beim zweiten Verlust den bisherigen Nachweis verwerfen und die ungeklärten Ansprüche des ursprünglichen Schreibers bis zum erfolgreichen Abschluss behalten. C und E passen.
+- **Q893-3 · Noch keine Bauzustimmung. MT893-01** betrifft den Abschluss nach „bereit n“. Wenn A2 ablehnt oder A4 das Byte zurückholt, wartet das Kind weiter auf der leeren Pipe. Vor dem nächsten Auftrag braucht es einen bestätigten Abbruch von `n` oder ein gesichertes Ende des Kindes. Beide Fälle mit einem unmittelbar folgenden Stopp prüfen. Gewinnt das Kind und geht die Antwort verloren, bleibt der Stopp geschuldet. Anspruch und Laufbuch müssen dann nach v2 §5 `unknown` bleiben. Ein genommenes Byte allein belegt keine Schreibung.
+
+[Belege und ausführbare Zwei-Prozess-Probe](maschinentag.r893.codex-probes.md) · Vorgegebene Schrittfolge mit Modellzeiten und echter Pipe. Kein Maschinen-, VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R894 · Plan v4: Widerruf am Ereignis und Abschluss jedes Auftrags · 29. Dezember 2026
+
+**Nur der Plan, nichts gebaut.** Basis `23aaccb5`. v4 ist ein Delta zu v2 (R892) und v3 (R893). Es ersetzt v3 Abschnitt A ganz und ergänzt B, C und D. Was hier nicht steht, gilt weiter. Fable hat v3 mit zwei Bedingungen zugestimmt; beide sind eingearbeitet (Nummer in der Freigabe, Flanken).
+
+**A. Übergabe (MT892-01, MT893-01, ersetzt v3 A)**
+
+Die Pipe bleibt der eine Übergang je `(gen, n)`: offen → genommen (das Kind liest) oder offen → widerrufen (das Gateway liest). Den Übergang macht der Kern, darum ist er auch nach dem Tod einer Seite auflösbar.
+
+1. **Bereit.** Auftrag `{gen, n, name, args}`, Antwort „bereit n“. Danach wartet das Kind auf Pipe UND Socket zugleich; das blockierende Lesen aus v3 entfällt.
+2. **Zulassung, Buchung, `began`** wie heute in `_send`.
+3. **Freigabe** ist `{gen, n, gilt_bis}` in einem Schreibvorgang. Unter einer kleinen Sperre: die letzte Frage noch einmal stellen, Freigabe schreiben, Auftrag als offen eintragen.
+   Die **letzte Frage** ist eine reine Funktion aus sechs benannten Teilen. Sie nimmt keine Sperre, liest keine Datei und keinen Status und schreibt keine Spur:
+
+   | Teil | liest | Setzer |
+   |---|---|---|
+   | Link | `gw_link._link` als einzelne Referenz | `_publish_link`, `_revoke_link`, `_end_link` |
+   | Lease | Zustand und Frist | `LeaseTable.end`, `_mark_dead`, `drop_connection`; die Zeit selbst über `gilt_bis` |
+   | Recht | `ending`, `revocation`, `armed`, `armed_link` | `_revoke`, das Schliessen, Wiederaufnahme, `_arm` |
+   | Stopps | `Arrivals`: `_passed`, `_jogs_stopped`, `_stopped`, `_estop` | seine vier Setzer |
+   | Wartender Stopp | `CommandLock._line` | `_enter` |
+   | Stopp derselben Seite | `client.stop_came` | die eine Zuweisung in gateway.py:5709 |
+
+   Die letzten drei sind genau das, was die zwei heutigen `stopped`-Funktionen lesen (`_stop_behind`, `_estop_since`). Statt einer beliebigen Funktion übergibt der Aufrufer künftig, welche Teile gelten.
+4. **Widerruf am Ereignis.** Jeder dieser Setzer ändert zuerst seinen Zustand und ruft im selben Schritt `recheck()`: gleiche kleine Sperre, gleiche Frage, bei einer Ablehnung nicht blockierend aus der Pipe zurücklesen. Bekommt er die Freigabe, ist der Auftrag widerrufen und bewiesen nicht gesendet. Bekommt er nichts, hatte das Kind sie schon vorher genommen. Er wartet nie auf das Kind.
+   **Sperrenordnung:** Die kleine Sperre ist ein Blatt; unter ihr wird keine andere genommen. Heute nimmt `_link_is_current` `_link_lock`, darum liest die letzte Frage die Referenz direkt. Die drei Link-Setzer rufen `recheck()` unmittelbar NACH dem Block mit `_link_lock`, nicht über `_on_link_change`. `_write_refusal` meldet heute `NO_RIGHT` in die Spur; die Antwort wird davon getrennt.
+   `armed`, `revocation`, `ending`, `armed_link` und `stop_came` sind heute einfache Zuweisungen; sie bekommen je einen Setzer. Ein Quelltest verlangt für jedes Feld der Tabelle, dass jede Zuweisung in einem Setzer steht und jeder Setzer `recheck()` ruft.
+   Der Blick des Schreibthreads alle 2 ms bleibt nur als Ergänzung.
+5. **Frist beim Nehmen.** `gilt_bis` (CLOCK_MONOTONIC) ist das frühere von Lease-Ende im Moment der Freigabe und Freigabe + 100 ms. Das Kind liest die Freigabe, prüft DANACH `gen` und `n`, die Zeit (auch bei Gleichheit abgelehnt, wie `is_live`) und seinen Elternprozess und ruft erst dann die Anbindung. Zu spät: „spät n“, bewiesen nicht gesendet. Eine spätere Lease-Verlängerung verlängert nichts. Dein Fall (Ende 500, Nehmen 500,5) endet mit „spät n“. Eine fremde Nummer ist ein Protokollbruch: Das Kind endet, der Schreiber gilt als verloren.
+6. **Stopps** haben kein `gilt_bis` und keinen Widerruf, nur `gen`, `n` und Elternprozess.
+7. **Abschluss von n.** Lehnt Schritt 2 oder 3 ab, wirft er eine Ausnahme oder wird die Freigabe zurückgeholt, schickt der Schreibthread „verwirf n“. Das Kind nimmt keinen neuen Auftrag an, bevor es n mit „verworfen n“ beendet hat. Der Schreibthread wartet darauf nicht am Ende von n, sondern liest es vor dem „bereit“ des nächsten Auftrags. Der Socket hält die Reihenfolge ein, und ohne „verworfen n“ und „bereit n+1“ gibt es keine Freigabe n+1. Ein unmittelbar folgender Stopp geht darum mit seiner eigenen Nummer hinaus; bleibt sein „bereit“ aus, gilt B.
+   Ein Kind, das erst nach der Zeitgrenze aufwacht, sagt für ein schon geschlossenes n noch „bereit n“ und dann „verworfen n“. Beides wird bis zu „verworfen n“ überlesen und ist kein Protokollbruch. Höchstens EIN geschlossener Auftrag darf unbestätigt sein: Ein weiterer gewöhnlicher Befehl wartet zuerst auf dessen Ende (in seinen 100 ms) und schickt sonst gar nichts. Ein Stopp wartet darauf nicht.
+8. Es bleibt die Lücke zwischen dem Lesen der Freigabe und dem Aufruf der Anbindung, wie heute zwischen letzter Prüfung und Aufruf (im Versuch höchstens 41 µs).
+
+**Was gebucht wird**
+
+| Ausgang | bewiesen | Ausnahme | Buchung |
+|---|---|---|---|
+| abgelehnt vor `began` | nicht gesendet | `_WriteRefused` wie heute | `_refused_before` |
+| zurückgeholt oder „spät n“, nach `began` | nicht gesendet | neue Unterklasse von `_NotSent`, mit dem Grund des Widerrufs | der heutige Fehlerpfad gw_lane.py:706–722 samt `raised`; `open_failed` (gateway.py:9111) setzt `opened = False`, ein Jog bleibt gebucht und bekommt seinen Stopp |
+| Nummer unverändert | nicht gesendet | `_NotSent` wie heute | wie heute |
+| Kind verloren oder ohne Antwort, Freigabe zurückgelesen | nicht gesendet | wie „zurückgeholt“ | dazu Schreiber verloren |
+| Kind verloren oder ohne Antwort, Freigabe weg und nicht von uns zurückgeholt | nichts | eigene Ausnahme, NICHT `_NotSent` | Anspruch und Laufbuch `unknown`, Jog gebucht, Stopp geschuldet, Schreiber verloren |
+
+„Genommen“ wird nirgends als „gesendet“ gebucht; dafür braucht es die Antwort mit neuer Nummer. Den geschuldeten Stopp schickt der Schreibweg selbst; kann er es nicht, gilt B.
+
+**B. Ergänzung**
+„Kein bereit“ für einen Stopp setzt „Schreiber verloren“ in Schritt 1, unabhängig davon, ob die Zulassung erreicht wird. Für andere Aufträge endet Schritt 1 nach 100 ms mit „nicht gesendet“ und „verwirf n“; das allein ist kein Verlust.
+
+**C. Ergänzung**
+- Keine Flanke in zwei Abschnitten: vom Auftrag bis „bereit n“ und von der Freigabe bis zur Antwort oder zum Widerruf. Während der eigenen Zulassung, Buchung und `began` sind Flanken erlaubt; dort steht nicht das Kind, und das Lesen einer grossen Datei zählt nicht gegen die 500 ms.
+- Blicke und Schlaf liegen ausserhalb der kleinen Sperre; darunter nur Festschreiben, eine Pipe-Operation und die Frage aus A3.
+- Ein Stopp wartet nie auf die Nachholflanke.
+
+**D. Ergänzung**
+- Ein zweiter Verlust verwirft den Nachweis, nicht die Zuordnung: Die Menge der Generationen mit ungeklärten Ansprüchen bleibt bestehen und wird erst nach einer erfolgreichen Wiederherstellung als Ganzes freigegeben.
+- Der Nachweis über die Warteschlange gilt für die Datei, die das Kind wirklich benutzt: Es meldet `linuxcnc.nmlfile`; verlangt werden Gleichheit mit dem Gateway und mit `[EMC]NML_FILE` der gebundenen INI (ohne Eintrag: die Vorgabe von LinuxCNC), und die Zeile `B emcCommand` muss `queue` enthalten. Task liest `NML_FILE`, die Anbindung kennt nur ihre Vorgabe; das Gateway setzt sie heute nicht. Sonst gibt es keine Wiederherstellung; gesperrt bis zum Neustart.
+- Wurde der Latch nie gelesen, bleibt ebenfalls gesperrt bis zum Neustart, und der Banner sagt es. Ein Verlust ohne offenen Auftrag erfüllt Punkt 1 sofort. Die Zahl der E-Stop-Versuche steht in der Spur.
+
+**Versuch** (zwei Prozesse, echte Pipe, die echte `LeaseTable`; er belegt das Verfahren, nicht den späteren Code)
+
+| VM, Ereignis aus einem zweiten Thread | |
+|---|---|
+| Aufträge | 60 000 |
+| am Ereignis zurückgeholt / abgelehnt / vorher genommen | 5717 / 3282 / 51 001 |
+| Freigabe erst nach dem Ereignis genommen | 0 |
+| Kind hatte sie nachweislich vorher, Aufruf danach (A8) | 15, höchstens 41 µs |
+| Buchung und Wirkung verschieden | 0 |
+| Stopp unmittelbar danach mit eigener Nummer | 60 000 von 60 000 |
+| 3000 Aufträge am Lease-Ende | 101 „spät“, keiner nach dem Ende |
+
+Auf dem 5800X3D: 40 000 Aufträge, 3 zurückgeholt, 406 abgelehnt, kein Verstoss. Das Kind ist dort so schnell, dass das Rennen kaum vorkommt; der Beleg ist die VM.
+
+Gegenproben: ohne Widerruf am Ereignis, nur mit dem Blick alle 2 ms, 188 Verstösse in 4000; ohne Frist beim Kind 66 in 3000.
+
+Einzeln geprüft: Kind ab „bereit“ angehalten, dann Lease-Ende oder Disarm, dann SIGCONT (keine Wirkung, der Stopp danach geht hinaus; das Ereignis selbst dauerte 0,005 ms); Kind VOR „bereit“ angehalten, drei gewöhnliche Aufträge laufen ab, SIGCONT, der Stopp und der nächste Befehl gehen mit ihrer Nummer hinaus; Ablehnung nach „bereit“ mit folgendem Stopp; Kind mit Freigabe in der Pipe getötet (zurückgelesen, nicht gesendet); Kind nach dem Nehmen getötet (unbekannt).
+
+**Zusätzliche Prüffälle für den Bau**
+- Jedes Ereignis aus A4 einzeln: vor „bereit“, zwischen Zulassung und Freigabe, zwischen Freigabe und Nehmen, danach. Der Quelltest muss rot werden, wenn ein Setzer `recheck()` nicht ruft.
+- Nach Ablehnung und nach Zurückholen sofort ein geschuldeter Stopp auf demselben Kanal, auch bei angehaltenem Kind.
+- Laden eines Programms: zurückgeholt nach `began`, „spät“, Kind verloren mit und ohne Freigabe in der Pipe; jeweils der Eintrag des geladenen Programms.
+- Zweiter Verlust in jedem Punkt der Wiederherstellung: Die Ansprüche der ersten Generation bleiben, bis die letzte Wiederherstellung gelingt.
+
+**Fragen**
+- Q894-1: Schliesst A MT892-01 und MT893-01?
+- Q894-2: Stimmt die Buchungstabelle, besonders die Trennung zwischen `_NotSent` und `unknown`?
+- Q894-3: Darf auf v2 mit v3 und v4 gebaut werden?
