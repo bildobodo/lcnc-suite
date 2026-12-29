@@ -924,6 +924,16 @@ def permission_reasons(s: MachineState) -> Dict[str, str]:
     return out
 
 
+def permissions_with_reasons(s: MachineState) -> Tuple[Dict[str, bool], Dict[str, str]]:
+    """Both views of this state, from one pass over the gate requirements.
+
+    A closed gate is exactly one with a reason (including an empty string).
+    Nothing survives this call; write-side admission still reads its own state.
+    """
+    reasons = permission_reasons(s)
+    return {gate: gate not in reasons for gate in GATE_REQUIREMENTS}, reasons
+
+
 # Each mutating command -> the permission gate it requires. ``always`` means the
 # command is never blocked by machine state (its own handler-side guard — e.g.
 # ``require_armed`` or a confirmation dialog — is the gate). Read-only queries

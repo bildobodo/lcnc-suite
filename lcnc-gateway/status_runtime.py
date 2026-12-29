@@ -42,9 +42,8 @@ from side_read import RETRY_S, Answer, SideRead
 import lcnc_trace as _trace
 from command_policy import (
     MachineState as _PolicyMachineState,
-    evaluate_permissions,
+    permissions_with_reasons,
     motion_still_of,
-    permission_reasons,
     tilt_comp_refusal,
 )
 from gateway_util import (
@@ -1925,8 +1924,7 @@ class StatusRuntime:
         payload.can_tilt, payload.tilt_refusal = _pstate.can_tilt, tilt_comp_refusal(_pstate)
         payload.is_estop = _pstate.is_estop
         payload.is_enabled = _pstate.is_enabled
-        payload.permissions = evaluate_permissions(_pstate)
-        payload.permission_reasons = permission_reasons(_pstate)
+        payload.permissions, payload.permission_reasons = permissions_with_reasons(_pstate)
         payload.home_axes = self._get_home_axes()
         # SL: the states from THIS poll; on an identity machine the old
         # joints_beyond_limit is derived from them (one decision, G1). The
