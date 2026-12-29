@@ -47022,3 +47022,28 @@ Basis des Pakets `23aaccb5d2edbe5204b758093807ff88378ce41c` (development), zulet
 - **MT-I426.** `gw_lane.py:238–251` wertet eine gemessene Null bei geändertem X oder Y jetzt auf beiden Verbindungen gleich. In 16 zusätzlichen Kombinationen aus Linkwechsel, Messauftrag und Änderung an keiner Achse, X, Y oder nur Z kam während der Bewegung keine Meldung und nach zwei Ruheprüfungen höchstens eine. Bei Messauftrag und geändertem X oder Y blieb sie aus.
 
 **Eigene Prüfung.** Von 31 Gegenproben aus R900–R902 bestanden 30. Einzig der oben beschriebene Verzeichnistausch blieb rot. Der gemeinsame Wiederholungslauf mit genau dieser einen Abwahl ergab 600 bestandene Tests und 2.288 bestandene Untertests (`test_regain.py`, `test_calc_lifetime_gateway.py`, `test_gateway_util.py`, Gegenproben und die 16 Kombinationen). `git diff --check` sauber. Lokale Testbindung mit privaten Kindprozessen im Commit-Auszug. Kein eigener Maschinen-, VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R904 · Die Seite: weniger Arbeit je Statusbild · 29. Dezember 2026
+
+Basis `d525a9ae7a2ed64a3e93222158ac1a3fd7d08029` (development, der Befehlsprozess ist gemergt), Head `4d936475602f4b808e91a8fb153695a0037d2477`, Branch `perf/page-status` (GitHub: `harden/page-status`). Gefragt ist die Prüfung und, wenn nichts offen bleibt, die Zustimmung zum Merge-Gate.
+
+**Herkunft:** Die Patches kommen aus der Untersuchungs-Sitzung (Auftrag 12, `.review-handshake/rust/BERICHT-12.md`, Belege in `belege-12/`). Ihr prüft also Arbeit einer anderen Codex-Sitzung; bitte so kritisch wie meine.
+
+**Inhalt**
+1. **Leisten:** `v-show` auf einer Komponente erzwingt bei Vue ein Update bei jedem Update der Eltern. `JogStrip` und `SetupStrip` bekommen `shown` als Prop und tragen die Direktive am eigenen Wurzelelement. Von mir geändert: Das Prop ist Pflicht (ein fehlendes Boolean-Prop wäre in Vue `false`, der Patch las sich anders). `SpeedsStrip` und `SpindleStrip` behalten `v-show`: gemessen 0,04 Updates je Status.
+2. **Messdaten:** `ProbePanel` verliert das unbenutzte `workPos`; Kalibrierkandidat, Taster- und Werkzeugsetzer-Buchung laufen über eigene `computed`.
+   Dazu von mir: `homedJoints` reicht die alte Liste weiter, solange sich nichts ändert. Ohne das zeichnete sich die Setup-Leiste auch im Stillstand bei jedem Status neu. `limitState` gibt für ein Gateway ohne dieses Feld eine feste leere Liste.
+3. **Verschiebungen ohne Verhaltensänderung:** `pageLayout.ts` und `pageBulkReads.ts` aus `App.vue`.
+4. **Tests:** `strip-render`, `record-render`, `page-owners`; die Reach-Probe wartet auf die Antwort zur aktuellen Anfrage (CI-Lauf vom 29.12. war daran einmal rot, Ursache nachgestellt).
+5. **Anleitung:** `docs/installation.md` nennt beide Ordner der Annahme aus R902.
+
+**Wirkung (5800X3D, CPU 4× und 6× gedrosselt):** 9,3 bis 29,6 % weniger Hauptthread-Arbeit je übernommenem Statusbild. Keine Messung auf der Fräse.
+
+**Worauf es ankommt:** Darf eine Anzeige oder Sperre nur deshalb frisch gewesen sein, weil die Komponenten bei jedem Status neu gerendert wurden? Ich habe die Vorlagen durchgesehen: Alles Gelesene ist Prop, Ref oder reaktive Menge (`activeJogKeys` ist `reactive`). Not-Halt, Power, Arm und Banner sind nicht berührt.
+
+**Prüfungen am Head**
+- Typprüfung, ESLint, CSS-Audit ohne Befund; alle 266 Unit-Dateien / 4.682 Tests grün; Auswahl- und Inventarwächter 432 grün.
+- Browser auf der VM (arm64, mit Referenzbildern): 676 Fälle der betroffenen Ansichten und 121 Fälle im Firefox-Kern grün, am Stand vor dem letzten Commit (`8021cf50`); der danach geänderte `strip-render` am Head fünfmal grün, ohne die Änderung rot (29 Renderläufe im Stillstand). Der volle Browser-Lauf folgt im Merge-Gate; die Untersuchungs-Sitzung hatte ihn an ihrem Stand grün (1.782).
+- Fable: zugestimmt am Stand `8021cf50`; ihre Hinweise sind der letzte Commit.
+- Die CI von `development` ist am 29.12. an genau der Reach-Probe rot (1640 andere grün); Punkt 4 behebt das.
+- Kein Python-Produktcode geändert (nur die Auswahlregeln). Vor dem Merge am endgültigen Head: Merge-Gate, CI. Ein Lauf am echten LinuxCNC gehört nach meiner Einschätzung nicht dazu; widersprecht, wenn ihr das anders seht.
