@@ -283,6 +283,7 @@ def latch_read_began(basis: Dict[str, Any]) -> Optional[float]:
 #: LinuxCNC reads an NML file in pieces of 254 bytes (LINELEN); no line of a
 #: plain one comes near
 NML_LINE_MAX = 240
+_PLAIN = frozenset(b"\t\n") | frozenset(range(0x20, 0x7f))
 
 
 def no_command_queue(nml: bytes) -> Optional[str]:
@@ -294,7 +295,9 @@ def no_command_queue(nml: bytes) -> Optional[str]:
     file every reader takes alike is proof — short lines, none continued, and
     ONE that names the buffer, as LinuxCNC ships it (Codex R900 / R901 MT-I423). Pure."""
     lines = nml.split(b"\n")
-    if b"\0" in nml or any(len(line) > NML_LINE_MAX or line.rstrip().endswith(b"\\") for line in lines):
+    if any(c not in _PLAIN for c in nml):         # words are parted by blanks and tabs alone (Codex R902)
+        return "its NML file holds other characters than plain text"
+    if any(len(line) > NML_LINE_MAX or line.rstrip().endswith(b"\\") for line in lines):
         return "its NML file has long or continued lines"
     named = [line for line in lines if [w.lower() for w in line.split()[1:2]] == [b"emccommand"]]
     if len(named) != 1:

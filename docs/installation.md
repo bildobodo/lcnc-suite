@@ -263,6 +263,8 @@ This starts the gateway on :8000 and Vite dev server on :5173. Logs go to `runlo
 
 The gateway reads settings from the active LinuxCNC INI file at runtime. This section documents all the INI keys, HAL wiring, and subroutine paths needed for full functionality.
 
+Change the configuration with LinuxCNC stopped, and never swap its folder for another one while LinuxCNC runs: start LinuxCNC again after either. The gateway connects all the same, but the way back after a failure of its command process is proven against the files LinuxCNC started with; after a change the banner asks for LinuxCNC's restart instead.
+
 ### INI Settings
 
 All velocity values are in **machine units per second** (mm/s or in/s). The gateway auto-detects configs that accidentally use units/minute and converts them.

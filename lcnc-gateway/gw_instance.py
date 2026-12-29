@@ -332,7 +332,9 @@ def _command_buffer(ini: Optional[str], instance: Optional[Tuple[int, int]]) -> 
     connects: task as LinuxCNC started, a writer's child as it does — so it
     must be the one the INI names, both of them older than LinuxCNC (an INI
     changed since may have named another: Codex R901 MT-I423), and the same
-    before and behind the child's start. Reads files; never raises."""
+    before and behind the child's start. Taken for granted: nobody swaps the
+    FOLDER of either for another one under a LinuxCNC that runs — a rename
+    shows in no file's date (Codex R902). Reads files; never raises."""
     try:
         if instance is None:
             return "which LinuxCNC runs is not known", b""

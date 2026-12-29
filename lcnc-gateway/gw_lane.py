@@ -235,19 +235,19 @@ def _probe_turn_decide(seen: gw_link.Link, began: float) -> Optional[Tuple[_Prob
             or getattr(st, "state", None) not in (_CONTROLLER_CONSTS["RCS_DONE"], _CONTROLLER_CONSTS["RCS_ERROR"])):
         return None
     index = getattr(st, "g5x_index", None)
+    # what it was to measure: another angle, or 0 with the X and Y of its last line
+    result = p.measures and (abs(now) > 1e-9 or (
+        p.xy is not None and max(abs(xy[0] - p.xy[0]), abs(xy[1] - p.xy[1])) > 1e-6))
     if seen.seq != p.link:
         # another connection: how that run ended nobody saw, whatever its number
-        # — at rest, a rotation it may have left is said (Codex R901 MT-I426):
-        # cleared, or another than it had to put back; a measured one is its result
+        # — at rest, a rotation it may have left is said (Codex R901 MT-I426)
         _probe_turn = None
-        return (p, now, False) if (now != p.rotation and index == p.index
-                                   and (abs(now) <= 1e-9 or not p.measures)) else None
+        return (p, now, False) if now != p.rotation and index == p.index and not result else None
     if ((index, now) == (p.index, p.rotation)
             and not serial_reached(getattr(st, "echo_serial_number", None), p.serial)):
         return None
     _probe_turn = None
-    if (index != p.index or abs(now) > 1e-9
-            or (p.measures and p.xy is not None and max(abs(xy[0] - p.xy[0]), abs(xy[1] - p.xy[1])) > 1e-6)):
+    if index != p.index or abs(now) > 1e-9 or result:
         return None
     return p, float(now), not p.measures
 

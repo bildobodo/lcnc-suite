@@ -1063,16 +1063,18 @@ class AProbeThatStoppedTurned(_Base):
     def test_on_another_connection_only_the_change_is_said(self):
         """How the run ended nobody saw: no stop is claimed (Codex R901 MT-I426)."""
         text = self.TEXT.replace("Probe stopped", "After the probe")
-        for measures, now, index, said in ((False, 17.0, 1, []), (False, 0.0, 1, [text]), (True, 0.0, 1, [text]),
-                                           (False, 3.0, 1, [text.replace("now 0", "now 3")]),
-                                           (True, 3.0, 1, []),         # its result
-                                           (False, 0.0, 2, [])):       # another work system's
-            with self.subTest(measures=measures, now=now, index=index):
-                current().stat.rotation_xy, current().stat.g5x_index = 17.0, 1
+        here, there = (5.0, 6.0, 7.0), (5.5, 6.0, 7.0)
+        for measures, now, index, xy, said in (
+                (False, 17.0, 1, here, []), (False, 0.0, 1, here, [text]), (False, 0.0, 1, there, [text]),
+                (True, 0.0, 1, here, [text]), (False, 3.0, 1, here, [text.replace("now 0", "now 3")]),
+                (True, 3.0, 1, here, []), (True, 0.0, 1, there, []),         # its result
+                (False, 0.0, 2, here, [])):                                  # another work system's
+            with self.subTest(measures=measures, now=now, index=index, xy=xy):
+                current().stat.rotation_xy, current().stat.g5x_index, current().stat.g5x_offset = 17.0, 1, here
                 gw_state._err_notes.words.clear()
                 self.probe(measures)
                 use(self, cmd=_Cmd())
-                self.over(rotation_xy=now, g5x_index=index, interp_state=2)
+                self.over(rotation_xy=now, g5x_index=index, g5x_offset=xy, interp_state=2)
                 self.assertEqual((self.said(), gw_lane._probe_turn is None), ([], False), "it may still run")
                 self.over(rotation_xy=now, g5x_index=index)
                 self.over(rotation_xy=now, g5x_index=index)

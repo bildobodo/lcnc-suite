@@ -536,9 +536,10 @@ class TestTheCommandBuffer(_Regain):
                 ("too early", "B emcCommand SHMEM queue 8192 0 0 1 16 1001\n", False), ("empty", "", False),
                 ("a B line of another name before it", "B2" + PLAIN[1:] + QUEUED, False), ("no B line", "P" + QUEUED[1:], False),
                 ("another first word", "B2" + QUEUED[1:], False),
+                *((f"byte {c}", QUEUED.replace("xdr queue", f"xdr{chr(c)}queue"), c in (9, 32)) for c in range(256) if c != 10),
                 ("behind what is read at once", PLAIN.rstrip().ljust(254) + "queue\n", False)):
             with self.subTest(name):
-                self.assertEqual(no_command_queue(text.encode()) is None, queue)
+                self.assertEqual(no_command_queue(text.encode("latin-1")) is None, queue)
 
     def found(self, instance=(4242, 99)):
         return gw_instance._command_buffer(self.ini, instance)[0]
