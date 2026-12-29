@@ -531,6 +531,7 @@ class TestTheCommandBuffer(_Regain):
                 ("the second line only", PLAIN + QUEUED, False), ("twice", QUEUED + QUEUED, False),
                 ("indented", "  " + QUEUED, False), ("indented before a plain one", "  " + QUEUED + PLAIN, False),
                 ("a comment", "#" + QUEUED, False), ("continued", BUFFER + "\\\nqueue\n", False),
+                ("part of the line before", "B emcStatus SHMEM localhost 16384 0 0 2 16 1002 \\\n" + QUEUED, False),
                 ("another kind", QUEUED.replace("SHMEM", "FILEMEM"), False),
                 ("too early", "B emcCommand SHMEM queue 8192 0 0 1 16 1001\n", False), ("empty", "", False)):
             with self.subTest(name):
@@ -576,6 +577,16 @@ class TestTheCommandBuffer(_Regain):
         self.assertIsNone(asyncio.run(gw_regain._one_attempt()))
         self.assertEqual((self.back(), self.names(), self.done), (True, ["state"], 1))
 
+    def test_none_was_in_use_yet(self):
+        """Nothing went out through the lost one; the new one's still has to be a queue."""
+        self.file(self.nml, PLAIN)
+        gw_regain.writer_lost("test")
+        asyncio.run(gw_regain._one_attempt())
+        self.assertEqual((self.back(), self.names()), (False, []))
+        self.file(self.nml, QUEUED)
+        asyncio.run(gw_regain._one_attempt())
+        self.assertEqual((self.back(), self.names()), (True, ["state"]))
+
     def test_changed_as_the_writer_started(self):
         def starting(instance):
             writer = START_WRITER(instance)
@@ -619,6 +630,21 @@ class TestNothingBesideTheWayBack(_Regain):
             finally:
                 gw_state._stop_write.reset(token)
         self.assertEqual(self.names(), [])
+
+    def test_when_it_is_asked(self):
+        """Before the begin, so nothing is booked; and last of all, for one lost in between."""
+        conn = self.connected()
+
+        async def sends(began):
+            async with gw_link._get_cmd_lock():
+                await gw_lane._cmd_blocking(conn, gw_link.CmdOp("abort", ()), wait=None, began=began)
+        with self.assertRaises(gw_state._WriteRefused):
+            asyncio.run(sends(lambda: self.chain.lose("test")))
+        self.assertEqual((self.back(), self.names()), (False, []))
+        began = mock.Mock()
+        with self.assertRaises(gw_state._WriteRefused):
+            asyncio.run(sends(began))
+        self.assertEqual((began.called, self.names()), (False, []))
 
     def test_a_poll_puts_no_start_back(self):
         """It judged the start before the way back released it (Codex R900 MT-I425)."""
@@ -731,6 +757,18 @@ class TestTheLatchReading(_Regain):
             frame = {"type": "snapshot", "trip_latched": True, **({} if read is None else {"latch_read": read})}
             with self.subTest(read=read), mock.patch.object(gateway, "_reader_state_now", lambda frame=frame: (frame, now)):
                 self.assertEqual(gateway._latch_read()[0], tripped)
+
+    def test_reset_as_the_new_one_starts(self):
+        """The machine is held by the latch or nothing is sent."""
+        self.connected()
+        gw_regain.writer_lost("test")
+
+        def starting(instance):
+            self.latch = (False, float("inf"))
+            return START_WRITER(instance)
+        with mock.patch.object(gw_instance, "_start_writer", starting):
+            asyncio.run(gw_regain._one_attempt())
+        self.assertEqual((self.back(), self.names()), (False, []))
 
     def test_a_reading_that_raises(self):
         self.connected()
