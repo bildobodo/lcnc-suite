@@ -2786,7 +2786,6 @@ watch(viewerGcode, (newGcode) => {
               :probeTripped="st.probe_tripped === true"
               :probeInput="st.probe_input === true"
               :probedPosition="st.probed_position ?? null"
-              :workPos="workPos"
               :probeResults="probeResults"
               :eoffsetZ="st.eoffset_z ?? null"
               :eoffsetEnabled="st.eoffset_enabled ?? null"

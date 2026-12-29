@@ -93,7 +93,8 @@ function saveTsParams(key: TsKey) {
 // What the interpreter holds (P2, Codex R308–R309 FI308-04): the server's
 // confirmed section against the gateway's booking — never a reply or this
 // component's memory (a late reply, a reconnect, a reopened form).
-const machineState = computed(() => toolsetterMachineState(confirmedToolsetter(), status.value?.toolsetter_booking));
+const toolsetterBooking = computed(() => status.value?.toolsetter_booking);
+const machineState = computed(() => toolsetterMachineState(confirmedToolsetter(), toolsetterBooking.value));
 const machineText = computed(() => toolsetterMachineText(machineState.value));
 
 /** Once after an entry of this form that is saved and that the server shows

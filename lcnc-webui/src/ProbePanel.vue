@@ -38,7 +38,6 @@ const props = defineProps<{
   probeTripped: boolean;
   probeInput: boolean;
   probedPosition: number[] | null;
-  workPos: number[];
   probeResults: Record<string, number> | null;
   eoffsetZ: number | null;
   /** The pin as the status reports it; null = not read (never OFF). */
@@ -310,7 +309,10 @@ function resetCal() {
 // client's refusal of Apply stays where it began (the block), for its run.
 const calRefusal = ref<CalRefusal | null>(null);
 const calActive = computed(() => status.value?.probe_calibration ?? null);
-const calView = computed(() => calOffsetView(calActive.value, status.value?.cal_candidate ?? null,
+// These records are carried unchanged between gateway updates. Keep the
+// derived view stable while only positions or other status fields change.
+const calCandidate = computed(() => status.value?.cal_candidate ?? null);
+const calView = computed(() => calOffsetView(calActive.value, calCandidate.value,
   props.linearUnit, calRefusal.value));
 const whyOf = (r: { ok?: boolean; error?: unknown } | null): string | null | undefined =>
   !r ? null : r.ok === false ? (typeof r.error === "string" ? r.error : "refused") : undefined;
@@ -342,6 +344,7 @@ const settingsOpen = computed(() => {
   const st = fieldStates("probe", loadProbeDraft(), heldProbe.value);
   return [...PROBE_SETTING_KEYS].some(k => st[k]);
 });
+const probeBooking = computed(() => status.value?.probe_booking);
 const sectionLine = computed(() => {
   const view = probeView.value, stored = confirmedSection("probe") !== undefined;
   const acting = Object.entries(states.value).filter(([f]) => actsOnJob(view, f));
@@ -355,7 +358,7 @@ const sectionLine = computed(() => {
   const own = acting.filter(([f]) => changesJob(job, f, heldProbe.value, formNow.value)).map(([, s]) => s);
   const vars = serverSettingsReady.value ? probeJobVars(job, heldProbe.value, formNow.value) : null;
   return probeSectionLine(sectionRefusal("probe"), probeMachineState(vars,
-    valuesSource(stored, own), status.value?.probe_booking));
+    valuesSource(stored, own), probeBooking.value));
 });
 
 // ─── Surface map ──────────────────────────────────────────────────
