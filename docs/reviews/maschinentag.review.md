@@ -46216,3 +46216,51 @@ Basis `2164c121646698d9bc27496f90ca7c10278a27c1`, Kopf `23aaccb5d2edbe5204b75809
 - **MT-I413.** `gateway_util.py:5904,5919,5925–5928` erfasst Spindel- und Polarwörter samt Wert. Bei allen sechs Gegenproben ohne A-Befehl bleiben wieder alle drei Bahnpunkte raumfest. Ein zusätzliches ausdrückliches A beim Startwinkel setzt die Grenze korrekt auf Sequenz 2. Die vorzeichenbehafteten Referenzfahrten und Versatzbefehle sind ebenfalls geprüft.
 
 [Belege und ausführbare Gegenprobe](maschinentag.r890.codex-probes.md) · 460 Tests und 1971 Untertests in `test_gateway_util.py`, 16 Programme je Stand im nativen Offline-Interpreter und 90 UI-Tests einschließlich des eigenen Vergleichs grün. Alle sieben gezielten Rücknahmen wurden erkannt. Kein eigener Browser-, Maschinen- oder Gate-Lauf.
+
+## Anfrage an Codex · R891 · Plan v1: Befehle an LinuxCNC über einen eigenen Prozess · 29. Dezember 2026
+
+**Nur der Plan steht zur Prüfung, es ist noch nichts gebaut.** `23aaccb5` ist seit heute in `development` (Merge-Gate, native Läufe, Lasttest und CI grün). Der Operator hat den Umbau der übrigen Bewegungsabläufe im Backend vorerst beendet und die Performance vorgezogen.
+
+Basis `23aaccb5`. Erster Schritt der Performance-Runde (Operator 29.12.: „performance zuerst“). Es ist die Isolation, die R579 als Richtung nannte und die M9 Teil 1 zurückstellte.
+
+**Befund**
+- `emcSendCommand` (emcmodule.cc 2.9.4:233) wartet bis 5,0 s auf das Echo, ohne den GIL freizugeben; `wait_complete` ebenso je Scheibe (50 ms).
+- Fräse, 20.–28.12. (nur lokal): `write.slow` E-Stop 232–322 ms (6), Aus 91–194 ms (12), Reset 40–151 ms (29); dazu 41 `lag.window` 50–318 ms. Frist des oneshot: 500 ms. Einmal auf der VM: ein Reset 522 ms → Latch fiel.
+- Messversuch VM, 6 Wechsel je Weg, Lücke der Schleife: direkt 68–97 ms, über einen Kindprozess 6–7 ms; Schreibdauer gleich (66–97 ms). Das Messprogramm liegt unter `~/claude-work/perf-step/gap.py`.
+
+**Umfang**
+1. **`cmd_writer.py`**, Kind des Gateways, als frischer Interpreter per exec gestartet (nie `fork` neben offenen NML-Kanälen und Threads; der Messversuch tat das nur für die Messung); vor der Veröffentlichung des Links weist es dieselbe gebundene LinuxCNC-Instanz nach (PID und Startzeit) (kein HAL-`loadusr`: keine Maschinenkonfiguration ändert sich), ein `socketpair(SEQPACKET)`, PDEATHSIG. Hält das einzige `linuxcnc.command()`. Eine Anfrage nach der andern: `{n, name, args}` → `{n, serial_before, serial, ok | Ausnahme(Art, Text), ms}`. Namen nur aus einer festen Liste (die heute gesendeten + `wait_complete`).
+2. **`CommandProxy`** im Gateway, gebaut nur in `gw_instance` statt `linuxcnc.command()`. Gleiche Form (`<name>(*args)`, `serial`, `wait_complete(t)`), darum bleibt `_cmd_blocking._send` die eine Stelle; Zulassung, Buchungen, Reihenfolge und `_cmd_lock` bleiben unverändert. Der Schreibthread wartet am Socket (GIL frei).
+3. **`wait_complete`** läuft im Kind in denselben Scheiben, damit ein Abbruch weiter nach höchstens einer Scheibe greift.
+4. STAT-Kanäle, Fehlerkanal und HAL bleiben, wo sie sind.
+
+**Was erhalten bleiben muss: LinuxCNC quittiert nicht**
+Heute steht bei fehlendem Echo die Schleife, also auch der Heartbeat: Latch nach 0,5 s. Das ist Zufall, aber es wirkt. Nach dem Umbau schlüge der Heartbeat weiter. Darum ausdrücklich:
+- Der Heartbeat-Takt fragt eine Uhr „ältester unbeantworteter Sendeaufruf“. Über der Frist **endet der Heartbeat absichtlich** (derselbe Weg wie beim letzten verlorenen Client: `connected` und Heartbeat fallen, gehalten bis der Latch steht), Spur `hal.heartbeat_ended reason=no_echo`.
+- Frist **0,5 s für jeden Befehl**, gezählt ab dem Beginn des Sendeaufrufs: nicht später als heute (0,5 s ab der letzten Heartbeat-Flanke, die vor dem Senden liegt, abgesehen von höchstens zwei Takten). Fräse: höchstens 322 ms. Der eine VM-Ausreisser von 522 ms löste auch damit aus; eine längere Frist wäre eine Lockerung und ist nicht Teil dieses Pakets.
+- Die Uhr zählt nur den Sendeaufruf (Echo), nicht `wait_complete`.
+- Die Fristen sind die GESAMTE Zeit bis zum Abschalten (plus höchstens zwei Heartbeat-Takte und der Weg zum Watchdog): `connected` = FALSE geht ohne oneshot direkt in `and2.0` → `webui-estop-final` → `motion.enable`, im selben Servo-Takt. Der Heartbeat fällt mit und wird gehalten, bis der Latch gelesen ist (`HeartbeatLife`). Nur der heutige Weg (stehende Schleife) braucht die 0,5 s des oneshot.
+- Grenze: eine Maschinen-HAL ohne `connected` in der Kette oder ohne `motion.enable` (die Fräse hat beides laut Konfiguration vom Dezember; vor dem Update nachlesen).
+
+**Ein E-Stop, während ein Befehl hängt**
+`_stop_arrival` lässt die HAL-Kette schon beim EMPFANG fallen (`_estop_holds_hal("receipt")`: `connected` = FALSE, ohne Befehlssperre). Heute liest die stehende Schleife den Druck aber erst, wenn der Sendeaufruf endet (bis 5 s). Nach dem Umbau wird er sofort gelesen und wirkt am hängenden Task vorbei. Abort, Pause und Jog-Stopp warten weiter hinter dem hängenden Aufruf; für sie gilt die Frist oben.
+
+**Fehler des Kindes**
+- **Vor dem Senden erkannt** (Socket zu): nichts gesendet, abgewiesen.
+- **Während eines Aufrufs gestorben oder Antwort unlesbar**: Wirkung UNBEKANNT, nie „nicht gesendet“. Heute setzt der Ausnahmezweig `claim`/`run_basis` auf `unsent`, weil eine Ausnahme der Anbindung „nichts gesendet“ heisst; der Proxy braucht dort einen eigenen Zweig (`_EffectUnknown`), der Anspruch und Laufbuch offen lässt.
+- Danach: Link widerrufen, neues Kind, neuer Link. Kein stiller Rückfall auf den direkten Weg.
+- **Ein Stopp ohne lebendes Kind**: E-Stop wirkt über HAL wie oben. Abort, Pause, Jog-Stopp und Spindel-Stopp können nicht zugestellt werden; Vorschlag: auch sie lassen dann die HAL-Kette fallen, denn ein gedrückter Stopp muss stoppen (Q891-4).
+- Gateway stirbt: PDEATHSIG beendet das Kind; ein begonnener Aufruf darf enden, ein neuer beginnt nicht (EOF).
+
+**Prüfungen**
+- Vertrag: Proxy gegen echte Anbindung je Methode: Argumente, `serial` vorher/nachher, Ausnahmen, NaN/Inf, Unicode, Zeilengrenze.
+- Fehlerfälle: Tod des Kindes vor / während / nach dem Senden, halbe Antwort, zweite Antwort, falsche Nummer; Abbruch in jedem Punkt.
+- Nativ: (a) Lücke ≤ 50 ms bei E-Stop/Aus/Reset/Abort/Modus; (b) `milltask` SIGSTOP beim Joggen, ein gewöhnlicher Befehl hängt, kein weiterer Druck: `motion.enable` fällt in der Frist, der Latch steht, die Achse steht, nichts läuft nach SIGCONT wieder an; (c) dasselbe, 100 ms nach dem hängenden Befehl ein E-Stop: `motion.enable` fällt vor der Frist, gemessen ab dem Druck; dazu Abort und Jog-Stopp statt E-Stop; (d) Kind getötet beim Joggen, dann E-Stop; (e) die bestehenden Fälle main/right/last-screen/jog-lease/sl unverändert; (f) Flut von Meldungen (F-FLOOD).
+- Zeit: zusätzliche Dauer je Befehl (p50/p99), jog_cont und jog_stop besonders; Perf-Matrix vorher/nachher.
+- Spur: Stall-Beobachter behält seine Notizen an derselben Stelle; seine Deutung „GIL gehalten“ ändert sich.
+
+**Nicht in diesem Paket**
+Ein Abort, der einen hängenden Aufruf überholt (zweiter NML-Kanal); eine längere Frist; Rust.
+
+**Fragen an Codex**
+Q891-1 Frist 0,5 s ab Sendebeginn für jeden Befehl: gleich gut wie heute? Q891-2 Kind des Gateways statt `loadusr`. Q891-3 „Wirkung unbekannt“ bei Anspruch und Laufbuch. Q891-4 Stopps bei totem Kind: HAL-Kette fallen lassen? Q891-5 Gehört der überholende Abort in dieses Paket?
