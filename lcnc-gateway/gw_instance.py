@@ -334,15 +334,13 @@ def _try_connect_lcnc() -> bool:
         write_status = linuxcnc.stat()   # the write thread's own (Link, Codex R695 MT-I145)
         watch_status = linuxcnc.stat()   # the poller's own, for the open spindle records
         file_status = linuxcnc.stat()    # … and of the thread that writes a file (3b-3)
-        wait_status = linuxcnc.stat()    # … and the wait's for LinuxCNC's answer (command_channel.py)
         # to every caller the binding's own channel, but for how it waits
-        cmd = cast(linuxcnc.command, CommandChannel(linuxcnc.command(), wait_status))
+        cmd = cast(linuxcnc.command, CommandChannel(linuxcnc.command()))
         err = tells.source()     # never error_channel(): err_reader.py is its only reader (F-FLOOD)
         stat.poll()  # verify it actually works
         write_status.poll()
         watch_status.poll()
         file_status.poll()
-        wait_status.poll()   # unread, it would leave every command without an answer
         pid = _get_lcnc_pid()
         inst = _session_bind.instance_for_pid(pid)
         if _bound_instance is None:

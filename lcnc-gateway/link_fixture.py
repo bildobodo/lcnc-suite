@@ -434,7 +434,7 @@ def hal_frame(what: Any) -> Optional[dict]:
     try:
         return what.decide()
     finally:
-        what.over()
+        what.over(True)
 
 
 def hal_into(said: list) -> Any:

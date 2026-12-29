@@ -413,12 +413,25 @@ class HalBridge:
         if not self._wd_lock.acquire(timeout=_WD_SEND_WAIT):
             _trace.emit("hal.send_busy", level="warn", msg_keys=[msg.name] if isinstance(msg, Frame) else list(msg.keys()))
             return False
+        arrived: Optional[bool] = None
         try:
-            return self._watchdog_send_locked(msg)
+            out = self._watchdog_send_locked(msg)
+            arrived = self._wd_arrived(out)
+            return out
         finally:
             if isinstance(msg, Frame):
-                msg.over()
+                msg.over(arrived)
             self._wd_lock.release()
+
+    def _wd_arrived(self, out: Optional[bool]) -> Optional[bool]:
+        """What became of the frame just handed over (hal_chain.Frame.over),
+        the stream still in hand. Cut off by a full buffer it never becomes a
+        frame ("#", _watchdog_send_locked). To a helper still judging the
+        hello it is written in full, and what follows it in order: the next
+        one goes by it. A stream that broke says nothing."""
+        if self._wd_frame_open:
+            return False
+        return True if self._wd_sock is not None and out is not False else None
 
     def _watchdog_send_locked(self, what: Union[dict, Frame]) -> Optional[bool]:
         """Send a pin-update message to the HAL watchdog via socket.

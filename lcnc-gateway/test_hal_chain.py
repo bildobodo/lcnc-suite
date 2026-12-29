@@ -19,11 +19,11 @@ from hal_chain import Frame, HalChain
 UP, DOWN = {"heartbeat": True, "connected": True}, {"heartbeat": False, "connected": True}
 
 
-def leaves(frame):
+def leaves(frame, arrived=True):
     try:
         return frame.decide()
     finally:
-        frame.over()
+        frame.over(arrived)
 
 
 class TestTheFrames(unittest.TestCase):
@@ -73,24 +73,24 @@ class TestAnOpenOrder(unittest.TestCase):
         self.lives = True
         self.chain = HalChain(lambda: self.lives)
 
-    def test_no_edge_leaves_and_the_level_goes_on(self):
+    def test_the_heartbeat_is_not_sent_at_all(self):
         leaves(self.chain.beat())
         self.assertTrue(self.chain.opens(0.0))
-        self.assertEqual([leaves(self.chain.beat()) for _ in range(3)], [UP] * 3)
+        self.assertEqual([leaves(self.chain.beat()) for _ in range(3)], [{"connected": True}] * 3)
         self.chain.hold()
-        self.assertEqual(leaves(self.chain.beat()), {"heartbeat": True, "connected": False})
+        self.assertEqual(leaves(self.chain.beat()), {"connected": False})
         self.lives = False
-        self.assertEqual(leaves(self.chain.end()), {"heartbeat": True, "connected": False}, "its falling edge too")
+        self.assertEqual([leaves(self.chain.end()), leaves(self.chain.last())], [{"connected": False}] * 2, "no falling edge")
         self.chain.closes()
-        self.assertEqual(leaves(self.chain.end())["heartbeat"], False)
+        self.assertEqual(leaves(self.chain.end()), {"heartbeat": False, "connected": False})
 
-    def test_two_open_orders_end_with_the_last(self):
+    def test_the_edge_that_was_due_follows(self):
         self.chain.opens(0.0)
         self.chain.opens(None)
         self.chain.closes()
-        self.assertEqual(leaves(self.chain.beat())["heartbeat"], False)
+        self.assertEqual(leaves(self.chain.beat()), {"connected": True}, "the other one is still open")
         self.chain.closes()
-        self.assertEqual(leaves(self.chain.beat())["heartbeat"], True)
+        self.assertEqual(leaves(self.chain.beat()), UP)
 
     def test_an_edge_on_its_way_is_waited_for(self):
         for within, comes, ok in ((1.0, True, True), (0.03, False, False), (0.0, False, False), (None, False, True)):
@@ -99,16 +99,15 @@ class TestAnOpenOrder(unittest.TestCase):
                 edge = chain.beat()
                 edge.decide()
                 if comes:
-                    threading.Timer(0.05, edge.over).start()
+                    threading.Timer(0.05, edge.over, (True,)).start()
                 t0 = time.monotonic()
                 self.assertIs(chain.opens(within), ok)
                 took = time.monotonic() - t0
                 self.assertGreaterEqual(took, 0.045 if comes else within or 0.0)
                 self.assertLess(took, 0.9)
-                level = leaves(chain.beat())["heartbeat"]
-                self.assertIs(level, ok, "open: the level stays — not opened: edges go on")
+                self.assertEqual("heartbeat" not in leaves(chain.beat()), ok, "not opened: edges go on")
 
-    def test_a_level_alone_is_nothing_to_wait_for(self):
+    def test_a_beat_without_an_edge_is_nothing_to_wait_for(self):
         self.chain.opens(0.0)
         level = self.chain.beat()
         level.decide()
@@ -117,10 +116,107 @@ class TestAnOpenOrder(unittest.TestCase):
     def test_what_is_over_twice_counts_once(self):
         edge = self.chain.beat()
         leaves(edge)
-        edge.over()
+        edge.over(True)
         other = self.chain.beat()
         other.decide()
         self.assertFalse(self.chain.opens(0.0))
+
+
+class TestWhatArrived(unittest.TestCase):
+    """The level is what arrived, not what was decided."""
+
+    def setUp(self):
+        self.chain = HalChain(lambda: True)
+        leaves(self.chain.beat())                            # the pin is up
+
+    def test_a_beat_cut_off_is_sent_again(self):
+        self.assertEqual(leaves(self.chain.beat(), False), DOWN)
+        self.assertEqual(leaves(self.chain.beat()), DOWN, "the pin is still up: this one is its edge")
+
+    def test_after_a_broken_stream_the_first_beat_is_up(self):
+        """The watchdog lets both pins down with a stream that ends."""
+        for beats in (1, 2):
+            with self.subTest(beats=beats):
+                chain = HalChain(lambda: True)
+                for _ in range(beats):
+                    leaves(chain.beat())
+                leaves(chain.now(), None)
+                self.assertEqual([leaves(chain.beat()) for _ in range(2)], [UP, DOWN])
+
+    def test_an_estop_that_was_not_heard_is_said_without_an_edge(self):
+        """Every beat says it again — without one until it arrived."""
+        low = {"connected": False}
+        for lost in (False, None):
+            with self.subTest(lost=lost):
+                chain = HalChain(lambda: True)
+                leaves(chain.beat())
+                chain.hold()
+                self.assertEqual([leaves(chain.now(), lost), leaves(chain.beat(), lost), leaves(chain.beat())], [low] * 3)
+                self.assertEqual([leaves(chain.beat())["connected"] for _ in range(2)], [False, False])
+                self.assertIn("heartbeat", leaves(chain.beat()), "heard: the beat goes on")
+                self.assertTrue(chain.release(lambda: False))
+                chain.hold()
+                self.assertEqual(leaves(chain.beat()), low, "the next E-Stop is told anew")
+
+    def test_one_that_was_heard_costs_no_beat(self):
+        self.chain.hold()
+        leaves(self.chain.now())
+        self.assertEqual(leaves(self.chain.beat()), {"heartbeat": False, "connected": False})
+
+
+class _Pins:
+    """The watchdog's pins behind a stream (hal_watchdog.py `_consume_buf`)."""
+
+    def __init__(self, rx):
+        self.rx, self.buf, self.heartbeat, self.edges, self.connected = rx, b"", False, 0, False
+        rx.setblocking(False)
+
+    def read(self):
+        with contextlib.suppress(BlockingIOError):
+            while True:
+                self.buf += self.rx.recv(65536)
+        *lines, self.buf = self.buf.split(b"\n")
+        for line in lines:
+            with contextlib.suppress(ValueError):
+                msg = json.loads(line)
+                level = msg.get("heartbeat", self.heartbeat)
+                self.edges += level != self.heartbeat
+                self.heartbeat, self.connected = level, msg.get("connected", self.connected)
+        return self.edges
+
+
+class TestThePinBehindAFullBuffer(unittest.TestCase):
+    """Codex R897 MT-I415: a frame cut off, then an order that opens."""
+
+    def test_no_edge_while_open_and_one_after(self):
+        for fill in (b" ", b"x"):
+            chain = HalChain(lambda: True)
+            b = hal_bridge.HalBridge(set_phase=lambda _s: None)
+            tx, rx = socket.socketpair()
+            with self.subTest(fill=fill), tx, rx:
+                tx.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+                tx.settimeout(hal_bridge._WD_IO_TIMEOUT)
+                b._wd_sock, b._wd_state = tx, "admitted"
+                pins = _Pins(rx)
+                for n in (1, 2, 3):
+                    self.assertIs(b.watchdog_send(chain.beat()), True)
+                    self.assertEqual(pins.read(), n)
+                tx.setblocking(False)
+                with contextlib.suppress(BlockingIOError):
+                    while True:
+                        tx.send(fill * 1024)
+                tx.settimeout(hal_bridge._WD_IO_TIMEOUT)
+                self.assertIsNone(b.watchdog_send(chain.beat()))
+                self.assertTrue(b._wd_frame_open)
+                self.assertTrue(chain.opens(0.0))
+                chain.hold()
+                self.assertEqual((pins.read(), pins.connected), (3, True))
+                for _ in range(3):
+                    self.assertIs(b.watchdog_send(chain.beat()), True)
+                self.assertEqual((pins.read(), pins.connected), (3, False), "the E-Stop arrives, no edge")
+                chain.closes()
+                self.assertIs(b.watchdog_send(chain.beat()), True)
+                self.assertEqual(pins.read(), 4, "the first beat after it is one")
 
 
 class _Watchdog:
@@ -172,9 +268,9 @@ class TestTheBridgesTurn(unittest.TestCase):
         b = wd.bridge()
         seen = []
         f = Frame("x", lambda: (seen.append((b.watchdog_connected, b._wd_lock._is_owned())), {"n": 1})[1],
-                  lambda: seen.append("over"))
+                  lambda arrived: seen.append(arrived))
         self.assertIn(b.watchdog_send(f), (True, None))
-        self.assertEqual(seen, [(True, True), "over"])
+        self.assertEqual(seen, [(True, True), True])
 
     def test_without_a_stream_nothing_is_decided(self):
         b = hal_bridge.HalBridge(set_phase=lambda _s: None, watchdog_path="/nonexistent/wd", hello=lambda: {"instance": [1, 2]})
@@ -206,11 +302,17 @@ class TestTheBridgesTurn(unittest.TestCase):
         self.assertIs(b.watchdog_send(chain.beat()), False)
         self.assertTrue(chain.opens(0.0))
         chain.closes()
+        end = time.monotonic() + 2
+        while b.watchdog_send(beat := chain.beat()) is False and time.monotonic() < end:
+            time.sleep(0.005)
+        self.assertEqual(leaves(beat), DOWN, "the new stream began with the pin up")
 
         def broken():
             raise RuntimeError("planted")
+        heard = []
         with self.assertRaises(RuntimeError):
-            b.watchdog_send(Frame("x", broken, lambda: chain._small.__enter__() and chain._small.__exit__(None, None, None)))
+            b.watchdog_send(Frame("x", broken, heard.append))
+        self.assertEqual(heard, [None])
         self.assertTrue(b._wd_lock.acquire(blocking=False), "the stream was let go")
         b._wd_lock.release()
 
@@ -226,7 +328,7 @@ class TestTheBridgesTurn(unittest.TestCase):
             time.sleep(rnd.random() * 2e-4)
             frames.append((time.monotonic(), msg))
             return True
-        b._watchdog_send_locked = sink
+        b._watchdog_send_locked, b._wd_sock = sink, object()
         chain, stop = HalChain(lambda: True), threading.Event()
 
         def beats():
@@ -253,7 +355,7 @@ class TestTheBridgesTurn(unittest.TestCase):
             t.join()
         edges = []
         for t, m in frames:
-            if "heartbeat" in m and m["heartbeat"] != level[0]:
+            if m.get("heartbeat", level[0]) != level[0]:
                 level[0] = m["heartbeat"]
                 edges.append(t)
         self.assertGreater(len(edges), 50)
@@ -296,9 +398,18 @@ class TestTheOnePlace(unittest.TestCase):
                     if keys:
                         found.setdefault(p.name, []).append(sorted(keys))
         chain = found.pop("hal_chain.py")
-        self.assertEqual(sorted(chain), [["connected"], ["connected", "heartbeat"], ["trip_reset"]])
+        self.assertEqual(sorted(chain), [["connected"], ["connected"], ["heartbeat"], ["trip_reset"]])
         self.assertEqual({f: k for f, k in found.items() if f != "gateway.py" and f != "hal_bridge.py"}, {})
         self.assertEqual([k for f in ("gateway.py", "hal_bridge.py") for k in found.get(f, [])], [])
+
+    def test_and_a_frame_is_asked_by_the_bridge_alone(self):
+        """Asked elsewhere its edge would be on its way for ever."""
+        here = Path(__file__).resolve().parent
+        asks = [(p.name, ast.unparse(n)) for p in sorted(here.glob("*.py")) if not p.name.startswith("test_")
+                for n in ast.walk(ast.parse(p.read_text())) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and n.func.attr in ("decide", "over") and ast.unparse(n.func.value) in ("what", "msg", "frame")]
+        self.assertEqual(sorted(asks), [("hal_bridge.py", "msg.over(arrived)"), ("hal_bridge.py", "what.decide()"),
+                                ("link_fixture.py", "what.decide()"), ("link_fixture.py", "what.over(True)")])
 
 
 if __name__ == "__main__":

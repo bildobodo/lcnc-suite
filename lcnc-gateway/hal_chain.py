@@ -6,23 +6,26 @@ overtook it, and take the chain up again after an E-Stop.
 
 While an order to LinuxCNC is OPEN no edge leaves: HAL's oneshot counts from
 the last one, so a writer that hangs in LinuxCNC is stopped as a gateway that
-hangs is. The level goes on being sent, `connected` with it.
+hangs is. The heartbeat is then not sent at ALL, `connected` alone: a level
+sent again is an edge at the pin wherever the frame before it was lost (Codex
+R897 MT-I415). The same until an E-Stop's `connected: false` has arrived.
 
 Lock order: the bridge's stream → this one. Under it nothing is sent, waited
 for (but an edge's end, which lets it go) or taken. Imports nothing of the
 gateway."""
 import threading
 import time
-from typing import Callable, Optional
+from typing import Callable, List, Optional
 
 
 class Frame:
     """One frame to the watchdog that is decided when it leaves: `decide` says
-    it (None: there is none any more), `over` hears that it left or failed,
-    `name` is what a trace calls it."""
+    it (None: there is none any more), `over` hears what became of it — True:
+    written in full, False: it cannot have arrived, None: not known —, `name`
+    is what a trace calls it."""
     __slots__ = ("name", "decide", "over")
 
-    def __init__(self, name: str, decide: Callable[[], Optional[dict]], over: Callable[[], None] = lambda: None) -> None:
+    def __init__(self, name: str, decide: Callable[[], Optional[dict]], over: Callable[[Optional[bool]], None] = lambda _arrived: None) -> None:
         self.name, self.decide, self.over = name, decide, over
 
 
@@ -33,8 +36,10 @@ class HalChain:
     def __init__(self, beating: Callable[[], bool]) -> None:
         self._beating = beating
         self._small = threading.Condition(threading.Lock())
-        self._level = False      # the heartbeat pin as last decided
+        #: the heartbeat pin by what arrived; None: not known, any level may be an edge
+        self._level: Optional[bool] = False
         self._held = False       # an E-Stop of the UI, until its reset
+        self._told = False       # … and its `connected: false` has arrived
         self._open = 0           # orders to LinuxCNC between send and answer
         self._flying = 0         # edges decided and not yet out
 
@@ -50,6 +55,8 @@ class HalChain:
     def hold(self) -> None:
         """An E-Stop: every frame decided from here on says `connected: false`."""
         with self._small:
+            if not self._held:
+                self._told = False
             self._held = True
 
     def release(self, estop_since: Callable[[], bool]) -> bool:
@@ -65,27 +72,43 @@ class HalChain:
 
     # ---- the frames ----
 
-    def _beat(self, up: Callable[[bool], bool], last: bool = False) -> Frame:
-        edge = [False]
+    def _beat(self, up: Callable[[Optional[bool]], bool], last: bool = False) -> Frame:
+        before: List[Optional[bool]] = []     # the level an edge on its way left behind
+        low = [False]
 
         def decide() -> dict:
             with self._small:
-                level = self._level if self._open else up(self._level)
+                low[0] = last or not self.connected
+                pins = {"connected": not low[0]}
+                if self._open or (self._held and not self._told):
+                    return pins
+                level = up(self._level)
                 if level != self._level:
-                    self._level, edge[0] = level, True
+                    before[:], self._level = [self._level], level
                     self._flying += 1
-                return {"heartbeat": level, "connected": not last and self.connected}
+                return {"heartbeat": level, **pins}
 
-        def over() -> None:
+        def over(arrived: Optional[bool]) -> None:
             with self._small:
-                if edge[0]:
-                    edge[0] = False
+                self._heard(low, arrived)
+                if before:
+                    was = before.pop()
+                    if arrived is False:
+                        self._level = was
                     self._flying -= 1
                     self._small.notify_all()
         return Frame("beat", decide, over)
 
+    def _heard(self, low: List[bool], arrived: Optional[bool]) -> None:
+        """What became of a frame that said `connected`. Of one lost with its
+        stream nothing is known, nor what the watchdog did with its pins."""
+        if arrived is None:
+            self._level = None
+        elif arrived and low[0] and self._held:
+            self._told = True
+
     def beat(self) -> Frame:
-        """A screen lives: the next edge — the level alone while an order is open."""
+        """A screen lives: the next edge."""
         return self._beat(lambda level: not level)
 
     def end(self) -> Frame:
@@ -98,10 +121,17 @@ class HalChain:
 
     def now(self) -> Frame:
         """`connected` as it is when the frame leaves."""
+        low = [False]
+
         def decide() -> dict:
             with self._small:
-                return {"connected": self.connected}
-        return Frame("connected", decide)
+                low[0] = not self.connected
+                return {"connected": not low[0]}
+
+        def over(arrived: Optional[bool]) -> None:
+            with self._small:
+                self._heard(low, arrived)
+        return Frame("connected", decide, over)
 
     def pulse(self, estop_since: Callable[[], bool]) -> Frame:
         """The latch's reset; none once an E-Stop came after who asks for it."""
