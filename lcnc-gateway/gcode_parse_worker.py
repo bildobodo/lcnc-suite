@@ -259,18 +259,22 @@ def _rdp_keep(points, anchors, eps_sq, times=None, wire=None, weights=None) -> L
             p0 = points[i0]
             p1 = points[i1]
             seg = p1 - p0
-            seg_len_sq = float(np.dot(seg, seg))
+            seg_len_sq = float(seg.dot(seg))
             interior = points[i0 + 1:i1]
             rel = interior - p0
             if seg_len_sq > 0.0:
                 along = (rel @ seg) / seg_len_sq
-                t = np.clip(along, 0.0, 1.0)
+                # np.clip(along, 0, 1), without what it asks per call: this runs
+                # once per span, 240 000 times for 4 000 arcs. The same numbers
+                # to the bit, NaN and the signed zero too: keep the order of the
+                # operands, the matmul above and the reduction below.
+                t = np.minimum(np.maximum(along, 0.0), 1.0)
                 proj = p0 + t[:, None] * seg
                 diff = interior - proj
             else:
                 diff = rel
             dist_sq = (diff * diff).sum(axis=1)
-            max_idx = int(np.argmax(dist_sq))
+            max_idx = int(dist_sq.argmax())
             if float(dist_sq[max_idx]) > eps_sq:
                 splits = [i0 + 1 + max_idx]
             else:
