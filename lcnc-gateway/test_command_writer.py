@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 import random
+import resource
 import signal
 import socket
 import subprocess
@@ -624,7 +625,9 @@ class TestLost(_Writer):
 
     def test_high_descriptors(self):
         """More than 1023 files are open: both ends hear all the same."""
-        real, pipe = socket.socketpair, os.pipe
+        real, pipe, few = socket.socketpair, os.pipe, resource.getrlimit(resource.RLIMIT_NOFILE)
+        self.addCleanup(resource.setrlimit, resource.RLIMIT_NOFILE, few)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (4096, few[1]))      # a service has 1024
 
         def up(fd):
             with os.fdopen(fd, "rb", buffering=0) as f:
