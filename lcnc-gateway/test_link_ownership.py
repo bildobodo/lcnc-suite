@@ -287,7 +287,7 @@ class TheWritersOwnStatus(unittest.TestCase):
         """`fn(stat)` as a write's thread runs it."""
         return asyncio.run(gw_link._in_write_status(gw_link.link(), lambda: fn(gw_link.link().stat)))
 
-    def test_a_connect_publishes_four_proven_channels(self):
+    def test_a_connect_publishes_five_proven_channels(self):
         restore_after(self)
         made = []
 
@@ -296,18 +296,18 @@ class TheWritersOwnStatus(unittest.TestCase):
                 super().__init__()
                 self.fails = len(made) in refusing
                 made.append(self)
-        for refusing in ((), (1,), (2,), (3,)):
+        for refusing in ((), (1,), (2,), (3,), (4,)):
             made.clear()
             with self.subTest(refusing=refusing), mock.patch.object(gateway.linuxcnc, "stat", Stat), \
                     mock.patch.object(gw_instance, "_nml_connectable", lambda: True):
                 self.assertEqual(gw_instance.try_connect_lcnc(), not refusing)
-                self.assertEqual([s.polls for s in made], [1] * (refusing[0] + 1 if refusing else 4)
-                                 + [0] * (3 - refusing[0] if refusing else 0))
+                self.assertEqual([s.polls for s in made], [1] * (refusing[0] + 1 if refusing else 5)
+                                 + [0] * (4 - refusing[0] if refusing else 0))
                 if refusing:
                     self.assertIsNone(gw_link._link, "half a connection is none")
                 else:
                     lk = gw_link._link
-                    self.assertEqual([lk.status, lk.write_status, lk.watch_status, lk.file_status], made)
+                    self.assertEqual([lk.status, lk.write_status, lk.watch_status, lk.file_status, lk.cmd._status], made)
 
     def test_the_first_read_polls_once_and_what_changes_later_waits_for_a_poll(self):
         def fn(st):

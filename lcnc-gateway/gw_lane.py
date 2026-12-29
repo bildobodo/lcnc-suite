@@ -45,20 +45,16 @@ import gw_start
 _CMD_WAIT_TIMEOUT = 2.0
 
 
-# CMD.wait_complete() holds the GIL for its whole wait (2.9.4 emcmodule.cc:
-# the poll loop esleep()s with no Py_BEGIN_ALLOW_THREADS), so a long wait on
-# the to_thread worker freezes the event loop — heartbeat task included.
-# _cmd_blocking therefore waits in slices this long: each return releases
-# the GIL, and a cancel (abort/estop preemption, disconnect) lands after
-# the current slice instead of after the whole wait.
+# _cmd_blocking waits in slices this long: a cancel (abort/estop preemption,
+# disconnect) lands after the current slice instead of after the whole wait.
+# The wait itself lets the event loop run (command_channel.py: LinuxCNC's own
+# wait_complete() held the GIL for the slice, and the loop stood).
 _CMD_WAIT_SLICE = 0.05
 
 
-# …and the pause between two slices, with the GIL free. Without it the event
-# loop got a moment per slice — its next select() gives the GIL away, often
-# for the whole next slice: a mode switch of 0.25–0.36 s (measured, every
-# soft-limit move-off) left the message reader's pings unread past their 0.3 s
-# and refused the jog the switch was made for.
+# …and the pause between two slices. It was the loop's only time while the wait
+# held the GIL (without it a mode switch of 0.25–0.36 s left the message
+# reader's pings unread past their 0.3 s); it stays for a channel that does.
 _CMD_WAIT_BREATH = 0.005
 
 
@@ -398,17 +394,13 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
     failed", which is not the API: the first rc check written against it
     counted every success as a failure. Use _cmd_rc_failed.)
 
-    GIL fact (2.9.4 emcmodule.cc, verified 2026-09-05): the binding's
-    wait_complete() is a C poll loop that esleep()s WITHOUT releasing the
-    GIL — `asyncio.to_thread` isolates nothing for that half; a
-    wait_complete(30) would freeze the event loop (heartbeat task, status
-    loop) for as long as the command ran. Live it never showed because every
-    awaited command so far completes in ms. So the wait runs in
-    _CMD_WAIT_SLICE slices: repeated wait_complete(t) calls re-poll the same
-    stored serial (N slices ≡ one long wait to 10 ms), the pause after each
-    (_CMD_WAIT_BREATH) lets the loop run, and a cancel lands after the
-    current slice. The command
-    WRITE `cmd_fn(*args)` is never interrupted.
+    The wait is the gateway's own (command_channel.py, the binding's rule on
+    a status channel of its own): the event loop runs beside it. It goes in
+    _CMD_WAIT_SLICE slices — repeated wait_complete(t) calls ask for the same
+    serial (N slices ≡ one long wait to 10 ms) —, so that a cancel lands
+    after the current one. The command WRITE `cmd_fn(*args)` is never
+    interrupted, and the binding holds the GIL through it (up to 5 s, until
+    LinuxCNC echoes its number).
 
     `admit`: the write's last check — a program start's (button gates BG-09 /
     BG-12, Codex R206/R207), a mode switch's and a manual command's (R217) —
