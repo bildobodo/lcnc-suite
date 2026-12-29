@@ -27,6 +27,7 @@ import time
 from typing import Any, Callable, FrozenSet, NamedTuple, Optional, Tuple
 
 from command_wire import DELAY_S, NO_ANSWER, Broken, Grant, GRANT_SIZE, hear, say
+from serials import serial_reached
 
 #: how often an idle child looks for its parent (its end is heard at once)
 IDLE_S = 1.0
@@ -115,7 +116,7 @@ class Child:
         try:
             for last in (False, True):
                 self._status.poll()
-                if self._status.echo_serial_number - serial >= 0:
+                if serial_reached(self._status.echo_serial_number, serial):
                     return True
                 if not last:
                     time.sleep(DELAY_S)

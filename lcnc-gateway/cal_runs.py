@@ -36,7 +36,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple, Union
 
-from gateway_util import controller_done, serial_reached
+from gateway_util import controller_done
+from serials import serial_reached
 
 #: the last token; `next` = MAX_RUN + 1 says "used up" and is never sent
 MAX_RUN = 9_999_999

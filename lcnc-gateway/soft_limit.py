@@ -24,7 +24,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from gateway_util import serial_passed
+from serials import serial_passed
 
 #: LinuxCNC's joint soft-limit comparison (control.c:1499/1503) — used for
 #: DETECTING a joint-window state only, never to admit an end point

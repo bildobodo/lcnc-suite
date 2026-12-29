@@ -29,6 +29,7 @@ import time
 from typing import Any, Callable, Dict, NamedTuple, Optional, Sequence, Set, Tuple
 
 from command_wire import GRANT_SIZE, NO_ANSWER, RCS_DONE, SEND_S, Broken, Grant, arguments, hear, say
+from serials import serial_reached
 
 #: an ordinary order: `ready` within, and how long its grant is good
 ORDER_S = 0.1
@@ -86,7 +87,7 @@ class CommandWriter:
         self._result: Optional[Dict[str, Any]] = None      # … its late / called
         self._back: Optional[Tuple[int, str]] = None       # the order taken back, and why
         self._closed: Set[int] = set()                     # dropped, not yet confirmed
-        self._answer = (-1, NO_ANSWER)                     # LinuxCNC's newest: number, state
+        self._answer: Tuple[Optional[int], int] = (None, NO_ANSWER)     # LinuxCNC's newest: number, state
         self.serial = 0                                    # the last number sent, as the child said
         self.lost: Optional[str] = None
         self.pid: Optional[int] = None
@@ -336,9 +337,9 @@ class CommandWriter:
         `timeout` is over. An answer to a later one says that LinuxCNC went on
         behind this one (emcmodule.cc 221). Raises Lost."""
         with self._news:
-            self._hears(lambda: self._answer[0] - serial >= 0, self._clock() + timeout)
+            self._hears(lambda: serial_reached(self._answer[0], serial), self._clock() + timeout)
             number, rc = self._answer
-            if number - serial >= 0:
+            if serial_reached(number, serial):
                 return rc if number == serial else RCS_DONE
             if self.lost is not None:
                 raise Lost(self.lost)

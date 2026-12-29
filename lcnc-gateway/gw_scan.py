@@ -10,7 +10,7 @@ import linuxcnc
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 import lcnc_trace as _trace
 from side_read import SideRead
-from gateway_util import serial_reached
+from serials import serial_reached
 import surface_map as _surface_map
 import scan_run as _scan_runs
 import gw_state

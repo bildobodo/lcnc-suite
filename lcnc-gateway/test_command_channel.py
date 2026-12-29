@@ -167,14 +167,14 @@ class TestTheWait(unittest.TestCase):
 
 class TestItsPlace(unittest.TestCase):
     def test_the_connection_is_made_with_it(self):
-        """gw_instance makes the ONE command channel."""
+        """gw_instance makes the ONE command channel (command_child.py its own, in a process nothing starts yet)."""
         import ast
         from pathlib import Path
         here = Path(__file__).resolve().parent
         calls = [(p.name, ast.unparse(n)) for p in sorted(here.glob("*.py"))
                  if not p.name.startswith(("test_", "fake_", "link_fixture"))
                  for n in ast.walk(ast.parse(p.read_text())) if isinstance(n, ast.Call)]
-        self.assertEqual([f for f, text in calls if text == "linuxcnc.command()"], ["gw_instance.py"])
+        self.assertEqual([f for f, text in calls if text == "linuxcnc.command()"], ["command_child.py", "gw_instance.py"])
         self.assertEqual([(f, text) for f, text in calls if text.startswith("CommandChannel(")],
                          [("gw_instance.py", "CommandChannel(linuxcnc.command())")])
 

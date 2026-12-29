@@ -1,5 +1,5 @@
 """ONE compare of a command's serial against the controller's echo
-(gateway_util.serial_diff / serial_reached / serial_passed — 3b-2 A, Codex
+(serials.serial_diff / serial_reached / serial_passed — 3b-2 A, Codex
 R716): LinuxCNC's own, `int serial_diff = echo − serial` (emcmodule.cc 219,
 242), reached at ≥ 0 — a signed 32-bit difference, so the overflow boundary
 answers as LinuxCNC answers it. Every reached / passed compare of the
@@ -8,7 +8,8 @@ import ast
 import pathlib
 import unittest
 
-from gateway_util import controller_done, serial_diff, serial_passed, serial_reached
+from gateway_util import controller_done
+from serials import serial_diff, serial_passed, serial_reached
 
 MAX, MIN = 2**31 - 1, -2**31
 HERE = pathlib.Path(__file__).resolve().parent
@@ -89,11 +90,11 @@ class TestNoCompareOfItsOwn(unittest.TestCase):
     def test_no_module_compares_an_echo_and_a_serial_by_itself(self):
         found = []
         for f in sorted(HERE.glob("*.py")):
-            if f.name.startswith("test_") or f.name == "gateway_util.py":
+            if f.name.startswith("test_") or f.name == "serials.py":
                 continue
             found += [f"{f.name}:{ln}: {s}" for ln, s in _ordered_echo_compares(f.read_text())]
-        g = (HERE / "gateway_util.py").read_text()
-        found += [f"gateway_util.py:{ln}: {s}" for ln, s in _ordered_echo_compares(g)
+        g = (HERE / "serials.py").read_text()
+        found += [f"serials.py:{ln}: {s}" for ln, s in _ordered_echo_compares(g)
                   if "serial_diff(" not in s]
         self.assertEqual(found, [], "an echo compared to a serial outside serial_diff")
 

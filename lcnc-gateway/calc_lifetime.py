@@ -35,7 +35,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from gateway_util import serial_reached
+from serials import serial_reached
 
 #: the action outcomes, in the order a combined outcome prefers them
 OUTCOMES = ("aborted", "link_lost", "unknown", "partial", "error", "done", "refused_before_write")

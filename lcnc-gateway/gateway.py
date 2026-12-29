@@ -94,7 +94,6 @@ from gateway_util import (
     CONTROLLER_BUSY,
     CONTROLLER_ERROR,
     controller_settling,
-    serial_reached,
     toolsetter_inputs_equal,
     wcs_offset_flat_from_table,
     unwritten_estop_signal,
@@ -102,6 +101,7 @@ from gateway_util import (
     parse_telemetry_batch,
     TELEMETRY_BODY_MAX,
 )
+from serials import serial_reached
 from toolsetter_rules import canonical as canonical_param, setup as toolsetter_setup  # noqa: E402 — P2, the form's rule
 from command_policy import HOMING_UNKNOWN, needs_rest, command_effect, NOT_ARMED, MOTION_UNKNOWN, check_command, THREE_AXIS_ONLY, tilt_comp_refusal, CALIBRATION_GATE, COMMAND_GATES, STATELESS_GATES, validate_payload, widen_stop, MAX_AXES, STOP_COMMANDS, mdi_line_refusal, program_path_refusal, MachineLimits, SPEED_LIMITS, SPEED_LIMIT_UNREAD, touchoff_route, twp_capture_check, goto_zero_plan, WCS_RECORD_UNKNOWN, plane_frame_check, touchoff_target_text, touchoff_expect_check, raw_kins_for_semantic, permission_reasons
 from tool_table import (
@@ -120,7 +120,7 @@ import start_ask as _sa
 from cal_runs import (CAL_ROUTINES, COUNTER_FILE, NOT_SETTLED, CalRun, CounterError, WHY_ABORT, WHY_ESTOP, WHY_OFF, reserve_run, size_of)
 from probe_book import OFFSET_KEY, PROBE_KEYS, routine_effect, routine_reads_offset
 import arming as _arming
-from write_gate import EVERY_JOG, Stop
+from write_gate import ANY_PAGE, Asker, EVERY_JOG, Stop
 from rfl_spindle import Image as SpindleImage, Record as SpindleRecord, image_of as spindle_image_of
 import jog_lease as _jog_lease_mod
 import soft_limit as _sl
@@ -5130,24 +5130,40 @@ def _shown_status(client: "ClientState", msg: Dict[str, Any]) -> Optional[Shown]
     return client.shown_sent.named(msg.get("shown"), client.vis_epoch, gw_link.current_link())
 
 
-def _receive_jog_lease(conn_key: str, msg: Dict[str, Any], shown: Optional[Shown]) -> Optional[str]:
+def _change_fault(msg: Mapping[str, Any]) -> Optional[str]:
+    """Why a jog_change does not read, decided at its RECEIPT (Codex R898
+    MT-I416): it ends its gesture then and there, as a jog_lease_end does —
+    before it could renew the lease or find the queue full —, so an older start
+    under it goes out no more. The handler keeps to it (CommandRight.faulted)."""
+    return widen_stop("jog_change", msg, _stop_limits())[1]
+
+
+def _end_named_leases(conn_key: str, msg: Mapping[str, Any], by: str = "source") -> None:
+    """End the lease a frame names; an id that does not read: every one of the
+    connection. What it still owns is stopped by the handler, or by its timer."""
+    lease_id = _jog_lease_mod.lease_id_of(msg.get("lease"))
+    for key in [lz.key for lz in gw_state._jog_leases.leases_of(conn_key)] if lease_id is None else [(conn_key, lease_id)]:
+        gw_state._jog_leases.end(key, by=by)
+
+
+def _receive_jog_lease(conn_key: str, msg: Dict[str, Any], shown: Optional[Shown],
+                       faulted: Optional[str] = None) -> Optional[str]:
     """The reader read a frame of the jog lease (P1b) — the deadline's
     ANCHOR is now: a start or change under a new id begins its lease (and
     its timer); under a live one it is a renewal; `jog_lease_end` ends the
-    lease at once, so a start of it still queued is refused at its write.
-    Payload faults are the dispatcher's (a malformed lease begins nothing).
+    lease at once, so a start of it still queued is refused at its write —
+    and so does a change that does not read (`faulted`: _change_fault). A
+    start's payload faults are the dispatcher's (a malformed lease begins
+    nothing).
     Returns why THIS frame's jog may not start although its lease may live:
     the status it names as `shown` is unknown or too old (S4b) — its stops
     are written all the same."""
     cmd = msg.get("cmd")
+    if cmd == "jog_lease_end" or faulted is not None:
+        _end_named_leases(conn_key, msg)
+        return None
     lease_id = _jog_lease_mod.lease_id_of(msg.get("lease"))
     if lease_id is None:
-        if cmd == "jog_lease_end":
-            for lz in gw_state._jog_leases.leases_of(conn_key):
-                gw_state._jog_leases.end(lz.key)
-        return None
-    if cmd == "jog_lease_end":
-        gw_state._jog_leases.end((conn_key, lease_id))
         return None
     before = gw_state._jog_leases.get((conn_key, lease_id))
     now = time.monotonic()
@@ -5690,9 +5706,8 @@ def _not_run(client: "ClientState", msg: Dict[str, Any], why: str) -> None:
     """A command that never reaches its handler is answered. A start under a
     jog lease ends its gesture with it; the stop it may owe is the lease's
     timer's (no _cmd_lock here)."""
-    key = _leased_start_key(client.conn_key, msg)
-    if key is not None:
-        gw_state._jog_leases.end(key, by="refused")
+    if msg.get("cmd") == "jog_change" or _leased_start_key(client.conn_key, msg) is not None:
+        _end_named_leases(client.conn_key, msg, by="refused")
     _client_reply(client, {"type": "reply", "cmd": msg.get("cmd"), "ok": False, "error": why, **_req_echo(msg)})
 
 
@@ -6680,7 +6695,7 @@ class _RflSpindle:
             _rfl_spindle_tick()
 
 
-def _stop_behind(in_its_worker: bool) -> Callable[[], bool]:
+def _stop_behind(in_its_worker: bool) -> Asker:
     """Asks whether a stop came behind the running command, from now on: one
     that its hold of the lock keeps waiting in line; one that came in as a
     guest while it read a file, and may be gone again; or — while the command
@@ -6690,7 +6705,8 @@ def _stop_behind(in_its_worker: bool) -> Callable[[], bool]:
     waits, right, passed = gw_link._get_cmd_lock().stop_waits, gw_state._write_right.get(), gw_state._arrivals.passed
     page = right.client if in_its_worker and isinstance(right, _arming.CommandRight) else None
     place = _place_in_line() if page is not None else 0
-    return lambda: waits() or gw_state._arrivals.passed != passed or (page is not None and page.stop_came > place)
+    return Asker(lambda: waits() or gw_state._arrivals.passed != passed or (page is not None and page.stop_came > place),
+                 (ANY_PAGE,) if page is None else (ANY_PAGE, page))
 
 
 async def _rfl_start_run(start_line: int, spindle_dir: Optional[str], spindle_speed: float,
@@ -10206,6 +10222,8 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
         # R363): an invalid `via` is dropped, a jog stop whose target fails
         # stops every jog the gateway booked (gatewayweit, Q363-3).
         msg, _fault, _stop_all = widen_stop(cmd, msg, _stop_limits())
+        _own = gw_state._write_right.get()
+        _fault = _fault or (_own.faulted if isinstance(_own, _arming.CommandRight) else None)
         if _fault:
             _trace.emit("ws.payload_stop_widened", level="warn", cmd=cmd, reason=_fault, stop_all=_stop_all,
                         booked=sorted(gw_lane._jogs.rows))
@@ -10218,7 +10236,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
             cmd, msg = "jog_stop_multi", {"cmd": "jog_stop_multi",
                                           "axes": sorted(gw_lane._jogs.rows if named is None else named)}
         if _fault and cmd == "jog_change":
-            # a faulted change ENDS its lease (P1b): the axes it owns stop,
+            # a faulted change ENDS its lease (P1b), at its receipt already: the axes it owns stop,
             # nothing starts — an id that does not read ends every lease of
             # the connection (jog_lease_end's own widening). So does one whose
             # new axes' speed bound is not in memory: no file is read before
@@ -14357,9 +14375,9 @@ async def ws_endpoint(ws: WebSocket):
                     # the deadline's anchor: receipt. Once the end is decided
                     # no lease begins (R689 MT-I143); a stop is queued below
                     # all the same.
-                    _not = _receive_jog_lease(client.conn_key, msg, _shown_status(client, msg))
-                    if _not is not None:
-                        _right = _dc_replace(_right, not_shown=_not)   # the queued command's
+                    _faulted = _change_fault(msg) if _rcmd == "jog_change" else None
+                    _not = _receive_jog_lease(client.conn_key, msg, _shown_status(client, msg), _faulted)
+                    _right = _dc_replace(_right, not_shown=_not, faulted=_faulted)   # the queued command's
                 if _rcmd in _WS_STOP_CMDS or _rcmd in _SWITCHES_OFF:
                     _stop_came(client, msg, _right.received)
                 _depth = cmd_queue.qsize()

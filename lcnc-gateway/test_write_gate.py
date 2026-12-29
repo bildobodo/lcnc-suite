@@ -17,6 +17,7 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 
 import arming  # noqa: E402
+from command_lock import CommandLock  # noqa: E402
 import gateway  # noqa: E402
 import gateway_source  # noqa: E402
 import gw_lane  # noqa: E402
@@ -27,7 +28,7 @@ from test_button_gates import controller_reads  # noqa: E402
 from test_jog_lease_gateway import JS  # noqa: E402
 from test_sl_gateway import _SL  # noqa: E402
 from test_write_right import _replace_link, _Right, _Wire  # noqa: E402
-from write_gate import ANY_PAGE, EVERY_JOG, EVERYTHING, Gate, Order, OVERTAKEN, Stop  # noqa: E402
+from write_gate import ANY_PAGE, Asker, EVERY_JOG, EVERYTHING, Gate, Order, OVERTAKEN, Stop  # noqa: E402
 
 CONTROLLER_RESTS = True        # link_fixture: what a test does not say of the controller is at rest
 
@@ -42,7 +43,8 @@ def order(gate, **over):
 class TestWhatAStopHoldsBack(unittest.TestCase):
     X, FWD, LOAD = {"axes": frozenset({0})}, {"marks": SPINDLE}, {}
     OWED = {"held": False, "axes": frozenset({0}), "marks": SPINDLE | PROGRAM}
-    ASKS = {"held": False, "asks": True}
+    ASKS = {"held": False, "asks": (ANY_PAGE, "A")}
+    BESIDE = {"held": False, "asks": (ANY_PAGE,)}       # … in the background: its page's worker is free
 
     CASES = [   # the write, the stop, does it hold it back
         (X, EVERYTHING, True), (FWD, EVERYTHING, True), (LOAD, EVERYTHING, True), (OWED, EVERYTHING, False),
@@ -69,6 +71,7 @@ class TestWhatAStopHoldsBack(unittest.TestCase):
     def test_and_what_was_given_is_taken_back_first(self):
         for its, stop, holds in [*self.CASES, (self.ASKS, Stop(asking="A"), True), (self.ASKS, Stop(asking="B"), False),
                                  (self.ASKS, Stop(asking=ANY_PAGE), True), (self.X, Stop(asking="A"), False),
+                                 (self.BESIDE, Stop(asking=ANY_PAGE), True), (self.BESIDE, Stop(asking="A"), False),
                                  (self.ASKS, Stop(), False)]:
             with self.subTest(its=its, stop=stop):
                 gate, order_of = Gate(), []
@@ -90,6 +93,17 @@ class TestWhatAStopHoldsBack(unittest.TestCase):
                     with gate.ending("over", **{of: whose}):
                         seen.append("visible")
                     self.assertEqual(seen, ["over", "visible"] if taken else ["visible"])
+
+    def test_a_stop_once_given_stays_given_but_for_its_connection(self):
+        """Codex R898 MT-I417: the page that is disarmed took its stop back."""
+        its = {"held": False, "final": True, "lease": ("page", 3)}
+        for what, taken in (({"client": "A"}, False), ({"lease": ("page", 3)}, False), ({"stop": EVERYTHING}, False), ({"link": "L"}, True)):
+            with self.subTest(what=what):
+                gate, seen = Gate(), []
+                gate.passes(order(gate, **its), NOTHING, lambda seen=seen: seen.append)
+                with gate.ending("over", **what):
+                    pass
+                self.assertEqual(seen, ["over"] if taken else [])
 
     def test_what_is_answered_is_taken_back_no_more(self):
         gate, seen = Gate(), []
@@ -204,7 +218,9 @@ class TestEveryEndStandsInTheBlock(unittest.TestCase):
     }
     #: a container's items: assigned in the block
     ITEMS = {"_jogs_stopped": set(), "_stopped": set()}
-    FILES = ("gateway.py", "arming.py", "jog_lease.py", "gw_link.py", "gw_state.py")
+    #: a container filled by a call: `stop_waits` reads the line's
+    CALLS = {("command_lock.py", "_line.append()")}
+    FILES = ("gateway.py", "arming.py", "jog_lease.py", "gw_link.py", "gw_state.py", "command_lock.py")
 
     @staticmethod
     def targets(node):
@@ -230,6 +246,8 @@ class TestEveryEndStandsInTheBlock(unittest.TestCase):
                         out.append((t.value.attr + "[]", fn, inside))
                     elif isinstance(t, ast.Name) and t.id == "_link":      # the module's own name
                         out.append((t.id, fn, inside))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Attribute):
+                out.append((f"{node.func.value.attr}.{node.func.attr}()", fn, inside))
             for child in ast.iter_child_nodes(node):
                 walk(child, fn, inside)
         walk(ast.parse(source), None, False)
@@ -241,6 +259,8 @@ class TestEveryEndStandsInTheBlock(unittest.TestCase):
             if inside or fn is None:
                 continue
             if what in self.FIELDS and fn not in self.FIELDS[what] or what.removesuffix("[]") in self.ITEMS and what.endswith("[]"):
+                said.append((name, fn, what))
+            if (name, what) in self.CALLS:
                 said.append((name, fn, what))
             if name == "gw_link.py" and what == "_link" or name == "jog_lease.py" and what == "state":
                 said.append((name, fn, what))
@@ -258,12 +278,36 @@ class TestEveryEndStandsInTheBlock(unittest.TestCase):
                                           "    old, _link = _link, None\n    c._stopped['x'] = 1\n"
                                           "    with _gate.ending('x'):\n        c.ending = 1\n        _link = None\n")
         self.assertEqual([w for _n, _f, w in seen], ["armed", "revocation", "_link", "_stopped[]"])
+        lock = (gateway_source.HERE / "command_lock.py").read_text()
+        i, j = lock.index("        with self._gate.ending("), lock.index("        self._next()\n        try:")
+        bare = lock[:i] + "        self._line.append(mine)\n" + lock[j:]
+        self.assertEqual(self.outside("command_lock.py", bare), [("command_lock.py", "_enter", "_line.append()")])
 
     def test_every_one_of_them_is_there(self):
         there = {w for name in self.FILES for w, _fn, inside in
                  self.assigned((gateway_source.HERE / name).read_text()) if inside}
         self.assertLessEqual({"revocation", "ending", "stop_came", "armed", "armed_link", "_link", "state", "_passed",
-                              "_estop", "_jogs_stopped[]", "_stopped[]"}, there)
+                              "_estop", "_jogs_stopped[]", "_stopped[]", "_line.append()"}, there)
+
+
+class TestAStopThatWaitsInTheLine(unittest.IsolatedAsyncioTestCase):
+    async def test_takes_back_what_asks_for_it_unless_nobody_asked_for_the_stop(self):
+        for errand, asks, taken in ((False, (ANY_PAGE,), True), (True, (ANY_PAGE,), False), (False, (), False)):
+            with self.subTest(errand=errand, asks=asks):
+                gate, seen = Gate(), []
+                lock = CommandLock(gate)
+                async with lock:
+                    gate.passes(order(gate, held=False, asks=asks), NOTHING,
+                                lambda lock=lock, seen=seen: lambda why: seen.append((why, lock.stop_waits())))
+
+                    async def stops(lock=lock, errand=errand):
+                        async with lock.stop(errand=errand):
+                            pass
+                    waiting = asyncio.create_task(stops())
+                    await asyncio.sleep(0)
+                    self.assertEqual(lock.stop_waits(), not errand)
+                await waiting
+                self.assertEqual(seen, [("a stop waits", False)] if taken else [])
 
 
 class _Arriving:
@@ -446,6 +490,41 @@ class TestAStickThatGoesOn(_Arriving, _Wire):
                 self.assertNotIn("overtaken", said[0])
                 self.assertEqual((went[0], live), ((0, 5.0), True))
 
+    #: … leaves X in words that do not read, or names no lease that does
+    BAD = ({"cmd": "jog_change", "stop": ["X"], "axes": []}, {"cmd": "jog_change", "lease": None, "stop": [0], "axes": []},
+           {"cmd": "jog_change", "stop": [0], "axes": [{"axis": 0}]})
+
+    def test_a_change_that_does_not_read_ends_its_gesture_where_it_arrives(self):
+        """Codex R898 MT-I416: X started, for as long as the change waited."""
+        for change in self.BAD:
+            for how in ({"at": "passes"}, {"queued": True}):
+                with self.subTest(change=change, **how):
+                    said, went, live = self.play(self.X, change, **how)
+                    self.assertEqual((said[0]["ok"], said[1]["ok"], live), (False, True, False))
+                    self.assertEqual(([j for j in went if j[1] is not True], went[-1]), ([], (1, True)))
+
+    def test_and_where_the_queue_is_full(self):
+        for change in ({"cmd": "jog_change", "lease": 1, "stop": [0], "axes": []}, *self.BAD):
+            with self.subTest(change=change), self.http() as http, self.page(http) as ws:
+                gw_lane._jogs.rows.clear()
+                self.cmd.calls.clear()
+                c = self.client()
+                ws.send_json({"cmd": "jog_cont", "lease": 1, "axis": 1, "vel": 6.0, "req_id": "y"})
+                self.assertTrue(self.answer(ws, "y")[0]["ok"])
+                self.slow(ws)
+                try:
+                    ws.send_json({"cmd": "jog_cont", "lease": 1, "axis": 0, "vel": 5.0, "req_id": "x"})
+                    for i in range(4 * gateway._WS_CMD_QUEUE_MAX - 1):
+                        ws.send_json({"cmd": "jog_lease_end", "lease": 100 + i})
+                    ws.send_json({"lease": 1, **change, "req_id": "change"})
+                    self.assertIn("queue full", self.answer(ws, "change")[0]["error"])
+                    self.assertFalse(gw_state._jog_leases.is_live((c.conn_key, 1), gateway.time.monotonic()))
+                    self.until(ws, lambda: 1 not in gw_lane._jogs.rows)      # its timer's, the worker still busy
+                finally:
+                    self.let.set()
+                self.assertFalse(self.answer(ws, "x")[0]["ok"])
+                self.assertEqual(self.jogs(), [(1, 6.0), (1, True)])
+
     def test_the_end_of_the_lease_is_no_overtaking(self):
         said, went, live = self.play(self.X, {"cmd": "jog_lease_end"})
         self.assertEqual((said[0]["ok"], [j for j in went if j[1] is not True], live), (False, [], False))
@@ -550,6 +629,45 @@ class TestWhatGoesOnWhenAStopArrives(_Arriving, _Right):
                 self.act(msg)
         self.assertGreaterEqual(len(asked), 5)
         self.assertLessEqual({True, False}, {o.held for o in asked})
+
+
+class TestWhoseStopTakesAGivenWriteBack(_Arriving, _Wire):
+    """The orders as the handlers make them (Codex R898 MT-I417)."""
+
+    def orders(self, *msgs):
+        seen, real = {}, gw_link._gate.passes
+
+        def note(order_, word, give=None):
+            seen.setdefault(gw_state._write_right.get().cmd, order_)
+            return real(order_, word, give)
+        with self.http() as http, self.page(http) as ws, mock.patch.object(gw_link._gate, "passes", note), \
+                mock.patch.object(gateway, "check_command", lambda *_a: None):
+            for msg in msgs:
+                ws.send_json({**msg, "req_id": msg["cmd"]})
+                self.answer(ws, msg["cmd"])
+            return seen, self.client()
+
+    def test_as_it_is_ordered(self):
+        seen, page = self.orders({"cmd": "jog_cont", "axis": 0, "vel": 5.0}, {"cmd": "jog_stop", "axis": 0}, {"cmd": "estop_reset"},
+                                 {"cmd": "flood_off"}, {"cmd": "machine_off"})
+        ends = {"disarm": {"client": page}, "a jog stop of the page": {"stop": Stop(asking=page, axes=frozenset({1}))},
+                "E-Stop": {"stop": EVERYTHING}, "connection": {"link": gw_link.link()}}
+        for cmd, takes in {"jog_cont": {"disarm", "E-Stop"}, "estop_reset": {"disarm", "E-Stop"}, "flood_off": {"disarm"},
+                           "jog_stop": set(), "machine_off": set()}.items():
+            for what, end in ends.items():
+                with self.subTest(cmd=cmd, what=what):
+                    gate, back = Gate(), []
+                    self.assertIsNone(gate.passes(gw_state.Order(**{**seen[cmd].__dict__, "seen": 0}), NOTHING, lambda back=back: back.append))
+                    with gate.ending(what, **end):
+                        pass
+                    self.assertEqual(bool(back), what in takes | {"connection"})
+
+    def test_the_run_from_line_looks_at_its_own_pages_stops_in_its_worker_alone(self):
+        page = object()
+        right = arming.CommandRight(page, 0, None, True, received=1)
+        gw_state._write_right.set(right)
+        self.assertEqual((gateway._stop_behind(True).whose, gateway._stop_behind(False).whose), ((ANY_PAGE, page), (ANY_PAGE,)))
+        self.assertIsInstance(gateway._stop_behind(True), Asker)
 
 
 class TestAMoveOffHeldBack(_Arriving, _SL):

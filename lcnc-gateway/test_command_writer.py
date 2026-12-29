@@ -487,6 +487,7 @@ class TestEveryOrderEnds(_Writer):
         w, gate, rnd = self.writer(limits=(0.1, 5.0, 0.5)), Gate(), random.Random(5)
         came, result, seen = {}, {}, Counter()
         go, done, end = threading.Event(), threading.Event(), []
+        apart = [0.0005]          # how long behind the order the stop comes: it seeks the place where both win
 
         def stops():
             while True:
@@ -494,7 +495,7 @@ class TestEveryOrderEnds(_Writer):
                 go.clear()
                 if end:
                     return
-                until = time.monotonic() + rnd.random() * 0.0012
+                until = time.monotonic() + rnd.random() * 2 * apart[0]
                 while time.monotonic() < until:
                     time.sleep(0)
                 with gate.arriving("a stop", EVERYTHING):
@@ -512,6 +513,7 @@ class TestEveryOrderEnds(_Writer):
             except NotSent as e:
                 result[n] = "refused" if isinstance(e, Refused) else "back"
             self.assertTrue(done.wait(2))
+            apart[0] *= 0.8 if result[n] == "called" else 1.25
             w.write("abort", (), begin=lambda: None, last=lambda give: (give(), None)[1], over=gate.taken, stop=True)
         end.append(1)
         go.set()

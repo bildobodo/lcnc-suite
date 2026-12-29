@@ -27,7 +27,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-from gateway_util import serial_reached
+from serials import serial_reached
 
 #: how long a spindle left alone may take to show its direction before the
 #: switch-off is given up, and how long the page's message waits for its end

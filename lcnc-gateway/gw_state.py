@@ -609,7 +609,7 @@ _jog_axes: contextvars.ContextVar[FrozenSet[int]] = contextvars.ContextVar("jog_
 
 
 def _order(conn: gw_link.Link, call: Tuple[Any, ...], job: Optional[_cb.ReadJob] = None,
-           lease: Optional[Tuple[str, int]] = None, follows: bool = False, asks: bool = False,
+           lease: Optional[Tuple[str, int]] = None, follows: bool = False, asks: Tuple[Any, ...] = (),
            starts: Optional[int] = None) -> Order:
     """The running write as the gate knows it, noted as it BEGINS — on the
     event loop, before its first await. What came is counted from its
@@ -621,11 +621,12 @@ def _order(conn: gw_link.Link, call: Tuple[Any, ...], job: Optional[_cb.ReadJob]
     right = _write_right.get()
     own = right if isinstance(right, _arming.CommandRight) else None
     held = own is not None and own.received is not None and not _stop_write.get() and not follows
+    final = _stop_write.get() or (own is not None and own.off_place is not None)
     return Order(link=conn, client=own.client if own is not None else None, lease=lease, held=held,
                  starts=starts, received=own.received if own is not None else None,
                  axes=_jog_axes.get() if held else frozenset(),
                  marks=_stop_marks(own, call, job) if held and own is not None else frozenset(),
-                 asks=asks, seen=own.came if own is not None and own.came is not None else gw_link._gate.seen,
+                 asks=asks, final=final, seen=own.came if own is not None and own.came is not None else gw_link._gate.seen,
                  stopped=STOP_CAME_FIRST if own is not None and own.cmd in _JOG_STARTS else STOP_CAME_BEHIND)
 
 

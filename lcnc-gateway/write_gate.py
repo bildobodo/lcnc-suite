@@ -26,7 +26,8 @@ failure of the gesture: said apart (`OVERTAKEN`), after every real reason.
 
 Nothing holds back a stop, what switches off, or a write the gateway owes
 after something the machine already took: such an order is not `held`. Its own
-connection to LinuxCNC still decides.
+connection to LinuxCNC still decides. A stop and Machine Off, once given, stay
+given (`final`): the page that is disarmed or gone takes back no stop.
 
 The lock is a LEAF: under it no other lock, no trace, no file, no wait, and
 nothing is sent to the HAL. `gw_link._link_lock` may be held around it."""
@@ -51,8 +52,8 @@ OVERTAKEN = "Left by the same gesture's later change"
 @dataclass(frozen=True)
 class Stop:
     """What one stop holds back. `asking`: the writes that ask for themselves
-    whether a stop waits (run from line's) — of this page's connection, or
-    ANY_PAGE's. `lease`: the axes are left by this jog lease alone, in the
+    whether a stop waits (Asker) — of this page's connection, or ANY_PAGE's.
+    `lease`: the axes are left by this jog lease alone, in the
     command received as `received`."""
     everything: bool = False
     axes: FrozenSet[int] = frozenset()
@@ -63,6 +64,21 @@ class Stop:
 
 
 ANY_PAGE = object()
+
+
+@dataclass(frozen=True)
+class Asker:
+    """What a write asks for itself up to its last word: does a stop wait?
+    `whose`: the stops it looks at (Stop.asking) — ANY_PAGE those in the lock's
+    line, a page's connection those that page sent. A plain function asks
+    something else, and none of these takes its write back."""
+    says: Callable[[], bool]
+    whose: Tuple[Any, ...]
+
+    def __call__(self) -> bool:
+        return self.says()
+
+
 EVERYTHING = Stop(everything=True)
 EVERY_JOG = Stop(axes=frozenset(range(MAX_AXES)))
 
@@ -79,12 +95,13 @@ class Order:
     held: bool = False                        # does a stop hold it back at all?
     axes: FrozenSet[int] = frozenset()        # a jog start's, as the page counts them
     marks: FrozenSet[str] = frozenset()
-    asks: bool = False                        # it asks for itself whether a stop waits (Stop.asking)
+    asks: Tuple[Any, ...] = ()                # whose waiting stops it asks for itself (Asker.whose)
+    final: bool = False                       # once given only its connection takes it back: a stop, Machine Off
     seen: int = 0
     stopped: str = ""                         # what it answers when a stop held it back
 
     def held_by(self, stop: Stop) -> bool:
-        if self.asks and (stop.asking is ANY_PAGE or (stop.asking is not None and stop.asking is self.client)):
+        if stop.asking is not None and any(stop.asking is whose for whose in self.asks):
             return True
         if stop.lease is not None:
             return self.lease == stop.lease and self.left(dict.fromkeys(stop.axes, stop.received))
@@ -152,10 +169,10 @@ class Gate:
         fault: Optional[BaseException] = None
         try:
             with self._lock:
-                fault = self._take_back(why, lambda o: (link is not None and o.link is link)
-                                        or (client is not None and o.client is client)
+                fault = self._take_back(why, lambda o: (link is not None and o.link is link) or not o.final and (
+                                        (client is not None and o.client is client)
                                         or (lease is not None and o.lease == lease)
-                                        or (stop is not None and o.held_by(stop)))
+                                        or (stop is not None and o.held_by(stop))))
                 if lease is not None:
                     self._left.pop(lease, None)      # every start of it is refused from here on
                 yield

@@ -58,6 +58,7 @@ class CommandRight:
     cmd: str = ""                       # the frame's command
     off_place: Optional[int] = None     # a Machine Off's place: what it holds back, itself held back by nothing
     not_shown: Optional[str] = None     # why this frame's leased jog may not start: the status it named (S4b)
+    faulted: Optional[str] = None       # a jog_change that does not read: it ended its gesture at the receipt
     came: Optional[int] = None          # the newest stop that had come at the receipt (write_gate.Gate.seen)
 
     def revoked(self) -> bool:

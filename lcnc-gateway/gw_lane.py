@@ -21,12 +21,13 @@ from jog_book import JogBook, JogOwner, row_link as _jog_row_link, row_owner as 
 import err_client as _errc
 import coord_basis as _cb
 import stallnote as _stallnote
-from gateway_util import mode_switch_ignored_message, TOOLSETTER_BASIS_KEYS, param_assigned_keys, toolsetter_assigned_keys, controller_follow_refusal, CONTROLLER_ERROR, CONTROLLER_ERROR_AT_LIMIT, controller_rest_refusal, serial_reached, RemapEnv, resolve_subroutine_dirs
+from gateway_util import mode_switch_ignored_message, TOOLSETTER_BASIS_KEYS, param_assigned_keys, toolsetter_assigned_keys, controller_follow_refusal, CONTROLLER_ERROR, CONTROLLER_ERROR_AT_LIMIT, controller_rest_refusal, RemapEnv, resolve_subroutine_dirs
+from serials import serial_reached
 from command_policy import HOMING_ACTIVE, HOMING_UNKNOWN, JOG_MOVING, STATE_UNKNOWN, MACHINE_BUSY, MOTION_UNKNOWN, motion_still_of, mdi_line_refusal, program_path_refusal
 from probe_book import PROBE_KEYS, ProbeBook
 from rfl_spindle import SpindleBook
 import soft_limit as _sl
-from write_gate import OVERTAKEN
+from write_gate import Asker, OVERTAKEN
 from jog_lease import JOG_LEASE_DEAD, JOG_LEASE_FOREIGN_LINK
 import status_runtime as _status_runtime_mod
 from calc_lifetime import ActionLedger, Action as _Action, input_write_class
@@ -532,7 +533,7 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
     cancel = threading.Event()
     args = command.args
     order = gw_state._order(conn, (command.name, *args), coord_job, lease_key,
-                            follows=follows is not None, asks=stopped is not None, starts=starts)
+                            follows=follows is not None, asks=stopped.whose if isinstance(stopped, Asker) else (), starts=starts)
     right = gw_state._write_right.get()
 
     def _last_word() -> Optional[str]:
