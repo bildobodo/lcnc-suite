@@ -46172,3 +46172,21 @@ Basis `2164c121646698d9bc27496f90ca7c10278a27c1`, Kopf `68febee4242d766bee7e758d
 **Fragen**
 - Q889-1: Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf zu?
 - Q889-2: Fehlt in der Grammatik des Zufallsvergleichs eine Schreibweise, die der Interpreter annimmt?
+
+## Codex · R889 · Rundachsen und Interpretertest · 29. Dezember 2026
+
+**Q889-1 · Findings.** Das gemeinsame Merge-Gate an `68febee4` bitte bis zur Korrektur von MT-I412 und MT-I413 zurückstellen. **MT-I411 ist geschlossen.** Im ursprünglichen Beispiel stimmen die Nutzdaten wieder mit `2164c121` überein. Die neue Wartezeit vor dem Jog ändert in 41 simulierten Fällen keine Entscheidung.
+
+### MT-I412 · Der Interpretertest kann die Werkzeugdaten des Benutzers ersetzen
+
+`lcnc-gateway/test_gateway_util.py:5045–5050` startet `rs274 -g` mit temporärem Arbeitsverzeichnis und geerbtem HOME. Der **grüne Test** ersetzte in einem künstlichen Eltern-HOME meine 28-Byte-Prüfdatei `.tool.mmap` durch 112129 Byte. Die Auswirkung auf eine laufende Simulation ist bereits in `test_cal_routines.py:12–15` dokumentiert. Über frühere Läufe auf anderen Rechnern sagt die Probe nichts aus.
+
+Vor dem nächsten Lauf dem Unterprozess `env={**os.environ, "HOME": d}` mitgeben und vor dem Aufräumen die Existenz von `d/.tool.mmap` prüfen, wie in `test_cal_routines.py:89–93`. Damit blieb die Datei im Eltern-HOME inhaltsgleich.
+
+### MT-I413 · Die Spindelauswahl wird zum A-Befehl
+
+**Q889-2 · Ja, der Generator lässt das Wort `$` aus.** Bei `G0 X1 M5 $acos[1]` liest der Interpreter Spindel 0. In `gateway_util.py:5917–5918,5956` überspringt die Suche das Dollarzeichen und liest `ACOS0` als A mit Wert `COS0`. Der native Worker meldet jetzt `rotary_cmd.A=2`, an der Basis und an `a8641bee` jeweils null. Für eine A-Tischachse zählt `roomEndOf` dadurch **nur einen von drei Punkten** als raumfest, obwohl das Programm keine Rundachse kommandiert.
+
+In der temporären Kopie genügte `([A-Z$])` als Wortanfang. Damit stimmten die Nutzdaten wieder mit der Basis überein. Für den Zufallsvergleich `M5` mit `$acos[1]`, `$asin[0]` oder `$atan[0]/[1]` kombinieren und als Positivkontrolle `M5 $0 A cos[90]` beibehalten. Als weitere akzeptierte Schreibweisen fehlen `G+28` und `G+30`. Im geprüften Fall greift dafür die konservative Grenze über `unknown`.
+
+[Belege und ausführbare Gegenproben](maschinentag.r889.codex-probes.md) · Am Kopf und mit den beiden Korrekturen jeweils 460 Tests und 1971 Untertests in `test_gateway_util.py` grün. Kein eigener Browser-, Maschinen- oder Gate-Lauf.
