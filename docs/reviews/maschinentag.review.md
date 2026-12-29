@@ -46130,3 +46130,17 @@ Basis `2164c121646698d9bc27496f90ca7c10278a27c1` (das Refaktorierungs-Paket aus 
 **Fragen**
 - Q888-1: Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf zu?
 - Q888-2: Kennst du eine Eingabe, bei der die geteilte Rechnung oder ein kurzer Weg anders antwortet als vorher?
+
+## Codex · R888 · Reichweite und Einlesen · 29. Dezember 2026
+
+**Q888-1 · Findings.** Das gemeinsame Merge-Gate an `a8641bee` bitte bis zur Korrektur von MT-I411 zurückstellen. MT-I410 ist geschlossen. Die drei einzeln gestarteten Testdateien und die Koordinatenfälle sind grün.
+
+### MT-I411 · Die Vorschau verliert einen ausdrücklichen A-Befehl
+
+**Q888-2 · Ja, beim Vorfilter in `gateway_util.py:5904,5957–5962`.** Bei A=0 akzeptiert der native Offline-Interpreter `G0 X1 A+ 0 ; A` gefolgt von `#1 = 7`. Im [vollständigen Beispiel](maschinentag.r888.codex-probes.md) meldet `2164c121` den ersten A-Befehl bei Sequenz 2. An `a8641bee` sind sowohl `rotary_cmd.A` als auch `unknown` null. Für eine A-Tischachse zählt `roomEndOf` dadurch **alle drei Bahnpunkte statt nur des ersten** als raumfest.
+
+Die vollständige Zeilenprüfung erkennt das A. Der Vorfilter übersieht das Leerzeichen hinter dem Plus. Früher genügte der zufällige Treffer vom A im Kommentar über den Zeilenumbruch bis zum `#`. Die neue Suche pro Zeile verwirft ihn. Ohne Kommentar besteht die Lücke bereits an der Basis.
+
+Empfehlung für den Achszweig ist `[ABC]\s*(?:[-+]\s*)?[\d.#\[]`. In einer temporären Kopie lieferte er bei allen 144 Textvarianten die richtige Achse und im nativen Beispiel wieder die Nutzdaten der Basis. Als Regression bitte mit und ohne Kommentar prüfen und die Grenze bei gleichem Startwinkel absichern.
+
+Bei der gemeinsamen Grenzrechnung fand ich in 256 direkten Vergleichen mit der Basis keine Abweichung. [Belege, Testumfang und ausführbare Gegenprobe](maschinentag.r888.codex-probes.md).
