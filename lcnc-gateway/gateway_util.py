@@ -5909,8 +5909,14 @@ _ROT_CANDIDATE_RE = re.compile(r"[ABC]|G[\s0]*(?:2\s*8|3\s*0)", re.I)
 _PLAIN_MOVE_RE = re.compile(
     r"(?:N[0-9]+[ \t]+)?(?:G0*[0-3](?:[ \t]+|$))?"
     r"((?:[XYZABCUVWIJKRF][-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[ \t]+|$))*)", re.I)
-_ROT_WORD_RE = re.compile(r"[ABC](?=[-+]?[\d.#\[])")
-_ANY_AXIS_WORD_RE = re.compile(r"[XYZABCUVW](?=[-+]?[\d.#\[])")
+#: A word as the interpreter reads it (interp_read.cc `read_real_value`), on a
+#: compact upper-case line whose `[...]` are reduced to `0`: a letter and its
+#: value — a number, or signs, `#` and functions in front of one (`A--5`,
+#: `A-COS0`, `ASIN0` = A sin[..]). Read from the left, so the `ACOS` in
+#: `XACOS0` is X's value and no A; an assignment `#1=ACOS0` is taken whole.
+_VALUE = r"(?:[-+#]|A?SIN|A?COS|A?TAN|ABS|EXP|EXISTS|FIX|FUP|LN|ROUND|SQRT)*(?:\d+\.?\d*|\.\d+)(?:/0)?"
+_LINE_WORD_RE = re.compile(rf"#{_VALUE}={_VALUE}|([A-Z]){_VALUE}")
+_INNER_BRACKETS_RE = re.compile(r"\[[^\[\]]*\]")
 _OWORD_NAME_RE = re.compile(r"O<[^>]*>", re.I)
 #: On a whitespace-free upper-cased line: G10 / G92(.1/.2/.3) / G52 — their
 #: axis words write offsets, never motion (`_SETTINGS_GCODES` needs word
@@ -5923,7 +5929,7 @@ _BARE_HOME_RE = re.compile(r"G0*(?:28|30)(?![.\d])")
 
 def rotary_letters_on_line(raw):
     """Rotary axis letters (a subset of "ABC", sorted) that this source line
-    COMMANDS: a letter followed by a number, `#` parameter or `[` expression,
+    COMMANDS: a word of that letter with any value the interpreter takes,
     after comments are stripped, named params (`#<name>` -> `#0`) and o-word
     names (`o<name>` -> `O0`) are neutralised so a letter inside them can
     never read as a word, and whitespace removed (`A 10` and `X5A10` are
@@ -5942,10 +5948,14 @@ def rotary_letters_on_line(raw):
     s = re.sub(r"\s+", "", s).upper()
     if _SETTINGS_WORD_RE.search(s):
         return ""
-    letters = "".join(sorted(set(_ROT_WORD_RE.findall(s))))
-    if not letters and _BARE_HOME_RE.search(s) and not _ANY_AXIS_WORD_RE.search(s):
+    while "[" in s:
+        s, inner = _INNER_BRACKETS_RE.subn("0", s)
+        if not inner:
+            break
+    words = {m[1] for m in _LINE_WORD_RE.finditer(s)}
+    if _BARE_HOME_RE.search(s) and words.isdisjoint("XYZABCUVW"):
         return "ABC"
-    return letters
+    return "".join(c for c in "ABC" if c in words)
 
 
 def rotary_word_lines(source_text):

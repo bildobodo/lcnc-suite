@@ -2377,7 +2377,8 @@ class TestTextScansShortWays(unittest.TestCase):
 
     WORDS = ["G0", "G1", "g01", "G00", "G2", "G3", "G4", "G10", "G28", "G30", "G43", "G92", "G92.1", "G53", "G81", "N10",
              "n5", "M3", "F100", "S900", "X1", "Y-2.5", "z+.5", "A10", "b-3.", "C.5", "A 10", "A+ 0", "G2 8", "g 30", "A#1", "B[#2+1]", "U1", "I2",
-             "J-1", "R5", "P1", "L2", "X", "A", "(A5)", "(g1", "; C5", "#<a1>=3", "o<ab1> call", "%", "\u00a0", "A\u0663", "/"]
+             "J-1", "R5", "P1", "L2", "X", "A", "(A5)", "(g1", "; C5", "#<a1>=3", "o<ab1> call", "%", "\u00a0", "A\u0663", "/",
+             "A sin[0]", "C abs[#1]", "B atan[1]/[2]", "A--5", "A+-5", "A-cos[#1]", "X acos[.5]", "#1=acos[.5]", "#<a>=abs[#2]"]
 
     @staticmethod
     def _long_class(raw):
@@ -4995,6 +4996,58 @@ class TestRotaryCommands(unittest.TestCase):
         self.assertEqual(f(""), "")
         self.assertEqual(f("   "), "")
         self.assertEqual(f("G1 X5 (rough) A10"), "A")   # a word AFTER an inline comment
+        # any value the interpreter takes (Fable on R888)
+        self.assertEqual(f("G0 X1 A sin[0]"), "A")
+        self.assertEqual(f("G0 A--5 B-cos[#1] C+-#<c>"), "ABC")
+        self.assertEqual(f("G0 X acos[0.5] Y-atan[1]/[2] Z abs[-3]"), "")
+        self.assertEqual(f("#1 = acos[0.5]"), "")
+        self.assertEqual(f("o100 if [#1 GT abs[#2]]"), "")
+        self.assertEqual(f("G28 X sin[0]"), "")
+
+    @unittest.skipIf(os.environ.get("LCNC_NO_BINDING") == "1", "LCNC_NO_BINDING=1: no LinuxCNC in this job")
+    def test_the_interpreter_moves_the_axes_the_scan_names(self):
+        """Random lines through LinuxCNC's own rs274: before each one A, B and
+        C stand at 777.7; the ones the line moves are the ones it commands."""
+        import random
+        import shutil
+        import subprocess
+        rng = random.Random(888)
+        rs274 = shutil.which("rs274")
+        self.assertIsNotNone(rs274, "rs274 is part of LinuxCNC — set LCNC_NO_BINDING=1 where there is none")
+
+        def value(depth=0):
+            n = rng.choice(["5", "12.5", ".5", "0", "0.", "1 2", "3 . 5"])
+            if depth > 2 or rng.random() < 0.3:
+                return rng.choice(["", "", "-", "+", "- ", "+ "]) + n
+            inner = value(depth + 1)
+            return rng.choice([
+                f"[{inner} + {value(depth + 1)}]", f"[{inner}]", "#5", "#<a_1>", "-#5", "- -" + n, "+-" + n, "-+#5", "#[2+3]",
+                f"sin[{inner}]", f"- cos[{inner}]", f"tan[{n}]", "asin[.5]", "acos[0.5]", "-acos[.1]", f"atan[{inner}]/[2]",
+                f"abs[{inner}]", "exp[1.5]", f"fix[{inner}]", f"fup[{inner}]", f"round[{inner}]", "ln[2]", "sqrt[2]", "exists[#<a_1>]"])
+        lines = []
+        for _ in range(400):
+            words = [w + rng.choice(["", " ", "  "]) + value() for w in rng.sample("XYZABC", rng.randint(1, 4))]
+            words += rng.sample(["(A5)", "F100", "S 1 0", "M5"], rng.randint(0, 2))
+            rng.shuffle(words)
+            line = rng.choice(["G0", "g0", "G 0 0", "N10 G0"]) + rng.choice([" ", ""]) + rng.choice([" ", ""]).join(words)
+            lines.append(line + rng.choice(["", " ; A5", " (c 7)"]))
+        text = "G21 G90\n#5 = acos[0.2]\n#<a_1> = 3\n" + "".join(
+            f"G0 X777.7 Y777.7 Z777.7 A777.7 B777.7 C777.7\n{ln}\nG4 P0.{i + 1:04d}\n" for i, ln in enumerate(lines)) + "M2\n"
+        with tempfile.TemporaryDirectory() as d:
+            ngc = os.path.join(d, "t.ngc")
+            with open(ngc, "w") as f:
+                f.write(text)
+            r = subprocess.run([str(rs274), "-g", ngc], cwd=d, capture_output=True, text=True, timeout=60)
+        self.assertNotIn("rror", r.stdout + r.stderr)
+        pos, got = None, []
+        for row in r.stdout.splitlines():
+            if "STRAIGHT_TRAVERSE(" in row:
+                pos = [float(v) for v in row.split("(", 1)[1].rstrip(")").split(",")]
+            elif "DWELL(" in row and pos:
+                got.append("".join(c for c, v in zip("ABC", pos[3:], strict=True) if v != 777.7))
+        said = [gateway_util.rotary_letters_on_line(ln) for ln in lines]
+        self.assertEqual([(ln, g) for ln, g in zip(lines, got, strict=True)], list(zip(lines, said, strict=True)))
+        self.assertGreater(len(set(said)), 6)
 
     def test_rotary_word_lines_numbers_the_candidate_lines(self):
         text = "G21 G90\nG0 X0 Y0\nG0 A0 C0 (safe)\nG1 X5\n(A5 in a comment)\nG1 B[#1]\nM2\n"
