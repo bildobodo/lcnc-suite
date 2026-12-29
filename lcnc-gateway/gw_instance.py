@@ -328,6 +328,9 @@ def _start_writer(instance: Optional[Tuple[int, int]]) -> CommandWriter:
     new = CommandWriter(_writer_gen, _WRITER_PROGRAM, on_lost=_tells_of_the_instance().lost)
     new.start()
     _writer_is(new)
+    if _no_more_writers:          # it ended while this one started, and may have looked before
+        _end_writer()
+        raise RuntimeError("the gateway ends")
     if (new.nmlfile, new.instance) != (linuxcnc.nmlfile, instance):
         raise RuntimeError(f"the writer process found another LinuxCNC: {new.nmlfile} {new.instance}")
     _trace.emit("lcnc.writer_started", gen=_writer_gen, pid=new.pid)
@@ -432,7 +435,8 @@ def _try_connect_lcnc(proven: Optional[Callable[[CommandWriter, linuxcnc.stat], 
             print(f"[SAFETY] re-binding to a new LinuxCNC instance {inst} (WEBUI_ALLOW_REBIND)", flush=True)
             _bound_instance = inst
         # LinuxCNC's command channel is the writer process' alone
-        cmd = _start_writer(inst)
+        # (the bound one's: what this look at the pid found may be nothing)
+        cmd = _start_writer(_bound_instance)
         if proven is not None:
             proven(cmd, stat)
         if gw_link._publish_link(stat, write_status, watch_status, file_status, cmd, err, pid,

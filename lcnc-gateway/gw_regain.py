@@ -48,8 +48,8 @@ AGAIN_S = 1.0
 ANSWER_S = 2.0
 #: E-Stops of one attempt that somebody else's command may pass by
 TRIES = 3
-#: the latch not read as tripped for so long: such a machine has no way back
-LATCH_WAIT_S = 30.0
+#: not back for so long: the banner names the other way. It is looked for on and on
+LONG_S = 30.0
 #: what the banner says while there is a way back, and where there is none
 LOST = "No commands reach LinuxCNC — reconnecting"
 LOST_FOR_GOOD = "No commands reach LinuxCNC — restart LinuxCNC"
@@ -122,24 +122,29 @@ def regain_banner() -> Optional[str]:
 
 
 async def _regain() -> None:
-    """Until the way is back, there is none, or the instance has ended."""
-    global _for_good
+    """Until the way is back or the instance has ended. What stands in it may
+    pass (a file not read once): it is looked for on and on."""
     assert _regain_told is not None
     while _regain_told.chain().lost is not None and not gw_link._instance_ended:
-        if not _tripped():
-            if time.monotonic() - _lost_at > LATCH_WAIT_S:
-                _for_good = "the safety latch is not read as tripped"      # …it is looked for all the same
-            await asyncio.sleep(0.1)
-            continue
-        async with gw_turn._errand_turn():      # no command is between its write and its bookings
-            _for_good = await _regain_told.run(_no_way)
-            if _for_good is None and await _regain_told.run(_regained):
-                _regain_told.done()
-                return
-        if _for_good is not None:
-            _trace.emit("lcnc.writer_no_way_back", level="error", why=_for_good)
-            return
-        await asyncio.sleep(AGAIN_S)
+        why, tripped = None, _tripped()
+        if tripped:
+            async with gw_turn._errand_turn():      # no command is between its write and its bookings
+                why = await _regain_told.run(_no_way)
+                if why is None and await _regain_told.run(_regained):
+                    _no_way_is(None)
+                    _regain_told.done()
+                    return
+        if why is None and time.monotonic() - _lost_at > LONG_S:
+            why = "LinuxCNC proves no rest" if tripped else "the safety latch is not read as tripped"
+        _no_way_is(why)
+        await asyncio.sleep(AGAIN_S if tripped else 0.1)
+
+
+def _no_way_is(why: Optional[str]) -> None:
+    global _for_good
+    if why is not None and why != _for_good:
+        _trace.emit("lcnc.writer_no_way_back", level="error", why=why)
+    _for_good = why
 
 
 def _tripped() -> bool:

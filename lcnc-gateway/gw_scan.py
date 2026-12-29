@@ -127,6 +127,8 @@ def _scan_run_watch(conn: gw_link.Link, values: Mapping[str, Any]) -> Dict[str, 
         run = made[0]
         run.serial, run.sent_t = serial, time.monotonic()
         _scan_run = run
+    # (raised: the binding refuses an mdi unsent, and one whose end is unknown took the writer
+    # along — the last number there is bounds the run in both)
     return {"began": began, "written": written, "raised": lambda _e: written(gw_link._cmd_serial(conn.cmd))}
 
 

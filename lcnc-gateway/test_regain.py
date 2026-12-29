@@ -204,6 +204,31 @@ class TestTheWriterOfAConnection(_Regain):
                 self.assertFalse(gw_instance.try_connect_lcnc())
                 self.assertEqual((gw_link._link, gw_instance._writer), (None, None))
 
+    def test_beside_an_instance_that_was_not_read(self):
+        """Two unknown ones are not the same one (Fable): the bound LinuxCNC lives, its pid is not read
+        for a moment. The child must have found the bound one."""
+        self.enterContext(mock.patch.object(gw_instance._session_bind, "instance_for_pid", lambda _p: None))
+        self.enterContext(mock.patch.object(gw_instance, "_bound_instance_alive", lambda: True))
+        self.assertEqual(self.connected().cmd.instance, (4242, 99))
+        for bound in ((4242, 98), (1, 2)):
+            gw_link._revoke_link("a test")
+            with mock.patch.object(gw_instance, "_bound_instance", bound):
+                self.assertFalse(gw_instance.try_connect_lcnc())
+            self.assertEqual((gw_link._link, gw_instance._writer), (None, None))
+
+    def test_one_that_starts_while_the_gateway_ends(self):
+        self.enterContext(mock.patch.object(gw_instance, "_no_more_writers", False))
+        born = []
+        real = gw_instance.CommandWriter.start
+
+        def start(w):
+            real(w)
+            born.append(w)
+            gw_instance._no_more_writers = True       # the end has looked, and found none
+        with mock.patch.object(gw_instance.CommandWriter, "start", start):
+            self.assertFalse(gw_instance.try_connect_lcnc())
+        self.assertEqual((gw_instance._writer, born[0]._proc.poll()), (None, 0))
+
     def test_none_behind_the_gateways_end(self):
         self.enterContext(mock.patch.object(gw_instance, "_no_more_writers", False))
         w = self.connected().cmd
@@ -362,7 +387,7 @@ class TestTheWayBack(_Regain):
     def test_a_latch_that_is_never_read_as_tripped(self):
         """No way back on such a machine: it is said, and looked for on."""
         self.latch = (None, None)
-        self.enterContext(mock.patch.object(gw_regain, "LATCH_WAIT_S", 0.3))
+        self.enterContext(mock.patch.object(gw_regain, "LONG_S", 0.3))
 
         async def then():
             self.assertEqual(gw_regain.regain_banner(), gw_regain.LOST)
@@ -385,6 +410,19 @@ class TestTheWayBack(_Regain):
             self.assertIsNotNone(gw_link._link)
         self.loses(then)
 
+    def test_a_linuxcnc_that_proves_no_rest_for_long(self):
+        self.enterContext(mock.patch.object(gw_regain, "LONG_S", 0.6))
+        self.latch = (None, None)
+
+        async def then():
+            self.fields, self.latch = {"state": linuxcnc.RCS_EXEC}, (True, float("inf"))
+            self.assertEqual(gw_regain.regain_banner(), gw_regain.LOST)
+            await self.until(lambda: gw_regain.regain_banner() == gw_regain.LOST_FOR_GOOD)
+            self.fields = {}
+            await self.until(self.back)
+            self.assertIsNone(gw_regain.regain_banner())
+        self.loses(then)
+
     def test_no_way_back(self):
         """A command buffer that is no queue, or one this gateway does not know."""
         for path, text in ((self.nml, "B emcCommand SHMEM localhost 8192 0 0 1 16 1001 TCP=5005 xdr confirm_write serial\n"),
@@ -405,6 +443,9 @@ class TestTheWayBack(_Regain):
                     self.assertEqual(gw_regain.regain_banner(), gw_regain.LOST_FOR_GOOD)
                     await asyncio.sleep(0.15)
                     self.assertEqual((self.back(), self.names()), (False, ["mdi"]))
+                    with mock.patch.object(gw_regain, "_no_way", lambda: None):       # what stood in it passed
+                        await self.until(self.back)
+                    self.assertEqual((gw_regain._for_good, gw_regain.regain_banner()), (None, None))
                 with mock.patch.object(gateway.linuxcnc, "ini", Ini, create=True):
                     self.loses(then)
                 self.doCleanups()
