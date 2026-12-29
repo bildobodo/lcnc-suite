@@ -6,8 +6,12 @@ argv[1]: a file to which every call is appended, one JSON line (name, the
 arguments' repr, the time). What an MDI line does is its text: `sleep S` (the
 binding holds for so long), `error` (LinuxCNC answers with an error), `never`
 (no answer), `no echo`, `late echo` (at the second look), `no status`, `die`, `value` (ValueError), else done
-once `answer S` is over (0). argv[2]: `fail` — no connection; `mute` — no
-hello; `nonsense` — a word that is none after the hello."""
+once `answer S` is over (0). `hang`: the binding holds the GIL and never comes
+back. argv[2]: `fail` — no connection; `mute` — no hello; `nonsense` — a word
+that is none after the hello; `short` — a call that hangs ends it after 0.5 s;
+`wrap` — LinuxCNC's number is about to go round (an int of 32 bit); `{…}` —
+these words in the place of the first `called`'s."""
+import ctypes
 import json
 import os
 import sys
@@ -21,7 +25,15 @@ import fake_linuxcnc
 class Command(fake_linuxcnc._Command):
     def __init__(self, log):
         self._log, self.echo, self.late, self.answer, self.at = log, True, False, 1, 0.0
-        self.serial = 40
+        self.number = 40
+
+    @property
+    def serial(self):
+        return (self.number + 2 ** 31) % 2 ** 32 - 2 ** 31
+
+    @serial.setter
+    def serial(self, n):
+        self.number = n
 
     def __getattribute__(self, name):
         real = object.__getattribute__(self, name)
@@ -39,6 +51,8 @@ class Command(fake_linuxcnc._Command):
         self.echo, self.answer, self.at = True, 1, 0.0
         if word == "die":
             os.kill(os.getpid(), 9)
+        if word == "hang":
+            ctypes.PyDLL(None).sleep(60)
         if word == "value":
             raise ValueError("MDI commands limited to 255 characters")
         super().mdi(command)
@@ -53,7 +67,7 @@ class Command(fake_linuxcnc._Command):
             super().feedrate(scale)
 
     def program_open(self, path, /):
-        self.serial += 1                    # PLAN_CLOSE goes out before the path is read
+        self.serial += 1                    # PLAN_CLOSE goes out before the path is read  # pyright: ignore[reportIncompatibleVariableOverride]
         path.encode("utf-8")
         super().program_open(path)
 
@@ -83,9 +97,20 @@ def main():
         if how == "mute":
             time.sleep(60)
         command = Command(log)
+        if how == "wrap":
+            command.serial = 2 ** 31 - 2
         return command_child.Channels(command, Status(command), "/etc/linuxcnc/linuxcnc.nml", (4242, 99))
+    if how == "short":
+        command_child.CALL_S = 0.5
+    real = command_child.say
+    if how[:1] == "{":
+        def instead(sock, what, gen, **more):
+            if what == "called":
+                more = {k: v for k, v in {**more, **json.loads(how)}.items() if v != "gone"}
+            real(sock, what, gen, **more)
+        command_child.say = instead
     if how == "nonsense":
-        hello = command_child.say
+        hello = real
 
         def say(sock, what, gen, **more):
             hello(sock, what, gen, **more)

@@ -6,7 +6,8 @@ else waits for that: this process has ONE thread and does ONE thing.
 
 It decides nothing. An order is read, `ready` is said, and the binding is
 called only with the gateway's grant in hand (command_wire.py), while it is
-good and while the process that gave it is still this one's parent.
+good and while this one's parent is still the process it was made by (a
+gateway killed this very moment may still be: then the kill came a moment later).
 
 The LOOK at LinuxCNC's answer is made here too, between two orders: only the
 channel that sent knows which status image is new (Codex R897 MT-I414), and
@@ -15,9 +16,11 @@ Each answer names its number.
 
 It has a process group of its own, and SIGINT and SIGTERM do not end it: the
 gateway's last stops go out through here. It ends with the gateway: its end of
-the socket or the pipe closed, or another parent."""
+the socket or the pipe closed, or another parent. A call that never comes back
+ends it too (CALL_S): a gateway that lives has killed it long before."""
 from __future__ import annotations
 
+import faulthandler
 import os
 import select
 import signal
@@ -27,11 +30,14 @@ import time
 from functools import partial
 from typing import Any, Callable, FrozenSet, NamedTuple, Optional, Tuple
 
-from command_wire import DELAY_S, NO_ANSWER, Broken, Grant, GRANT_SIZE, hear, say
+from command_wire import DELAY_S, NO_ANSWER, Broken, Grant, GRANT_SIZE, SEND_S, hear, say
 from serials import serial_reached
 
 #: how often an idle child looks for its parent (its end is heard at once)
 IDLE_S = 1.0
+#: a call longer than twice the binding's own limit never comes back
+#: (program_open sends two)
+CALL_S = 4 * SEND_S
 
 
 class Child:
@@ -98,10 +104,13 @@ class Child:
 
     def _call(self, n: int, name: str, args: Tuple[Any, ...], wait: float) -> None:
         before, raised = self._command.serial, None
+        faulthandler.dump_traceback_later(CALL_S, exit=True)     # its watch needs no GIL: the binding holds it
         try:
             getattr(self._command, name)(*args)
         except Exception as e:  # noqa: BLE001 - the binding's own refusal: said, never decided here
             raised = [type(e).__name__, str(e)]
+        finally:
+            faulthandler.cancel_dump_traceback_later()
         after = self._command.serial      # a call that raised may have sent: program_open closes first
         echo = self._echoed(after) if after != before else None
         say(self._sock, "called", self._gen, n=n, before=before, after=after, echo=echo, raised=raised)
