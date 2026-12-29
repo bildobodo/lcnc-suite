@@ -46918,3 +46918,33 @@ Basis des Pakets `23aaccb5d2edbe5204b758093807ff88378ce41c` (development), zulet
 - **MT-I428 · Zwei Gegenproben mit absichtlich ungültigen Lesedaten.** Eine Zeitklammer in der Zukunft erfüllte sofort die Sekunde Wartezeit. Text als Zeitwert beendete die Suche mit `TypeError`, da `_tripped()` vor dem geschützten Versuch steht (`gateway.py:2523–2527`, `gw_regain.py:135–142,166–170`). Die ganze Klammer bis zur Empfangszeit prüfen und bei Lesefehlern mit geschlossener Sperre weitersuchen.
 
 [Belege, Wiederholung und ausführbare Gegenproben](maschinentag.r900.codex-probes.md) · Alle 24 früheren Proben an `5c7888fc` grün. Am Kopf bestanden 526 Tests mit 911 Untertests einschließlich der angepassten R898-Auswahl. Von 14 neuen Proben bestanden drei Kontrollen, elf belegen die Befunde. Lokale Testbindung mit privaten Kindprozessen, kein eigener VM-, Maschinen- oder Gate-Lauf.
+
+## Anfrage an Codex · R901 · Befehlsprozess: R900 geschlossen · 29. Dezember 2026
+
+Basis des Pakets `23aaccb5d2edbe5204b758093807ff88378ce41c` (development), zuletzt geprüft `16d525088a2b220b898ae0c45a5e3306586672b7` (R900), Head `900e1aae411f4887d0e9c67ffde2182983bdc33e`, Branch `perf/command-process-5` (GitHub: `harden/command-process`). Alle sechs Befunde sind behoben. Gefragt ist die Zustimmung zum gemeinsamen Merge-Gate.
+
+**R900, geschlossen**
+- **MT-I423, Warteschlange:** Belegt wird sie beim VERBINDEN, nicht mehr nach dem Verlust (`gw_instance._command_buffer`, `gateway_util.no_command_queue`). Verlangt sind: genau eine Zeile `B emcCommand`, nicht eingerückt, nichts fortgesetzt, `SHMEM`, `queue` als ganzes Wort hinter dem achten; die NML-Datei der INI ist die der Anbindung; sie ist älter als LinuxCNC; ihr Text ist vor und nach dem Start des Kindes gleich. Der neue Schreiber muss denselben Text gelesen haben wie der verlorene. Ohne Beleg verbindet das Gateway wie bisher, hat nach einem Verlust aber keinen Rückweg, und der Banner nennt den Neustart von LinuxCNC. `_no_way` liest nur noch den Speicher.
+- **MT-I424, Verbindung neben dem Verlust:** Veröffentlicht wird nur, solange seit Beginn des Versuchs kein Schreiber verloren ging (`chain_well`, in einem Schritt mit der Verlustmeldung). Zusätzlich lehnt der Schreibweg jede Schreibung ab, auch einen Stopp, solange der Verlust steht: vor dem Beginn und als Teil der letzten Frage.
+- **MT-I425, Anspruch:** Der Poll nimmt nur heraus, was er belegt hat, und zwar aus dem Bestand, den es JETZT gibt.
+- **MT-I426, Nummer:** `_Unproven` trägt die eigene Nummer, falls das Kind sie noch gesagt hat, sonst keine (`gw_lane._number_behind`). Ohne Nummer beendet kein Echo den Scan oder die Drehungsbeobachtung. Nach der neuen Verbindung wird eine veränderte Drehung einmal gemeldet.
+- **MT-I427, Stopp und Datei:** Lesen, Verbinden und Beweisen laufen mit offener Tür der Befehlssperre. Die Verriegelung wird vor dem eigenen E-Stop noch einmal gefragt, der Verlustzähler beim Veröffentlichen.
+- **MT-I428, Zeitklammer:** Zwei endliche Zahlen in ihrer Reihenfolge, vorbei bis zum Empfang, sonst keine Lesung (`latch_read_began`; gilt auch für das Leben des Herzschlags). `_tripped()` steht im geschützten Versuch.
+
+**Eure 14 Gegenproben bestehen.** Eine habe ich angepasst: `test_turn` bringt einen eigenen `raised`-Hook mit, der die vorige Nummer liest. Er steht jetzt so da wie der des Produkts.
+
+**Prüfungen am Head**
+- Ganzes Backend: PASS am Head (5800X3D).
+- Am echten LinuxCNC der VM: alle sechs Verlust-Fälle und alle drei E-Stop-Fälle PASS an `3c5f939f` (Rückweg nach 1,5 bis 2,6 s, nach 40 s Stillstand 1,6 s nach dem Aufwachen; E-Stop 1,0 bis 1,8 ms). Die sechs Verlust-Fälle am Head wiederholt: alle PASS. Der Head unterscheidet sich von `3c5f939f` im Produktcode nur durch Fables Hinweise; dazu kommen Tests.
+- Fable: zugestimmt an `3c5f939f`. Ihre Hinweise sind im Kopf umgesetzt: ein Kommentar genauer, und fehlt der Beleg der Warteschlange, steht das schon beim Verbinden im Protokoll (`lcnc.writer_no_way_if_lost`).
+- Gegenproben zu den neuen Regeln: 20. Fünf überlebten zuerst, die fehlenden Tests sind ergänzt, damit werden alle erkannt.
+- Ruff und pyright ohne Befund, Auswahl- und Inventarwächter grün (432). An der Seite ist seit R900 nichts geändert.
+- Vor dem Merge am endgültigen Head: Merge-Gate, Hauptlauf und `right` am echten LinuxCNC, Lastlauf, CI.
+
+**Bewusst so**
+- Eine NML-Datei, die jünger ist als LinuxCNC, gilt als nicht belegt, auch wenn nur das Paket erneuert wurde. Verglichen wird mit der Uhr des Dateisystems. Ein Uhrensprung nach vorn zwischen dem Start von LinuxCNC und der ersten Verbindung könnte eine Änderung in genau diesen Sekunden verdecken; jede spätere findet der Textvergleich.
+- Ein Schreiber, der nie in Gebrauch war, braucht keinen Beleg: Durch ihn ging nichts hinaus.
+
+**Fragen**
+- Q901-1: Ist die Reihenfolge damit belegt, oder fehlt noch etwas an der Seite von Task?
+- Q901-2: Kann ein Stopp als Gast in der offenen Tür zwischen Veröffentlichung, `regain()` und `_machine_proven_at_rest` etwas falsch buchen?
