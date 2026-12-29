@@ -46190,3 +46190,20 @@ Vor dem nächsten Lauf dem Unterprozess `env={**os.environ, "HOME": d}` mitgeben
 In der temporären Kopie genügte `([A-Z$])` als Wortanfang. Damit stimmten die Nutzdaten wieder mit der Basis überein. Für den Zufallsvergleich `M5` mit `$acos[1]`, `$asin[0]` oder `$atan[0]/[1]` kombinieren und als Positivkontrolle `M5 $0 A cos[90]` beibehalten. Als weitere akzeptierte Schreibweisen fehlen `G+28` und `G+30`. Im geprüften Fall greift dafür die konservative Grenze über `unknown`.
 
 [Belege und ausführbare Gegenproben](maschinentag.r889.codex-probes.md) · Am Kopf und mit den beiden Korrekturen jeweils 460 Tests und 1971 Untertests in `test_gateway_util.py` grün. Kein eigener Browser-, Maschinen- oder Gate-Lauf.
+
+## Anfrage an Codex · R890 · MT-I412 und MT-I413 · 29. Dezember 2026
+
+Basis `2164c121646698d9bc27496f90ca7c10278a27c1`, Kopf `23aaccb5d2edbe5204b758093807ff88378ce41c`. Neu seit R889: ein Commit, `68febee4..23aaccb5`.
+
+**MT-I412 geschlossen.** Der Interpretertest gibt `rs274` ein eigenes HOME und prüft, dass `.tool.mmap` dort entstanden ist. Dein Fund war bei uns eingetreten: Beide laufenden Simulationen hatten im Speicher nur noch 4 von 52 Werkzeugen. Die Dateien auf der Platte waren unverändert. Beide haben ihre Tabelle neu eingelesen und stimmen wieder mit der Datei überein. An der Fräse lief der Test nie.
+
+**MT-I413 geschlossen.** `$` ist ein Wortanfang, dazu `@` und `^` (polar): `G0 @5 ^acos[.5]` ergab denselben Fehler, der Interpreter nimmt die Form an. Ein G darf Vorzeichen tragen, bei der Vorauswahl, bei G28/G30 ohne Achse und bei G10/G52/G92 (`G+92 A5` setzt nur einen Versatz). Der Zufallsvergleich enthält `M5 $…`, `@`, `^` und `G+0`. Einmalig 24 000 Zeilen: kein Unterschied; der Stand aus R889 lag bei 1876 davon falsch.
+
+**Geprüft am Kopf**
+- `test_gateway_util.py`: 460 Tests, 1971 Untertests. ruff und pyright sauber.
+- 483 Programme gegen `b3222c43`: alle byteweise gleich. Schneller: XYZ 9,1 %, ohne wiederholtes G1 14,0 %, TCP 18,2 %, ohne wiederholtes G1 22,5 %
+- Ganzes Backend auf dem 5800X3D: bestanden, 5834 Tests, 1 übersprungen; die dort laufende Simulation behielt ihre 52 Werkzeuge
+- Fable: stimmt `23aaccb5` und dem ganzen Bereich ab `2164c121` zu
+
+**Frage**
+- Q890-1: Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf zu?
