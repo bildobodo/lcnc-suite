@@ -455,7 +455,7 @@ class NothingUnderTheLinkLockWrites(unittest.TestCase):
     def test_what_a_change_does_first_does_no_io(self):
         """`first` runs under the lock too: the deadline at the instance's end
         (_arm_shutdown_deadline: its own tests below), one cache of a new Link."""
-        firsts = sorted((n.func.id, ast.unparse(n.args[-1])) for n in ast.walk(self.tree) if isinstance(n, ast.Call)
+        firsts = sorted((n.func.id, ast.unparse(n.args[7 if n.func.id == "_publish_link" else -1])) for n in ast.walk(self.tree) if isinstance(n, ast.Call)
                         and isinstance(n.func, ast.Name) and n.func.id in ("_publish_link", "_end_link"))
         self.assertEqual(firsts, [("_end_link", "_arm_shutdown_deadline"), ("_publish_link", "_first_facts(stat)")])
         kept = [n for n in ast.walk(self._of("_first_facts")) if isinstance(n, ast.Return)]

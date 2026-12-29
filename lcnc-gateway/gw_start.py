@@ -208,7 +208,7 @@ def _release_start_claims(polled_at: Optional[float] = None,
             c.err_since, c.err_proof = since, proof_mark
         # from those there are NOW: the way back releases its own meanwhile
         # (Codex R900 MT-I425: this poll put one back, for good)
-        _keep_claims([c for c in _source_claims if not any(c is g for g in gone)])
+        _keep_claims([c for c in _source_claims if c not in gone])
     for c, how in released:
         _trace.emit("source.claim_released", what=c.what, serial=c.serial, proof=how,
                     held_ms=round((time.monotonic() - c.t) * 1000))
