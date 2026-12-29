@@ -4189,7 +4189,7 @@ def _limit_hit(hits, key, seq):
 
 
 def check_limit_violations_world(segments, limits, kins_cfg, unit_scale=1.0,
-                                 rot_step_deg=4.0, max_report=200, scope_of=None):
+                                 rot_step_deg=4.0, max_report=200, scope_of=None, *, flags=None):
     """JOINT-side soft limits for WORLD-mode (TCP) segments.
 
     Under world kins the program/world words say nothing about the joints:
@@ -4233,7 +4233,7 @@ def check_limit_violations_world(segments, limits, kins_cfg, unit_scale=1.0,
     hits = {}
     jmin = [0.0] * 5
     jmax = [0.0] * 5
-    for sg in segments:
+    for k, sg in enumerate(segments):
         _progress()
         lineno, start, end, tlo = sg[0], sg[1], sg[2], sg[3]
         seq = _segment_seq(sg, 4)
@@ -4269,6 +4269,14 @@ def check_limit_violations_world(segments, limits, kins_cfg, unit_scale=1.0,
                         jmin[j] = joints[j]
                     elif joints[j] > jmax[j]:
                         jmax[j] = joints[j]
+        if flags is not None:
+            # A NaN in the first sample stays in the extremes, where the flags'
+            # own rule still sees a later finite sample: asked itself then.
+            flags[k] = (world_segment_outside_flags([sg[:4]], limits, kins_cfg, unit_scale, rot_step_deg) == [True]
+                        if any(math.isnan(v) for v in jmin) else
+                        any((mn is not None and jmin[jno] < mn - _LIMIT_EPS)
+                            or (mx is not None and jmax[jno] > mx + _LIMIT_EPS)
+                            for jno, _letter, mn, mx in bounds))
         for jno, letter, mn, mx in bounds:
             if (not _joint_unknown(jno, letter, unknown_axes)
                     and jmax[jno] - jmin[jno] <= _JOINT_MOVE_EPS):
@@ -4525,7 +4533,7 @@ def _trsrn_inverse_np(w, params0, mode, tz=None, frame=None):
 
 
 def check_limit_violations_trsrn(segments, limits, kins_cfg, unit_scale=1.0,
-                                 rot_step_deg=4.0, max_report=200, scope_of=None):
+                                 rot_step_deg=4.0, max_report=200, scope_of=None, *, extremes=None):
     """JOINT-side soft limits for xyzacb-trsrn non-identity segments —
     VECTORIZED (2026-09-05). Contract, rules and return shape are exactly
     _check_limit_violations_trsrn_scalar's (read its docstring); this one
@@ -4560,7 +4568,7 @@ def check_limit_violations_trsrn(segments, limits, kins_cfg, unit_scale=1.0,
         keep.append(sg)
     if not bounds or not keep:
         return [], 0, unchecked
-    jmin, jmax, unknown = _trsrn_joint_extremes(keep, params0, unit_scale, rot_step_deg)
+    jmin, jmax, unknown = extremes or _trsrn_joint_extremes(keep, params0, unit_scale, rot_step_deg)
     lin_unknown = unknown[:, :3].any(axis=1)
     linenos = [sg[0] for sg in keep]
     seqs = [_segment_seq(sg, 6) for sg in keep]
@@ -4652,7 +4660,7 @@ def _trsrn_joint_extremes_piece(keep, params0, unit_scale, rot_step_deg):
 
 
 def trsrn_segment_outside_flags(segments, limits, kins_cfg, unit_scale=1.0,
-                                rot_step_deg=4.0):
+                                rot_step_deg=4.0, *, extremes=None):
     """Per segment (the tuples check_limit_violations_trsrn takes, in the
     same order): True when ANY rotary-subdivided sample puts a bounded joint
     beyond [min − eps, max + eps]. The raw geometric verdict for the drawn
@@ -4678,7 +4686,7 @@ def trsrn_segment_outside_flags(segments, limits, kins_cfg, unit_scale=1.0,
         return out
     params0 = {k: float(v) for k, v in ((kins_cfg or {}).get("params") or {}).items()}
     keep = [segments[i] for i in idx]
-    jmin, jmax, _unknown = _trsrn_joint_extremes(keep, params0, unit_scale, rot_step_deg)
+    jmin, jmax, _unknown = extremes or _trsrn_joint_extremes(keep, params0, unit_scale, rot_step_deg)
     flag = np.zeros(len(keep), dtype=bool)
     for jno, mn, mx in bounds:
         if mn is not None:
@@ -4743,7 +4751,7 @@ def world_segment_outside_flags(segments, limits, kins_cfg, unit_scale=1.0,
     return out
 
 
-def segment_outside_flags(segments, limits, unit_scale=1.0):
+def segment_outside_flags(segments, limits, unit_scale=1.0, *, arrays=None):
     """Per IDENTITY segment (the tuples check_limit_violations takes):
     True when the segment's END — TLO-inclusive XYZ, unit-scaled; rotaries
     raw — lies beyond a bounded axis window. Joints are affine in the words
@@ -4758,7 +4766,7 @@ def segment_outside_flags(segments, limits, unit_scale=1.0):
     if not limits or not segments:
         return out
     width = len(AXIS_LETTERS)
-    end, _start, _unknown, tlo = _segment_arrays(segments, width)
+    end, _start, _unknown, tlo = _segment_arrays(segments, width) if arrays is None else arrays
     for idx, letter in enumerate(AXIS_LETTERS):
         b = limits.get(letter)
         if b is None or idx >= width:
@@ -5836,6 +5844,9 @@ def classify_motion_lines(source_text):
         if not src:
             out.append(LINE_NONE)
             continue
+        if "G" not in src and "g" not in src:   # no G word: axis words under a modal motion, or no motion
+            out.append(LINE_EITHER if _AXIS_WORD.search(src) else LINE_NONE)
+            continue
         rapid = bool(_RAPID_ONLY_GCODES.search(src))
         feed = bool(_FEED_ONLY_GCODES.search(src))
         if rapid and feed:
@@ -5891,6 +5902,13 @@ def line_trust_flags(line_numbers, cls, is_rapid_stream):
 # A/B/C words, so a bare `G30` never reached it and an equal-to-seed
 # reference return was never a rotary boundary).
 _ROT_CANDIDATE_RE = re.compile(r"[ABC]\s*[-+]?[\d.#\[]|G\s*0*(?:28|30)(?![.\d])", re.I)
+#: A line as a CAM writes it: a line number, one G0-G3, then words with plain
+#: numbers and spaces between them. What this pattern does not know (comments,
+#: parameters, compact `G1A5`, further codes) goes the long way: it costs time,
+#: never an answer.
+_PLAIN_MOVE_RE = re.compile(
+    r"(?:N[0-9]+[ \t]+)?(?:G0*[0-3](?:[ \t]+|$))?"
+    r"((?:[XYZABCUVWIJKRF][-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[ \t]+|$))*)", re.I)
 _ROT_WORD_RE = re.compile(r"[ABC](?=[-+]?[\d.#\[])")
 _ANY_AXIS_WORD_RE = re.compile(r"[XYZABCUVW](?=[-+]?[\d.#\[])")
 _OWORD_NAME_RE = re.compile(r"O<[^>]*>", re.I)
@@ -5912,6 +5930,10 @@ def rotary_letters_on_line(raw):
     both words). Settings lines (G10/G92/G52) command nothing: their axis
     words write offsets. A bare `G28`/`G30` (no axis words) homes every axis
     -> "ABC". Pure."""
+    plain = _PLAIN_MOVE_RE.fullmatch(raw)
+    if plain:
+        words = plain[1].upper()
+        return "".join(c for c in "ABC" if c in words)
     s = strip_gcode_comments(raw)
     if not s.strip():
         return ""
@@ -5929,21 +5951,17 @@ def rotary_letters_on_line(raw):
 def rotary_word_lines(source_text):
     """{1-based line number: letters} for every MAIN-file line that commands
     a rotary axis (rotary_letters_on_line). One regex pass over the whole
-    text finds the candidate lines; only those are examined. Pure."""
+    text first: a program without a rotary word costs no walk. Pure."""
     out = {}
     text = source_text or ""
-    line_no, pos, done = 1, 0, 0
-    for m in _ROT_CANDIDATE_RE.finditer(text):
-        line_no += text.count("\n", pos, m.start())
-        pos = m.start()
-        if line_no == done:
-            continue
-        done = line_no
-        ls = text.rfind("\n", 0, pos) + 1
-        le = text.find("\n", pos)
-        letters = rotary_letters_on_line(text[ls:(len(text) if le < 0 else le)])
-        if letters:
-            out[line_no] = letters
+    candidate = _ROT_CANDIDATE_RE.search
+    if not candidate(text):
+        return out
+    for line_no, line in enumerate(text.split("\n"), 1):
+        if candidate(line):
+            letters = rotary_letters_on_line(line)
+            if letters:
+                out[line_no] = letters
     return out
 
 
@@ -6887,7 +6905,7 @@ def _check_limit_violations_scalar(segments, limits, unit_scale: float = 1.0,
 
 
 def check_limit_violations(segments, limits, unit_scale: float = 1.0,
-                           max_report: int = 200, scope_of=None):
+                           max_report: int = 200, scope_of=None, *, arrays=None):
     """Canon motion segments against per-axis soft limits — VECTORIZED
     (2026-09-05). Contract, attribution rule and return shape are exactly
     _check_limit_violations_scalar's (read its docstring); the per-axis
@@ -6916,7 +6934,7 @@ def check_limit_violations(segments, limits, unit_scale: float = 1.0,
                      None if mx is None else mx + _LIMIT_EPS,
                      mn, mx))
     width = len(AXIS_LETTERS)
-    end, start, unknown, tlo = _segment_arrays(segments, width)
+    end, start, unknown, tlo = _segment_arrays(segments, width) if arrays is None else arrays
     # _segment_arrays fills unknown START slots with the endpoint; the
     # identity rule compares start == end to mean PARKED, so those slots
     # must read as not-parked (None never equals a float in the scalar).
@@ -6964,6 +6982,43 @@ def check_limit_violations(segments, limits, unit_scale: float = 1.0,
                     rec[0] = val
             _limit_hit(hits, key, seq)
     return _limit_records(worst, hits, max_report)
+
+
+# The parse asks both questions of the same segments: which lines are named
+# (the check, with its parked rule) and what the viewer paints (the flags, the
+# raw verdict). Each pair below computes the segments' arrays or joint extremes
+# once and answers both; nothing is kept past the call.
+def check_and_flag(segments, limits, unit_scale=1.0, scope_of=None):
+    """(records, total, flags): check_limit_violations + segment_outside_flags."""
+    segments = list(segments)
+    arrays = _segment_arrays(segments, len(AXIS_LETTERS)) if segments and limits else None
+    records, total = check_limit_violations(segments, limits, unit_scale, scope_of=scope_of, arrays=arrays)
+    return records, total, segment_outside_flags(segments, limits, unit_scale, arrays=arrays)
+
+
+def check_and_flag_trsrn(segments, limits, kins_cfg, unit_scale=1.0, scope_of=None):
+    """(records, total, unchecked, flags): check_limit_violations_trsrn +
+    trsrn_segment_outside_flags."""
+    segments = list(segments)
+    keep = [s for s in segments if s[4] in (1, 2) and not (s[4] == 2 and s[5] is None)]
+    extremes = None
+    if keep and limits and any(limits.get(letter) is not None for letter in _TRSRN_LETTERS):
+        params = {k: float(v) for k, v in ((kins_cfg or {}).get("params") or {}).items()}
+        extremes = _trsrn_joint_extremes(keep, params, unit_scale, 4.0)
+    records, total, unchecked = check_limit_violations_trsrn(
+        segments, limits, kins_cfg, unit_scale, scope_of=scope_of, extremes=extremes)
+    return records, total, unchecked, trsrn_segment_outside_flags(
+        segments, limits, kins_cfg, unit_scale, extremes=extremes)
+
+
+def check_and_flag_world(segments, limits, kins_cfg, unit_scale=1.0, scope_of=None):
+    """(records, total, flags): check_limit_violations_world +
+    world_segment_outside_flags — flags None where the kinematics has no twin."""
+    segments = list(segments)
+    flags = [False] * len(segments)
+    records, total = check_limit_violations_world(
+        segments, limits, kins_cfg, unit_scale, scope_of=scope_of, flags=flags)
+    return records, total, None if records is None else flags
 
 
 # ── Home and Unhome per axis (package 3a F-HOME.S2b; operator Q349-1, Q363-4;

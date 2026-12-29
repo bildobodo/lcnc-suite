@@ -16,7 +16,11 @@ import time
 import unittest
 from pathlib import Path
 
-from bulk_pipeline import ParseStalled, WitnessTracker, parse_cap_of, run_witnessed
+import fake_linuxcnc
+
+fake_linuxcnc.install()   # MUST precede `import gateway`
+import gateway  # noqa: E402,F401 — makes the pipeline gw_state holds
+from bulk_pipeline import ParseStalled, WitnessTracker, parse_cap_of, run_witnessed  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 

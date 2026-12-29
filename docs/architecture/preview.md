@@ -245,7 +245,10 @@ raw geometric verdict with no parked exemption or attribution
 (`gateway_util.segment_outside_flags` for identity segments,
 `trsrn_segment_outside_flags` / `world_segment_outside_flags` for the
 4°-subdivided world-mode ones, `reduce_outside_flags` onto the kept
-vertices after RDP). The window is the LIVE joint window from STAT
+vertices after RDP). Since 2026-12-29 the parse asks for the records and the
+flags in one call (`check_and_flag`, `check_and_flag_trsrn`,
+`check_and_flag_world`): the segments' arrays or joint extremes are computed
+once, the two rules stay apart. The window is the LIVE joint window from STAT
 (`live_joint_limits`; INI file fallback offline) and rides a `__LIMITS__`
 stderr line into `published_limits`; `evaluate_limits_drift` reparses when
 the live window leaves a live-sourced one (never loops). The client only

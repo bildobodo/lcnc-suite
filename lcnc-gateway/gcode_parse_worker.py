@@ -120,12 +120,11 @@ def start_reporter(interval: float = 1.0) -> threading.Event:
     threading.Thread(target=_report, args=(stop, interval), daemon=True, name="m1-witness").start()
     return stop
 from gateway_util import (
-    scan_tool_stats, read_axis_limits, check_limit_violations,
-    live_joint_limits, segment_outside_flags, trsrn_segment_outside_flags,
-    world_segment_outside_flags, reduce_outside_flags,
-    check_limit_violations_world, merge_violation_records,
+    scan_tool_stats, read_axis_limits, check_and_flag, check_and_flag_trsrn,
+    check_and_flag_world, live_joint_limits, reduce_outside_flags,
+    merge_violation_records,
     wcs_basis_terms, parse_kins_config, kins_type_flags,
-    kins_nonidentity_flags, kins_frame_indices, check_limit_violations_trsrn,
+    kins_nonidentity_flags, kins_frame_indices,
     kins_marker_policy, mode_boundary_indices, event_boundary_indices,
     classify_motion_lines, line_trust_flags, resolve_sub_indices,
     attribute_sub_callers, resolve_sub_callers, refusal_payload, main_file_tool_changes, limit_scope_of,
@@ -959,28 +958,20 @@ def parse(ctx: dict) -> dict:
                     yield (_lineno, dep_nan(ustart_start_tuple(_end, _rot_seed) if _seq in ustart_seqs else _start, _b),
                            dep_nan(_end, _a), _tlo, _seq)
         phase("limit-check")
-        violations, violations_total = check_limit_violations(
-            _identity_segs(), axis_limits, unit_scale, scope_of=_limit_scope)
-        phase("outside-flags")
-        # Per-segment OUTSIDE flags (2026-09-12): the raw joint-side verdict
-        # the viewer paints — same segments, same window, no attribution —
-        # aligned 1:1 with canon.feed / canon.rapid; reduced onto the kept
-        # vertices after decimation below. Relabel connectors stay 0.
+        # With the check, per-segment OUTSIDE flags (2026-09-12): the raw
+        # joint-side verdict the viewer paints — same segments, same window,
+        # no attribution — aligned 1:1 with canon.feed / canon.rapid; reduced
+        # onto the kept vertices after decimation below. Relabel connectors
+        # stay 0. The two lists name the segments _identity_segs yields.
         _fi_idx = [i for i in range(len(canon.feed)) if not (feed_world and feed_world[i]) and i not in _cut_f]
         _ri_idx = [i for i, t in enumerate(canon.rapid)
                    if t[4] not in relabel_seqs and not (rapid_world and rapid_world[i]) and i not in _cut_r]
-        _f_flags = segment_outside_flags(
-            [(canon.feed[i][0], dep_nan(canon.feed[i][1], _dep_masks(canon.feed[i][5])[0]),
-              dep_nan(canon.feed[i][2], _dep_masks(canon.feed[i][5])[1]), canon.feed[i][4]) for i in _fi_idx],
-            axis_limits, unit_scale)
-        _r_flags = segment_outside_flags(
-            [(canon.rapid[i][0], dep_nan(canon.rapid[i][1], _dep_masks(canon.rapid[i][4])[0]),
-              dep_nan(canon.rapid[i][2], _dep_masks(canon.rapid[i][4])[1]), canon.rapid[i][3]) for i in _ri_idx],
-            axis_limits, unit_scale)
-        for k, i in enumerate(_fi_idx):
-            feed_out[i] = int(_f_flags[k])
-        for k, i in enumerate(_ri_idx):
-            rapid_out[i] = int(_r_flags[k])
+        violations, violations_total, _id_flags = check_and_flag(
+            _identity_segs(), axis_limits, unit_scale, scope_of=_limit_scope)
+        for i, flag in zip(_fi_idx, _id_flags[:len(_fi_idx)], strict=True):
+            feed_out[i] = int(flag)
+        for i, flag in zip(_ri_idx, _id_flags[len(_fi_idx):], strict=True):
+            rapid_out[i] = int(flag)
         if _any_world and kins_cfg and kins_cfg.get("type") == "xyzacb-trsrn":
             # trsrn non-identity segments: joint-side check through the
             # trsrn twin, per-segment TYPE (1=TCP w/ TLO-in-pivot,
@@ -1007,12 +998,11 @@ def parse(ctx: dict) -> dict:
                         yield (_lineno, ustart_start_tuple(_end, _rot_seed) if _seq in ustart_seqs else _start,
                                _end, _tlo, rapid_types[_i],
                                _frames[_fi] if _fi is not None else None, _seq)
-            w_records, w_total, world_unchecked = check_limit_violations_trsrn(
+            w_records, w_total, world_unchecked, _t_flags = check_and_flag_trsrn(
                 _trsrn_segs(), axis_limits, kins_cfg, unit_scale, scope_of=_limit_scope)
             _tf_idx = [i for i in range(len(canon.feed)) if feed_world and feed_world[i] and i not in _cut_f]
             _tr_idx = [i for i, t in enumerate(canon.rapid)
                        if t[4] not in relabel_seqs and rapid_world and rapid_world[i] and i not in _cut_r]
-            _t_flags = trsrn_segment_outside_flags(list(_trsrn_segs()), axis_limits, kins_cfg, unit_scale)
             for k, i in enumerate(_tf_idx + _tr_idx):
                 if k < len(_t_flags) and _t_flags[k]:
                     (feed_out if k < len(_tf_idx) else rapid_out)[i] = 1
@@ -1026,22 +1016,21 @@ def parse(ctx: dict) -> dict:
             # World-mode segments: joint-side check through the kins twin
             # (subdivided — the joint path between world endpoints is
             # nonlinear; endpoint checks miss the phase-0 -22.36 class).
-            def _world_segs(with_seq=False):
+            def _world_segs():
                 for _i, (_lineno, _start, _end, _rate, _tlo, _seq) in enumerate(canon.feed):
                     if feed_world and feed_world[_i] and _i not in _cut_f:
-                        yield (_lineno, _start, _end, _tlo) + ((_seq,) if with_seq else ())
+                        yield _lineno, _start, _end, _tlo, _seq
                 for _i, (_lineno, _start, _end, _tlo, _seq) in enumerate(canon.rapid):
                     if _seq in relabel_seqs or _i in _cut_r:
                         continue  # relabel connector, not motion (see _identity_segs)
                     if rapid_world and rapid_world[_i]:
-                        yield ((_lineno, ustart_start_tuple(_end, _rot_seed) if _seq in ustart_seqs else _start, _end, _tlo)
-                               + ((_seq,) if with_seq else ()))
-            w_records, w_total = check_limit_violations_world(
-                _world_segs(True), axis_limits, kins_cfg, unit_scale, scope_of=_limit_scope)
+                        yield (_lineno, ustart_start_tuple(_end, _rot_seed) if _seq in ustart_seqs else _start,
+                               _end, _tlo, _seq)
+            w_records, w_total, _w_flags = check_and_flag_world(
+                _world_segs(), axis_limits, kins_cfg, unit_scale, scope_of=_limit_scope)
             _wf_idx = [i for i in range(len(canon.feed)) if feed_world and feed_world[i] and i not in _cut_f]
             _wr_idx = [i for i, t in enumerate(canon.rapid)
                        if t[4] not in relabel_seqs and rapid_world and rapid_world[i] and i not in _cut_r]
-            _w_flags = world_segment_outside_flags(list(_world_segs()), axis_limits, kins_cfg, unit_scale)
             if _w_flags is not None:
                 for k, i in enumerate(_wf_idx + _wr_idx):
                     if k < len(_w_flags) and _w_flags[k]:

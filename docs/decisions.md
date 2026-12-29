@@ -13741,3 +13741,13 @@ The operator, after the acceptance on the mill.
 Codex R886 (MT-I410), older than the move of `reachController.ts`: a worker's reply was asked only whether it answers the LAST request. Inputs that needed no request — the limits or the tool back to what is already drawn, or no limits any more — left the overtaken one the last, and its reply replaced the right outline or filled the scene just emptied. Now both drop what is under way, and a reply is held against the inputs of that moment: gone on meanwhile, it is not drawn and the new ones are asked for. An envelope that cannot be computed is still asked for once per situation, not on every status.
 
 **Tests.** `reachController.test.ts` (the orders), `reach-late-reply.viewer.spec.ts` (limits changed and back, in the scene). `test_coord_gateway.py` gained the last look of a coordinate read: motion, another client's command and the smallest step after the channel is drained each keep it unconfirmed (Q886-2).
+
+## 2026-12-29 — Reading a program: the same work once, plain lines the short way
+
+From the research session's comparison (report 9; its two proposals, the second one changed).
+
+**The limit check and the painted flags share their arithmetic.** Both walked the same segments with the same arrays (identity), the same joint extremes (plane) and the same inverse kinematics (TCP). Nothing is kept past the call, so nothing can go stale. Kept apart: the check leaves out an axis that did not move, the flags do not; and a position that is no number, where the extremes say nothing and the flags' own rule is asked.
+
+**The two text scans read a plain line the short way**: a line without a `G` has no G-code to look for, and a rotary word on a line of plain words needs no comment, parameter or o-word handling. Rejected: the proposed single scan for both. It was measured on a program with `G1` on every line; on one that leaves the `G1` out, as many posts do, or numbers its lines, it was a fifth to more than half SLOWER than the two scans it replaced. Rejected too: skipping the interpreter's inactive callbacks (under 5 %) and the vectorised TCP check (it loses a flag where a position overflows).
+
+**Tests.** `test_gateway_util.py` `TestCheckAndFlag` (the pairs against each one alone), `TestTextScansShortWays` (20 000 random lines against the long way).

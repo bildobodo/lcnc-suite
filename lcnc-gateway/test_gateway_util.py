@@ -2314,6 +2314,100 @@ class TestLineTrustMachinery(unittest.TestCase):
         self.assertEqual(f([(7, 5, 0, 0)], [], {}), [], "the interpreter names no main-file line")
 
 
+class TestCheckAndFlag(unittest.TestCase):
+    """The parse asks for the named lines and the painted segments in one call
+    (2026-12-29): the same two answers as asked one by one, on the segment sets
+    of TestVectorizedLimitChecks."""
+
+    V = TestVectorizedLimitChecks
+    TRT = {"type": "xyzac-trt", "params": {"y_offset": 20.0, "z_offset": 10.0}}
+
+    def _sets(self, trsrn):
+        import random
+        for seed in range(8):
+            rng = random.Random(900 + seed)
+            segs, scope_of = self.V._bound(self.V._segments(rng, 120, trsrn), rng, 6 if trsrn else 4)
+            for limits in (self.V.LIMITS, self.V.ONE_SIDED, {}):
+                for scale in (1.0, 25.4):
+                    yield segs, limits, scale, scope_of
+
+    def _same(self, got, want):
+        self.assertEqual(got[:-1], tuple(want[0]))
+        self.assertEqual(list(map(bool, got[-1])), list(map(bool, want[1])))
+        self.said = self.said or (bool(got[0]) and any(got[-1]) and not all(got[-1]))
+
+    def test_the_three_pairs_answer_as_each_one_alone(self):
+        g = gateway_util
+        for name, trsrn in (("identity", False), ("world", False), ("plane", True)):
+            with self.subTest(name):
+                self.said = False
+                for segs, limits, scale, scope_of in self._sets(trsrn):
+                    if name == "identity":
+                        self._same(g.check_and_flag(iter(segs), limits, scale, scope_of), (
+                            g.check_limit_violations(segs, limits, scale, scope_of=scope_of),
+                            g.segment_outside_flags(segs, limits, scale)))
+                    elif name == "world":
+                        self._same(g.check_and_flag_world(iter(segs), limits, self.TRT, scale, scope_of), (
+                            g.check_limit_violations_world(segs, limits, self.TRT, scale, scope_of=scope_of),
+                            g.world_segment_outside_flags([s[:4] for s in segs], limits, self.TRT, scale)))
+                    else:
+                        self._same(g.check_and_flag_trsrn(iter(segs), limits, self.V.CFG, scale, scope_of), (
+                            g.check_limit_violations_trsrn(segs, limits, self.V.CFG, scale, scope_of=scope_of),
+                            g.trsrn_segment_outside_flags(segs, limits, self.V.CFG, scale)))
+                self.assertTrue(self.said, "records, painted and unpainted segments: the comparison meant something")
+
+    def test_a_position_that_is_no_number_keeps_the_flags_own_rule(self):
+        """The first sample's NaN stays in the extremes; a later finite sample
+        beyond the window still paints the segment."""
+        w = lambda x: (x, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)  # noqa: E731
+        for x0, x1, painted in ((float("inf"), 5.0, False), (-1e308, 1e308, True), (0.0, 5.0, True), (0.0, 0.5, False)):
+            seg = (1, w(x0), w(x1), None)
+            alone = gateway_util.world_segment_outside_flags([seg], {"X": (None, 1.0)}, self.TRT)
+            got = gateway_util.check_and_flag_world([seg], {"X": (None, 1.0)}, self.TRT)
+            self.assertEqual((alone, got[-1]), ([painted], [painted]), (x0, x1))
+
+    def test_kinematics_without_a_twin_stays_unchecked(self):
+        seg = (1, (0.0,) * 9, (5.0,) + (0.0,) * 8, None)
+        self.assertEqual(gateway_util.check_and_flag_world([seg], {"X": (-1.0, 1.0)}, {"type": "other"}), (None, 1, None))
+
+
+class TestTextScansShortWays(unittest.TestCase):
+    """classify_motion_lines and rotary_letters_on_line read a plain line the
+    short way (2026-12-29); what they say is what the long way says."""
+
+    WORDS = ["G0", "G1", "g01", "G00", "G2", "G3", "G4", "G10", "G28", "G30", "G43", "G92", "G92.1", "G53", "G81", "N10",
+             "n5", "M3", "F100", "S900", "X1", "Y-2.5", "z+.5", "A10", "b-3.", "C.5", "A 10", "A#1", "B[#2+1]", "U1", "I2",
+             "J-1", "R5", "P1", "L2", "X", "A", "(A5)", "(g1", "; C5", "#<a1>=3", "o<ab1> call", "%", "\u00a0", "A\u0663", "/"]
+
+    @staticmethod
+    def _long_class(raw):
+        g = gateway_util
+        src = g.strip_gcode_comments(raw).strip()
+        rapid, feed = bool(g._RAPID_ONLY_GCODES.search(src)), bool(g._FEED_ONLY_GCODES.search(src))
+        if rapid or feed:
+            return g.LINE_EITHER if rapid and feed else g.LINE_RAPID if rapid else g.LINE_FEED
+        moves = g._MOTION_GCODES.search(src) or (g._AXIS_WORD.search(src) and not g._SETTINGS_GCODES.search(src))
+        return g.LINE_EITHER if moves else g.LINE_NONE
+
+    def test_both_ways_say_the_same(self):
+        import random
+        rng = random.Random(1229)
+        lines = ["", " ", "\t"] + self.WORDS + [
+            rng.choice(["", " ", "\t"]) + rng.choice([" ", " ", " ", "", "  "]).join(rng.choices(self.WORDS, k=rng.randint(1, 5)))
+            + rng.choice(["", " ", "\r"]) for _ in range(20000)]
+        plain = [bool(gateway_util._PLAIN_MOVE_RE.fullmatch(ln)) for ln in lines]
+        self.assertGreater(sum(plain), 200)
+        short = [gateway_util.rotary_letters_on_line(ln) for ln in lines]
+        self.assertGreater(sum(p and bool(s) for p, s in zip(plain, short, strict=True)), 60)
+        with patch.object(gateway_util, "_PLAIN_MOVE_RE", re.compile(r"(?!)")):
+            self.assertEqual(short, [gateway_util.rotary_letters_on_line(ln) for ln in lines])
+        classes = [gateway_util.classify_motion_lines(ln)[:1] or [gateway_util.LINE_NONE] for ln in lines]
+        self.assertEqual([c for c, in classes], [self._long_class(ln) for ln in lines])
+        self.assertEqual(set(range(4)), {c for c, in classes})
+        text = "\n".join(lines)
+        self.assertEqual(gateway_util.rotary_word_lines(text), {i: s for i, s in enumerate(short, 1) if s})
+
+
 class TestSegmentOutsideFlags(unittest.TestCase):
     """2026-09-12: the per-vertex outside verdict the viewer paints — one
     source of truth with the per-line records (same segments, same
