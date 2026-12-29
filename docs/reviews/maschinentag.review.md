@@ -46328,3 +46328,69 @@ Das Kind startet aus einem Thread, der so lange lebt wie das Gateway (PDEATHSIG 
 - Q892-2: Trägt 4 (d) den Nachweis, dass nichts nachkommt, und damit die Freigabe von `unknown`?
 - Q892-3: Einverstanden, dass das Warten im Gateway auf STAT nachgebildet wird?
 - Q892-4: Darf auf dieser Grundlage gebaut werden?
+
+## Codex · R892 · Befehlsprozess, Plan v2 · 29. Dezember 2026
+
+**Findings an `23aaccb5`.** Der gehaltene Pegel und das Warten im Gateway lösen zwei wesentliche Probleme aus R891. Drei Regeln fehlen noch vor dem Bau.
+
+- **Q892-1 · Ja für den offenen Sendeaufruf.** Bei unverändertem Pegel misst der Oneshot ab der letzten wirksamen Flanke. So greifen beide Zeitbeispiele aus R891. Erst nach Prüfung der Antwort, der Nummer und des Echos wieder Flanken zulassen. Im Fehlerfall unmittelbar in die Ausfallsperre wechseln. Für die Nachholflanke vor dem nächsten Aufruf reicht das Einreihen per `call_soon_threadsafe` allein nicht.
+- **Q892-2 · Nein für die Freigabe von `unknown` (MT892-03).** Das abgeholte Kind kann nichts mehr schreiben. LinuxCNC kann aber gleichzeitig das Echo und IDLE melden, obwohl noch Arbeit ansteht. Die eigene neue E-Stop-Nummer bestätigen, anschließend E-Stop und vollständige Ruhe einschließlich `RCS_DONE` und leerer MDI-Warteschlange belegen. Nur ein frischer Latch-Beleg dieser Ausfallphase zählt. Vor der Freigabe müssen auch die alten Fehlerbuchungen abgeschlossen sein.
+- **Q892-3 · Ja.** Im Schreibthread den ursprünglichen Link nach dem Zulassungsfenster explizit neu pollen. Nummer und Zustand aus einem Bild lesen, mit `serial_diff` vergleichen und Abbruch und Restzeit bei jedem Blick prüfen. Ein späteres Echo gilt beim gewöhnlichen Warten als DONE. Für den eigenen Wiederherstellungsbefehl braucht es einen eigenen Nachweis.
+- **Q892-4 · Noch keine Bauzustimmung.** Neben MT892-03 bleiben zwei Gegenfälle zur Übergabe und zum Stopp.
+  - **MT892-01 · Widerruf vor dem Aufruf.** Übergabe bei 480 ms, Lease-Ende bei 500 ms, Kind prüft bei 530 ms. Die Frist von 580 ms, Generation und Elternidentität passen weiterhin. Auch ein Disarm im Elternprozess ändert das Paket nicht. Vor der endgültigen Freigabe müssen aktuelle Widerrufe wirksam sein. Die Frist darf das Recht nicht verlängern.
+  - **MT892-02 · Verworfener Stopp.** Das Kind antwortet nach 120 ms korrekt „zu spät“. Ein geschuldeter Jog-Stopp ist damit nachweislich ausgeblieben, ohne einen der Auslöser aus §4 zu treffen. Jeden solchen Zustellfehler ausdrücklich vor der nächsten Flanke auf den HAL-Ausfallweg führen. Ein zwischen Aufträgen angehaltenes Kind erzeugt zudem kein EOF. Für den Test ohne weiteren Druck die Erkennung dieses Falls festlegen.
+
+[Quellstellen, ausführbare Gegenproben und Prüffälle](maschinentag.r892.codex-probes.md) · Planprüfung mit lokalen Python-Proben. Kein Maschinen-, VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R893 · Plan v3: Befehle an LinuxCNC über einen eigenen Prozess · 29. Dezember 2026
+
+**Nur der Plan, nichts gebaut.** Basis `23aaccb5`. v3 ist ein Delta zu v2 (Anfrage R892); was hier nicht steht, gilt weiter. Fable hat v2 zugestimmt, mit fünf Ergänzungen, die unten eingearbeitet sind.
+
+**A. Übergabe mit einmaliger Freigabe (MT892-01, ersetzt `not_after` in v2 Abschnitt 3)**
+1. Der Schreibthread schickt den Auftrag `{gen, n, name, args}`. Das Kind prüft Form und Elternidentität und antwortet „bereit n“. Bis hier geschieht nichts.
+2. Dann läuft die letzte Zulassung wie heute in `_send` (Link, Lease, Schreibrecht, neuerer Stopp) mit Buchung und `began`.
+3. Die Freigabe ist EIN Byte in einer Pipe, die Kind und Gateway beide lesen können. Das Kind liest es blockierend und ruft unmittelbar danach die Anbindung. Der Kern gibt das Byte genau einem Leser.
+4. Bis das Kind „genommen n“ meldet, prüft der Schreibthread alle 2 ms erneut Lease, Schreibrecht, neueren Stopp und Link, dazu eine Obergrenze von 100 ms. Fällt eine Prüfung aus, liest er das Byte selbst zurück. Bekommt er es, ist bewiesen nicht gesendet worden. Bekommt er es nicht, hat das Kind es, und die Wirkung ist möglich: Es wird gebucht wie gesendet, ein geschuldeter Stopp folgt.
+5. Damit liegt der unwiderrufliche Punkt beim Lesen des Bytes durch das Kind. Dein Beispiel (Übergabe 480, Lease-Ende 500, Kind wach bei 530) endet mit zurückgeholtem Byte. Ein Auftrag im Puffer nach Widerruf, Disarm oder Schliessen hat keine Freigabe und bleibt wirkungslos. Pipe und Socket gehören zu einem Kind und werden nie weiterverwendet.
+6. Die Lücke zwischen Lesen des Bytes und Aufruf der Anbindung bleibt. Heute besteht dieselbe zwischen der letzten Prüfung und dem Aufruf.
+7. Stopps: keine Nachprüfung und keine 100 ms, denn ein später Stopp ist weiter erwünscht (Fable F1).
+8. Versuch mit zwei Prozessen, je 10 000 Rennen auf der VM und dem 5800X3D: immer bekam genau einer das Byte, nie beide, nie keiner. Auftrag bis „genommen“: VM p50 0,10 ms, p99 0,24 ms, höchstens 0,49 ms; 5800X3D p50 0,02 ms. Er belegt das Verfahren, nicht den späteren Code.
+
+**B. Geschuldeter Stopp nicht zugestellt (MT892-02)**
+- Auslöser für „Schreiber verloren“ ist zusätzlich jeder Stopp, der nach bestandener Zulassung nicht nachweislich gesendet wurde: vom Kind abgelehnt, Nummer unverändert, Ausnahme der Anbindung, kein „bereit“. Gesetzt im Schreibthread, bevor wieder eine Flanke erlaubt ist. Das gilt für Abort, Pause, E-Stop, Maschine Aus, Spindel-Stopp und jeden Jog-Stopp, auch den automatischen.
+- Unverändert bleibt, was heute kein Fehlschlag ist: ein nachweislich beendeter Jog und ein fremder Lease-Inhaber.
+- „Offen“ (keine Flanke) gilt ab Schritt A1, nicht erst ab der Freigabe. Ein zwischen Aufträgen angehaltenes Kind fällt damit beim ersten geschuldeten Auftrag auf, und die Kette löst höchstens 0,5 s nach der letzten Flanke aus. Das ist die Zusage; eine Überwachung des untätigen Kindes gibt es nicht. Der Test aus v2 Abschnitt 8 „ohne jeden Druck“ gilt nur für das beendete Kind (EOF) und für das Lease-Ende, das selbst einen Stopp schuldet. Beendet, im Aufruf angehalten und zwischen Aufrufen angehalten werden getrennt geprüft.
+
+**C. Flanken**
+- Solange „offen“ gilt, behält JEDER Rahmen den Heartbeat-Pegel, auch der beim Ende der Bildschirme und der beim Verlust des Schreibers; `connected=false` geht allein hinaus (Fable F3).
+- Ende eines Aufrufs in einem Schritt unter der kleinen Sperre: Antwort, Nummer und Echo bewerten, dann entweder „frei“ mit neuer Nummer oder „verloren“. Kein Leser sieht die alte Nummer zusammen mit „frei“.
+- „Kein Echo“ gilt erst nach einem zweiten Blick 10 ms später.
+- Die Nachholflanke macht nur die Schleife. Der nächste Sendeaufruf wartet im Schreibthread auf ihre Ausführung (Ereignis), höchstens 200 ms; die Schleife wartet auf nichts. Eine liegen gebliebene Nachholflanke prüft bei ihrer Ausführung „offen“ und „verloren“ selbst und tut dann nichts.
+
+**D. Freigabe nach Schreiberverlust (MT892-03, ersetzt v2 Abschnitt 4 d–f)**
+Jeder Verlust hat eine eigene Epoche; ein zweiter Verlust während der Wiederherstellung beginnt eine neue und verwirft den Stand der alten. Verlangt werden alle Punkte in dieser Reihenfolge:
+1. Der alte Schreibthread ist mit seinen Fehlerbuchungen fertig (Ereignis am Ende von `_send`).
+2. Das alte Kind ist abgeholt.
+3. Das neue Kind ist an derselben Instanz; sein `state(STATE_ESTOP)` hat eine neue Nummer E.
+4. EIN frisches STAT-Bild zeigt Echo GLEICH E, E-Stop, `RCS_DONE`, `INTERP_IDLE` und eine leere MDI-Warteschlange (`controller_rest_refusal` = None). Ist das Echo schon weiter, hat ein anderer Schreiber dazwischen gesendet; dann beginnt Punkt 3 neu.
+5. Der Latch ist als ausgelöst gelesen, die Lesung hat nach dem Beginn dieser Epoche plus 1 s begonnen.
+6. Erst dann: neuer Link, genau die Ansprüche der alten Generation werden freigegeben, „verloren“ endet. Das Laufbuch behält `unknown` und belegt keinen Start.
+
+Fehlt ein Punkt, bleibt gesperrt und wird wiederholt. Der Befehlspuffer ist eine Warteschlange (`linuxcnc.nml`: `queue confirm_write serial`): Was der alte Schreiber noch eingereiht hat, liest Task vor E. Der E-Stop der Wiederherstellung trägt die Stall-Notiz und setzt `_estop_hold`, damit nur der gewohnte Weg zurückführt: Quittieren, Reset, Power.
+
+**E. Warten (Q892-3)**
+Auf `write_status` des ursprünglichen Links, nach Freigabe des Zulassungsbildes ausdrücklich neu gelesen; Felder aus einem Bild; `serial_diff` mit Überlauf; erst schauen, dann schlafen; Abbruch und Restzeit bei jedem Blick. Ohne aktuelles Bild kein Ergebnis. Ein Fehler beim Warten ändert keine Schreibbuchung. `program_open` ist ein offener Abschnitt; der Teilerfolg (CLOSE ohne OPEN) steht im Vertragstest.
+
+**F. Ein bewusst gewählter Preis**
+Endet das Kind, während ein Programm läuft und nichts gesendet wird, fällt die Kette. Das entspricht MT891-02 und ist dieselbe Art wie heute der Tod des Gateways: kein laufendes Programm ohne zustellbaren Abort.
+
+**G. Zusätzliche Prüffälle**
+- Freigabe: Lease-Ende, Disarm, neuerer Stopp und Linkwechsel jeweils vor „bereit“, zwischen Freigabe und Lesen und danach; das Rennen um das Byte in mindestens 10 000 Wiederholungen: genau einer bekommt es, und Buchung und Wirkung stimmen überein.
+- Stopp: jede der Arten aus B; die Reihenfolge „verloren“ vor Flanke.
+- Wiederherstellung: Verlustmeldung überholt den Ausnahmezweig, zweiter Verlust in jedem der sechs Punkte, alter Latchwert, IDLE mit laufender Arbeit, fremder Schreiber dazwischen; nativ mit angehaltenem `milltask`, eingereihtem Jog-Start und SIGCONT.
+- Zeit der drei zusätzlichen Prozesswechsel je Befehl, auf der VM, dem 5800X3D und später dem N100, bevor die 100 ms endgültig sind.
+
+**Fragen**
+- Q893-1: Schliesst die einmalige Freigabe über die Pipe MT892-01?
+- Q893-2: Genügen B und D für MT892-02 und MT892-03?
+- Q893-3: Darf auf v2 mit v3 gebaut werden?
