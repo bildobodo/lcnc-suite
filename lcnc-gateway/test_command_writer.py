@@ -481,6 +481,17 @@ class TestLost(_Writer):
                 self.assertEqual(self.names(), [])
                 self.lost(w, "Broken")
 
+    def test_called_though_the_pipe_took_no_grant(self):
+        w = self.writer()
+        self.spoils(w, lambda m: [{"w": "called", "g": 7, "n": 1, "before": 40, "after": 41, "echo": True, "raised": None}]
+                    if m["w"] == "dropped" else [m])
+        with unittest.mock.patch("command_writer.os.write", side_effect=BlockingIOError):
+            self.why(BlockingIOError, w)
+        with self.assertRaises(Lost):
+            w.wait_complete(41, 1.0)
+        self.assertEqual((w.serial, self.names()), (40, []))
+        self.lost(w, "Broken")
+
     def test_the_last_question_gives_once_or_says_no(self):
         def waits(w, give, then):
             give()
