@@ -263,7 +263,7 @@ This starts the gateway on :8000 and Vite dev server on :5173. Logs go to `runlo
 
 The gateway reads settings from the active LinuxCNC INI file at runtime. This section documents all the INI keys, HAL wiring, and subroutine paths needed for full functionality.
 
-Change the configuration with LinuxCNC stopped, and never swap its folder for another one while LinuxCNC runs: start LinuxCNC again after either. The gateway connects all the same, but the way back after a failure of its command process is proven against the files LinuxCNC started with; after a change the banner asks for LinuxCNC's restart instead.
+Change the configuration with LinuxCNC stopped. While LinuxCNC runs, never swap the folder of its INI, or of its NML file (`/usr/share/linuxcnc`, or what `[EMC]NML_FILE` names), for another one; if it happened, start LinuxCNC again — the gateway cannot recognise a swapped folder. After a failure of its command process the gateway comes back by itself only if both files are the ones LinuxCNC started with, unchanged since, and reached over no symbolic link; where it sees that this is not so, it connects all the same, notes `lcnc.writer_no_way_if_lost` in the trace, and after such a failure the banner asks for LinuxCNC's restart.
 
 ### INI Settings
 
