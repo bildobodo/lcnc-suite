@@ -149,8 +149,9 @@ def codex_bin() -> str | None:
     found = shutil.which("codex")
     if found:
         return found
-    cands = glob.glob(os.path.expanduser(
-        "~/.vscode/extensions/openai.chatgpt-*/bin/*/codex"))
+    # .vscode-server: VS Code on another computer over Remote-SSH
+    cands = [c for home in ("~/.vscode-server", "~/.vscode") for c in glob.glob(os.path.expanduser(
+        home + "/extensions/openai.chatgpt-*/bin/*/codex"))]
     return max(cands, key=os.path.getmtime) if cands else None
 
 
