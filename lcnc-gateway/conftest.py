@@ -40,7 +40,7 @@ def _host_nml_unreachable() -> bool:
 #: limit read under one test's machine refused the jogs of whichever file came
 #: next (test_compensation before test_jog_admission) — by the order alone.
 KEPT_PER_LINK = ("_nc_files_dir", "_tool_tbl_path", "_tool_tbl_ini", "_coord_inst", "_coord_cfg", "_quiet_from",
-                 "_no_more_writers", "_ini_of_the_last")      # and all of gw_facts._session
+                 "_no_more_writers", "_buffer_in_use")      # and all of gw_facts._session
 
 
 class _Held(types.ModuleType):

@@ -228,10 +228,12 @@ def _probe_turn_decide(seen: gw_link.Link, began: float) -> Optional[Tuple[_Prob
     # the record a CALL on the new one has made (Codex R789 MT-I278)
     if p is None or p.sent_t is None or began <= p.sent_t:
         return None
+    now, xy = getattr(st, "rotation_xy", None), _fixture_xy(st)
     if seen.seq != p.link:
         _probe_turn = None             # another connection: nothing is known of that run
-        return None
-    now, xy = getattr(st, "rotation_xy", None), _fixture_xy(st)
+        # … but whether it ran at all is what nobody knew: a rotation it may have left is said
+        return ((p, now, False) if p.serial is None and now is not None and now != p.rotation
+                and getattr(st, "g5x_index", None) == p.index else None)
     if (now is None or xy is None or getattr(st, "interp_state", None) != linuxcnc.INTERP_IDLE
             or getattr(st, "state", None) not in (_CONTROLLER_CONSTS["RCS_DONE"], _CONTROLLER_CONSTS["RCS_ERROR"])):
         return None
@@ -279,6 +281,14 @@ class _NotReady(gw_state._WriteRefused):
 class _Unproven(RuntimeError):
     """The writer was lost with this command open, or LinuxCNC read nothing:
     it may have gone out. NOT a write that did not (_NOT_WRITTEN)."""
+    serial: Optional[int] = None      # its own number, where the writer still said it
+
+
+def _number_behind(e: BaseException, conn: gw_link.Link) -> Optional[int]:
+    """What LinuxCNC's echo must reach before a write that raised is over:
+    its own number, None where nobody knows it (an older echo then proves
+    nothing: Codex R900 MT-I426), and the last one where it was not sent."""
+    return e.serial if isinstance(e, _Unproven) else gw_link._cmd_serial(conn.cmd)
 
 
 def _the_bindings(e: BindingRaised) -> Exception:
@@ -452,9 +462,8 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
     `raised`: called in the write's thread when the call itself raised —
     whether LinuxCNC took the command is not known. What such a write still
     owes is booked there, like `written`'s: a cancel takes the exception with
-    the handler that would have read it (Codex R704 MT-I160). The last number
-    there is bounds it: the binding refuses an mdi unsent, and one whose end is
-    unknown took the writer along.
+    the handler that would have read it (Codex R704 MT-I160). Its number:
+    _number_behind.
 
     `stopped`: asked first in the write's thread and last of all, after every
     read of the decision: True refuses the write with STOP_CAME_BEHIND. A stop
@@ -564,6 +573,8 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
         reads, under the gate's lock. A stop is asked for its connection alone."""
         if not gw_link._is_link(conn):
             return gw_link.LINK_CHANGED
+        if gw_state._order_lost():
+            return NO_WRITER
         if is_stop:
             return None
         return ((_lease_word(lease_key, gw_link._is_link) if lease_key is not None else None)
@@ -658,7 +669,9 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
             raise (_NotSent if begun() else _NotReady)(why) from None
         except Unknown as e:
             _trace.emit("lcnc.write_unknown", level="error", op=command.name, reason=str(e))
-            raise _Unproven(UNPROVEN) from None
+            end = _Unproven(UNPROVEN)
+            end.serial = e.after
+            raise end from None
         except BindingRaised as e:
             raise _the_bindings(e) from None
         if called.after == called.before:
@@ -711,6 +724,9 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
             refuses it is raised, and nothing went out."""
             nonlocal held, begun
             _unless_stopped()
+            if gw_state._order_lost():
+                _refused_before()
+                raise _NotReady(NO_WRITER)
             mine = None if is_stop else getattr(gw_link._writing, "mine", None)
             own = mine is not None and mine[0] is conn    # this thread's own channel
             if own:

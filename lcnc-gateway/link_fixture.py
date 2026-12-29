@@ -579,7 +579,7 @@ def publish(stat: Any, cmd: Any = None, err: Any = None) -> Optional[gw_link.Lin
     caches) of a Link over these fakes — the test restores (restore_after)."""
     cmd = cmd or linuxcnc.command()
     return gw_link._publish_link(*_channels(stat, raw_command(cmd)), writer(cmd), err or linuxcnc.error_channel(), None,
-                                 gw_facts._first_facts(stat))
+                                 gw_facts._first_facts(stat), lambda: contextlib.nullcontext(True))
 
 
 @dataclass

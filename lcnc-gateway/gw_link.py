@@ -24,7 +24,7 @@ import threading
 import linuxcnc
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from typing import Any, Callable, Dict, Iterator, Optional, Tuple, TypeVar
+from typing import Any, Callable, ContextManager, Dict, Iterator, Optional, Tuple, TypeVar
 import lcnc_trace as _trace
 from command_lock import CommandLock
 from command_writer import CommandWriter
@@ -398,17 +398,18 @@ def _link_changed() -> None:
 
 def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, watch_status: linuxcnc.stat,
                   file_status: linuxcnc.stat, cmd: CommandWriter, err: Any, pid: Optional[int],
-                  first: Callable[[], None]) -> Optional[Link]:
+                  first: Callable[[], None], may: Callable[[], ContextManager[bool]]) -> Optional[Link]:
     """Publish a prepared, checked channel set as THE connection — one step.
     None, nothing published, once the bound instance ENDED: the end and the
     publish decide under the same lock (Codex R359 VM-I07 — a connect that
     began before the end must not publish after it). `first`: what the new
     Link starts with, read before this call and kept once the old one's facts
-    are gone (_first_facts)."""
+    are gone (_first_facts). `may`: held over the step, says whether no
+    writer was lost since this connect began (Codex R900 MT-I424)."""
     global _link, _link_seq
     new: Optional[Link] = None
-    with _link_lock:
-        if not _instance_ended:
+    with may() as well, _link_lock:
+        if well and not _instance_ended:
             _link_seq += 1
             new = Link(status=status, write_status=write_status, watch_status=watch_status, file_status=file_status,
                        cmd=cmd, err=err, pid=pid, seq=_link_seq)
@@ -417,7 +418,7 @@ def _publish_link(status: linuxcnc.stat, write_status: linuxcnc.stat, watch_stat
             _link_changed()
             first()
     if new is None:
-        _trace.emit("lcnc.link_publish_refused", level="warn", reason="the bound instance ended", pid=pid)
+        _trace.emit("lcnc.link_publish_refused", level="warn", reason="the bound instance ended" if well else "a writer was lost", pid=pid)
         return None
     _trace.emit("lcnc.link_published", seq=new.seq, pid=pid)
     return new

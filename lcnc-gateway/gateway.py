@@ -87,6 +87,7 @@ from gateway_util import (
     finite_float,
     finite_int,
     HeartbeatLife,
+    latch_read_began,
     trip_latch_input,
     evaluate_safety_chain,
     TOOLSETTER_BASIS_KEYS, toolsetter_ctx,
@@ -633,7 +634,7 @@ _LEFT_CODES = frozenset({1000, 1001, 1005})
 #: what the HAL chain hears of this gateway: the heartbeat's level, `connected`,
 #: the hold of a UI E-Stop (hal_chain.py: decided when a frame leaves)
 _chain = HalChain(lambda: _hb_life.beating)
-gw_state._order_tells(opens=lambda within: _chain.opens(within), closes=lambda: _chain.closes())
+gw_state._order_tells(opens=lambda within: _chain.opens(within), closes=lambda: _chain.closes(), lost=lambda: _chain.lost is not None)
 
 
 #: the trip bundler, next to this checkout's gateway (P3)
@@ -906,7 +907,7 @@ async def _heartbeat_loop():
         _hb_last_pre_send = _hb_pre_send
         _beat, _held = _hb_life.beating, _hb_life.held
         _latched, _basis = trip_latch_input(_reader_state_now(), _hb_pre_send, gw_state._hal_bridge.stale_sec)
-        if _hb_life.tick(_hb_pre_send, _latched, (_basis["read"] or [_basis["arrival"]])[0]):
+        if _hb_life.tick(_hb_pre_send, _latched, latch_read_began(_basis)):
             gw_state._hal_send(_chain.beat())
             _stallnote.beat(True, *(gw_instance._bound_instance or (0, 0)))
         else:
@@ -2517,14 +2518,14 @@ gw_link._link_tells(gw_facts._session.clear, gw_files._forget_the_program_folder
 gw_instance._instance_tells(gw_instance._InstanceTells(
     launcher=lambda: _launcher_bind, source=lambda: _message_source, let_go=gw_sources._forget_the_tool_table,
     connected=lambda: gw_state._status_runtime.reset_warn_flags(), changed=lambda: gw_state._status_runtime.invalidate_wcs_mtime(),
-    is_lost=lambda: _chain.lost is not None, lost=gw_regain.writer_lost))
+    is_lost=lambda: _chain.lost is not None, well=gw_regain.chain_well, lost=gw_regain.writer_lost))
 
 
 def _latch_read() -> Tuple[Any, Optional[float]]:
     """The newest reading of the safety latch, and when it began."""
     latched, basis = trip_latch_input(_reader_state_now(), time.monotonic(), gw_state._hal_bridge.stale_sec)
-    read = basis["read"]
-    return (latched, read[0]) if read and not basis["stale"] else (None, None)
+    begun = None if basis["stale"] or basis["read"] is None else latch_read_began(basis)
+    return (None, None) if begun is None else (latched, begun)
 
 
 def _connection_made() -> None:
@@ -7333,7 +7334,7 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
         if cmd == "probe_run":
             measures = finite_float(vars_to_set.get("3030", 0)) == 0 and finite_float(vars_to_set.get("3031", 1)) == 1
             watch = {"began": lambda: gw_lane._probe_turn_begins(conn, measures), "written": gw_lane._probe_turn_written,
-                     "raised": lambda _e: gw_lane._probe_turn_written(gw_link._cmd_serial(conn.cmd))}
+                     "raised": lambda e: gw_lane._probe_turn_written(gw_lane._number_behind(e, conn))}
         elif cmd == "surface_scan_run":
             watch = gw_scan._scan_run_watch(conn, vars_to_set)
         # the CALL goes with wait=None: the reply comes long before the

@@ -9,12 +9,14 @@ import asyncio
 import os
 import subprocess
 import threading
+import time
 import linuxcnc
 from pathlib import Path
-from typing import Any, Callable, NamedTuple, Optional, Tuple
+from typing import Any, Callable, ContextManager, NamedTuple, Optional, Tuple
 import lcnc_trace as _trace
 import session_bind as _session_bind
 from side_read import SideRead
+from gateway_util import no_command_queue
 from command_writer import CommandWriter
 import gw_facts
 import gw_state
@@ -138,6 +140,7 @@ class _InstanceTells(NamedTuple):
     let_go: Callable[[], None]          # the LinuxCNC there was is gone, or another one is there
     changed: Callable[[], None]         # its pid is another one than at the last look (or none)
     is_lost: Callable[[], bool]         # … is that so now? Then gw_regain connects, nobody else
+    well: Callable[[], Callable[[], ContextManager[bool]]]   # from now on: held, was no writer lost since?
     lost: Callable[[str], None]         # no command reaches LinuxCNC any more: any thread, under the writer's lock
 
 
@@ -306,8 +309,9 @@ _no_more_writers = False
 #: the one writer whose child may live, and how many there were
 _writer: Optional[CommandWriter] = None
 _writer_gen = 0
-#: the INI of the LinuxCNC last connected to: known without a Link too
-_ini_of_the_last: Optional[str] = None
+#: LinuxCNC's command buffer as the writer in use found it (_command_buffer);
+#: None: no writer was in use yet, and nothing was sent
+_buffer_in_use: Optional[Tuple[Optional[str], str]] = None
 
 
 def _writer_is(new: Optional[CommandWriter]) -> Optional[CommandWriter]:
@@ -315,6 +319,34 @@ def _writer_is(new: Optional[CommandWriter]) -> Optional[CommandWriter]:
     global _writer
     old, _writer = _writer, new
     return old
+
+
+def _wall_start(instance: Tuple[int, int]) -> float:
+    """When it started, on the clock files are dated with."""
+    return time.time() - time.clock_gettime(time.CLOCK_BOOTTIME) + instance[1] / os.sysconf("SC_CLK_TCK")
+
+
+def _command_buffer(ini: Optional[str], instance: Optional[Tuple[int, int]]) -> Tuple[Optional[str], str]:
+    """Why LinuxCNC's command buffer is not proven a queue (None: it is), and
+    the NML file that says so. Every process reads that file for itself as it
+    connects: task as LinuxCNC started, a writer's child as it does — so it
+    must be older than LinuxCNC, the one its INI names, and the same before
+    and behind the child's start. Reads files; never raises."""
+    try:
+        if instance is None:
+            return "which LinuxCNC runs is not known", ""
+        if not ini:
+            return "the INI is not known", ""
+        named = gw_facts._ini_open(ini).find("EMC", "NML_FILE")
+        if named and named != linuxcnc.nmlfile:
+            return f"LinuxCNC's NML file is not the binding's: {named}", ""
+        with open(linuxcnc.nmlfile) as f:
+            dated, text = os.fstat(f.fileno()), f.read()
+        if max(dated.st_mtime, dated.st_ctime) >= _wall_start(instance):
+            return "its NML file is younger than LinuxCNC", text
+        return no_command_queue(text), text
+    except Exception as e:  # noqa: BLE001 - what is not read proves nothing
+        return f"{type(e).__name__}: {e}", ""
 
 
 def _start_writer(instance: Optional[Tuple[int, int]]) -> CommandWriter:
@@ -362,16 +394,22 @@ def try_connect_lcnc() -> bool:
     """One attempt at a time (_connect_lock — the WS endpoint and the poller
     may both connect); see _try_connect_lcnc."""
     found = gw_link._link
+    tells = _tells_of_the_instance()
     with _connect_lock:
         if gw_link._link is not None and gw_link._link is not found:
             return True        # another caller's, made while this one waited
-        if _tells_of_the_instance().is_lost():
+        well = tells.well()
+        if tells.is_lost():
             return False       # the way back has its own proofs
-        return _try_connect_lcnc()
+        return _try_connect_lcnc(well)
 
 
-def _try_connect_lcnc(proven: Optional[Callable[[CommandWriter, linuxcnc.stat], None]] = None) -> bool:
+def _try_connect_lcnc(well: Callable[[], ContextManager[bool]],
+                      proven: Optional[Callable[[CommandWriter, linuxcnc.stat], None]] = None) -> bool:
     """Attempt to connect to LinuxCNC. Returns True on success.
+
+    `well`: published only while it says so — a writer lost meanwhile has its
+    way back, and this connection is none (Codex R900 MT-I424).
 
     `proven`: after a writer was lost (gw_regain.py) — what must hold on the
     new channels before they are published; it raises.
@@ -384,7 +422,7 @@ def _try_connect_lcnc(proven: Optional[Callable[[CommandWriter, linuxcnc.stat], 
     bound — and only then published as THE Link, in one step (package 2b,
     VM352-02). A failure on the way publishes nothing and revokes whatever
     was published before (the old Link's channels are not this attempt's)."""
-    global _lcnc_pid, _ever_connected, _bound_instance, _ini_of_the_last
+    global _lcnc_pid, _ever_connected, _bound_instance, _buffer_in_use
     if gw_link._instance_ended:
         return False  # bound instance ended: never re-bind
     tells = _tells_of_the_instance()
@@ -436,16 +474,24 @@ def _try_connect_lcnc(proven: Optional[Callable[[CommandWriter, linuxcnc.stat], 
             _bound_instance = inst
         # LinuxCNC's command channel is the writer process' alone
         # (the bound one's: what this look at the pid found may be nothing)
+        ini = getattr(stat, "ini_filename", None) or os.environ.get("LCNC_INI_FILE")
+        buffer = _command_buffer(ini, _bound_instance)
         cmd = _start_writer(_bound_instance)
+        if _command_buffer(ini, _bound_instance) != buffer:
+            buffer = "its NML file changed as the writer started", ""
+        before = _buffer_in_use
         if proven is not None:
+            if buffer[0] is not None or before not in (None, buffer):
+                raise RuntimeError(buffer[0] or "its NML file is not the one the lost writer read")
             proven(cmd, stat)
+        _buffer_in_use = buffer
         if gw_link._publish_link(stat, write_status, watch_status, file_status, cmd, err, pid,
-                         gw_facts._first_facts(stat)) is None:
+                         gw_facts._first_facts(stat), well) is None:
+            _buffer_in_use = before
             _end_writer()
-            return False   # the bound instance ended meanwhile: nothing published
+            return False   # the bound instance ended meanwhile, or a writer was lost: nothing published
         _lcnc_pid = pid
         _ever_connected = True
-        _ini_of_the_last = getattr(stat, "ini_filename", None)
         # Re-arm warn-once flags so a STAT field that disappears across a
         # reconnect produces a fresh log line instead of being suppressed.
         tells.connected()

@@ -73,7 +73,11 @@ class TakenBack(Refused):
 
 
 class Unknown(Exception):
-    """The writer is lost with this order open: called or not, nobody knows."""
+    """The writer is lost with this order open: called or not, nobody knows.
+    `after`: its own number, where the child still said it."""
+    def __init__(self, why: Optional[str], after: Optional[int] = None) -> None:
+        super().__init__(why)
+        self.after = after
 
 
 class Lost(Exception):
@@ -404,7 +408,7 @@ class CommandWriter:
         called = Called(result["before"], result["after"], result["echo"])
         if called.after != called.before and called.echo is not True:
             self._lose("LinuxCNC read no command" if called.echo is False else "LinuxCNC's status is not read")
-            raise Unknown(self.lost)
+            raise Unknown(self.lost, called.after)
         if result["raised"] is not None:
             kind, text = result["raised"]
             raise BindingRaised(kind, text, called)

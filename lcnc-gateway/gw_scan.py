@@ -127,7 +127,7 @@ def _scan_run_watch(conn: gw_link.Link, values: Mapping[str, Any]) -> Dict[str, 
         run = made[0]
         run.serial, run.sent_t = serial, time.monotonic()
         _scan_run = run
-    return {"began": began, "written": written, "raised": lambda _e: written(gw_link._cmd_serial(conn.cmd))}
+    return {"began": began, "written": written, "raised": lambda e: written(gw_lane._number_behind(e, conn))}
 
 
 def _scan_run_step(polled_at: float, polled_link: Optional[gw_link.Link]) -> None:

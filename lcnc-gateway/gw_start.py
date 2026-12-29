@@ -186,26 +186,29 @@ def _release_start_claims(polled_at: Optional[float] = None,
     fields = {"echo": field("echo_serial_number"), "state": field("state"), "interp_state": field("interp_state"),
               "queued": field("queued_mdi_commands"), "exec_state": field("exec_state")}
     consts = {n: getattr(linuxcnc, n, d) for n, d in (("RCS_DONE", 1), ("RCS_ERROR", 3), ("INTERP_IDLE", 1), ("EXEC_DONE", 2))}
-    keep: List[_StartClaim] = []
+    gone: List[_StartClaim] = []
     marks: List[Tuple[_StartClaim, Optional[float], Optional[Tuple[str, int]]]] = []
     released: List[Tuple[_StartClaim, str]] = []
     for c in _source_claims:
         if c.state == "unsent":
+            gone.append(c)
             continue
         obs = {"state": c.state, "serial": c.serial, "sent_t": c.sent_t, "link_seq": c.link_seq,
                "err_since": c.err_since, "err_proof": c.err_proof}
         how, (since, proof_mark) = controller_done(fields, obs, polled_at, owner.seq, _CLAIM_ERROR_PROOF_S, consts)
         if how is not None:
             released.append((c, how))
+            gone.append(c)
             continue
         marks.append((c, since, proof_mark))
-        keep.append(c)
     with gw_link._link_lock:      # the outcome only while the polled Link is published
         if owner is not gw_link._link:
             return
         for c, since, proof_mark in marks:
             c.err_since, c.err_proof = since, proof_mark
-        _keep_claims(keep)
+        # from those there are NOW: the way back releases its own meanwhile
+        # (Codex R900 MT-I425: this poll put one back, for good)
+        _keep_claims([c for c in _source_claims if c not in gone])
     for c, how in released:
         _trace.emit("source.claim_released", what=c.what, serial=c.serial, proof=how,
                     held_ms=round((time.monotonic() - c.t) * 1000))

@@ -28,7 +28,7 @@ import linuxcnc
 from dataclasses import dataclass
 from dataclasses import replace as _dc_replace
 from types import SimpleNamespace
-from typing import Any, Callable, Dict, FrozenSet, Mapping, Optional, Tuple, cast
+from typing import Any, Awaitable, Callable, Dict, FrozenSet, Mapping, Optional, Tuple, cast
 import lcnc_trace as _trace
 import side_read
 from write_gate import Order
@@ -141,11 +141,13 @@ _hal_send = _hal_bridge.watchdog_send
 #: registers it before the first connect)
 _order_opens: Callable[[Optional[float]], bool] = lambda _within: True
 _order_closes: Callable[[], None] = lambda: None
+#: … and asks of it: is a writer lost, its way back not proven? Then nothing goes out
+_order_lost: Callable[[], bool] = lambda: False
 
 
-def _order_tells(opens: Callable[[Optional[float]], bool], closes: Callable[[], None]) -> None:
-    global _order_opens, _order_closes
-    _order_opens, _order_closes = opens, closes
+def _order_tells(opens: Callable[[Optional[float]], bool], closes: Callable[[], None], lost: Callable[[], bool]) -> None:
+    global _order_opens, _order_closes, _order_lost
+    _order_opens, _order_closes, _order_lost = opens, closes, lost
 
 
 _reader_is_stale = _hal_bridge.reader_is_stale
@@ -904,6 +906,12 @@ async def _beside(fn: Callable[..., gw_link._T], *args: Any, **kw: Any) -> gw_li
         return await asyncio.to_thread(fn, *args, **kw)
     async with lock.aside():
         return await gw_link._thread_to_end(asyncio.ensure_future(asyncio.to_thread(fn, *args, **kw)))
+
+
+async def _beside_in(run: Callable[[Callable[[], gw_link._T]], Awaitable[gw_link._T]], fn: Callable[[], gw_link._T]) -> gw_link._T:
+    """`_beside` for work that has a thread of its own (`run`)."""
+    async with gw_link._get_cmd_lock().aside():
+        return await gw_link._thread_to_end(asyncio.ensure_future(run(fn)))
 
 
 #: a STOP's writes pass the message reader's admission (F-FLOOD v2 §3) — set

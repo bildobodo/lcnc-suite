@@ -20,12 +20,11 @@ that is no queue: it stays locked until the gateway starts anew.
 
 Used as `gw_regain.name`, never `from gw_regain import` (gateway_source.py)."""
 import asyncio
-import os
-import re
+import contextlib
 import threading
 import time
 import linuxcnc
-from typing import Any, Callable, NamedTuple, Optional, Tuple
+from typing import Any, Callable, ContextManager, Iterator, NamedTuple, Optional, Tuple
 import lcnc_trace as _trace
 import stallnote as _stallnote
 from command_writer import CommandWriter
@@ -34,7 +33,6 @@ from hal_chain import HalChain
 from serials import serial_passed
 import gw_state
 import gw_link
-import gw_facts
 import gw_instance
 import gw_start
 import gw_lane
@@ -90,6 +88,18 @@ def _regain_runs_on(loop: asyncio.AbstractEventLoop) -> None:
         loop.call_soon(_tell_the_loss)
 
 
+def chain_well() -> Callable[[], ContextManager[bool]]:
+    """From now on: what a connection is published under. Held, no loss is
+    noted; it says whether none was since."""
+    seen = _losses
+
+    @contextlib.contextmanager
+    def held() -> Iterator[bool]:
+        with _loss_lock:
+            yield _losses == seen
+    return held
+
+
 def writer_lost(why: str) -> None:
     """Any thread, under the writer's own lock, before anybody can see it:
     notes, and sends nothing."""
@@ -133,8 +143,9 @@ async def _regain() -> None:
     and on, by this one task — no further loss comes without a new writer."""
     assert _regain_told is not None
     while _regain_told.chain().lost is not None and not gw_link._instance_ended:
-        tripped, why = _tripped(), None
+        tripped, why = False, None
         try:
+            tripped = _tripped()
             if tripped:
                 why = await _one_attempt()
         except Exception as e:  # noqa: BLE001 - said, and tried again
@@ -149,9 +160,12 @@ async def _regain() -> None:
 async def _one_attempt() -> Optional[str]:
     """Why there is no way back. The chain says whether this one was it."""
     assert _regain_told is not None
-    async with gw_turn._errand_turn():      # no command is between its write and its bookings
-        why: Optional[str] = await _regain_told.run(_no_way)
-        if why is None and await _regain_told.run(_regained):
+    run = _regain_told.run
+    # no command is between its write and its bookings; a stop waits for no file
+    # and no connect of this (Codex R900 MT-I427): it is told that nothing goes out
+    async with gw_turn._errand_turn():
+        why: Optional[str] = await gw_state._beside_in(run, _no_way)
+        if why is None and await gw_state._beside_in(run, _regained):
             _regain_told.done()
         return why
 
@@ -170,36 +184,24 @@ def _tripped() -> bool:
     return tripped is True and begun is not None and begun >= _lost_at + LATCH_SETTLE_S
 
 
-_BUFFER = re.compile(r"^\s*B\s+emcCommand\s.*\bqueue\b", re.M)
-
-
 def _no_way() -> Optional[str]:
-    """Why there is none: which LinuxCNC it is, or that its command buffer is
-    a queue, cannot be proven. Task reads the NML file its INI names, the
-    binding knows its default alone."""
-    try:
+    """Why there is none: which LinuxCNC it is, or that the lost writer's
+    command buffer was a queue, was not proven as it connected. A thread's: a
+    connect on its way is waited for, what it finds is not in use."""
+    with gw_instance._connect_lock:
         if gw_instance._bound_instance is None:
             return "which LinuxCNC runs is not known"
-        path = gw_instance._ini_of_the_last or os.environ.get("LCNC_INI_FILE")
-        named = gw_facts._ini_open(path).find("EMC", "NML_FILE") if path else None
-        if not path:
-            return "the INI is not known"
-        if named and named != linuxcnc.nmlfile:
-            return f"LinuxCNC's NML file is not the binding's: {named}"
-        with open(linuxcnc.nmlfile) as f:
-            return None if _BUFFER.search(f.read()) else "its command buffer is no queue"
-    except Exception as e:  # noqa: BLE001 - what is not read proves nothing
-        return f"{type(e).__name__}: {e}"
+        return gw_instance._buffer_in_use[0] if gw_instance._buffer_in_use is not None else None
 
 
 def _regained() -> bool:
     """Points 1 to 5, in the thread connections are made in. True: published,
     and the chain is an E-Stop's again."""
     assert _regain_told is not None
-    seen = _losses
+    seen, well = _losses, chain_well()
     with gw_instance._connect_lock:
         gw_instance._end_writer()
-        if not gw_instance._try_connect_lcnc(proven=_at_rest):
+        if not gw_instance._try_connect_lcnc(well, proven=_at_rest):
             return False
     released = []
     with _loss_lock:
@@ -216,6 +218,8 @@ def _regained() -> bool:
 def _at_rest(writer: CommandWriter, stat: Any) -> None:
     """Raises unless LinuxCNC stands in the E-Stop this writer sent."""
     why: Optional[str] = None
+    if not _tripped():                  # the connect took its time
+        raise RuntimeError("the safety latch is not read as tripped")
     for _ in range(TRIES):
         try:
             sent = writer.write("state", (linuxcnc.STATE_ESTOP,), last=lambda give: (give(), None)[1], over=lambda: None,

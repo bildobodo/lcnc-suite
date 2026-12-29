@@ -7,8 +7,10 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import fake_linuxcnc
@@ -20,14 +22,19 @@ import gw_instance
 import gw_lane
 import gw_link
 import gw_regain
+import gw_scan
 import gw_start
 import gw_state
 import link_fixture
 import test_hal_chain
+from gateway_util import latch_read_began, no_command_queue
 from hal_chain import HalChain
 
 CHILD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_command_child.py")
 CONTROLLER_RESTS = True
+BUFFER = "B emcCommand SHMEM localhost 8192 0 0 1 16 1001 TCP=5005 xdr "
+QUEUED, PLAIN = BUFFER + "queue confirm_write serial\n", BUFFER + "confirm_write serial\n"
+START_OF = gw_instance._wall_start
 START_WRITER = gw_instance._start_writer      # the product's: conftest puts a stand-in there
 
 
@@ -37,7 +44,7 @@ class _Regain(unittest.TestCase):
         self.nml = os.path.join(self.dir, "linuxcnc.nml")
         self.ini = os.path.join(self.dir, "machine.ini")
         self.log = os.path.join(self.dir, "calls")
-        self.file(self.nml, "B emcCommand SHMEM localhost 8192 0 0 1 16 1001 TCP=5005 xdr queue confirm_write serial\n")
+        self.file(self.nml, QUEUED)
         self.file(self.ini, "[EMC]\n")
         self.frames, self.latch, self.behind, self.fields = [], (True, float("inf")), 0, {}
         self.chain = HalChain(lambda: True)
@@ -55,12 +62,14 @@ class _Regain(unittest.TestCase):
                     done=self.is_done)),
                 (gw_regain, "_regain_loop", None), (gw_regain, "_regain_task", None), (gw_regain, "_lost_at", 0.0), (gw_regain, "_lost_since", 0.0),
                 (gw_regain, "_losses", 0), (gw_regain, "_for_good", None), (gw_regain, "AGAIN_S", 0.05),
-                (gw_regain, "ANSWER_S", 0.3), (gw_instance, "_ini_of_the_last", None), (gw_link, "_cmd_lock", None)):
+                (gw_regain, "ANSWER_S", 0.3), (gw_instance, "_buffer_in_use", None),
+                (gw_instance, "_wall_start", lambda _instance: time.time() + 60), (gw_link, "_cmd_lock", None)):
             self.enterContext(mock.patch.object(held, name, value))
         self.enterContext(mock.patch.object(linuxcnc, "nmlfile", self.nml, create=True))
         told = gw_instance._instance_told
         self.enterContext(mock.patch.object(gw_instance, "_instance_told", told._replace(
             is_lost=lambda: self.chain.lost is not None)))
+        self.enterContext(mock.patch.object(gw_state, "_order_lost", lambda: self.chain.lost is not None))
         test = self
 
         class Stat(fake_linuxcnc._Stat):
@@ -440,7 +449,7 @@ class TestTheWayBack(_Regain):
                 await self.until(lambda: gw_regain.regain_banner() == gw_regain.LOST_FOR_GOOD, 2.0)
             self.assertGreater(len(rounds), 3)
             self.assertGreaterEqual(time.monotonic() - t0, 0.3)
-            await self.until(self.back)
+            await self.until(lambda: self.back() and gw_regain._for_good is None)
             self.assertIsNone(gw_regain.regain_banner())
             gw_regain.writer_lost("once more, later")
             self.assertEqual(gw_regain.regain_banner(), gw_regain.LOST, "a new one counts from its own")
@@ -484,7 +493,7 @@ class TestTheWayBack(_Regain):
 
     def test_no_way_back(self):
         """A command buffer that is no queue, or one this gateway does not know."""
-        for path, text in ((self.nml, "B emcCommand SHMEM localhost 8192 0 0 1 16 1001 TCP=5005 xdr confirm_write serial\n"),
+        for path, text in ((self.nml, PLAIN),
                            (self.ini, "[EMC]\nNML_FILE = other.nml\n")):
             with self.subTest(os.path.basename(path)):
                 self.file(os.path.join(self.dir, os.path.basename(path)), text)
@@ -501,14 +510,243 @@ class TestTheWayBack(_Regain):
                     await self.until(lambda: gw_regain._for_good)
                     self.assertEqual(gw_regain.regain_banner(), gw_regain.LOST_FOR_GOOD)
                     await asyncio.sleep(0.15)
+                    self.file(self.nml, QUEUED)       # what it says later is not what the lost one read
+                    await asyncio.sleep(0.15)
                     self.assertEqual((self.back(), self.names()), (False, ["mdi"]))
-                    with mock.patch.object(gw_regain, "_no_way", lambda: None):       # what stood in it passed
-                        await self.until(self.back)
-                    self.assertEqual((gw_regain._for_good, gw_regain.regain_banner()), (None, None))
                 with mock.patch.object(gateway.linuxcnc, "ini", Ini, create=True):
                     self.loses(then)
                 self.doCleanups()
                 self.setUp()
+
+
+class TestTheCommandBuffer(_Regain):
+    """Task reads the old writer's last order before the new one's E-Stop only
+    if both wrote into a queue (Codex R900 MT-I423)."""
+
+    def test_what_proves_a_queue(self):
+        for name, text, queue in (
+                ("LinuxCNC's own", "# NML\n\nB emcStatus SHMEM localhost 16384 0 0 2 16 1002 TCP=5005 xdr\n" + QUEUED, True),
+                ("in capitals", BUFFER + "QUEUE\n", True),
+                ("none", PLAIN, False), ("part of a word", BUFFER + "no-queue\n", False),
+                ("the second line only", PLAIN + QUEUED, False), ("twice", QUEUED + QUEUED, False),
+                ("indented", "  " + QUEUED, False), ("indented before a plain one", "  " + QUEUED + PLAIN, False),
+                ("a comment", "#" + QUEUED, False), ("continued", BUFFER + "\\\nqueue\n", False),
+                ("another kind", QUEUED.replace("SHMEM", "FILEMEM"), False),
+                ("too early", "B emcCommand SHMEM queue 8192 0 0 1 16 1001\n", False), ("empty", "", False)):
+            with self.subTest(name):
+                self.assertEqual(no_command_queue(text) is None, queue)
+
+    def found(self, instance=(4242, 99)):
+        return gw_instance._command_buffer(self.ini, instance)[0]
+
+    def test_whose_file_it_is(self):
+        self.assertIsNone(self.found())
+        self.assertIn("not known", self.found(None))
+        self.assertIn("not known", gw_instance._command_buffer(None, (4242, 99))[0])
+        with mock.patch.object(gw_instance, "_wall_start", lambda _i: time.time() - 60):
+            self.assertIn("younger", self.found())
+        os.remove(self.nml)
+        self.assertIn("FileNotFoundError", self.found())
+
+    def test_when_it_started(self):
+        with open("/proc/self/stat") as f:
+            ticks = int(f.read().rsplit(")", 1)[1].split()[19])
+        started = START_OF((os.getpid(), ticks))
+        self.assertTrue(time.time() - 3600 < started <= time.time() + 0.1, started - time.time())
+
+    def refused(self, why):
+        self.assertIn(why, asyncio.run(gw_regain._one_attempt()) or "")
+        self.assertEqual((self.back(), self.names()), (False, []))
+
+    def test_the_lost_one_wrote_into_none(self):
+        self.file(self.nml, PLAIN)
+        self.connected()
+        gw_regain.writer_lost("test")
+        self.file(self.nml, QUEUED)
+        self.refused("no queue")
+
+    def test_another_file_than_the_lost_one_read(self):
+        self.connected()
+        for text in (PLAIN, "# edited\n" + QUEUED):
+            gw_regain.writer_lost("test")
+            self.file(self.nml, text)
+            self.assertIsNone(asyncio.run(gw_regain._one_attempt()))
+            self.assertEqual((self.back(), self.names(), self.done), (False, [], 0))
+        self.file(self.nml, QUEUED)
+        self.assertIsNone(asyncio.run(gw_regain._one_attempt()))
+        self.assertEqual((self.back(), self.names(), self.done), (True, ["state"], 1))
+
+    def test_changed_as_the_writer_started(self):
+        def starting(instance):
+            writer = START_WRITER(instance)
+            self.file(self.nml, "# edited\n" + QUEUED)
+            return writer
+        with mock.patch.object(gw_instance, "_start_writer", starting):
+            self.connected()                    # connected it is
+        gw_regain.writer_lost("test")
+        self.refused("changed as the writer started")
+
+
+class TestNothingBesideTheWayBack(_Regain):
+    def test_a_writer_lost_as_a_connect_is_on_its_way(self):
+        """Its replacement is no connection: that one has its proofs (Codex R900 MT-I424)."""
+        old = self.connected()
+        used = gw_instance._buffer_in_use
+        gw_link._revoke_link("the status polls failed")
+
+        def reachable():
+            old.cmd._lose("test")
+            self.file(self.nml, PLAIN)
+            return True
+        with mock.patch.object(gw_instance, "_nml_connectable", reachable):
+            self.assertFalse(gw_instance.try_connect_lcnc())
+        self.assertIsNone(gw_link.current_link())
+        self.assertIsNone(gw_instance._writer)
+        self.assertEqual((self.back(), self.names(), gw_instance._buffer_in_use), (False, [], used))
+        self.assertFalse(gw_instance.try_connect_lcnc())
+
+    def test_nothing_goes_out_while_one_is_lost(self):
+        """… and a published connection sends nothing until the chain is an E-Stop's again."""
+        self.connected()
+        gw_regain.writer_lost("test")
+        for stop in (False, True):
+            token = gw_state._stop_write.set(stop)
+            try:
+                with self.subTest(stop=stop), self.assertRaises(gw_state._WriteRefused):
+                    asyncio.run(self.write("", name="abort"))
+            finally:
+                gw_state._stop_write.reset(token)
+        self.assertEqual(self.names(), [])
+
+    def test_a_poll_puts_no_start_back(self):
+        """It judged the start before the way back released it (Codex R900 MT-I425)."""
+        self.enterContext(mock.patch.object(gw_start, "_source_claims", []))
+        conn = self.connected()
+        claim, other = gw_start._claim_start("mdi"), gw_start._claim_start("mdi")
+        claim.state = other.state = "unknown"
+        real = gw_start.controller_done
+
+        def judged(*args):
+            gw_start._keep_claims([c for c in gw_start._source_claims if c is not claim])
+            return real(*args)
+        conn.stat.poll()
+        with mock.patch.object(gw_start, "controller_done", judged):
+            gateway._release_after_poll(time.monotonic(), conn)
+        self.assertEqual(gw_start._source_claims, [other])
+
+    def test_a_stop_waits_for_no_file(self):
+        """The files are read with the command lock's door open (Codex R900 MT-I427)."""
+        self.connected()
+        gw_regain.writer_lost("test")
+        reading, go_on = threading.Event(), threading.Event()
+        real = gw_instance._command_buffer
+
+        def slow(*args):
+            reading.set()
+            self.assertTrue(go_on.wait(4))
+            return real(*args)
+
+        async def go():
+            attempt = asyncio.create_task(gw_regain._one_attempt())
+            await asyncio.to_thread(reading.wait, 4)
+            async with gateway._stop_turn():
+                before = go_on.is_set()
+            go_on.set()
+            self.assertIsNone(await attempt)
+            self.assertEqual((before, self.back()), (False, True))
+        with mock.patch.object(gw_instance, "_command_buffer", slow):
+            asyncio.run(asyncio.wait_for(go(), 10))
+
+
+class TestTheNumberBehind(_Regain):
+    """A write whose end nobody knows is not over by an older echo (Codex R900 MT-I426)."""
+
+    async def dies(self, conn, **told):
+        await self.write("G0 X1")
+        async with gw_link._get_cmd_lock():
+            with self.assertRaises(gw_lane._Unproven):
+                await gw_lane._cmd_blocking(conn, gw_link.CmdOp("mdi", ("die",)), wait=None, **told)
+        conn.stat.poll()
+
+    def test_which_it_is(self):
+        conn = SimpleNamespace(cmd=SimpleNamespace(serial=41))
+        said, unsaid = gw_lane._Unproven("x"), gw_lane._Unproven("x")
+        said.serial = 42
+        self.assertEqual([gw_lane._number_behind(e, conn) for e in (said, unsaid, gw_lane._NotReady("x"))], [42, None, 41])
+
+    def test_a_scan(self):
+        self.enterContext(mock.patch.object(gw_scan, "_scan_run", None))
+        self.enterContext(mock.patch.object(gw_state, "_look", lambda *_: SimpleNamespace(ready=False)))
+        conn = self.connected()
+        grid = {str(3050 + k): x for k, x in enumerate([0, 20, 0, 20, 3, 3])}
+
+        async def go():
+            await self.dies(conn, **gw_scan._scan_run_watch(conn, grid))
+            gw_scan._scan_run_step(time.monotonic(), conn)
+            self.assertEqual((gw_scan._scan_run.serial, gw_scan._scan_run.state), (None, "running"))
+        asyncio.run(go())
+
+    def test_a_turned_work_system(self):
+        for after, said in ((12.0, False), (15.0, True)):
+            with self.subTest(after=after):
+                self.fields.update(rotation_xy=12.0, g5x_index=1, g5x_offset=(0, 0, 0))
+                self.enterContext(mock.patch.object(gw_lane, "_probe_turn", None))
+                conn = self.connected()
+
+                async def go():
+                    await self.dies(conn, began=lambda: gw_lane._probe_turn_begins(conn, False), written=gw_lane._probe_turn_written,
+                                    raised=lambda e: gw_lane._probe_turn_written(gw_lane._number_behind(e, conn)))
+                    gw_lane._probe_turn_tick(conn)
+                    self.assertIsNotNone(gw_lane._probe_turn)
+                    self.fields["rotation_xy"] = after
+                    self.assertIsNone(await gw_regain._one_attempt())
+                    new = gw_link.link()
+                    new.stat.poll()
+                    message = mock.Mock()
+                    with mock.patch.object(gw_state, "_err_notes", SimpleNamespace(message=message)):
+                        gw_lane._probe_turn_tick(new)
+                    self.assertEqual([c.args[0][:32] for c in message.call_args_list], ["After the probe: rotation now 15"] * said)
+                    self.assertIsNone(gw_lane._probe_turn)
+                asyncio.run(go())
+                self.doCleanups()
+                self.setUp()
+
+
+class TestTheLatchReading(_Regain):
+    """What is no reading proves nothing, and ends no search (Codex R900 MT-I428)."""
+
+    def test_its_bracket(self):
+        nan = float("nan")
+        for read, began in ((None, 100.0), ([90.0, 91.0], 90.0), ([90, 100], 90.0), ([91.0, 90.0], None), ([90.0, 101.0], None),
+                            ([110.0, 111.0], None), (["a", "b"], None), ([nan, 91.0], None), ([True, 91.0], None),
+                            ([90.0], None), (90.0, None), ([float("-inf"), 91.0], None)):
+            with self.subTest(read=read):
+                self.assertEqual(latch_read_began({"read": read, "arrival": 100.0}), began)
+
+    def test_the_gateways_reading(self):
+        now = time.monotonic()
+        for read, tripped in (([now - 0.2, now - 0.1], True), ([now + 10, now + 11], None), (["bad", "read"], None), (None, None)):
+            frame = {"type": "snapshot", "trip_latched": True, **({} if read is None else {"latch_read": read})}
+            with self.subTest(read=read), mock.patch.object(gateway, "_reader_state_now", lambda frame=frame: (frame, now)):
+                self.assertEqual(gateway._latch_read()[0], tripped)
+
+    def test_a_reading_that_raises(self):
+        self.connected()
+        gw_regain.writer_lost("test")
+
+        def raises():
+            raise TypeError("no time")
+        told = gw_regain._regain_told
+        self.enterContext(mock.patch.object(gw_regain, "_regain_told", told._replace(latch=raises)))
+
+        async def go():
+            task = asyncio.create_task(gw_regain._regain())
+            await self.until(lambda: gw_regain._for_good)
+            self.assertFalse(task.done())
+            gw_regain._regain_told = told
+            await self.until(self.back)
+            await asyncio.wait_for(task, 5)
+        asyncio.run(go())
 
 
 if __name__ == "__main__":

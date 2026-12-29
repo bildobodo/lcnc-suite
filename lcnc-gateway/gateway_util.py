@@ -262,6 +262,38 @@ def trip_latch_input(reader_state, now: float, stale_sec: float) -> Tuple[Any, D
                      "arrival": arrival, "stale": (now - arrival) > stale_sec}
 
 
+def latch_read_began(basis: Dict[str, Any]) -> Optional[float]:
+    """When the latch's reading of trip_latch_input's provenance began — a
+    bracket is two finite times in their order, over by its arrival; None for
+    anything else (Codex R900 MT-I428). Without a bracket: the arrival. Pure."""
+    read, arrival = basis["read"], basis["arrival"]
+    if read is None:
+        return arrival
+    if (not isinstance(read, (list, tuple)) or len(read) != 2 or arrival is None
+            or not all(isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) for t in read)
+            or not read[0] <= read[1] <= arrival):
+        return None
+    return float(read[0])
+
+
+def no_command_queue(nml: str) -> Optional[str]:
+    """Why this NML file does not prove LinuxCNC's command buffer a queue, None:
+    it does. LinuxCNC takes the first line that begins with `B emcCommand` and
+    looks for the option as a word of its own behind the eighth (cms_cfg.cc,
+    cms.cc). Only the plain case is taken: ONE line that could be meant, not
+    indented, nothing continued (Codex R900 MT-I423). Pure."""
+    lines = nml.splitlines()
+    if any(line.rstrip().endswith("\\") for line in lines):
+        return "its NML file continues a line"
+    named = [line for line in lines if [w.lower() for w in line.split()[:2]] == ["b", "emccommand"]]
+    if len(named) != 1:
+        return f"its NML file names {len(named)} command buffers"
+    words = named[0].split()
+    if not named[0].startswith("B") or words[1] != "emcCommand" or words[2:3] != ["SHMEM"]:
+        return "its command buffer's line is not the usual one"
+    return None if "QUEUE" in [w.upper() for w in words[8:32]] else "its command buffer is no queue"
+
+
 class HeartbeatLife:
     """Whether the HAL heartbeat beats: one state, asked by every tick of the
     gateway's heartbeat loop (operator 2026-12-16; Codex R708).
