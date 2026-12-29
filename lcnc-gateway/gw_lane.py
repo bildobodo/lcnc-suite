@@ -452,7 +452,9 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
     `raised`: called in the write's thread when the call itself raised —
     whether LinuxCNC took the command is not known. What such a write still
     owes is booked there, like `written`'s: a cancel takes the exception with
-    the handler that would have read it (Codex R704 MT-I160).
+    the handler that would have read it (Codex R704 MT-I160). The last number
+    there is bounds it: the binding refuses an mdi unsent, and one whose end is
+    unknown took the writer along.
 
     `stopped`: asked first in the write's thread and last of all, after every
     read of the decision: True refuses the write with STOP_CAME_BEHIND. A stop
