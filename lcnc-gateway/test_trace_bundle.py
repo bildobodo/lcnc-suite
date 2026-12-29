@@ -23,7 +23,11 @@ import sys
 import time
 from pathlib import Path
 
+import fake_linuxcnc
 import pytest
+
+fake_linuxcnc.install()   # MUST precede `import gateway`
+import gateway  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 BUNDLER = HERE.parent / "scripts" / "trace-bundle.py"
@@ -203,9 +207,6 @@ def test_no_trip_found_is_rc_2(tmp_path):
 
 # ── the gateway's call ───────────────────────────────────────────────────
 def test_the_gateway_runs_the_bundler_beside_it_and_names_a_failure(tmp_path, monkeypatch):
-    import fake_linuxcnc
-    fake_linuxcnc.install()
-    import gateway
     calls, events = [], []
     monkeypatch.setattr(gateway._trace, "log_dir", lambda: str(tmp_path))
     monkeypatch.setattr(gateway._trace, "emit", lambda tag, **kw: events.append((tag, kw)))

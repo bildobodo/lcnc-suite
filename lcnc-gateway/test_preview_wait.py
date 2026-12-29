@@ -20,6 +20,7 @@ from unittest.mock import patch
 import fake_linuxcnc
 
 linuxcnc = fake_linuxcnc.install()
+import gateway  # noqa: E402,F401 — makes the pipeline gw_state holds
 import gw_state  # noqa: E402
 import gw_lane  # noqa: E402
 import gw_preview  # noqa: E402
