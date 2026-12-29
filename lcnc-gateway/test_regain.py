@@ -551,6 +551,14 @@ class TestTheCommandBuffer(_Regain):
         os.remove(self.nml)
         self.assertIn("FileNotFoundError", self.found())
 
+    def test_a_link_on_the_way(self):
+        """What it named as LinuxCNC started shows in no file's date."""
+        link = os.path.join(self.dir, "link")
+        os.symlink(self.dir, link)
+        with mock.patch.object(linuxcnc, "nmlfile", os.path.join(link, "linuxcnc.nml")):
+            self.assertIn("over a link", self.found())
+        self.assertIn("over a link", gw_instance._command_buffer(os.path.join(link, "machine.ini"), (4242, 99))[0])
+
     def test_an_ini_changed_since(self):
         """It may have named another file as LinuxCNC started."""
         start = time.time() - 60

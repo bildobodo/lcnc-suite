@@ -341,6 +341,8 @@ def _command_buffer(ini: Optional[str], instance: Optional[Tuple[int, int]]) -> 
         named = gw_facts._ini_open(ini).find("EMC", "NML_FILE")
         if named and named != linuxcnc.nmlfile:
             return f"LinuxCNC's NML file is not the binding's: {named}", b""
+        if any(os.path.realpath(path) != os.path.abspath(path) for path in (ini, linuxcnc.nmlfile)):
+            return "its INI or NML file is reached over a link", b""      # what that named at the start shows in no date
         with open(linuxcnc.nmlfile, "rb") as f:
             text = f.read()
             dated = {"NML file": os.fstat(f.fileno()), "INI": os.stat(ini)}      # behind what was read

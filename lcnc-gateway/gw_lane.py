@@ -224,6 +224,8 @@ def _probe_turn_decide(seen: gw_link.Link, began: float) -> Optional[Tuple[_Prob
     between, nothing is said of its values."""
     global _probe_turn
     p, st = _probe_turn, seen.stat
+    if p is not None and seen.seq < p.link:
+        return None                    # a command that still holds the connection before it
     # the time FIRST: a late poll of a Link replaced since may not even drop
     # the record a CALL on the new one has made (Codex R789 MT-I278)
     if p is None or p.sent_t is None or began <= p.sent_t:
@@ -235,9 +237,11 @@ def _probe_turn_decide(seen: gw_link.Link, began: float) -> Optional[Tuple[_Prob
     index = getattr(st, "g5x_index", None)
     if seen.seq != p.link:
         # another connection: how that run ended nobody saw, whatever its number
-        # — at rest, a rotation it may have left is said (Codex R901 MT-I426)
+        # — at rest, a rotation it may have left is said (Codex R901 MT-I426):
+        # cleared, or another than it had to put back; a measured one is its result
         _probe_turn = None
-        return (p, now, False) if now != p.rotation and index == p.index else None
+        return (p, now, False) if (now != p.rotation and index == p.index
+                                   and (abs(now) <= 1e-9 or not p.measures)) else None
     if ((index, now) == (p.index, p.rotation)
             and not serial_reached(getattr(st, "echo_serial_number", None), p.serial)):
         return None

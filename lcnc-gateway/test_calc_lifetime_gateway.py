@@ -1062,15 +1062,31 @@ class AProbeThatStoppedTurned(_Base):
 
     def test_on_another_connection_only_the_change_is_said(self):
         """How the run ended nobody saw: no stop is claimed (Codex R901 MT-I426)."""
-        for now, said in ((17.0, []), (0.0, [(13, self.TEXT.replace("Probe stopped", "After the probe"))])):
-            current().stat.rotation_xy = 17.0
-            self.probe()
-            use(self, cmd=_Cmd())
-            self.over(rotation_xy=now, interp_state=2)
-            self.assertEqual((self.said(), gw_lane._probe_turn is None), ([], False), "it may still run")
-            self.over(rotation_xy=now)
-            self.over(rotation_xy=now)
-            self.assertEqual((self.said(), gw_lane._probe_turn), (said, None))
+        text = self.TEXT.replace("Probe stopped", "After the probe")
+        for measures, now, index, said in ((False, 17.0, 1, []), (False, 0.0, 1, [text]), (True, 0.0, 1, [text]),
+                                           (False, 3.0, 1, [text.replace("now 0", "now 3")]),
+                                           (True, 3.0, 1, []),         # its result
+                                           (False, 0.0, 2, [])):       # another work system's
+            with self.subTest(measures=measures, now=now, index=index):
+                current().stat.rotation_xy, current().stat.g5x_index = 17.0, 1
+                gw_state._err_notes.words.clear()
+                self.probe(measures)
+                use(self, cmd=_Cmd())
+                self.over(rotation_xy=now, g5x_index=index, interp_state=2)
+                self.assertEqual((self.said(), gw_lane._probe_turn is None), ([], False), "it may still run")
+                self.over(rotation_xy=now, g5x_index=index)
+                self.over(rotation_xy=now, g5x_index=index)
+                self.assertEqual(([t for _k, t in self.said()], gw_lane._probe_turn), (said, None))
+
+    def test_a_command_from_before_the_connection_settles_nothing(self):
+        old = gw_link.link()
+        use(self, cmd=_Cmd())
+        current().stat.rotation_xy, current().stat.g5x_index = 17.0, 1
+        self.probe()
+        gw_lane._probe_turn_tick(old)
+        self.assertIsNotNone(gw_lane._probe_turn)
+        self.over(rotation_xy=0.0)
+        self.assertEqual(self.said(), [(13, self.TEXT)])
 
     def test_a_measured_zero_is_no_stop(self):
         # both switches on, the edge exactly along the axis: its last line
