@@ -149,10 +149,11 @@ class InProcess:
                 raise command_writer.NotSent("the heartbeat's edge did not end")
             closes()
             begin()
-            if not opens():
-                raise command_writer.NotSent("the heartbeat's edge did not end")
-            sent, back = False, []
+            sent, opened, back = False, False, []
             try:
+                opened = opens()
+                if not opened:
+                    raise command_writer.NotSent("the heartbeat's edge did not end")
                 until: list = []
 
                 def give() -> Any:
@@ -161,6 +162,8 @@ class InProcess:
                 why = last(give)
                 if why is not None:
                     raise command_writer.Refused(why)
+                if not until:
+                    raise command_writer.NotSent("the last question gave nothing")
                 if back:
                     raise command_writer.TakenBack(back[0])
                 if time.monotonic() >= until[0]:
@@ -168,13 +171,14 @@ class InProcess:
                 called = self._call(name, args)
                 sent = called.after != called.before
                 return called
-            except command_writer.Refused:
-                sent = not owed
+            except command_writer.Refused as e:
+                sent = not owed and not isinstance(e, command_writer.TakenBack)
                 raise
             finally:
                 if stop and not sent:
                     self.lost = f"a stop did not go out: {name}"
-                closes()
+                if opened:
+                    closes()
                 over()
 
     def _call(self, name: str, args: tuple) -> Any:

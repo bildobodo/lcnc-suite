@@ -173,12 +173,12 @@ def _regained() -> bool:
         gw_instance._end_writer()
         if not gw_instance._try_connect_lcnc(proven=_at_rest):
             return False
-    with gw_link._link_lock:             # as the poller's own release
-        released = [c for c in gw_start._source_claims if c.state == "unknown"]
-        gw_start._keep_claims([c for c in gw_start._source_claims if c not in released])
-    with _loss_lock:
-        back = _losses == seen           # a loss since then has its own way back
+    released = []
+    with gw_link._link_lock, _loss_lock:         # the first: as the poller's own release
+        back = _losses == seen           # a loss since then has its own way back, and proves nothing of this one
         if back:
+            released = [c for c in gw_start._source_claims if c.state == "unknown"]
+            gw_start._keep_claims([c for c in gw_start._source_claims if c not in released])
             _regain_told.chain().regain()
     _trace.emit("lcnc.writer_regained", level="warn", back=back, released=[c.what for c in released])
     return back
@@ -186,6 +186,8 @@ def _regained() -> bool:
 
 def _at_rest(writer: CommandWriter, stat: Any) -> None:
     """Raises unless LinuxCNC stands in the E-Stop this writer sent."""
+    if writer.instance is None:          # equal to another unknown one is no proof
+        raise RuntimeError("which LinuxCNC it found is not known")
     why: Optional[str] = None
     for _ in range(TRIES):
         try:

@@ -641,7 +641,7 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
                 good_until=None if lease_key is None else functools.partial(_lease_deadline, lease_key),
                 opens=lambda: gw_state._order_opens(None if order.final else ORDER_S), closes=gw_state._order_closes)
         except TakenBack as e:         # in the words of what took it
-            why = gw_link._gate.passes(order, _last_word) or NOT_SENT
+            why = NO_WRITER if conn.cmd.lost else gw_link._gate.passes(order, _last_word) or NOT_SENT
             _trace.emit("lcnc.write_held_back", level="info", op=command.name, at="grant", reason=why, by=str(e))
             raise (_Overtaken if why == OVERTAKEN else _HeldBack)(why) from None
         except Refused as e:

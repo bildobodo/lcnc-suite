@@ -57,6 +57,9 @@ CASES = [
     ("its lease is over", ("jog", (0, 1, 0)), {"good_until": lambda: float("-inf")}),
     ("no edge ends", ("mdi", ("G0 X1",)), {"opens": [False]}),
     ("no edge ends behind the begin", ("mdi", ("G0 X1",)), {"opens": [True, False]}),
+    ("a stop, and no edge ends behind its begin", ("abort", ()), {"stop": True, "opens": [True, False]}),
+    ("the last question gives nothing", ("mdi", ("G0 X1",)), {"last": lambda _give: None}),
+    ("a stop's gives nothing", ("abort", ()), {"stop": True, "last": lambda _give: None}),
     ("no text", ("mdi", (object(),)), {}),
 ]
 
@@ -109,12 +112,14 @@ class TestTheSameContract(unittest.TestCase):
     def test_taken_back(self):
         """The grant still in the pipe: the child stands (test_command_writer.py
         for the process); the stand-in calls only behind the last question."""
-        raw = Command(os.open(os.devnull, os.O_WRONLY))
-        self.addCleanup(os.close, raw._log)
-        w, before = link_fixture.writer(raw), raw.serial
-        with self.assertRaisesRegex(TakenBack, "a stop came"):
-            w.write("mdi", ("G0 X1",), begin=lambda: None, last=asked(back="a stop came"), over=lambda: None)
-        self.assertEqual((raw.serial, w.lost), (before, None))
+        for stop, lost in ((False, None), (True, "a stop did not go out: abort")):
+            raw = Command(os.open(os.devnull, os.O_WRONLY))
+            self.addCleanup(os.close, raw._log)
+            w, before = link_fixture.writer(raw), raw.serial
+            with self.assertRaisesRegex(TakenBack, "its end came"):
+                w.write("abort" if stop else "mdi", () if stop else ("G0 X1",), stop=stop, begin=lambda: None,
+                        last=asked(back="its end came"), over=lambda: None)
+            self.assertEqual((raw.serial, w.lost), (before, lost))
 
     def test_busy_for_everybody_else(self):
         raw = Command(os.open(os.devnull, os.O_WRONLY))

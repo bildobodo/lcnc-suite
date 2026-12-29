@@ -286,16 +286,26 @@ class TestTheWayBack(_Regain):
                 lost.append(True)
             return real(*a)
         self.enterContext(mock.patch.object(gw_link, "_publish_link", published))
+        self.enterContext(mock.patch.object(gw_start, "_source_claims", []))
+        claim = gw_start._claim_start("mdi")
 
         async def then():
             self.latch = (True, time.monotonic() + 1.0)
             await self.until(lambda: lost)
             await asyncio.sleep(0.2)
             self.assertEqual((self.back(), self.done), (False, 0), "the latch was read before it")
+            self.assertEqual((gw_start._source_claims, claim.state), ([claim], "unknown"), "its proof is not this one's")
             self.latch = (True, float("inf"))
             await self.until(self.back)
             self.assertEqual(self.names().count("state"), 2)
-        self.loses(then)
+            self.assertEqual(gw_start._source_claims, [])
+        self.loses(then, claim)
+
+    def test_which_linuxcnc_must_be_known(self):
+        writer = mock.Mock(instance=None)
+        with self.assertRaisesRegex(RuntimeError, "not known"):
+            gw_regain._at_rest(writer, None)
+        writer.write.assert_not_called()
 
     def test_no_way_back(self):
         """A command buffer that is no queue, or one this gateway does not know."""

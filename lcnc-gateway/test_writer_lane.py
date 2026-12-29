@@ -87,7 +87,10 @@ class TestItsWords(_Lane):
     def test_taken_back_in_the_words_of_what_took_it(self):
         with mock.patch.object(gw_link._gate, "passes", lambda *_a: "E-Stop came first"):
             said, _state, _told = self.ends(TakenBack("a new connection"))
-        self.assertEqual((type(said), str(said)), (gw_lane._HeldBack, "E-Stop came first"))
+            self.assertEqual((type(said), str(said)), (gw_lane._HeldBack, "E-Stop came first"))
+            gw_link.link().cmd.lost = "a stop did not go out: state"
+            said, _state, _told = self.ends(TakenBack("a new connection"))
+            self.assertEqual((type(said), str(said)), (gw_lane._HeldBack, gw_lane.NO_WRITER))
 
     def test_a_lost_writer_is_said_as_that(self):
         gw_link.link().cmd.lost = "no answer"
