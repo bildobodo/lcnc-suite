@@ -53,7 +53,7 @@ class _Regain(unittest.TestCase):
                 (gw_regain, "_regain_told", gw_regain._RegainTells(
                     chain=lambda: self.chain, latch=lambda: self.latch, spawn=self.tasks.append, run=asyncio.to_thread,
                     done=self.is_done)),
-                (gw_regain, "_regain_loop", None), (gw_regain, "_regain_task", None), (gw_regain, "_lost_at", 0.0),
+                (gw_regain, "_regain_loop", None), (gw_regain, "_regain_task", None), (gw_regain, "_lost_at", 0.0), (gw_regain, "_lost_since", 0.0),
                 (gw_regain, "_losses", 0), (gw_regain, "_for_good", None), (gw_regain, "AGAIN_S", 0.05),
                 (gw_regain, "ANSWER_S", 0.3), (gw_instance, "_ini_of_the_last", None), (gw_link, "_cmd_lock", None)):
             self.enterContext(mock.patch.object(held, name, value))
@@ -421,6 +421,29 @@ class TestTheWayBack(_Regain):
             self.fields = {}
             await self.until(self.back)
             self.assertIsNone(gw_regain.regain_banner())
+        self.loses(then)
+
+    def test_a_linuxcnc_that_reads_nothing_any_more(self):
+        """Each new writer is lost over its own E-Stop: the count goes on from the first loss."""
+        self.enterContext(mock.patch.object(gw_regain, "LONG_S", 0.6))
+        self.enterContext(mock.patch.object(gw_regain, "LATCH_SETTLE_S", 0.0))
+        rounds = []
+
+        def lost_again():
+            rounds.append(time.monotonic())
+            gw_regain.writer_lost("LinuxCNC read no command")
+            return False
+
+        async def then():
+            t0 = time.monotonic()
+            with mock.patch.object(gw_regain, "_regained", lost_again):
+                await self.until(lambda: gw_regain.regain_banner() == gw_regain.LOST_FOR_GOOD, 2.0)
+            self.assertGreater(len(rounds), 3)
+            self.assertGreaterEqual(time.monotonic() - t0, 0.3)
+            await self.until(self.back)
+            self.assertIsNone(gw_regain.regain_banner())
+            gw_regain.writer_lost("once more, later")
+            self.assertEqual(gw_regain.regain_banner(), gw_regain.LOST, "a new one counts from its own")
         self.loses(then)
 
     def test_no_way_back(self):

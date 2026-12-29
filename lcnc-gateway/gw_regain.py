@@ -67,8 +67,11 @@ class _RegainTells(NamedTuple):
 _regain_told: Optional[_RegainTells] = None
 _regain_loop: Optional[asyncio.AbstractEventLoop] = None
 _regain_task: Optional["asyncio.Task[None]"] = None
-#: when the last loss was noted, how many there were, and why there is no way back
+#: when the last loss was noted, and the first since the chain was well (a
+#: writer of the way back may be lost over its own E-Stop, again and again);
+#: how many there were; and why there is no way back
 _lost_at = 0.0
+_lost_since = 0.0
 _losses = 0
 _for_good: Optional[str] = None
 _loss_lock = threading.Lock()
@@ -90,11 +93,14 @@ def _regain_runs_on(loop: asyncio.AbstractEventLoop) -> None:
 def writer_lost(why: str) -> None:
     """Any thread, under the writer's own lock, before anybody can see it:
     notes, and sends nothing."""
-    global _lost_at, _losses
+    global _lost_at, _lost_since, _losses
     with _loss_lock:                    # one step: `_regained` counts under it
+        now, first = time.monotonic(), True
         if _regain_told is not None:
+            first = _regain_told.chain().lost is None
             _regain_told.chain().lose(why)
-        _lost_at, _losses = time.monotonic(), _losses + 1
+        _lost_at, _losses = now, _losses + 1
+        _lost_since = now if first else _lost_since
     if _regain_loop is not None:
         try:
             _regain_loop.call_soon_threadsafe(_tell_the_loss)
@@ -134,7 +140,7 @@ async def _regain() -> None:
                     _no_way_is(None)
                     _regain_told.done()
                     return
-        if why is None and time.monotonic() - _lost_at > LONG_S:
+        if why is None and time.monotonic() - _lost_since > LONG_S:
             why = "LinuxCNC proves no rest" if tripped else "the safety latch is not read as tripped"
         _no_way_is(why)
         await asyncio.sleep(AGAIN_S if tripped else 0.1)
