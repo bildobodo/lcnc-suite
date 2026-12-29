@@ -504,10 +504,12 @@ class TestAStickThatGoesOn(_Arriving, _Wire):
                     self.assertEqual(([j for j in went if j[1] is not True], went[-1]), ([], (1, True)))
 
     def test_the_handler_keeps_to_what_the_receipt_decided(self):
-        """Its bound was not in memory then, and is now."""
-        with mock.patch.object(gateway, "_change_fault", lambda _m: "speed limit unread"):
-            said, went, live = self.play(self.X, {"cmd": "jog_change", "stop": [0], "axes": []})
-        self.assertEqual((said[1]["ok"], went[-1], live), (True, (1, True), False))
+        """Its bound was not in memory then, and is now: the page hears why
+        nothing started, not that its gesture has ended."""
+        why = gateway.SPEED_LIMIT_UNREAD
+        with mock.patch.object(gateway, "_change_fault", lambda _m: why):
+            said, went, live = self.play(self.X, {"cmd": "jog_change", "stop": [0], "axes": [{"axis": 0, "vel": -4.0}]})
+        self.assertEqual((said[1].get("error"), [j for j in went if j[1] is not True], went[-1], live), (why, [], (1, True), False))
 
     def test_and_where_the_queue_is_full(self):
         for change in ({"cmd": "jog_change", "lease": 1, "stop": [0], "axes": []}, *self.BAD):
