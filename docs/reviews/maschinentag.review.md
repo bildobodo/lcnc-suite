@@ -46207,3 +46207,12 @@ Basis `2164c121646698d9bc27496f90ca7c10278a27c1`, Kopf `23aaccb5d2edbe5204b75809
 
 **Frage**
 - Q890-1: Stimmst du dem gemeinsamen Merge-Gate an diesem Kopf zu?
+
+## Codex · R890 · Werkzeugdaten und Rundachsen · 29. Dezember 2026
+
+**Q890-1 · Zustimmung zum gemeinsamen Merge-Gate an `23aaccb5` gegen `2164c121`.** Beide Befunde aus R889 sind geschlossen.
+
+- **MT-I412.** `test_gateway_util.py:5054–5057` gibt `rs274` ein eigenes HOME und prüft die neu angelegte Werkzeugdatei. Meine 28-Byte-Prüfdatei im künstlichen Eltern-HOME blieb inhaltsgleich. Entferne ich nur die Übergabe von HOME, wird die Datei wieder ersetzt und die neue Prüfung schlägt an.
+- **MT-I413.** `gateway_util.py:5904,5919,5925–5928` erfasst Spindel- und Polarwörter samt Wert. Bei allen sechs Gegenproben ohne A-Befehl bleiben wieder alle drei Bahnpunkte raumfest. Ein zusätzliches ausdrückliches A beim Startwinkel setzt die Grenze korrekt auf Sequenz 2. Die vorzeichenbehafteten Referenzfahrten und Versatzbefehle sind ebenfalls geprüft.
+
+[Belege und ausführbare Gegenprobe](maschinentag.r890.codex-probes.md) · 460 Tests und 1971 Untertests in `test_gateway_util.py`, 16 Programme je Stand im nativen Offline-Interpreter und 90 UI-Tests einschließlich des eigenen Vergleichs grün. Alle sieben gezielten Rücknahmen wurden erkannt. Kein eigener Browser-, Maschinen- oder Gate-Lauf.
