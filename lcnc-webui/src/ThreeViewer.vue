@@ -51,7 +51,7 @@ import { issueWitnessTick, notePendingReceipt, recordApply, recordPoseDecision, 
 import { disposeObject } from "./viewer/disposal";
 import { normalizeKinematics, type KinRuntime } from "./viewer/kinematics";
 import { lineDistances, tipWcs, wcsTerms, type PartFrameMachine, type PartFrameWcs, anchorTerms, type AnchorTerms } from "./viewer/partFrame";
-import type { ReachInfo } from "./viewer/reachEnvelope";
+import { createReachController } from "./viewer/reachController";
 import type { LineIndex } from "./viewer/lineIndex";
 import { MACHINE_PALETTE, defaultPartHex } from "./viewer/palette";
 import { toolDimsFor, unknownProgramTools } from "./viewer/tloEvents";
@@ -2288,18 +2288,7 @@ async function buildFromInit(init: ViewerInit) {
         // Machine Reach outline — the plan's NAMED geometries (a chain with
         // two visible pieces); the worker's real envelope has no fixed shape.
         // Keyed to the current inputs, so a scheduled request keeps it.
-        setReachSoup: (room: number[]) => {
-          // The injected soup OWNS the reach outline from now on: neither a
-          // worker reply in flight nor a later request (a limits or tool
-          // change, a rebuild) replaces it — one did, under gate load
-          // (2026-10-05). Never set outside this seam.
-          _reachInjected = true;
-          _reachReqId++;
-          _reachData = { roomLines: Float32Array.from(room), partLines: null,
-            info: { samples: 0, corners: 0, hullFaces: 0, notes: ["test seam"], ms: 0 } };
-          _reachKey = _reachInputsKey() ?? "";
-          _reachBuildMeshes();
-        },
+        setReachSoup: (room: number[]) => _reach.setReachSoup(room),
         // Zoom by `factor` about the orbit target (> 1 = closer): the
         // parallel camera's zoom, the perspective eye's distance.
         zoomBy: (factor: number) => {
@@ -5612,77 +5601,16 @@ watch(() => JSON.stringify(_jointLimitsPlain()), (cur, prev) => {
 // "reachPart", rides _workGrp). Lines only (operator, 2026-09-12: no fills);
 // never a certificate; both off by default; computed once for both and
 // recomputed only when the inputs change while either is on.
-let _reachWorker: Worker | null = null;
-let _reachReqId = 0;
-let _reachInjected = false;               // __viewerDiag.setReachSoup took over (tests only)
 let _reachRoomOn = false;
 let _reachPartOn = false;
-let _reachKey = "";                       // inputs the cached data was computed from
-let _reachPendingKey = "";
-let _reachData: { roomLines: Float32Array; partLines: Float32Array | null; info: ReachInfo } | null = null;
 let reachRoomMesh: GeoTwoTone | null = null;
 let reachPartMesh: GeoTwoTone | null = null;
-let _reachTimer: ReturnType<typeof setTimeout> | undefined;
-
-function _reachInputsKey(): string | null {
-  const init = viewerInit.value;
-  const lim = _jointLimitsPlain();
-  if (!init || !lim) return null;
-  return JSON.stringify({ l: lim, t: _pv.toolOffset ?? [], m: _pfMachine(init) });
-}
-
-function _reachGetWorker(): Worker {
-  if (!_reachWorker) {
-    _reachWorker = new Worker(new URL("./viewer/reachWorker.ts", import.meta.url), { type: "module" });
-    _reachWorker.onmessage = (ev: MessageEvent) => {
-      const m = ev.data as { id: number; error?: string; roomLines?: Float32Array; partLines?: Float32Array | null; info?: ReachInfo };
-      if (m.id !== _reachReqId || _reachInjected) return;   // superseded
-      if (m.error || !m.roomLines || !m.info) {
-        console.error("[reach] envelope not computed:", m.error ?? "empty reply");
-        _reachData = null; _reachKey = "";
-        _reachBuildMeshes();
-        return;
-      }
-      _reachData = { roomLines: m.roomLines, partLines: m.partLines ?? null, info: m.info };
-      _reachKey = _reachPendingKey;
-      console.info(`[reach] envelope: ${m.info.samples} tilt samples × ${m.info.corners} corners, ${m.info.hullFaces} hull faces, part sweep ${m.partLines ? "yes" : "no"}, ${m.info.ms} ms`
-        + (m.info.notes.length ? ` — notes: ${m.info.notes.join("; ")}` : ""));
-      _reachBuildMeshes();
-      requestRender();
-    };
-    _reachWorker.onerror = (ev) => { console.error("[reach] worker error:", ev.message); };
-  }
-  return _reachWorker;
-}
-
-function _reachSchedule() {
-  if (!_reachRoomOn && !_reachPartOn) return;
-  clearTimeout(_reachTimer);
-  _reachTimer = setTimeout(_reachRequest, 500);
-}
-
-/** Compute (or re-hang the cached) envelope for the current inputs. */
-function _reachRequest() {
-  if (!_reachRoomOn && !_reachPartOn) return;
-  if (_reachInjected) { _reachBuildMeshes(); return; }
-  const key = _reachInputsKey();
-  if (!key) {
-    // No limits yet (or no model): nothing honest to draw. Says so once per
-    // distinct situation through the empty scene, not a stale shape.
-    if (_reachData) { _reachData = null; _reachKey = ""; _reachBuildMeshes(); }
-    return;
-  }
-  if (key === _reachKey && _reachData) { _reachBuildMeshes(); return; }
-  if (key === _reachPendingKey && _reachReqId > 0 && !_reachData) return;   // already in flight
-  const init = viewerInit.value!;
-  const id = ++_reachReqId;
-  _reachPendingKey = key;
-  try {
-    _reachGetWorker().postMessage({ id, machine: _pfMachine(init), jointLimits: _jointLimitsPlain(), tlo: [...(_pv.toolOffset ?? [])] });
-  } catch (err) {
-    console.error("[reach] request failed:", err);
-  }
-}
+const _reach = createReachController({
+  viewerInit, _pv, _pfMachine, _jointLimitsPlain,
+  isOn: () => _reachRoomOn || _reachPartOn,
+  _reachBuildMeshes, requestRender,
+});
+const { _reachRequest, _reachSchedule } = _reach;
 
 function _reachDispose(g: THREE.Group | null) {
   if (!g) return;
@@ -5713,7 +5641,7 @@ function _reachSolidGroup(lines: Float32Array): GeoTwoTone {
 function _reachBuildMeshes() {
   _reachDispose(reachRoomMesh); _reachDispose(reachPartMesh);
   reachRoomMesh = reachPartMesh = null;
-  const d = _reachData;
+  const d = _reach._reachData;
   const roomParent = machineFrameGrp ?? _workGrp;
   if (!d || !roomParent) { requestRender(); return; }
   reachRoomMesh = _reachSolidGroup(d.roomLines);
@@ -6334,11 +6262,9 @@ onUnmounted(() => {
   clearTimeout(_colSettleTimer);
   clearTimeout(_colFullTimer);
   clearTimeout(_contactsTimer);
-  clearTimeout(_reachTimer);
   _pfWorker?.terminate();
   _pfWorker = null;
-  _reachWorker?.terminate();
-  _reachWorker = null;
+  _reach.dispose();
   _pfLoadedFor = null;
   _colWorker?.terminate();
   _colWorker = null;
