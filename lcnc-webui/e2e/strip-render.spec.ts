@@ -5,7 +5,6 @@ import { openLayout, PROFILES } from "./layout-fixtures";
 test("unchanged jogging avoids status renders, while positions, gates and held-layout visibility stay live", async ({ page }) => {
   await openLayout(page, PROFILES[0]!, { name: "fullhd", width: 1920, height: 1080, touch: true });
   await ctl({ op: "quiet", on: true });
-  await ctl({ op: "status_delta", data: { limit_state: [] } });
   await page.waitForTimeout(200);
   await page.evaluate(() => {
     const root = (document.querySelector("#app") as any)._vnode.component;
@@ -36,13 +35,18 @@ test("unchanged jogging avoids status renders, while positions, gates and held-l
   const moving = await page.evaluate(() => ({ ...(window as any).__stripRenders }));
   expect(moving.JogStrip).toBe(0);
   expect(moving.SetupStrip).toBeGreaterThanOrEqual(20);
-  // Unchanged delta fields retain their identity; the display guard still beats.
+  // At rest no status renders either section (the homed joints keep their list;
+  // Setup alone reads the display's beat). Unchanged delta fields retain their identity; the display guard still beats.
+  await page.waitForTimeout(100);
+  const rest = await page.evaluate(() => (window as any).__stripRenders.SetupStrip as number);
   for (let tick = 0; tick < 20; tick++) {
     await ctl({ op: "status_delta", data: {} });
     await page.waitForTimeout(20);
   }
   await page.waitForTimeout(1200);
-  expect(await page.evaluate(() => (window as any).__stripRenders.JogStrip)).toBe(0);
+  const still = await page.evaluate(() => ({ ...(window as any).__stripRenders }));
+  expect(still.JogStrip).toBe(0);
+  expect(still.SetupStrip - rest, "Setup at rest: the display's own beat (one a second), not one per status").toBeLessThan(6);
   const jog = page.locator('[data-strip="jog"]');
   await coordinate.click();
   await expect(page.locator(".nkStrip")).toBeVisible();
@@ -55,6 +59,11 @@ test("unchanged jogging avoids status renders, while positions, gates and held-l
   await expect(coordinate).toHaveValue(/^77\./);
   const snapshot = (await ctl({ op: "snapshot" })) as any;
   const permissions = snapshot.snapshot.connect.status.data.permissions;
+  // One joint loses its home: the list is a new one, the section shows it.
+  const homed = snapshot.snapshot.connect.status.data.homed_joints as boolean[];
+  await ctl({ op: "status_delta", data: { homed_joints: homed.map((h, i) => (i === 0 ? !h : h)) } });
+  await expect.poll(() => page.evaluate(() => (window as any).__stripRenders.SetupStrip as number)).toBeGreaterThan(rest);
+  await ctl({ op: "status_delta", data: { homed_joints: homed } });
   await ctl({ op: "status_delta", data: { permissions: { ...permissions, jog: false } } });
   await expect(jog.getByRole("button", { name: "X+", exact: true })).toBeDisabled();
   await ctl({ op: "status_delta", data: { permissions: { ...permissions, jog: true } } });

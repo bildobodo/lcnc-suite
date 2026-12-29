@@ -863,9 +863,10 @@ const ini = computed<Record<string, any>>(() => viewerInit.value?.ini_config ?? 
 const jointJog = computed<JointJog | null>(() => ini.value.joint_jog ?? null);
 // SL (plan SL v1–v5): the soft-limit states and the move-off record — an
 // older gateway sends neither (none); `null` limit_state is UNKNOWN (closes).
+const NO_LIMIT_STATES: LimitStateEntry[] = [];
 const limitState = computed<LimitStateEntry[] | null>(() => {
   const v = st.value.limit_state;
-  return v === undefined ? [] : (v as LimitStateEntry[] | null);
+  return v === undefined ? NO_LIMIT_STATES : (v as LimitStateEntry[] | null);
 });
 const moveOff = computed<MoveOffState | null>(() => (st.value.move_off as MoveOffState | null | undefined) ?? null);
 // ONE admission per jog start — its axis AND direction — for the strip, the
@@ -1906,9 +1907,12 @@ const jointsBeyondLimit = computed<string[]>(() => {
   return Array.isArray(j) ? j.map(String) : [];
 });
 
-const homedJoints = computed<boolean[]>(() => {
+// The same list again while nothing changed: a new one with every status had
+// the Setup section rendered anew at rest.
+const homedJoints = computed<boolean[]>((old) => {
   const hj = st.value.homed_joints;
-  return Array.isArray(hj) ? hj.map(Boolean) : [];
+  const now = Array.isArray(hj) ? hj.map(Boolean) : [];
+  return old && old.length === now.length && now.every((v, i) => v === old[i]) ? old : now;
 });
 
 // Per AXIS (package 3a F-HOME.S2b): the gateway names the joint from the
