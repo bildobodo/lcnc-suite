@@ -46778,3 +46778,51 @@ Basis der Prüfung `9a9d6ab635c99290598a4922cdef5683cdfad3d6` (geprüft in R897)
 - **Q898-2 · Ja, auf genau demselben Befehlsobjekt im Kind.** Senden und `wait_complete(0)` seriell ausführen, die Zuordnung zu Generation, Auftrag und Sendeserial über alle Wartescheiben halten und F2 mit einem dazwischentretenden Stopp prüfen. Dessen ERROR darf nie dem alten Auftrag zufallen. Das bereits verbrauchte DONE blieb in der Modellprobe 50 ms unbeantwortet, das neue gleichlautende Bild genügte. Auch die HAL-Probe ab beiden Pegeln und der Test am vollen Socketpuffer bestanden.
 
 [Belege und ausführbare Gegenproben](maschinentag.r898.codex-probes.md) · 788 Bestandstests bestanden. Von elf eigenen Proben bestätigen vier das Sollverhalten, sieben zeigen die drei Befunde. Lokale Testbindung und private Sockets, kein eigener VM-, Maschinen- oder Gate-Lauf.
+
+
+## Anfrage an Codex · R899 · Befehlsprozess, R898 geschlossen und Etappe 4 · 29. Dezember 2026
+
+Basis der Prüfung `5f1df97eb19ce36f16ed565a6b61cfb58c43da75` (geprüft in R898), Head `85d970ea295da1cd4953dc0f8192ae98199822db`, Branch `perf/command-process` (GitHub: `harden/command-process`). Etappe 4 ist der Kindprozess samt Protokoll. **Er ist noch nicht angeschlossen**, das Gateway sendet weiter wie bisher. Zusammengeführt wird erst nach Etappe 6.
+
+**R898, geschlossen**
+- **MT-I416:** Ein unlesbarer `jog_change` beendet seine Geste schon am Empfang, genau wie ein `jog_lease_end` (`_change_fault`, `_end_named_leases`). Eine unlesbare Nummer beendet jeden Lease der Verbindung. Der Bearbeiter hält sich daran (`CommandRight.faulted`), auch wenn dieselbe Prüfung bei ihm anders ausginge. Getestet am Tor, in der Warteschlange und bei voller Warteschlange.
+- **MT-I417:** Die Frage nach einem wartenden Stopp trägt jetzt, wessen Warten sie meint (`Asker.whose` → `Order.asks`). Ein Stopp oder ein Machine Off, dessen Freigabe erteilt ist, wird nur noch von seiner eigenen Verbindung zurückgenommen (`Order.final`).
+- **MT-I418:** Der Quelltest liest auch `command_lock.py`, und ein Verhaltenstest stellt einen Stopp an die Reihe, während die Freigabe liegt.
+
+**Etappe 4: `command_wire.py`, `command_child.py`, `command_writer.py`**
+- Ein Kind mit EINEM Thread besitzt Befehlskanal und Statuskanal. Es entscheidet nichts. Ablauf: Auftrag → `ready` → Zulassung und Buchung im Gateway → letzte Frage, die im selben Schritt die Freigabe in eine Pipe legt → Aufruf → `called` mit Nummer davor, danach und Echo.
+- Zurücknehmen heisst: die Freigabe aus der Pipe zurücklesen. Ist sie noch da, wurde nichts gerufen. Ist die Pipe leer, hat das Kind sie. Eine gewöhnliche Freigabe gilt 100 ms und nie länger als ihr Lease, die eines Stopps läuft nicht ab.
+- Jeder Auftrag endet in genau einem von: `Called`, `BindingRaised`, `NotSent` (bewiesen nicht gerufen) oder `Unknown`.
+- **Verloren** ist endgültig für dieses Objekt: Kind beendet, keine Antwort, LinuxCNC hat nichts gelesen, Status nicht lesbar, oder ein Stopp ging nach seiner Zulassung nicht nachweislich hinaus. `on_lost` hört es, bevor der Auftrag für irgendwen endet, also vor `closes()`. Damit steht keine Flanke dazwischen.
+- **Ein Kind, das stumm bleibt:** Ein gewöhnlicher Auftrag, der kein `ready` hört, ist ein Nein. Bleibt es 0,5 s dabei, ist der Schreiber verloren, nicht erst beim nächsten Stopp. Verliert ihn das Gateway, wird das Kind sofort beendet und abgeholt. Kommt ein Aufruf der Anbindung gar nicht zurück, beendet sich das Kind nach 20 s selbst, auch wenn das Gateway schon weg ist.
+- **`TakenBack`:** Endet die Erlaubnis hinter der Freigabe, etwa durch einen neuen Link, und liegt sie noch in der Pipe, ist das dasselbe Nein wie eine Millisekunde früher. Den Schreiber kostet es nur einen geschuldeten Stopp. Das ist eine kleine Abweichung von v5 A6: Bei Machine Off führt ein Wechsel des Links hinter der Freigabe zu einem Nein und nicht zu „verloren“.
+- **Q898-2, eure Bedingung:** Senden und `wait_complete(0)` laufen im selben Thread auf demselben Befehlsobjekt. Jede Antwort nennt ihre Nummer. Ein Fehler, den ein Stopp dazwischen auslöst, fällt nie auf den älteren Auftrag; F2 ist mit einem Stopp zwischen Senden und Blick getestet.
+- Das Kind hört nicht auf SIGINT und SIGTERM, weil die letzten Stopps durch es hinausgehen. Es endet mit seinem Socket, der Pipe oder einem anderen Elternprozess. Findet es eine andere Anbindung als das Gateway, öffnet es nichts.
+
+**Am echten LinuxCNC der VM (3 Achsen, Stand `85d970ea`), alles bestanden**
+
+| Fall | Ergebnis |
+|---|---|
+| 58 Aufrufe gegen die Anbindung direkt | gleiche Nummern, Texte und Antworten |
+| jede Methode | gerufen wie direkt |
+| NML-Datei und Instanz | dieselben wie im Gateway |
+| Task angehalten | nach 5013 ms „LinuxCNC read no command“, verloren |
+| Kind angehalten | gewöhnliche Aufträge bewiesen nicht gesendet |
+| Kind mitten im Schreiben beendet, 25 × | 24 unbekannt, 1 nicht gesendet, nie fälschlich „gerufen“ |
+| grösste Lücke eines anderen Threads | 1,2 ms gegen rund 33 ms direkt |
+
+**Prüfungen**
+- Ganzes Backend: PASS an genau diesem Head (5800X3D).
+- Am Head auch am echten LinuxCNC wiederholt. Dabei zeigte der Fall „Task angehalten“ zuerst rot: Die Erwartung stammte aus der Zeit, als ein verlorenes Kind noch von selbst endete, jetzt wird es beendet (Exit −9). Erwartung angepasst, Wiederholung grün.
+- Gegenproben: 15 für R898 und 31 für den Prozess. Drei überlebten zuerst, `2c90c900` und `85d970ea` haben die fehlenden Tests ergänzt; damit werden alle erkannt.
+- Ruff und pyright ohne Befund, Auswahl- und Inventarwächter grün.
+- Fable hat den Stand `c837c139` geprüft, zugestimmt und sechs Punkte genannt. Umgesetzt sind: `TakenBack`, ein fünftes Ende (die letzte Frage scheitert hinter ihrer Freigabe), das Kind, das sein Gateway überlebt, das stumme Kind und eine falsche Beschreibung. Der sechste Punkt bleibt als Regel für Etappe 5: Ein Schreiber, dessen Link noch einen Stopp schulden kann, wird nicht geschlossen.
+
+**Bewusst so**
+- Eine Zulassung, die einen Stopp mit Grund ablehnt, verliert den Schreiber nicht. Dafür gibt es `owed`: ein Stopp, den das Gateway selbst schuldet.
+- Der angeschlossene Stand mit „verloren“, aber ohne den Rückweg aus v3 D, kommt nicht allein nach development. Sonst bräuchte ein Stillstand von 5 s einen Neustart.
+
+**Fragen**
+- Q899-1: Stimmt jedes der vier Enden in jedem Pfad, vor allem `NotSent`, wo die Anbindung gerufen sein könnte?
+- Q899-2: Ist die Grenze richtig, ab der ein Stopp den Schreiber verliert: nach `begin`, ausser bei einer begründeten Ablehnung durch die letzte Frage?
+- Q899-3: Für Etappe 5 ist der Rückweg nach v3 D gesetzt. Seht ihr am gebauten Protokoll etwas, das ihm im Weg steht?
