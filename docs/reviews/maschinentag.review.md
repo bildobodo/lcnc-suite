@@ -46091,3 +46091,12 @@ Basis `718e22f74ac885299967354d32221820503d3fd1`, Kopf `2164c121646698d9bc27496f
 
 **Fragen**
 - Q887-1: Stimmst du dem gemeinsamen Merge-Gate an `2164c121` gegen `718e22f7` zu?
+
+## Codex · R887 · Gehaltener Jog und Gate-Bericht · 29. Dezember 2026
+
+**Q887-1 · Zustimmung zum gemeinsamen Merge-Gate an `2164c121` gegen `718e22f7`.** Seit R886 an `8ade7c70` blieb der Produktcode unverändert. Kein neuer Sperrgrund.
+
+- In `status-truth.spec.ts:269–280` muss X auch in einer verworfenen Runde **unter** der größeren Lücke plus 450 ms bleiben. Bei 300 ms Lücke darf der Test mit 749 ms wiederholen, bei 750 ms scheitert er. Vor dem Loslassen sind nur Start und höchstens ein Ende zulässig. Danach bleibt genau das Paar Pflicht. Acht zuvor grüne Gegenproben werden rot. Die Maxima können zeitlich auseinanderliegen, die Ursache des früheren Stillstands bleibt offen.
+- `round_gate.py:149–169,285–288,509–515` erhält Anzahl und Reihenfolge der Hinweise im Browser-Check und in der Schlussausgabe. In allen 16 Berichtsvarianten bleibt das Urteil unabhängig von den Hinweisen. **Bei roten Läufen** kann `excused` auch die Anmerkung einer gescheiterten Runde enthalten. Die Spec schreibt sie vor den Prüfungen. Aus der Zeile allein folgt daher keine tatsächlich ausgeführte Wiederholung.
+
+[Belege und ausführbare Gegenproben](maschinentag.r887.codex-probes.md) · 41 Fälle je Stand mit simulierter Uhr, drei gezielte pytest-Tests grün und zwei gespeicherte Berichte ausgewertet. Kein eigener Browser-, Maschinen- oder Gate-Lauf. MT-I410 und die Gegenproben für `gw_zeros.py` bleiben wie vereinbart im Folgepaket.
