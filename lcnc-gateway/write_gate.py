@@ -9,9 +9,10 @@ whatever changes the answer changes it under the same one (`ending`,
 wholly after it — then it takes the write back first, while the writer has
 not taken it up, and becomes visible second (`given`).
 
-A stop counts from its ARRIVAL, not from its turn at the command lock: a write
-notes the count when it begins (`Order.seen`) and goes out only while nothing
-that holds it back has come since. Which stop holds which write is the same as
+A stop counts from its ARRIVAL, not from its turn at the command lock: a
+command notes the count at its receipt (`Order.seen`), and every write of it
+goes out only while nothing that holds it back has come since — the second
+write too, after a stop that came during the first. Which stop holds which write is the same as
 in its turn (arming.Arrivals), which goes on asking beside this:
 
 - Abort and E-Stop: every write of a received command,
@@ -69,7 +70,7 @@ EVERY_JOG = Stop(axes=frozenset(range(MAX_AXES)))
 @dataclass(frozen=True)
 class Order:
     """One write, as it began: whose it is, what holds it back, and the
-    newest stop that had come by then."""
+    newest stop that had come when its command was received."""
     link: Any
     client: Any = None                        # the page's connection whose command it is
     lease: Optional[LeaseKey] = None          # the jog lease it starts under …
@@ -96,8 +97,9 @@ class Order:
 
 
 class Gate:
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
+    """`broke`: hears of a take-back that raised — once the lock is free."""
+    def __init__(self, broke: Callable[[BaseException], None] = lambda _e: None) -> None:
+        self._lock, self._broke = threading.Lock(), broke
         self._came = 0                              # the stops that came, numbered
         self._everything = 0                        # the newest that holds everything …
         self._axes: List[int] = [0] * MAX_AXES      # … each axis' jogs
@@ -107,12 +109,12 @@ class Gate:
 
     @property
     def seen(self) -> int:
-        """The newest stop that came — what a write notes as it begins."""
+        """The newest stop that came — what a command notes at its receipt."""
         return self._came
 
     # --- the write -------------------------------------------------------------
     def held_back(self, order: Order) -> Optional[str]:
-        """Did a stop come since this write began? Its answer, or None."""
+        """Did a stop come since this write's command? Its answer, or None."""
         with self._lock:
             return self._held_back(order) or self._overtaken(order)
 
@@ -145,17 +147,21 @@ class Gate:
         """Around the assignment that makes the end visible: what was given and
         belongs to it — to this LinuxCNC connection, this page's, this lease,
         or is held by this stop — is taken back BEFORE. A take-back that fails
-        keeps nobody from ending: the new state stands all the same."""
-        with self._lock:
-            try:
-                self._take_back(why, lambda o: (link is not None and o.link is link)
-                                or (client is not None and o.client is client)
-                                or (lease is not None and o.lease == lease)
-                                or (stop is not None and o.held_by(stop)))
-            finally:
+        keeps nobody from ending, nor from what follows the end: the new state
+        stands, and `broke` is told afterwards."""
+        fault: Optional[BaseException] = None
+        try:
+            with self._lock:
+                fault = self._take_back(why, lambda o: (link is not None and o.link is link)
+                                        or (client is not None and o.client is client)
+                                        or (lease is not None and o.lease == lease)
+                                        or (stop is not None and o.held_by(stop)))
                 if lease is not None:
                     self._left.pop(lease, None)      # every start of it is refused from here on
                 yield
+        finally:
+            if fault is not None:
+                self._broke(fault)
 
     @contextlib.contextmanager
     def arriving(self, why: str, stop: Stop) -> Iterator[None]:
@@ -185,7 +191,11 @@ class Gate:
     def _overtaken(self, order: Order) -> Optional[str]:
         return OVERTAKEN if order.lease is not None and order.left(self._left.get(order.lease, {})) else None
 
-    def _take_back(self, why: str, of: Callable[[Order], bool]) -> None:
+    def _take_back(self, why: str, of: Callable[[Order], bool]) -> Optional[BaseException]:
         if self._given is not None and of(self._given[0]):
             take_back, self._given = self._given[1], None
-            take_back(why)
+            try:
+                take_back(why)
+            except Exception as e:  # noqa: BLE001 - told once the lock is free: whoever ends it goes on
+                return e
+        return None

@@ -1669,6 +1669,9 @@ class TestTwoPagesAtTheLock(_Wire):
         self.assertEqual([a for n, a, _k in self.cmd.calls if n == "mdi"], [])
 
     def test_a_program_that_goes_on(self):
+        """Neither Resume goes out behind the Pause that came before their
+        turn — the first one at the lock included (it used to, and the Pause
+        after it): the program stays paused, so there is nothing to pause."""
         link_fixture.writes_no_toolsetter_value(self)
         def follow(name, args):
             if name != "auto":
@@ -1677,7 +1680,8 @@ class TestTwoPagesAtTheLock(_Wire):
             return {"paused": not on, "interp_state": linuxcnc.INTERP_READING if on else linuxcnc.INTERP_PAUSED}
         x, m, s = self.triple(RESUME, RESUME, PAUSE, dict(
             task_mode=linuxcnc.MODE_AUTO, interp_state=linuxcnc.INTERP_PAUSED, paused=True), follow)
-        self.assertEqual((x["ok"], s["ok"], m["ok"], m["error"]), (True, True, False, gw_state.STOP_FIRST_PRESS))
+        self.assertEqual((x["error"], s["ok"], m["error"]), (gw_state.STOP_CAME_BEHIND, False, gw_state.STOP_FIRST_PRESS), s)
+        self.assertEqual([a for n, a, _k in self.cmd.calls if n == "auto"], [])
 
     def test_off_and_on_again(self):
         """Codex R771 MT-I248: the other page's Off and On between — what was

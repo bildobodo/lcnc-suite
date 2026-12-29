@@ -185,9 +185,11 @@ class TestTheBlock(unittest.TestCase):
         def broken(_why):
             raise OSError("pipe")
         gate.passes(order(gate), NOTHING, lambda: broken)
-        with self.assertRaises(OSError), gate.arriving("estop", EVERYTHING):
+        gate._broke = lambda e: state.append((str(e), gate._lock.locked()))
+        with gate.arriving("estop", EVERYTHING):
             state.append("estop")
-        self.assertEqual(state, ["estop"])
+        state.append("and what follows the end")
+        self.assertEqual(state, ["estop", ("pipe", False), "and what follows the end"])
         self.assertIsNone(gate.passes(order(gate), NOTHING), "and the gate is free again")
 
 
@@ -266,18 +268,23 @@ class TestEveryEndStandsInTheBlock(unittest.TestCase):
 
 class _Arriving:
     """A stop at the gate: from the write's own thread, right before its
-    question `at` ("held_back": before the begin; "passes": behind it)."""
+    question `at` ("held_back": before the begin; "passes": behind it) — or
+    just after its last one ("during"): the write goes out, the stop came."""
 
     @contextlib.contextmanager
     def at_the_gate(self, at, comes, when=lambda _order: True):
-        gate, done = gw_link._gate, []
+        gate, done, during = gw_link._gate, [], at == "during"
+        at = "passes" if during else at
         real = getattr(gate, at)
 
         def asked(order_, *a):
-            if not done and when(order_):
+            now = not done and when(order_)
+            if now:
                 done.append(order_)
+            said = real(order_, *a) if during else None
+            if now:
                 comes()
-            return real(order_, *a)
+            return said if during else real(order_, *a)
         with mock.patch.object(gate, at, asked):
             yield done
         self.assertEqual(len(done), 1, "the write it waited for never came")
@@ -348,6 +355,20 @@ class TestAStopOfAnotherPage(_Arriving, _Wire):
                                 self.assertEqual([c for c in calls if c[0] == call and not self.stops(*c)], [])
                             else:
                                 self.assertEqual(calls[0][0], call, said)
+
+    def test_what_came_during_a_commands_first_write_holds_back_its_second(self):
+        """Counted from the command's receipt, not from each write's begin: the
+        stop waits for its turn behind both."""
+        self.rid = 0
+        with self.http() as http, self.page(http) as ws, http.websocket_connect("/ws") as other:
+            other.send_json({"cmd": "hello", "session": "stopping"})
+            for start, stop, second in ((self.JOG_XY, {"cmd": "jog_stop_multi", "axes": [0, 1]}, 1), (self.JOG_XY, self.STOP_Y, 1),
+                                        (self.JOG_XY, self.STOP, None), (self.JOG_XY, self.PAUSE, None)):
+                with self.subTest(start=start["cmd"], stop=stop):
+                    said, calls = self.play(ws, other, start, stop, "during")
+                    went = [a[2] for n, a in calls if n == "jog" and not self.stops(n, a)]
+                    # held back like in its turn: by any of the command's axes
+                    self.assertEqual((went, said["ok"]), ([0, 1], True) if stop is self.PAUSE else ([0], False), second)
 
     @staticmethod
     def stops(name, args):
@@ -572,6 +593,7 @@ class TestAMoveOffHeldBack(_Arriving, _SL):
         self.assertTrue(rec is None or (rec.finished and rec.result == "not_run"), rec)
         self.tick()
         self.assertIsNone(gw_lane._move_off)
+        gw_state._write_right.set(gateway._receipt_right(self.writer, "jog_cont"))   # pressed again
         self.assertTrue(self.jog(2, axis=0, vel=5.0)["ok"])
         self.assertEqual(len(self.incr_writes()), 1)
 

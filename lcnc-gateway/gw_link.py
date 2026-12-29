@@ -361,7 +361,7 @@ def _err_now() -> Any:
 
 #: the one gate before every write (write_gate.py): its lock is a leaf —
 #: `_link_lock` may be held around it, never taken under it
-_gate = Gate()
+_gate = Gate(broke=lambda e: _trace.emit_exc("lcnc.take_back_failed", e))
 
 
 def _is_link(candidate: Any) -> bool:

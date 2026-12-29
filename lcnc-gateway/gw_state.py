@@ -612,7 +612,9 @@ def _order(conn: gw_link.Link, call: Tuple[Any, ...], job: Optional[_cb.ReadJob]
            lease: Optional[Tuple[str, int]] = None, follows: bool = False, asks: bool = False,
            starts: Optional[int] = None) -> Order:
     """The running write as the gate knows it, noted as it BEGINS — on the
-    event loop, before its first await. `held`: it carries the right of a
+    event loop, before its first await. What came is counted from its
+    COMMAND's receipt (`seen`), as in the stop's turn (Arrivals): a stop that
+    came during a command's first write holds back its second. `held`: it carries the right of a
     received command. Not a stop, not what switches off, not a follow-up, and
     not the line that belongs behind the gateway's own M6 (`follows`): taken
     back, the tool would be changed and the old length stay in effect."""
@@ -623,7 +625,7 @@ def _order(conn: gw_link.Link, call: Tuple[Any, ...], job: Optional[_cb.ReadJob]
                  starts=starts, received=own.received if own is not None else None,
                  axes=_jog_axes.get() if held else frozenset(),
                  marks=_stop_marks(own, call, job) if held and own is not None else frozenset(),
-                 asks=asks, seen=gw_link._gate.seen,
+                 asks=asks, seen=own.came if own is not None and own.came is not None else gw_link._gate.seen,
                  stopped=STOP_CAME_FIRST if own is not None and own.cmd in _JOG_STARTS else STOP_CAME_BEHIND)
 
 

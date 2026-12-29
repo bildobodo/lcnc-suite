@@ -5439,7 +5439,8 @@ def _receipt_right(client: "ClientState", cmd: str = "") -> _arming.CommandRight
     calls it per frame)."""
     place = gw_state._arrivals.next()
     return _arming.CommandRight(client, client.revocation, gw_link._link, client.armed,
-                                None if cmd in _SWITCHES_OFF else place, cmd, place if cmd == "machine_off" else None)
+                                None if cmd in _SWITCHES_OFF else place, cmd, place if cmd == "machine_off" else None,
+                                came=gw_link._gate.seen)
 
 
 def _place_in_line() -> int:
