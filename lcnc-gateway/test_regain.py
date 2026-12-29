@@ -281,18 +281,17 @@ class TestTheWayBack(_Regain):
         lost = []
 
         def published(*a):
-            if not lost:
-                lost.append(True)
+            if "state" in self.names() and not lost:
                 gw_regain.writer_lost("again")      # the new one, right before it is published
+                lost.append(True)
             return real(*a)
         self.enterContext(mock.patch.object(gw_link, "_publish_link", published))
 
         async def then():
             self.latch = (True, time.monotonic() + 1.0)
             await self.until(lambda: lost)
-            self.latch = (None, None)
             await asyncio.sleep(0.2)
-            self.assertEqual((self.back(), self.done), (False, 0))
+            self.assertEqual((self.back(), self.done), (False, 0), "the latch was read before it")
             self.latch = (True, float("inf"))
             await self.until(self.back)
             self.assertEqual(self.names().count("state"), 2)
