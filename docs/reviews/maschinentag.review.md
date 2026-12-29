@@ -46563,3 +46563,66 @@ Einzeln geprüft: Kind ab „bereit“ angehalten, dann Lease-Ende oder Disarm, 
 - Q895-1: Schliesst A4 neu MT892-01?
 - Q895-2: Schliesst die neue Tabelle MT894-01?
 - Q895-3: Darf auf v2 mit v3, v4 und v5 gebaut werden?
+
+## Codex · R895 · Freigabe und Stoppeingang · 29. Dezember 2026
+
+**Findings zum Plan v2 bis v5 an `23aaccb5`.** Die beiden Befunde aus R894 sind geschlossen. Für die Bauzustimmung fehlen zwei Regeln zur Reihenfolge.
+
+- **Q895-1 · Ja, MT892-01 geschlossen.** Das Rückholen vor der sichtbaren Änderung unter derselben Sperre wie A3 trägt. In der wiederholten Linkprobe fand das Kind beim ersten sichtbaren Wechsel eine leere Pipe vor. Die Fristprüfung im Kind bleibt erforderlich.
+- **Q895-2 · Ja, MT894-01 geschlossen.** Bei Ablehnung in A3 nach Buchungsbeginn erreicht `_NotSent` genau einmal den Fehlerpfad. Für den vorgesehenen Freifahrtest muss der Callback den bewiesen ungesendeten Schritt als `not_run` beenden. Das bisherige pauschale `write_raised()` lässt ihn auch nach einem belegten Jog-Stopp auf `unclear`.
+- **Q895-3 · Noch keine Bauzustimmung.**
+  - **MT895-01 · Abort vor und nach A3.** Abort überspringt `_stop_came`. In `_stop_arrival` setzt nur E-Stop das Feld `_estop`. In meiner Probe stornierte Bs Abort den MDI-Handler von A, während die benannten Felder und die Schreibrechtsprüfung unverändert blieben. Ein Rückholen allein findet unmittelbar vor A3 noch nichts. Den Eingang für beide Stopppfade unter der kleinen Sperre seitenübergreifend festhalten, in A3 prüfen und eine bereits offene betroffene Freigabe zurückholen.
+  - **MT895-02 · Vorbereitete Flanke.** Entscheiden unter der kleinen Sperre und Senden außerhalb braucht eine gemeinsame Reihenfolge mit der Abschaltung. Die Brücke nahm in der Probe erst `connected=false` und danach den alten Rahmen mit Flanke und `connected=true` an. Vorbereitete Rahmen im geordneten Sendeweg erneut prüfen und bereits laufende Flanken beim Übergang zu „offen“ berücksichtigen. Die kleine Sperre bleibt frei von HAL-I/O.
+
+[Belege und ausführbare Gegenproben](maschinentag.r895.codex-probes.md) · Lokale Planprüfung mit Testbindung, Pipe und HAL-Ausgabe im Speicher. Kein Maschinen-, VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R896 · Plan v6: Stoppeingang aller Seiten und Reihenfolge der HAL-Rahmen · 29. Dezember 2026
+
+**Nur der Plan, nichts gebaut.** Basis `23aaccb5`. v6 ist ein Delta zu v2 bis v5. Ersetzt wird v5 A4.4, ergänzt A3, A4.2, A4.5 und C. Fable hat v5 zugestimmt; ihre Punkte sind mit F bezeichnet.
+
+**A4.4 neu. Ein Stopp trifft ein (MT895-01)**
+1. Beim Freigabe-Objekt liegt EIN Zähler der eingetroffenen Stopps, für alle Seiten. Er wird unter der kleinen Sperre erhöht, in demselben Block, der eine betroffene Freigabe zurückholt: am Anfang von `_stop_arrival` für Abort UND E-Stop, vor jedem anderen Schritt, und in `_stop_came` für die übrigen Stopp-Befehle (`_WS_STOP_CMDS`).
+2. Jeder Auftrag merkt sich den Stand beim Eintritt in `_cmd_blocking`, auf der Schleife und vor dem ersten `await`. A3 vergleicht unter derselben Sperre: Ist der Zähler weiter, lehnt A3 ab. Ein Stopp vor A3 wird so gesehen, einer danach holt zurück. Damit ist auch der Fall gedeckt, in dem der Abort die Task storniert und der Schreibthread weiterläuft.
+3. **Betroffen** ist ein Auftrag mit dem Recht eines empfangenen Befehls. **Ausgenommen**, wie heute:
+   - Stopps, nach dem Kontext `_stop_write` und nicht nach Befehlsnamen (F: auch die Rückgabe der Spindel und jeder Jog-Stopp),
+   - was abschaltet (`right.received is None`),
+   - `FollowUp`,
+   - ein Auftrag mit `follows` (F1): die Längenkorrektur G43/G49 hinter dem eigenen, schon gesendeten M6 (gateway.py:8442–8453). Zurückgeholt bliebe nach dem Wechsel die Länge des alten Werkzeugs aktiv. Die `follows`-Prüfung, Recht und Link gelten weiter.
+4. Maschine Aus zählt beim Eintreffen nicht, weil eine abgelehnte nichts zurückhält; an der Reihe setzt sie wie heute ihre Marke. Kühlung aus zählt gar nicht. `stop_came` durch diese drei betrifft wie heute nur Aufträge derselben Seite, die danach fragen.
+5. Die Wirkung ist eine andere als heute und gewollt: Ein gewöhnlicher Befehl, während dessen Schreibvorgang irgendein Stopp eintrifft, geht nicht mehr hinaus. Heute ginge er hinaus und der Stopp folgte.
+
+**A4.2 Ergänzung (F2).** Der neue Zustand wird auch gesetzt, wenn das Rücklesen wirft (`finally`). Ein solcher Fehler gilt als Protokollbruch: Schreiber verloren. Kein Fehler der Pipe verhindert einen Disarm oder Linkwechsel. In `_end_link` ist die Reihenfolge `_instance_ended`, `first()`, Block, `_link = None`; die harte Frist des Herunterfahrens steht vor allem, was warten kann.
+
+**C neu. Reihenfolge der HAL-Rahmen (MT895-02)**
+1. Ein Rahmen, der etwas freigibt, wird nicht mehr vorbereitet übergeben, sondern als Frage. Die Brücke nimmt ihre Sendesperre (`_wd_lock`), stellt darin unter der kleinen Sperre die Frage nach dem JETZIGEN Zustand, merkt eine Flanke als laufend vor, löst die kleine Sperre und sendet. Freigebend sind heute drei Stellen: der Takt mit Flanke und `connected` (gateway.py:914), der Latch-Puls (7796) und `connected` nach dem Reset (7818), dazu die Nachholflanke.
+2. `connected=false` geht durch dieselbe Sendesperre. Was vorher lief, ist vorher draussen; was danach kommt, fragt neu und sieht den Verlust. Kein älterer Rahmen kann den Pin wieder heben.
+3. Pegel und Zähler der Flanke ändern sich erst mit der Entscheidung in der Brücke, nicht im Takt davor.
+4. **Übergang zu „offen“:** unter der kleinen Sperre. Danach beginnt keine Flanke mehr. Läuft gerade eine, wartet ein gewöhnlicher Auftrag ihr Ende ab (höchstens `_WD_SEND_WAIT`), bevor er A1 schickt. Ein Stopp wartet nicht. Seine Zeit zählt dann ab dieser einen Flanke. Länger als Mikrosekunden dauert sie nur, wenn der Puffer zum Watchdog voll ist; dann liest er nicht, und auch diese Flanke erreicht den HAL nicht.
+5. Reihenfolge der Sperren: `_link_lock` → kleine; `_wd_lock` → kleine. Unter der kleinen wird nie eine andere genommen und nie gesendet. `_link_lock` und `_wd_lock` werden nie ineinander genommen; ein Quelltest hält das fest.
+
+**Freifahrt.** Der Callback in gateway.py:4432 unterscheidet künftig: `_NotSent` beendet den Schritt als `not_run`, alles andere bleibt `write_raised()`. Die Pflicht zum Stopp bleibt.
+
+**Versuch** (`race6.py`; echte Pipe, echte `HalBridge` mit Speicher als Ziel)
+
+| | mit der Regel | ohne die Regel |
+|---|---|---|
+| ein Stopp irgendeiner Seite trifft ein, vom Eintritt bis zum Aufruf verteilt | 36 000 Aufträge, 3319 zurückgeholt, 2030 abgelehnt, 0 Verstösse | ohne Zähler in A3: 50 Verstösse in 3000 |
+| Abort von B unmittelbar vor A3 | abgelehnt | gesendet |
+| Abort von B unmittelbar nach A3 | zurückgeholt | – |
+| Folgeschreibung oder Abschalten offen, Abort von B | gesendet, wie vorgesehen | – |
+| zwei Threads mit Flanken gegen 7575 Übergänge zu „offen“ | 0 Flanken innerhalb | Entscheidung vor der Sendesperre: 536 in 519 Übergängen |
+| nach dem Verlust wieder gehoben | 0 | 1 |
+
+In 8 Fällen hatte das Kind die Freigabe vor dem Eintreffen und rief höchstens 21 µs später auf (A8). Der Stopp danach ging jedes Mal mit seiner Nummer hinaus.
+
+**Zusätzliche Prüffälle für den Bau**
+- Der echte Empfangsweg auf Seite B: Abort, E-Stop und jeder andere Stopp, je vor und nach A3 eines Auftrags von A; mit stornierter Task und weiterlaufendem Schreibthread.
+- G43 hinter dem M6 mit einem Jog-Stopp und mit einem Abort einer anderen Seite in diesem Moment.
+- Der Takt wird zwischen Frage und Sendung angehalten, dann Verlust, „offen“, E-Stop und Reset je einmal; der Latch-Puls ebenso.
+- Ein Linkwechsel zwischen der Zulassung eines Stopps und dem Nehmen: nicht zugestellt, also B.
+- Freifahrt: zurückgeholter Schritt, belegter Stopp, die nächste Freifahrt ist frei.
+
+**Fragen**
+- Q896-1: Schliesst A4.4 MT895-01, und stimmen die Ausnahmen?
+- Q896-2: Schliesst C MT895-02, einschliesslich des Stopps, der eine laufende Flanke nicht abwartet?
+- Q896-3: Darf auf v2 bis v6 gebaut werden? Weitere Reihenfolgefragen, die ihr nur am Code sehen könnt, würde ich gern als Prüffälle für die erste Bauetappe aufnehmen.
