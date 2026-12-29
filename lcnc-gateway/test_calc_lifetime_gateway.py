@@ -1020,7 +1020,7 @@ class AProbeThatStoppedTurned(_Base):
         conn = gw_link.link()
         _run(self.mdi("o<probe_top_front_edge_angle> call", wait=None,
                       began=lambda: gw_lane._probe_turn_begins(conn, measures),
-                      written=lambda: gw_lane._probe_turn_written(conn)))
+                      written=gw_lane._probe_turn_written))
 
     def tick(self, **stat):
         for k, v in stat.items():
@@ -1111,7 +1111,7 @@ class AProbeThatStoppedTurned(_Base):
         gw_lane._probe_turn_begins(conn, False)
         self.over(rotation_xy=0.0)
         self.assertEqual((self.said(), gw_lane._probe_turn is None), ([], False))
-        gw_lane._probe_turn_written(conn)
+        gw_lane._probe_turn_written(gw_link._cmd_serial(conn.cmd))
         self.over()
         self.assertEqual(self.said(), [(13, self.TEXT)])
 
@@ -1172,6 +1172,6 @@ class AProbeThatStoppedTurned(_Base):
         self.cmd.fail_mdi = True
         with self.assertRaises(linuxcnc.error):
             _run(self.mdi("o<x> call", wait=None, began=lambda: gw_lane._probe_turn_begins(conn, False),
-                          raised=lambda _e: gw_lane._probe_turn_written(conn)))
+                          raised=lambda _e: gw_lane._probe_turn_written(gw_link._cmd_serial(conn.cmd))))
         self.over(rotation_xy=0.0)
         self.assertEqual(self.said(), [(13, self.TEXT)])

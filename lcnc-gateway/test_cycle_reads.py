@@ -335,8 +335,9 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
                 self.assertEqual(got, [63])
 
     def test_the_first_frame_of_a_tool_has_its_geometry(self):
-        """A file that answers: no frame draws the plain cylinder first."""
-        with a_loaded_machine(), ws_worker.TestClient(gateway.app) as client, \
+        """A file that answers: no frame draws the plain cylinder first (how
+        long a frame waits for it is another test's, not a busy PC's)."""
+        with patch.object(gw_tools, "_TOOL_META_FIRST_S", 5.0), a_loaded_machine(), ws_worker.TestClient(gateway.app) as client, \
                 patch.object(gw_tools, "load_tool_library_marked",
                              lambda: ({str(t): {"type": "flat_end_mill", "oal": 60 + t} for t in (1, 2)}, False)):
             stat = raw_status(gw_link.current_link().status)

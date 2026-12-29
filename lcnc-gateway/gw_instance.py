@@ -301,9 +301,13 @@ def _on_instance_ended(where: str) -> None:
 #: the writer process (command_child.py) and the binding it must find: this one's
 _WRITER_PROGRAM: Tuple[str, ...] = (sys.executable, "-B", str(Path(__file__).with_name("command_child.py")),
                                     str(getattr(linuxcnc, "__file__", None)))
+#: the gateway ends: no writer is started any more
+_no_more_writers = False
 #: the one writer whose child may live, and how many there were
 _writer: Optional[CommandWriter] = None
 _writer_gen = 0
+#: the INI of the LinuxCNC last connected to: known without a Link too
+_ini_of_the_last: Optional[str] = None
 
 
 def _writer_is(new: Optional[CommandWriter]) -> Optional[CommandWriter]:
@@ -318,6 +322,8 @@ def _start_writer(instance: Optional[Tuple[int, int]]) -> CommandWriter:
     never two that send. Raises: there is none. Waits; under _connect_lock."""
     global _writer_gen
     _end_writer()
+    if _no_more_writers:
+        raise RuntimeError("the gateway ends")
     _writer_gen += 1
     new = CommandWriter(_writer_gen, _WRITER_PROGRAM, on_lost=_tells_of_the_instance().lost)
     new.start()
@@ -334,6 +340,19 @@ def _end_writer() -> None:
     if old is not None:
         code = old.close()
         _trace.emit("lcnc.writer_ended", gen=old.gen, pid=old.pid, code=code, why=old.lost)
+
+
+def _end_writers() -> None:
+    """The gateway's end: this one, and none behind it. A connect in its
+    thread is waited for, a moment: its child is seen then."""
+    global _no_more_writers
+    _no_more_writers = True
+    held = _connect_lock.acquire(timeout=1.0)
+    try:
+        _end_writer()
+    finally:
+        if held:
+            _connect_lock.release()
 
 
 def try_connect_lcnc() -> bool:
@@ -362,7 +381,7 @@ def _try_connect_lcnc(proven: Optional[Callable[[CommandWriter, linuxcnc.stat], 
     bound — and only then published as THE Link, in one step (package 2b,
     VM352-02). A failure on the way publishes nothing and revokes whatever
     was published before (the old Link's channels are not this attempt's)."""
-    global _lcnc_pid, _ever_connected, _bound_instance
+    global _lcnc_pid, _ever_connected, _bound_instance, _ini_of_the_last
     if gw_link._instance_ended:
         return False  # bound instance ended: never re-bind
     tells = _tells_of_the_instance()
@@ -422,6 +441,7 @@ def _try_connect_lcnc(proven: Optional[Callable[[CommandWriter, linuxcnc.stat], 
             return False   # the bound instance ended meanwhile: nothing published
         _lcnc_pid = pid
         _ever_connected = True
+        _ini_of_the_last = getattr(stat, "ini_filename", None)
         # Re-arm warn-once flags so a STAT field that disappears across a
         # reconnect produces a fresh log line instead of being suppressed.
         tells.connected()

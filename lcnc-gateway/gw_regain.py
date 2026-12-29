@@ -48,6 +48,8 @@ AGAIN_S = 1.0
 ANSWER_S = 2.0
 #: E-Stops of one attempt that somebody else's command may pass by
 TRIES = 3
+#: the latch not read as tripped for so long: such a machine has no way back
+LATCH_WAIT_S = 30.0
 #: what the banner says while there is a way back, and where there is none
 LOST = "No commands reach LinuxCNC — reconnecting"
 LOST_FOR_GOOD = "No commands reach LinuxCNC — restart LinuxCNC"
@@ -125,10 +127,12 @@ async def _regain() -> None:
     assert _regain_told is not None
     while _regain_told.chain().lost is not None and not gw_link._instance_ended:
         if not _tripped():
+            if time.monotonic() - _lost_at > LATCH_WAIT_S:
+                _for_good = "the safety latch is not read as tripped"      # …it is looked for all the same
             await asyncio.sleep(0.1)
             continue
         async with gw_turn._errand_turn():      # no command is between its write and its bookings
-            _for_good = await _regain_told.run(_no_queue)
+            _for_good = await _regain_told.run(_no_way)
             if _for_good is None and await _regain_told.run(_regained):
                 _regain_told.done()
                 return
@@ -148,11 +152,14 @@ def _tripped() -> bool:
 _BUFFER = re.compile(r"^\s*B\s+emcCommand\s.*\bqueue\b", re.M)
 
 
-def _no_queue() -> Optional[str]:
-    """Why LinuxCNC's command buffer is not known to be a queue (None: it is):
-    task reads the NML file its INI names, the binding knows its default alone."""
+def _no_way() -> Optional[str]:
+    """Why there is none: which LinuxCNC it is, or that its command buffer is
+    a queue, cannot be proven. Task reads the NML file its INI names, the
+    binding knows its default alone."""
     try:
-        path = gw_facts._link_const(gw_link._link, "ini_filename") or os.environ.get("LCNC_INI_FILE")
+        if gw_instance._bound_instance is None:
+            return "which LinuxCNC runs is not known"
+        path = gw_instance._ini_of_the_last or os.environ.get("LCNC_INI_FILE")
         named = gw_facts._ini_open(path).find("EMC", "NML_FILE") if path else None
         if not path:
             return "the INI is not known"
@@ -174,11 +181,12 @@ def _regained() -> bool:
         if not gw_instance._try_connect_lcnc(proven=_at_rest):
             return False
     released = []
-    with gw_link._link_lock, _loss_lock:         # the first: as the poller's own release
+    with _loss_lock:
         back = _losses == seen           # a loss since then has its own way back, and proves nothing of this one
         if back:
-            released = [c for c in gw_start._source_claims if c.state == "unknown"]
-            gw_start._keep_claims([c for c in gw_start._source_claims if c not in released])
+            with gw_link._link_lock:     # as the poller's own release
+                released = [c for c in gw_start._source_claims if c.state == "unknown"]
+                gw_start._keep_claims([c for c in gw_start._source_claims if c not in released])
             _regain_told.chain().regain()
     _trace.emit("lcnc.writer_regained", level="warn", back=back, released=[c.what for c in released])
     return back
@@ -186,8 +194,6 @@ def _regained() -> bool:
 
 def _at_rest(writer: CommandWriter, stat: Any) -> None:
     """Raises unless LinuxCNC stands in the E-Stop this writer sent."""
-    if writer.instance is None:          # equal to another unknown one is no proof
-        raise RuntimeError("which LinuxCNC it found is not known")
     why: Optional[str] = None
     for _ in range(TRIES):
         try:

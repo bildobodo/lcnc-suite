@@ -186,10 +186,10 @@ def _probe_turn_begins(conn: gw_link.Link, measures: bool) -> None:
         _probe_turn = turn
 
 
-def _probe_turn_written(conn: gw_link.Link) -> None:
+def _probe_turn_written(serial: Optional[int]) -> None:
     p = _probe_turn
     if p is not None:
-        p.serial, p.sent_t = gw_link._cmd_serial(conn.cmd), time.monotonic()
+        p.serial, p.sent_t = serial, time.monotonic()
 
 
 def _probe_turn_tick(seen: Optional[gw_link.Link], began: Optional[float] = None) -> None:
@@ -396,7 +396,7 @@ def _note_kind(name: str, args: Tuple[Any, ...]) -> str:
 async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Optional[float] = _CMD_WAIT_TIMEOUT,
                         claim: Optional[gw_start._StartClaim] = None,
                         admit: Optional[Callable[[], Optional[str]]] = None,
-                        written: Optional[Callable[[], None]] = None,
+                        written: Optional[Callable[[Optional[int]], None]] = None,
                         began: Optional[Callable[[], Any]] = None,
                         raised: Optional[Callable[[BaseException], None]] = None,
                         answered: Optional[Callable[[int], None]] = None,
@@ -443,7 +443,8 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
     refusal raises _WriteRefused with nothing written.
 
     `written`: called in the write's thread right after `cmd_fn(*args)`
-    returned — the caller's booking of what was SENT (a jog, for its stop),
+    returned, with THIS command's number — `cmd.serial` may be a stop's by
+    then. It is the caller's booking of what was SENT (a jog, for its stop),
     which a cancel during the write therefore never loses (Codex R219 BG-34:
     the shielded write completes, the cancel propagates after it); a refused
     or failed write books nothing.
@@ -815,7 +816,7 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
             raise
         else:
             _stallnote.end(_stallnote.RETURNED)
-            gw_coords._coord_write_ended(conn, getattr(conn.cmd, "serial", None), command.name)
+            gw_coords._coord_write_ended(conn, called.after, command.name)
             gw_state._note_write()   # …and again from the write's end
         finally:
             if held is not None:
@@ -823,16 +824,16 @@ async def _cmd_blocking(conn: gw_link.Link, command: gw_link.CmdOp, wait: Option
             if start_ctx is not None:
                 gw_start._calc_gen.fence_release(start_ctx.token)
         if obs is not None:
-            _actions.sent(obs, getattr(conn.cmd, "serial", None), conn.seq)
+            _actions.sent(obs, called.after, conn.seq)
         if run_basis is not None:
             run_basis["state"] = "sent"
         if claim is not None:
-            claim.serial = getattr(conn.cmd, "serial", None)
+            claim.serial = called.after
             claim.link_seq = conn.seq
             claim.sent_t = time.monotonic()
             claim.state = "sent"
         if written is not None:
-            written()   # last, as above
+            written(called.after)   # last, as above
         return called
 
     def _run() -> int:
@@ -1159,7 +1160,8 @@ def _sl_latch_holds() -> bool:
     return stop.done_t is None and time.monotonic() < deadline
 
 
-def _sl_record_stop_hooks(axis: Optional[int], kind: str, lk: Any) -> Tuple[Callable[[], None], Callable[[], None], Callable[[], None]]:
+def _sl_record_stop_hooks(axis: Optional[int], kind: str,
+                          lk: Any) -> Tuple[Callable[[], None], Callable[[Optional[int]], None], Callable[[], None]]:
     """began / written / raised for a stop (`axis`, or every axis for an
     Abort) the record waits on: its reservation, its NEW serial, its failure;
     the latch stands from its begin to its exact DONE."""
@@ -1173,9 +1175,9 @@ def _sl_record_stop_hooks(axis: Optional[int], kind: str, lk: Any) -> Tuple[Call
         box["st"] = rec.stop_began(kind, getattr(lk.cmd, "serial", None))
         _sl_latch_set(box["st"])
 
-    def written() -> None:
+    def written(serial: Optional[int]) -> None:
         if "st" in box:
-            box["rec"].stop_written(box["st"], getattr(lk.cmd, "serial", None))
+            box["rec"].stop_written(box["st"], serial)
 
     def raised() -> None:
         if "st" in box:

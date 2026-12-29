@@ -1072,8 +1072,9 @@ def _safety_chain_reason() -> Optional[str]:
     # A helper that refused our hello (duplicate / unbound / ended) or one
     # that predates session binding rides the same banner as the estop-loop
     # check — the chain is not what the operator thinks it is.
-    extra = [r for r in (gw_regain.regain_banner(), _estop_loop_reason, gw_state._hal_bridge.helper_status_reason()) if r]
-    return evaluate_safety_chain(
+    extra = [r for r in (_estop_loop_reason, gw_state._hal_bridge.helper_status_reason()) if r]
+    lost = gw_regain.regain_banner()         # no matter how soon after the start
+    chain = evaluate_safety_chain(
         grace_expired=(time.monotonic() - _gw_start_mono) > _SAFETY_CHAIN_GRACE_SEC,
         watchdog_connected=gw_state._hal_bridge.watchdog_connected,
         reader_fresh=not gw_state._hal_bridge.reader_is_stale(),
@@ -1081,6 +1082,7 @@ def _safety_chain_reason() -> Optional[str]:
         extra_reason="; ".join(extra) if extra else None,
         message_reader=_message_banner(),
     )
+    return "; ".join(r for r in (lost, chain) if r) or None
 
 
 def _message_banner() -> Optional[str]:
@@ -4452,8 +4454,8 @@ async def _sl_write(axis: int, joint: int, letter: str, sign: int, speed: float,
         # whatever the record says of it, "unclear" too: every stop reaches it
         gw_lane._jogs.book(axis, 1, joint, lease_key if held else None, lk)
 
-    def written() -> None:
-        box["rec"].written(getattr(lk.cmd, "serial", None), time.monotonic())
+    def written(serial: Optional[int]) -> None:
+        box["rec"].written(serial, time.monotonic())
         book()
 
     def raised(e: BaseException) -> None:
@@ -4685,7 +4687,7 @@ async def _start_jogs_admitted(cmd: str, armed: bool, entries,
             jog = (gw_link.op(linuxcnc.command.jog, linuxcnc.JOG_CONTINUOUS, jf, arg, vel) if dist is None
                    else gw_link.op(linuxcnc.command.jog, linuxcnc.JOG_INCREMENT, jf, arg, vel, dist))
             try:
-                rc = await gw_lane._cmd_blocking(lk, jog, wait=None, admit=jog_admit, written=book, raised=raised,
+                rc = await gw_lane._cmd_blocking(lk, jog, wait=None, admit=jog_admit, written=lambda _serial: book(), raised=raised,
                                                  starts=axis if dist is None else None)
             except gw_lane._Overtaken:
                 overtaken.append(axis)
@@ -6690,9 +6692,9 @@ class _RflSpindle:
         if self.rec is not None:
             (gw_lane._rfl_spindles.withdraw if isinstance(e, gw_lane._NotSent) else gw_lane._rfl_spindles.unclear)(self.rec)
 
-    def on_written(self) -> None:
+    def on_written(self, serial: Optional[int]) -> None:
         if self.rec is not None:
-            gw_lane._rfl_spindles.sent(self.rec, gw_link._cmd_serial(self.conn.cmd))
+            gw_lane._rfl_spindles.sent(self.rec, serial)
 
     def on_answered(self, _rc: int) -> None:
         """The start answered: look at once, on this thread's own channel."""
@@ -6716,9 +6718,9 @@ class _RflSpindle:
         if self.rec is not None:
             (gw_lane._rfl_spindles.auto_not_sent if isinstance(e, gw_lane._NotSent) else gw_lane._rfl_spindles.auto_unclear)(self.rec)
 
-    def auto_written(self) -> None:
+    def auto_written(self, serial: Optional[int]) -> None:
         if self.rec is not None:
-            gw_lane._rfl_spindles.auto_sent(self.rec, gw_link._cmd_serial(self.conn.cmd))
+            gw_lane._rfl_spindles.auto_sent(self.rec, serial)
 
     def left(self, why: str) -> None:
         """The start is through or given up. Nothing awaited: a second cancel
@@ -7330,8 +7332,8 @@ async def _feature_job(cmd: str, msg: Dict[str, Any], armed: bool, conn_key: Opt
         watch: Dict[str, Any] = {}
         if cmd == "probe_run":
             measures = finite_float(vars_to_set.get("3030", 0)) == 0 and finite_float(vars_to_set.get("3031", 1)) == 1
-            watch = {"began": lambda: gw_lane._probe_turn_begins(conn, measures), "written": lambda: gw_lane._probe_turn_written(conn),
-                     "raised": lambda _e: gw_lane._probe_turn_written(conn)}
+            watch = {"began": lambda: gw_lane._probe_turn_begins(conn, measures), "written": gw_lane._probe_turn_written,
+                     "raised": lambda _e: gw_lane._probe_turn_written(gw_link._cmd_serial(conn.cmd))}
         elif cmd == "surface_scan_run":
             watch = gw_scan._scan_run_watch(conn, vars_to_set)
         # the CALL goes with wait=None: the reply comes long before the
@@ -7594,7 +7596,7 @@ async def _calibration_job(routine: str, vars_to_set: Dict[str, Any], armed: boo
             try:
                 await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=None, admit=admit,
                                     began=lambda: gw_cal._cal.call_began(run),
-                                    written=lambda: gw_cal._cal.call_sent(run, getattr(conn.cmd, "serial", None)),
+                                    written=lambda serial: gw_cal._cal.call_sent(run, serial),
                                     probe_effect=effect, probe_job="calibration")
             except BaseException:
                 # the write ran to its end, a cancel too (_thread_to_end) —
@@ -7924,8 +7926,8 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
         # its time, on THIS Link — what the outcome is proven against
         booked: Dict[str, Any] = {}
 
-        def _reset_written() -> None:
-            booked.update(serial=getattr(conn.cmd, "serial", None), t=time.monotonic())
+        def _reset_written(serial: Optional[int]) -> None:
+            booked.update(serial=serial, t=time.monotonic())
         try:
             await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.state, linuxcnc.STATE_ESTOP_RESET), wait=None,
                                 written=_reset_written, stopped=_estop_since)
@@ -8563,7 +8565,7 @@ async def _cmds_tool_table(cmd: str, msg: Dict[str, Any], armed: bool,
         conn = gw_link.link()
         m6_serial: List[Optional[int]] = []
         await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, f"T{tool_num} M6"), wait=None, admit=admit,
-                            written=lambda: m6_serial.append(gw_link._cmd_serial(conn.cmd)))
+                            written=m6_serial.append)
         try:
             # behind THIS M6 only: the last command written here, exactly its
             # echo, no line waiting (3b-2 A, Codex R717 MT717-01)
@@ -11010,7 +11012,7 @@ async def _comp_answer(ask_id: int, choice: str, armed: bool) -> Dict[str, Any]:
         nonlocal word_out
         word_out = delivered is not False       # not known whether it left: it may be there
 
-    def gone_on() -> None:
+    def gone_on(_serial: Optional[int]) -> None:
         nonlocal word_out
         word_out = False        # the routine reads it now
         gw_state._comp_asks.answered(ask)
@@ -11447,7 +11449,7 @@ async def lifespan(app: "FastAPI") -> AsyncIterator[None]:
     # …and nothing sends to LinuxCNC any more: the writer process ends (by
     # itself too, should this not come back in time)
     try:
-        await asyncio.wait_for(asyncio.to_thread(gw_instance._end_writer), timeout=2.0)
+        await asyncio.wait_for(asyncio.to_thread(gw_instance._end_writers), timeout=2.0)
     except Exception as e:  # noqa: BLE001 - the shutdown goes on
         print(f"[SHUTDOWN] {_elapsed()} the writer process did not end: {type(e).__name__}", flush=True)
 

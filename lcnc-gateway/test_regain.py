@@ -55,7 +55,7 @@ class _Regain(unittest.TestCase):
                     done=self.is_done)),
                 (gw_regain, "_regain_loop", None), (gw_regain, "_regain_task", None), (gw_regain, "_lost_at", 0.0),
                 (gw_regain, "_losses", 0), (gw_regain, "_for_good", None), (gw_regain, "AGAIN_S", 0.05),
-                (gw_regain, "ANSWER_S", 0.3), (gw_link, "_cmd_lock", None)):
+                (gw_regain, "ANSWER_S", 0.3), (gw_instance, "_ini_of_the_last", None), (gw_link, "_cmd_lock", None)):
             self.enterContext(mock.patch.object(held, name, value))
         self.enterContext(mock.patch.object(linuxcnc, "nmlfile", self.nml, create=True))
         told = gw_instance._instance_told
@@ -149,6 +149,31 @@ class TestTheLoss(_Regain):
             self.assertEqual(self.names(), ["mdi"])
         self.loses(then)
 
+    def test_a_stop_that_does_not_go_out_lets_the_chain_fall(self):
+        """From the lane to the watchdog's frame: its connection ended."""
+        self.latch = (None, None)
+
+        async def go():
+            gw_regain._regain_runs_on(asyncio.get_running_loop())
+            self.connected()
+            gw_state._stop_write.set(True)       # this task's own context
+            with mock.patch.object(gw_link._gate, "passes", lambda *_a: gw_link.LINK_CHANGED), self.assertRaises(PermissionError):
+                await self.write("", name="abort")
+            self.assertIn("a stop did not go out", self.chain.lost)
+            await self.until(lambda: self.frames)
+            self.assertEqual((self.frames, self.names()), ([{"connected": False}], []))
+            for t in self.tasks:
+                t.cancel()
+            await asyncio.gather(*self.tasks, return_exceptions=True)
+        asyncio.run(go())
+
+    def test_it_is_said_however_soon_after_the_start(self):
+        with mock.patch.object(gateway, "_gw_start_mono", time.monotonic()), \
+                mock.patch.object(gateway, "_estop_loop_reason", None):
+            before = gateway._safety_chain_reason()
+            self.chain.lose("no echo")
+            self.assertEqual((before, gateway._safety_chain_reason()), (None, gw_regain.LOST))
+
     def test_a_start_stays_claimed_until_linuxcnc_is_proven_at_rest(self):
         self.latch = (None, None)
         self.enterContext(mock.patch.object(gw_start, "_source_claims", []))
@@ -163,6 +188,30 @@ class TestTheLoss(_Regain):
             await self.until(self.back)
             self.assertEqual(gw_start._source_claims, [])
         self.loses(then, claim)
+
+
+class TestTheWriterOfAConnection(_Regain):
+    def test_the_one_before_is_gone_first(self):
+        old = self.connected().cmd
+        gw_link._revoke_link("a test")
+        new = self.connected().cmd
+        self.assertEqual((new.gen - old.gen, old.lost, old._proc.poll(), new.lost), (1, "closed", 0, None))
+
+    def test_one_that_found_another_linuxcnc_is_none(self):
+        other = (*gw_instance._WRITER_PROGRAM[:-1], "at:/other.nml")
+        for held, name, value in ((gw_instance, "_WRITER_PROGRAM", other), (gw_instance._session_bind, "instance_for_pid", lambda _p: (4242, 98))):
+            with self.subTest(name), mock.patch.object(held, name, value), mock.patch.object(gw_instance, "_bound_instance", None):
+                self.assertFalse(gw_instance.try_connect_lcnc())
+                self.assertEqual((gw_link._link, gw_instance._writer), (None, None))
+
+    def test_none_behind_the_gateways_end(self):
+        self.enterContext(mock.patch.object(gw_instance, "_no_more_writers", False))
+        w = self.connected().cmd
+        gw_instance._end_writers()
+        self.assertEqual((w._proc.poll(), gw_instance._writer), (0, None))
+        gw_link._revoke_link("a test")
+        self.assertFalse(gw_instance.try_connect_lcnc())
+        self.assertIsNone(gw_instance._writer)
 
 
 class TestTheWholeChain(_Regain):
@@ -302,10 +351,39 @@ class TestTheWayBack(_Regain):
         self.loses(then, claim)
 
     def test_which_linuxcnc_must_be_known(self):
-        writer = mock.Mock(instance=None)
-        with self.assertRaisesRegex(RuntimeError, "not known"):
-            gw_regain._at_rest(writer, None)
-        writer.write.assert_not_called()
+        async def then():
+            with mock.patch.object(gw_instance, "_bound_instance", None):
+                self.latch = (True, float("inf"))
+                await self.until(lambda: gw_regain.regain_banner() == gw_regain.LOST_FOR_GOOD)
+                self.assertEqual((self.names(), self.back()), (["mdi"], False), "no child is tried")
+        self.latch = (None, None)
+        self.loses(then)
+
+    def test_a_latch_that_is_never_read_as_tripped(self):
+        """No way back on such a machine: it is said, and looked for on."""
+        self.latch = (None, None)
+        self.enterContext(mock.patch.object(gw_regain, "LATCH_WAIT_S", 0.3))
+
+        async def then():
+            self.assertEqual(gw_regain.regain_banner(), gw_regain.LOST)
+            await self.until(lambda: gw_regain.regain_banner() == gw_regain.LOST_FOR_GOOD)
+            self.latch = (True, float("inf"))
+            await self.until(self.back)
+            self.assertIsNone(gw_regain.regain_banner())
+        self.loses(then)
+
+    def test_with_no_connection_left(self):
+        """The Link ended with the writer: the INI is known all the same."""
+        self.latch = (None, None)
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop("LCNC_INI_FILE", None)
+
+        async def then():
+            gw_link._revoke_link("5 status polls failed")
+            self.latch = (True, float("inf"))
+            await self.until(self.back)
+            self.assertIsNotNone(gw_link._link)
+        self.loses(then)
 
     def test_no_way_back(self):
         """A command buffer that is no queue, or one this gateway does not know."""

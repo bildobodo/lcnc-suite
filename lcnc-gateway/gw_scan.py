@@ -122,12 +122,12 @@ def _scan_run_watch(conn: gw_link.Link, values: Mapping[str, Any]) -> Dict[str, 
         before = _scan_runs.UNKNOWN if not looked else _scan_waits[0] if _scan_waits is not None else _scan_seen
         made.append(_scan_runs.ScanRun(f"{_SCAN_SESSION}.{_scan_run_count}", conn.seq, grid, before))
 
-    def written(*_a: Any) -> None:
+    def written(serial: Optional[int]) -> None:
         global _scan_run
         run = made[0]
-        run.serial, run.sent_t = gw_link._cmd_serial(conn.cmd), time.monotonic()
+        run.serial, run.sent_t = serial, time.monotonic()
         _scan_run = run
-    return {"began": began, "written": written, "raised": written}
+    return {"began": began, "written": written, "raised": lambda _e: written(gw_link._cmd_serial(conn.cmd))}
 
 
 def _scan_run_step(polled_at: float, polled_link: Optional[gw_link.Link]) -> None:

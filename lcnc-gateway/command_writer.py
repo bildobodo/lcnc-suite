@@ -6,7 +6,7 @@ One order at a time, and every one of them ENDS, in exactly one of these:
 
     returns Called       the binding returned, and LinuxCNC has read the command —
                          or the number is unchanged: nothing was sent
-    BindingRaised        it raised — it may have sent something
+    BindingRaised        it raised — what it sent before, LinuxCNC has read
     Refused, NotSent     PROVEN: it was not called
     Unknown              nothing is proven: no answer, or LinuxCNC read nothing
 
@@ -48,6 +48,7 @@ SLACK_S = 0.5
 #: how long a close waits for the order in hand: the longest call and its admission
 CLOSE_S = 12.0
 START_S = 10.0
+AGAIN_S = 0.05
 #: how soon a grant taken back is noticed: whoever takes it back only reads
 #: the pipe — under the gate's lock nobody is woken
 LOOK_S = 0.002
@@ -403,8 +404,7 @@ class CommandWriter:
         called = Called(result["before"], result["after"], result["echo"])
         if called.after != called.before and called.echo is not True:
             self._lose("LinuxCNC read no command" if called.echo is False else "LinuxCNC's status is not read")
-            if result["raised"] is None:
-                raise Unknown(self.lost)
+            raise Unknown(self.lost)
         if result["raised"] is not None:
             kind, text = result["raised"]
             raise BindingRaised(kind, text, called)
@@ -439,17 +439,25 @@ class CommandWriter:
         with self._news:
             self._closed, self._stage = (n, self._stage != "ordered"), "dropped"
         self._tell("drop", n)
-        watch = threading.Timer(self._slack_s, self._still_mute, (n,))
+        self._watched(self._slack_s, n)
+
+    def _watched(self, within: float, *what: int) -> None:
+        watch = threading.Timer(within, self._still_mute, what)
         watch.daemon = True
         try:
             watch.start()
         except RuntimeError as e:         # no thread to be had: unwatched is not known
             self._lose(f"the writer cannot be watched: {e}")
 
-    def _still_mute(self, n: int) -> None:
+    def _still_mute(self, n: int, looks: int = 1) -> None:
         with self._news:                  # a stop that waits by now ends this itself
-            if self._closed is not None and self._closed[0] == n and not self._stop_waits:
+            if self._closed is None or self._closed[0] != n or self._stop_waits:
+                return
+            if looks == 2:
                 self._lose("the writer does not answer")
+                return
+        # once more: this process may have stood, with the word unread
+        self._watched(AGAIN_S, n, 2)
 
     def _tell(self, what: str, n: int, **more: Any) -> None:
         assert self._sock is not None

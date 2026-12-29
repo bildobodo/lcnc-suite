@@ -92,6 +92,30 @@ class TestItsWords(_Lane):
             said, _state, _told = self.ends(TakenBack("a new connection"))
             self.assertEqual((type(said), str(said)), (gw_lane._HeldBack, gw_lane.NO_WRITER))
 
+    def test_every_booking_hears_its_own_number(self):
+        """A stop may have gone out before the write's thread books (Fable,
+        stage 5): `serial` is that one's by then."""
+        cmd, claim, heard = gw_link.link().cmd, _claim(), []
+        real, own = link_fixture.InProcess.write, []
+
+        def write(writer, *a, **kw):
+            called = real(writer, *a, **kw)
+            own.append(called.after)
+            writer.raw.serial += 5
+            return called
+
+        async def go():
+            async with gw_link._get_cmd_lock():
+                await gw_lane._cmd_blocking(gw_link.link(), gw_link.op(linuxcnc.command.mdi, "G0 X1"), wait=0.5, claim=claim, written=heard.append)
+        with mock.patch.object(link_fixture.InProcess, "write", write), \
+                mock.patch.object(gw_lane.gw_coords, "_coord_write_ended", lambda _c, n, _name: heard.append(n)), \
+                mock.patch.object(gw_lane._actions, "sent", lambda _o, n, _s: heard.append(n)):
+            asyncio.run(go())
+        n, = own
+        self.assertNotEqual(cmd.serial, n)
+        self.assertEqual((set(heard), claim.serial, set(cmd.asked_for)), ({n}, n, {n}))
+        self.assertIn(len(heard), (2, 3))
+
     def test_a_lost_writer_is_said_as_that(self):
         gw_link.link().cmd.lost = "no answer"
         said, _state, _told = self.ends(NotSent("no writer"), begun=False)

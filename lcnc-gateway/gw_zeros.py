@@ -198,9 +198,10 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
         rev0 = gw_coords._coord_ledger.snapshot().rev
         last_serial = None
         for line in job.lines:
+            sent: List[Optional[int]] = []
             rc = await gw_lane._cmd_blocking(conn, gw_link.op(linuxcnc.command.mdi, line), wait=COORD_LINE_WAIT_S, coord_job=job,
-                                     admit=admit)
-            serial = getattr(conn.cmd, "serial", None)
+                                     admit=admit, written=sent.append)
+            serial = sent[0]
             if rc == getattr(linuxcnc, "RCS_ERROR", 3):
                 completion_error = True
                 if full:   # the plugin-init text may follow its ERROR: wait for it, bounded

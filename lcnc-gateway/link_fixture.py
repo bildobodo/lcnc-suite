@@ -116,10 +116,10 @@ class InProcess:
     the write's own thread, once the last question has given and its gate let
     go. test_writer_contract.py runs both through the same cases. Every other
     name is the fake's."""
-    _OWN = ("raw", "lost", "gen", "_turn", "_mine", "_closing")
+    _OWN = ("raw", "lost", "gen", "asked_for", "_turn", "_mine", "_closing")
 
     def __init__(self, raw: Any) -> None:
-        for name, value in (("raw", raw), ("lost", None), ("gen", 0), ("_turn", threading.Lock()), ("_mine", None)):
+        for name, value in (("raw", raw), ("lost", None), ("gen", 0), ("asked_for", []), ("_turn", threading.Lock()), ("_mine", None)):
             object.__setattr__(self, name, value)
 
     def __getattr__(self, name: str) -> Any:
@@ -195,7 +195,8 @@ class InProcess:
             raise command_writer.BindingRaised(*raised, called)
         return called
 
-    def wait_complete(self, _serial: int, timeout: float) -> int:
+    def wait_complete(self, serial: int, timeout: float) -> int:
+        self.asked_for.append(serial)
         return self.raw.wait_complete(timeout)
 
 
