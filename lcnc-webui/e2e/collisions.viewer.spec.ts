@@ -2964,7 +2964,7 @@ async function ownedWorkers(page: Page, context: BrowserContext, fault: string) 
     const cores = 'Object.defineProperty(navigator,"hardwareConcurrency",{configurable:true,get:()=>4});\n';
     const faults = `self.addEventListener("message", e => {
       if (e.data?.collisionPort === "connect") e.data.port.addEventListener("message", function fail(e) {
-        if (e.data?.track) { this.removeEventListener("message", fail); throw new Error("a shard's own error (test)"); }
+        if (e.data?.track) { this.removeEventListener("message", fail); new BroadcastChannel("owned-shards").postMessage("threw"); throw new Error("a shard's own error (test)"); }
       });
       if (e.data?.crash) throw new Error("the coordinator's own error (test)");
     });\n`;
@@ -2973,7 +2973,8 @@ async function ownedWorkers(page: Page, context: BrowserContext, fault: string) 
   await context.route("**/no-such-module.mjs", r => r.fulfill({ status: 404, body: "" }));
   await page.addInitScript(({ fault }) => {
     Object.defineProperty(navigator, "hardwareConcurrency", { configurable: true, get: () => 4 });
-    const seen: any = (window as any).__owned = { created: 0, failed: 0, relayed: 0, errors: [], ended: [], root: null };
+    const seen: any = (window as any).__owned = { created: 0, failed: 0, threw: 0, relayed: 0, errors: [], ended: [], root: null };
+    seen.channel = new BroadcastChannel("owned-shards"); seen.channel.onmessage = () => { seen.threw++; };
     window.Worker = new Proxy(window.Worker, { construct(target, args, newTarget) {
       if (!/collisionWorker/.test(String(args[0]))) return Reflect.construct(target, args, newTarget);
       const index = seen.created++, url = new URL(String(args[0]), location.href);
@@ -2998,8 +2999,8 @@ for (const [fault, what] of [
   test(`the page owns the check's shards: ${what}`, async ({ page, context }) => {
     test.setTimeout(120_000);
     await ownedWorkers(page, context, fault);
-    const owned = () => page.evaluate(() => { const { root: _root, ...seen } = (window as any).__owned; return seen as
-      { created: number; failed: number; relayed: number; errors: number[]; ended: number[] }; });
+    const owned = () => page.evaluate(() => { const { root: _root, channel: _channel, ...seen } = (window as any).__owned; return seen as
+      { created: number; failed: number; threw: number; relayed: number; errors: number[]; ended: number[] }; });
     const whole = async () => {
       await expect(page.locator(".scrubBar .checkSlot")).toHaveText("100 %", { timeout: 60_000 });
       await expect(clashRows(page).first().locator(".rowPick")).toHaveText("L7", { timeout: 60_000 });
@@ -3011,8 +3012,12 @@ for (const [fault, what] of [
     expect((await owned()).relayed, "no shard's word crosses the page").toBe(0);
     if (fault === "module" || fault === "runtime") {
       await expect.poll(async () => (await owned()).ended.slice().sort(), { message: "the pool is ended whole" }).toEqual([1, 2]);
+      // Slot 2 ends only on the coordinator's word: it was told. A shard that
+      // throws tells it over its own port AND through the page, whichever is
+      // first; a module that never ran has only the page.
+      if (fault === "runtime") { await expect.poll(async () => (await owned()).threw, { message: "the shard did throw" }).toBe(1); return; }
       expect((await owned()).errors).toContain(1);
-      expect((await owned()).failed, "the coordinator was told").toBeGreaterThan(0);
+      expect((await owned()).failed, "the coordinator was told by the page").toBeGreaterThan(0);
       return;
     }
     await page.evaluate(crash => { const w = (window as any).__owned.root as Worker; if (crash) w.postMessage({ crash: true }); else w.terminate(); }, fault === "root");
