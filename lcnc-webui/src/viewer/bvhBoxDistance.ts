@@ -19,39 +19,13 @@
 // when an update fixes it, that test says this file can go.
 import * as THREE from "three";
 import { OrientedBox } from "three-mesh-bvh";
+import { flatEdgeKernel } from "./boxEdges";
+
+// Resident synchronous scratch, like the vector scratch below.
+const edgeKernel = flatEdgeKernel();
 
 const _c = new THREE.Vector3(), _q = new THREE.Vector3();
-const _a = new THREE.Vector3(), _b = new THREE.Vector3();
-const _d1 = new THREE.Vector3(), _d2 = new THREE.Vector3(), _r = new THREE.Vector3();
 const _corners = Array.from({ length: 8 }, () => new THREE.Vector3());
-
-/** Squared distance between segments p1q1 and p2q2; the closest points land in a and b. */
-function segSegSq(p1: THREE.Vector3, q1: THREE.Vector3, p2: THREE.Vector3, q2: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3): number {
-  _d1.subVectors(q1, p1); _d2.subVectors(q2, p2); _r.subVectors(p1, p2);
-  const aa = _d1.dot(_d1), e = _d2.dot(_d2), f = _d2.dot(_r);
-  let s: number, t: number;
-  if (aa <= 1e-12 && e <= 1e-12) { s = 0; t = 0; }
-  else if (aa <= 1e-12) { s = 0; t = Math.min(1, Math.max(0, f / e)); }
-  else {
-    const c = _d1.dot(_r);
-    if (e <= 1e-12) { t = 0; s = Math.min(1, Math.max(0, -c / aa)); }
-    else {
-      const bb = _d1.dot(_d2), den = aa * e - bb * bb;
-      s = den !== 0 ? Math.min(1, Math.max(0, (bb * f - c * e) / den)) : 0;
-      t = (bb * s + f) / e;
-      if (t < 0) { t = 0; s = Math.min(1, Math.max(0, -c / aa)); }
-      else if (t > 1) { t = 1; s = Math.min(1, Math.max(0, (bb - c) / aa)); }
-    }
-  }
-  a.copy(p1).addScaledVector(_d1, s);
-  b.copy(p2).addScaledVector(_d2, t);
-  return a.distanceToSquared(b);
-}
-
-// The 12 edges of a box whose corners are indexed x | y << 1 | z << 2 (the
-// library's OrientedBox.points order): corner pairs one bit apart.
-const EDGES: Array<[number, number]> = [];
-for (let i = 0; i < 8; i++) for (let bit = 0; bit < 3; bit++) if (!(i & (1 << bit))) EDGES.push([i, i | (1 << bit)]);
 
 function distanceToBox(this: any, box: THREE.Box3, threshold = 0, target1: THREE.Vector3 | null = null, target2: THREE.Vector3 | null = null): number {
   if (this.needsUpdate) this.update();
@@ -85,11 +59,16 @@ function distanceToBox(this: any, box: THREE.Box3, threshold = 0, target1: THREE
     this.closestPointToPoint(c, _q);
     if (take(c.distanceToSquared(_q), _q, c)) return Math.sqrt(best);
   }
-  for (const [i0, i1] of EDGES) {
-    for (const [j0, j1] of EDGES) {
-      const d = segSegSq(pts[i0]!, pts[i1]!, _corners[j0]!, _corners[j1]!, _a, _b);
-      if (take(d, _a, _b)) return Math.sqrt(best);
-    }
+  const data = edgeKernel.data;
+  for (let i = 0; i < 8; i++) {
+    const p = pts[i]!, c = _corners[i]!, k = i * 3;
+    data[k] = p.x; data[k + 1] = p.y; data[k + 2] = p.z;
+    data[24 + k] = c.x; data[25 + k] = c.y; data[26 + k] = c.z;
+  }
+  best = edgeKernel.run(best, thr2);
+  if (data[54]) {
+    if (target1) target1.set(data[48]!, data[49]!, data[50]!);
+    if (target2) target2.set(data[51]!, data[52]!, data[53]!);
   }
   return Math.sqrt(best);
 }

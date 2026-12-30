@@ -13783,3 +13783,13 @@ Rejected: a time limit in the old form (the coordinator itself was blocked), sta
 **The empty timeline list** said "No collisions, limit violations or tool changes." with nothing checked yet. It now speaks of its marks only; the summary above it carries the verdict and how much was checked.
 
 **Tests.** `collisionWorkerOwner.test.ts`, `collisionWorkerTransport.test.ts`, `checkWiring.test.ts` (no worker is made inside the coordinator or what it imports), the module, runtime and ending cases in `collisions.viewer.spec.ts`.
+
+## 2026-12-30 — The box-to-box edge distance in plain numbers, in TypeScript
+
+The research session measured the collision check's hottest loop (the 144 edge pairs of two boxes) in three forms through the whole chain on a 5800X3D: today's with `Vector3` objects, the same arithmetic in plain numbers in TypeScript, and that in WebAssembly from Rust.
+
+**Plain TypeScript is taken.** Time to the finished check, the median over four machines with three programs each: 8 % less in Chromium with all cores and 7 % with two, 11 and 18 % in Firefox. By machine: the two in TCP kinematics (XYZAC, the TWP gantry) mostly 7 to 21 % in Chromium and 9 to 27 % in Firefox, XYZAC in identity kinematics 1 to 11 % and 4 to 26 %, the 3-axis machine about nothing (n = 2 to 3 per case). Every compared result was exactly equal.
+
+**WebAssembly is not.** Over the plain TypeScript form it gave 0.7 % (all cores) and nothing (two cores) in the median in Chromium, 2.7 and 3.2 % in Firefox: too little for a second language, a second build and a binary to keep.
+
+**Tests.** `boxEdges.test.ts`: 2400 random box pairs under six thresholds each, bit-equal to the old text kept in `boxDistanceReference.fixture.ts`, with and without the two points asked for; 1000 degenerate inputs against the same arithmetic on vectors.
