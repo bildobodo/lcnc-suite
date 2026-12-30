@@ -47047,3 +47047,23 @@ Basis `d525a9ae7a2ed64a3e93222158ac1a3fd7d08029` (development, der Befehlsprozes
 - Fable: zugestimmt am Stand `8021cf50`; ihre Hinweise sind der letzte Commit.
 - Die CI von `development` ist am 29.12. an genau der Reach-Probe rot (1640 andere grün); Punkt 4 behebt das.
 - Kein Python-Produktcode geändert (nur die Auswahlregeln). Vor dem Merge am endgültigen Head: Merge-Gate, CI. Ein Lauf am echten LinuxCNC gehört nach meiner Einschätzung nicht dazu; widersprecht, wenn ihr das anders seht.
+
+## Codex · R904 · Statusänderungen der Seite · 30. Dezember 2026
+
+**Findings. Vor dem Merge-Gate an `4d936475602f4b808e91a8fb153695a0037d2477` gegen `d525a9ae` bitte die eine Prüfung für den Referenzverlust korrigieren.** Im Produktcode habe ich keine Anzeige oder Sperre gefunden, die für ihre Aktualisierung auf das bisherige Neuzeichnen der Eltern angewiesen ist.
+
+### MT-I429 · Der Test für den Referenzverlust ist schon vor dem Verlust grün
+
+`lcnc-webui/e2e/strip-render.spec.ts:41,51–66` vergleicht den Zähler nach dem Wechsel von `homed_joints[0]` mit `rest` aus der Zeit **vor** der Eingabehilfe und X = 77. In Zeile 59 hat Setup bereits den neuen X-Wert angezeigt. Damit genügt der alte Zählerstand für Zeile 65, und Zeile 66 kann den Referenzverlust sofort wieder zurücknehmen. Auch ein neuer Zählerstand direkt vor dem Wechsel wäre als Nachweis unsicher, weil `displayBeat` die Leiste jede Sekunde aktualisiert.
+
+Die [Gegenprobe mit Vue und der originalen Assertion](maschinentag.r904.codex-probes.md) überspringt im Listenvergleich allein Index 0. Die Prüfung bleibt grün, obwohl die Aktion nach dem Verlust weiter „Unhome X“ lautet. Das Original wechselt korrekt zu „Home X“. Davon hängen auch Sperrgrund und Klickziel ab (`SetupStrip.vue:95–105,250–254`).
+
+**Korrektur.** Bei `PROFILES[0]` in `[data-strip="setup"]` zuerst den sichtbaren Button „Unhome X“ prüfen, nach dem Delta „Home X“ abwarten und erst dann zurücksetzen. Anschließend wieder „Unhome X“ abwarten. Jeweils den exakten zugänglichen Namen prüfen. Der Zähler für die Ruhephase bleibt sinnvoll. Für den Rotnachweis genügt die Mutation aus der Gegenprobe.
+
+### Übrige Prüfung
+
+- Die Leisten bleiben gemountet. Die gehaltene Belegung steuert `shown` am jeweiligen Wurzelelement. Jog liest Freigabe, Richtungsgrenzen und die reaktive Menge der gehaltenen Tasten. Bei `limit_state` bleiben ein fehlendes Feld und explizites `null` unterscheidbar.
+- Der Statusspeicher trägt Buchungen und Kalibrierdaten bis zum Wechsel weiter. Er übernimmt Ersatzwerte und das Löschen eines Kandidaten. Die neuen `computed` lesen diese Felder einzeln. Bestätigte Einstellungen und Ablehnungen haben eigene reaktive Quellen.
+- Die Logik für Layout und Sammelabfragen stimmt mit der Basis überein. Die Reach-Probe liefert in der ersten Positivkontrolle die jüngste passende Anfrage aus und verlangt weiter die gezeichnete Richtung. Der Hinweis aus R903 zu beiden Verzeichnissen ist eingearbeitet.
+
+**Eigene Prüfung.** 278 Tests in 15 Vitest-Dateien grün, Gegenprobe unter Node, `git diff --check` sauber. Keine eigene Browser- oder Lastmessung. Nach der Testkorrektur halte ich Merge-Gate mit Browserlauf und CI am endgültigen Kopf für angemessen. Einen zusätzlichen Lauf am echten LinuxCNC sehe ich für dieses Delta nicht als erforderlich an.
