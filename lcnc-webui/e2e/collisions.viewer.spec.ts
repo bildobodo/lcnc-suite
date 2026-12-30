@@ -3020,6 +3020,7 @@ for (const [fault, what] of [
       expect((await owned()).failed, "the coordinator was told by the page").toBeGreaterThan(0);
       return;
     }
+    expect((await owned()).ended, "a healthy pool stays after its check").toEqual([]);
     await page.evaluate(crash => { const w = (window as any).__owned.root as Worker; if (crash) w.postMessage({ crash: true }); else w.terminate(); }, fault === "root");
     await expect.poll(async () => (await owned()).ended.slice().sort(), { message: "its shards end with it" }).toEqual([0, 1, 2]);
     if (fault !== "root") return;

@@ -13793,3 +13793,13 @@ The research session measured the collision check's hottest loop (the 144 edge p
 **WebAssembly is not.** Over the plain TypeScript form it gave 0.7 % (all cores) and nothing (two cores) in the median in Chromium, 2.7 and 3.2 % in Firefox: too little for a second language, a second build and a binary to keep.
 
 **Tests.** `boxEdges.test.ts`: 2400 random box pairs under six thresholds each, bit-equal to the old text kept in `boxDistanceReference.fixture.ts`, with and without the two points asked for; 1000 degenerate inputs against the same arithmetic on vectors.
+
+## 2026-12-30 — The collision model's build counts its edges by number
+
+On the milling machine's PC (N100, one check worker) the trace showed 5.3 to 5.6 s for `browser.collision.model_built`, once per page start; the sweeps of the programs run there took 0.04 to 4.1 s. The earlier measurements had looked at the sweep only. The research session split the build on a 5800X3D (Chromium, two cores; the shipped 3-axis model, 291,660 triangles in four bodies): 2.04 s, of which 1.64 s was `meshClosure` deciding whether each surface is closed. It kept every directed edge as a text key and split the texts again to look for the reverse edge.
+
+**Taken: the same counts with a number as the key** (`p * vertices + q`, exact while the square of the vertex count is a safe integer; the text key stays above that), counted while the edges are entered. Build 2.04 → 0.66 s on that model, 299 → 160 ms on XYZAC, 64 → 43 ms on the TWP gantry (medians of three). Not measured on the N100.
+
+**Not taken.** Other tree builders (AVERAGE, SAH) and 32 triangles per leaf: distances no longer bit-equal, and slower sweeps. Four per leaf, one shared component pass, trees built on demand: under 10 % on the large model. Building ahead in idle time saves no work and helps only if the program comes seconds later. Keeping the result in the browser works over LAN HTTP too, but needs its own storage, limits and clean-up, and does nothing for the first start. A box in the frame's place: more contacts and a sweep five times as long; a fitting `collision` mesh in the machine's own model stays the way for that.
+
+**Tests.** `meshClosureExact.test.ts` compares against the old text kept in `meshClosureReference.fixture.ts`: random meshes, open, doubled and reversed edges, degenerate input and the text-key path. The research session also compared 260 whole outputs of the check, contact columns included: no difference.

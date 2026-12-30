@@ -89,21 +89,25 @@ export function meshClosure(pos: Float32Array): MeshClosure {
     seenRoot.add(r);
     reps.push(pos[t * 9]!, pos[t * 9 + 1]!, pos[t * 9 + 2]!);
   }
-  // closure by directed edges
-  const dir = new Map<string, number>();
+  // A numeric pair key is exact while V² fits in an integer double.
+  // The string key keeps the same contract even above that size.
+  const stride = vid.size;
+  const numeric = Number.isSafeInteger(stride * stride);
+  const key = (p: number, q: number): number | string => numeric ? p * stride + q : `${p}>${q}`;
+  const dir = new Map<number | string, number>();
+  let open = 0, repeated = 0;
+  const edge = (p: number, q: number) => {
+    const k = key(p, q), n = dir.get(k) ?? 0;
+    // Only the first occurrence changes the number of unmatched edges;
+    // the second makes this direction repeated, further copies do not.
+    if (n === 0) open += dir.has(key(q, p)) ? -1 : 1;
+    else if (n === 1) repeated++;
+    dir.set(k, n + 1);
+  };
   for (let t = 0; t < nTri; t++) {
     const a = tv[t * 3]!, b = tv[t * 3 + 1]!, c = tv[t * 3 + 2]!;
     if (a === b || b === c || a === c) continue;
-    for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
-      const k = `${p}>${q}`;
-      dir.set(k, (dir.get(k) ?? 0) + 1);
-    }
-  }
-  let open = 0, repeated = 0;
-  for (const [k, n] of dir) {
-    if (n > 1) repeated++;
-    const [p, q] = k.split(">");
-    if (!dir.has(`${q}>${p}`)) open++;
+    edge(a, b); edge(b, c); edge(c, a);
   }
   return { repVerts: new Float32Array(reps), components: seenRoot.size, closed: open === 0 && repeated === 0, open, repeated };
 }
