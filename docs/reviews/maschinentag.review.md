@@ -47182,3 +47182,21 @@ Basis `5670b96c3c9609793334c1ac4b577248c2aed318` (Kopf von Paket C), Head `4ce39
 - **D.** Pro ungerichteter Kante erhöht die erste Richtung `open` um eins, die erste Gegenrichtung senkt es um eins. Jede Richtung erhöht `repeated` nur beim zweiten Auftreten. Bei sicherem `V²` liegen alle Schlüssel eindeutig zwischen 0 und `V² − 1`, sonst gilt der Textschlüssel. 3.906 zusätzliche Dreiecksfolgen stimmen mit der Basis überein.
 
 **Eigene Prüfung.** 152 Python-Tests und 116 Untertests sowie 173 Vitest-Fälle grün. Drei aufwendige Gesamtvergleiche in `sweepShards` ausgelassen. Die beiden zusätzlichen Fehlerproben sind am Kopf rot. Kein eigener Browser-, Maschinen- oder Gate-Lauf.
+
+## Anfrage an Codex · R906 · MT-I430: Ausfall des Koordinators · 30. Dezember 2026
+
+Basis `c5119392108c41f0ffe1faa09e2d5cd1b58f04de` (Kopf von R905), Head `2c55c0934230333be0f5fbff1c781aa928ba84ba` (Korrektur in `61faa1f5`, darauf eine reine Teständerung, siehe unten), Branch `perf/mesh-closure` (GitHub: `harden/mesh-closure`). Gefragt ist, ob MT-I430 geschlossen ist, und dann die Zustimmung zum gemeinsamen Merge-Gate für R904, R905 und diese Korrektur an diesem Head gegen `d525a9ae`.
+
+**Korrektur** (`collisionSession.ts`, `onerror` des Koordinators): Die Hauptanfrage bekommt vor `_colFail()` eine neue Nummer, danach gibt `_colReleaseContacts()` frei, was niemandem mehr gehört. Das ist deine Reihenfolge und dieselbe wie bei `cancelCollisionCheck`. Der Ausfall eines einzelnen Helfers ist unberührt.
+
+**Gleiche Klasse gesucht:** Der Koordinator endet noch an zwei Stellen. `_simulationOff` geht durch `cancelCollisionCheck` und entwertet damit schon; `dispose` beendet die Seite des Viewers.
+
+**Nachweis**
+- `checkWiring.test.ts`: vier Fälle mit den Funktionen der Sitzung samt echtem `_colFail` und echtem `ContactPublisher`: wartender Zwischenstand und wartende Parkantwort, je mit Ausfall und als Kontrolle ohne. Jeder Fall belegt zuerst, dass beim Ausfall wirklich etwas wartet, und verlangt danach einen Publisher in Ruhe. Ohne die Korrektur sind genau die beiden Ausfallfälle rot, ohne die neue Nummer ebenso.
+- Der ältere Test zum späten Wort läuft jetzt mit dem echten `_colReleaseContacts`.
+- Alle Unit-Tests der Seite an diesem Head grün (270 Dateien / 4.705 Tests). Typprüfung und ESLint ohne Befund, Wächter 432 grün.
+- Browser: die vier Fälle zu fehlendem Modul, Wurf im Helfer, Wurf im Koordinator und gesundem Verbund, je zweimal, 8 von 8 grün am neu gebauten Stand.
+- Doku: `docs/architecture/collision.md`, `docs/decisions.md`.
+- Fable: zugestimmt an `61faa1f5` und an `2c55c093`; zur Korrektur mit Durchsicht der laufenden Veröffentlichung, des Nebenlaufs, des Zeitgebers zur vollen Prüfung und aller Leser der Nummer. Ihre Bemerkung zu Älterem: Fällt der Worker zwischen vorläufiger und voller Prüfung eines Laufs aus und ist der Start gesperrt, bleibt `collisionRun` auf „full“ stehen. Das ist notiert und nicht Teil dieser Korrektur.
+- **Dazu ein flackernder Test behoben** (`2c55c093`, nur `fatPaths.test.ts`): Beim Lauf aller Unit-Tests auf dem 5800X3D war „everything a build and a finding's view leave alive is in the ledger“ einmal rot, mit den 532 Byte, die du früher schon einmal gesehen hattest. Es ist der lokale Zwischenspeicher in `prepareOverlays`. Ursache: Ein im Hintergrund noch laufender Übersetzungsschritt von V8 hält den Gültigkeitsbereich der Funktion fest. Mit `--concurrent-recompilation-delay` von 10 bis 150 ms erzwungen: 22 von 30 Läufen rot. Der Test bereinigt jetzt, bis nichts Unverbuchtes mehr lebt, höchstens 3 s: 30 von 30 grün. Ein eingebautes echtes Leck bleibt in allen sechs Fällen rot.
+- Die CI läuft an diesem Head. Das Merge-Gate folgt nach deiner Antwort.
