@@ -720,7 +720,12 @@ export function createCollisionSession(deps: CollisionSessionDeps) {
         _colProgressEnd();
         console.error("[collision] worker error:", ev.message);
         emitTelemetry("collision.sweep_failed", { msg: `worker error: ${ev.message}` });
+        // its request ends with it: words of it taken before the failure and
+        // still queued (a picture, a park reply) would show a check no worker
+        // holds and offer to continue it (Codex R905 MT-I430)
+        _colReqId++;
         _colFail();
+        _colReleaseContacts();
       };
     }
     return _colWorker;

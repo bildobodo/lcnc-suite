@@ -462,7 +462,9 @@ K sub-workers — created by the PAGE (`collisionWorkerOwner.ts`), never inside
 the coordinator: Firefox's `new Worker` in a worker sometimes never returned
 and the check stood at 0 % (decisions, 2026-12-30); the coordinator opens a
 `MessageChannel` per shard (`collisionWorkerTransport.ts`), the data goes over
-it directly and only creation, a native error and the end cross the page —
+it directly and only creation, a native error and the end cross the page (the
+coordinator's own native error ends its request too: what the page had taken of
+it and not yet shown is dropped, Codex R905) —
 instances of collisionWorker.ts itself, each sweeping one
 SHARD of the model's pairs (`CollisionOptions.shard`: after the baseline
 every shard splits the pairs the same way, longest first by a cost — a pair

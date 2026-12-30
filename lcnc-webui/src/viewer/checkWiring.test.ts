@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { nextTick, shallowRef, watch } from "vue";
 import type { CollisionResult } from "./collision";
 import { wordsOfCounts } from "./sweepWords";
 import { mergeBeginningOntoBase, mergeEntryResult } from "./sweepMerge";
@@ -51,7 +52,7 @@ function owner() {
   // (the per-shard words and the clock exchange of the worker, plan guided
   // v3 §3 / v4 §2: the handler's first stop, as written — no timer runs here)
   return viewerFns(["_colProgress", "_colClkTimer", "_colClkExchange", "_colProgressEnd",
-                    "_colGetWorker", "_colOnMessage", "_colKick", "_colEmitMarks", "_intervalRows"], `
+                    "_colGetWorker", "_colOnMessage", "_colKick", "_colEmitMarks", "_intervalRows", "_colReleaseContacts"], `
     const setInterval = () => 0, clearInterval = () => {};
     let _colWorker = null, _colModelSent = null, _colSide = null, _colReqId = 12, _colKeepShown = false;
     let _colPartialReq = null;
@@ -481,5 +482,58 @@ describe("the coordinator owner after a native failure", () => {
     expect(next).not.toBe(first);
     first.onmessage({ data: { id: 12, progress: 0.1, partial: result({ notes: ["stale"] }) } });
     expect(ui.shown()).toBeNull();
+  });
+  // Words the page took BEFORE the failure wait for a pass: the request must
+  // end with its worker, or they show its check again (Codex R905 MT-I430).
+  // The session's own functions with the real publisher and `_colFail`.
+  const waiting = () => viewerFns(["_colProgress", "_colClkTimer", "_colClkExchange", "_colProgressEnd",
+    "_colGetWorker", "_colOnMessage", "_colKick", "_intervalRows", "_colFail", "_colOnStageChange",
+    "_colStage", "_colContactOwners", "_colReleaseContacts", "_colDropEntry", "_colCancelSide", "continueCollisionCheck"], `
+    const setInterval = () => 0, clearInterval = () => {}, emitTelemetry = () => {}, emit = () => {}, console = { error() {} };
+    let _colWorker = null, _colModelSent = null, _colSide = null, _colReqId = 12, _colKeepShown = false, _colJob = 1;
+    let _colPartialReq = null, _colResultReq = null, _colPendingCtx = null, _colPendingTrack = {}, _colStopPending = false;
+    const collisionBusy = ref(true), collisionProgress = ref(0), collisionResult = ref(null), collisionTrack = ref(null),
+      collisionPartial = ref(null), collisionPartialTrack = ref(null), collisionStopped = ref(null), collisionResumable = ref(false),
+      collisionContext = ref(null), collisionEntry = ref(null), collisionSideFirst = ref(null), collisionRun = ref(null),
+      collisionRunSide = ref(null), collisionResultShown = collisionResult, collisionPartialShown = collisionPartial,
+      collisionPartialTrackShown = collisionPartialTrack, collisionEntryResult = ref(null), collisionPrevious = ref(null),
+      collisionContextStale = ref(false), collisionRunCheckView = ref(null), simulationOn = ref(true);
+    const _colNotChecked = () => false, _colStartedAt = 0, _colReqRunGen = null, _colWitnessReqs = new Map();
+    const CONTACTS_VIEW_MS = 500, _contactsLog = { messages: 0, acks: 0, maxDeltaRows: 0 };
+    const tasks = [], timers = new Set(), setTimeout = f => { timers.add(f); return f; }, clearTimeout = f => timers.delete(f);
+    let _contactsTimer, clock = 0, last;
+    const _contacts = new ContactPublisher({ tracks: () => [], specOf: () => null, *build() { return null; }, effect: m => _colOnMessage(m),
+      stage: () => _colStage(), publish: s => { last = s; }, ack: () => {}, owners: () => _colContactOwners(),
+      now: () => clock++, schedule: f => tasks.push(f) });
+    const createOwnedCollisionWorker = () => ({ ended: false, terminate() { this.ended = true; }, postMessage() {} });
+    const worker = () => _colGetWorker();
+    const post = data => worker().onmessage({ data: { id: 12, ...data } });
+    const state = () => ({ worker: !!_colWorker, busy: last?.busy, progress: last?.progress, partial: !!last?.partial,
+      result: !!last?.result, resumable: last?.resumable });
+    const flush = async () => { await nextTick();
+      for (let i = 0; i < 100 && (tasks.length || timers.size); i++) {
+        const f = tasks.shift() ?? timers.values().next().value; timers.delete(f); f(); await nextTick();
+      }
+      if (tasks.length || timers.size) throw Error("the publisher never came to rest"); };
+    const start = () => watch(() => _colStage(), _colOnStageChange);
+    const slow = () => { _contacts.lastPassMs = 30; };
+    const pending = () => _contacts.pending;`,
+    { ContactPublisher, CollisionProgressTelemetry, CLK_EVERY_MS, contactOwners, ref: shallowRef, watch, nextTick },
+    ["worker", "post", "state", "flush", "start", "slow", "pending"]);
+  it.each([
+    ["a picture waiting for its turn", "partial", false], ["a picture waiting for its turn", "partial", true],
+    ["a park reply behind a running publication", "parked", false], ["a park reply behind a running publication", "parked", true],
+  ] as const)("%s [%s]: shown while the coordinator lives, gone with it (failure: %s)", async (_what, mode, failure) => {
+    const ui = waiting(), stop = ui.start(), w = ui.worker();
+    if (mode === "partial") ui.slow();
+    ui.post({ progress: 0.25, partial: result({ truncated: { covered: 0.25, reason: "running" } }) });
+    if (mode === "parked") ui.post({ stopped: true, result: result({ truncated: { covered: 0.25, reason: "stopped" } }) });
+    expect(ui.pending(), "a word waits when the failure comes").toBe(true);
+    if (failure) w.onerror({ message: "synthetic coordinator failure" });
+    await ui.flush();
+    stop();
+    expect(w.ended).toBe(failure);
+    if (failure) expect(ui.state()).toEqual({ worker: false, busy: false, progress: 0, partial: false, result: false, resumable: false });
+    else expect(ui.state()).toMatchObject(mode === "partial" ? { worker: true, partial: true, progress: 0.25 } : { worker: true, result: true, resumable: true });
   });
 });
