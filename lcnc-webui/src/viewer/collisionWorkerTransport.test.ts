@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { collisionPortMessage } from "./collisionWorkerPorts";
-import { createCollisionWorkerTransport } from "./collisionWorkerTransport";
+import { ALIVE_MS, createCollisionWorkerTransport } from "./collisionWorkerTransport";
 
 const cleanup: Array<() => void> = [];
 afterEach(() => { for (const close of cleanup.splice(0)) close(); });
@@ -81,6 +81,24 @@ describe("direct collision shard ports", () => {
     await vi.waitFor(() => expect(failed).toBe(1));
     p.child.postMessage({ result: "late" });
     expect(p.replies).toEqual([]);
+  });
+
+  it("a shard that never says a word fails once its time is up — one that came alive never does", async () => {
+    const later = globalThis.setTimeout;   // the real one: a port's word is a task of the real loop
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let silent = 0, alive = 0, ended = 0;
+      pair(() => { silent++; });
+      const up = pair(() => { alive++; });
+      up.connect();
+      pair(() => { ended++; }).endpoint.terminate();
+      await new Promise(r => later(r, 50));
+      vi.advanceTimersByTime(ALIVE_MS - 1);
+      expect([silent, alive, ended]).toEqual([0, 0, 0]);
+      vi.advanceTimersByTime(ALIVE_MS);
+      expect([silent, alive, ended]).toEqual([1, 0, 0]);
+      expect(up.replies, "its first word is the transport's own").toEqual([]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("a terminated slot ignores late errors and closes its page-owned child once", () => {

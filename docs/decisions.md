@@ -13776,7 +13776,9 @@ Found by the research session while it measured another thing: with Firefox repo
 
 **Measured** in the viewer, old and new in turn on the same base: the old form stood in 5 of 14 checks, the new one in none of 14; the nine pairs that both finished gave exactly equal results. Not seen in Chromium, with eight forced shards either.
 
-Rejected: a time limit on the start (the coordinator itself is blocked), starting the shards one after another (the first one could already hang).
+The coordinator is free now while a shard starts, so a shard without a first word after 30 s counts as failed and the check goes on alone (Fable's note): no start can leave it at 0 % for good.
+
+Rejected: a time limit in the old form (the coordinator itself was blocked), starting the shards one after another (the first one could already hang).
 
 **The empty timeline list** said "No collisions, limit violations or tool changes." with nothing checked yet. It now speaks of its marks only; the summary above it carries the verdict and how much was checked.
 

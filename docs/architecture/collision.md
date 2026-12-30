@@ -494,8 +494,11 @@ over, the stop is answered as an error at once (Codex R91: a run started
 for it waited under a (then hidden-tab) pause, the stop unanswered) — and the side run
 on shard 0 runs again here; a shard that ends at its sample backstop counts
 in the progress with what it swept, never as done (R91); a sub-worker's own throw reaches the coordinator as a word on its
-channel, after everything it said before; a module that does not load is
-reported by the page, which handles the error event (`preventDefault`). "No side run on a shard" is
+channel, in order; the page hears the same error (and handles it,
+`preventDefault`) and may report it first — words still under way are not
+counted then, and the sweep runs again on this core. A module that does not
+load only the page reports; a shard that says no word within `ALIVE_MS`
+(30 s) of its start fails the same way. "No side run on a shard" is
 `null`, never an id (−1 is the owner's first side id, VP-I50). The sample
 backstop is per shard: `coarsened` from 4 M samples, the hard stop
 (`truncated.reason = "samples"`) past 16 M — a pool may take K times that. The ceiling is the costliest pair: on

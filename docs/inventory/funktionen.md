@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1306 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1308 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 50 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -630,7 +630,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Simulation: Zeitleiste, Abspielen, Kollisions- und Grenzprüfung, Sim-Tab** `F-SIM` | 3D-Ansicht › Zeitleiste, Tab „Sim“ | 13 | 1 | 1 | 0 |
+| **Simulation: Zeitleiste, Abspielen, Kollisions- und Grenzprüfung, Sim-Tab** `F-SIM` | 3D-Ansicht › Zeitleiste, Tab „Sim“ | 15 | 2 | 2 | 0 |
 | **3D-Ansicht bedienen: Ansichten, Würfel, Spur löschen, Hinweise** `F-VIEW` | 3D-Ansicht, 3D-Ansicht › Würfel | 7 | 1 | 1 | 0 |
 | **3D-Ansicht einstellen: Ebenen, Farben, Projektion, Verfolgung, HUD** `F-VIEWSET` | Einstellungen | 31 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Kamerabild (Bild im Bild) und Überlagerung** `F-CAMERA` | 3D-Ansicht, 3D-Ansicht › Kamerabild, Einstellungen | 31 | 0 | 0 | Aussagen noch nicht formuliert |
@@ -639,6 +639,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 - **S1 (Daten):** Ein in dieser Sitzung nie geladenes Werkzeug zeigt die Simulation als Zylinder der Tabelle, und genau diesen Körper prüft die Kollisionsprüfung — keine Bibliotheksform wird gezeigt, bevor sie geprüft wird. — gilt für: alle
   - Beleg: browser: `tool-shape-sim.viewer.spec.ts` — a tool never loaded: today's cylinder is drawn and is what the check poses
+- **S2 (Unbekannt):** Meldet sich ein Helfer der Kollisionsprüfung nach dem Start nicht, gilt er nach 30 s als ausgefallen und die Prüfung rechnet ohne Helfer weiter; sie bleibt nicht stehen. — gilt für: alle
+  - Beleg: unit: `viewer/collisionWorkerTransport.test.ts` — a shard that never says a word fails once its time is up — one that came alive never does
 
 ### 3D-Ansicht bedienen: Ansichten, Würfel, Spur löschen, Hinweise
 

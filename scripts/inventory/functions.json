@@ -698,9 +698,11 @@
     "setting:macroBar.bar": "readable"
    }}},
   {"id": "F-SIM", "area": "ansicht", "name": "Simulation: Zeitleiste, Abspielen, Kollisions- und Grenzprüfung, Sim-Tab",
-   "atoms": ["control:ScrubBar.vue|*=6", "control:SimPanel.vue|*=5", "status:drift_decision", "status:vis_epoch"],
+   "atoms": ["control:ScrubBar.vue|*=6", "control:SimPanel.vue|*=5", "status:drift_decision", "status:vis_epoch",
+             "listener:viewer/collisionWorker.ts:*=2"],
    "statements": [
-    {"id": "S1", "kind": "Daten", "text": "Ein in dieser Sitzung nie geladenes Werkzeug zeigt die Simulation als Zylinder der Tabelle, und genau diesen Körper prüft die Kollisionsprüfung — keine Bibliotheksform wird gezeigt, bevor sie geprüft wird.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "tool-shape-sim.viewer.spec.ts", "title": "a tool never loaded: today's cylinder is drawn and is what the check poses"}]}
+    {"id": "S1", "kind": "Daten", "text": "Ein in dieser Sitzung nie geladenes Werkzeug zeigt die Simulation als Zylinder der Tabelle, und genau diesen Körper prüft die Kollisionsprüfung — keine Bibliotheksform wird gezeigt, bevor sie geprüft wird.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "tool-shape-sim.viewer.spec.ts", "title": "a tool never loaded: today's cylinder is drawn and is what the check poses"}]},
+    {"id": "S2", "kind": "Unbekannt", "text": "Meldet sich ein Helfer der Kollisionsprüfung nach dem Start nicht, gilt er nach 30 s als ausgefallen und die Prüfung rechnet ohne Helfer weiter; sie bleibt nicht stehen.", "applies": ["alle"], "evidence": [{"layer": "unit", "file": "viewer/collisionWorkerTransport.test.ts", "title": "a shard that never says a word fails once its time is up — one that came alive never does"}]}
    ]},
   {"id": "F-VIEW", "area": "ansicht", "name": "3D-Ansicht bedienen: Ansichten, Würfel, Spur löschen, Hinweise",
    "atoms": ["control:ThreeViewer.vue|MachineBtn:viewPreset|*=2",

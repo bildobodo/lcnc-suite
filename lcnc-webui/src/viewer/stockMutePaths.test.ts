@@ -84,9 +84,9 @@ describe("the worker's own run (collisionWorker.ts, one core)", { timeout: 120_0
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const sent: Msg[] = [];
     const scope = { onmessage: null as ((e: { data: Msg }) => void) | null, postMessage: (m: Msg) => sent.push(m),
-      navigator: { hardwareConcurrency: 2 }, location: { href: "https://test.invalid/collisionWorker.js" } };
+      addEventListener() {}, navigator: { hardwareConcurrency: 2 }, location: { href: "https://test.invalid/collisionWorker.js" } };
     vi.stubGlobal("self", scope);
-    vi.stubGlobal("Worker", class { constructor() { throw new Error("no pool on one core"); } });
+    vi.stubGlobal("MessageChannel", class { constructor() { throw new Error("no pool on one core"); } });
     await import("./collisionWorker");
     return { sent, send: (data: Msg) => scope.onmessage!({ data }) };
   }
@@ -171,8 +171,9 @@ describe("the pool, its fallback generation and the publication (Codex R497 MT-I
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   class Shard {
+    /** The coordinator's end of the shard's channel is the shard itself. */
     onmessage: ((e: { data: Msg }) => void) | null = null;
-    onerror: ((e: unknown) => void) | null = null;
+    onmessageerror: (() => void) | null = null;
     bodies: Msg[] | null = null;
     run: { id: number; model: CollisionModel; store: ContactStore; it: Generator<number, unknown, boolean | undefined>; pairsSent: boolean;
            progress: number; done: boolean; cancelled: boolean } | null = null;
@@ -187,7 +188,8 @@ describe("the pool, its fallback generation and the publication (Codex R497 MT-I
                      it: sweepCollisionsIter(model, m.track, m.wcs, { ...m.options, yieldMs: 0, clock: () => 0, contacts: { store } }) as never };
       } else if ("cancel" in m && this.run && !this.run.done) { this.run.cancelled = true; this.emit({ id: m.cancel, cancelled: true }); }
     }
-    terminate() { this.run = null; }
+    start() {}
+    close() { this.run = null; }
     emit(d: Msg) { this.onmessage?.({ data: structuredClone(d) }); }
     /** `n` checkpoints of its sweep, then its word as a shard says it. */
     step(n: number) {
@@ -202,17 +204,17 @@ describe("the pool, its fallback generation and the publication (Codex R497 MT-I
       if (!result) this.emit({ id: r.id, progress: r.progress });
       if (result) r.done = true;
     }
-    fail() { this.onerror?.({ message: "a failing shard (test)", preventDefault: () => {} }); }
+    fail() { this.emit({ collisionPort: "fault" }); }
   }
 
   async function scenario() {
     vi.resetModules();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const shards: Shard[] = [], sent: Msg[] = [];
-    const scope = { onmessage: null as ((e: { data: Msg }) => void) | null, postMessage: (m: Msg) => { sent.push(m); owner(m); },
-      navigator: { hardwareConcurrency: 4 }, location: { href: "https://test.invalid/collisionWorker.js" } };
+    const scope = { onmessage: null as ((e: { data: Msg }) => void) | null, postMessage: (m: Msg) => { if (m.collisionPort) return; sent.push(m); owner(m); },
+      addEventListener() {}, navigator: { hardwareConcurrency: 4 }, location: { href: "https://test.invalid/collisionWorker.js" } };
     vi.stubGlobal("self", scope);
-    vi.stubGlobal("Worker", class extends Shard { constructor() { super(shards); } });
+    vi.stubGlobal("MessageChannel", class { port1 = new Shard(shards); port2 = { close() {} }; });
     await import("./collisionWorker");
     const { ContactPublisher } = await import("./contactPublisher");
     const { buildShownSteps } = await import("./shownContacts");

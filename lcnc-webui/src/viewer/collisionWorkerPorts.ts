@@ -3,7 +3,7 @@ export type CollisionPortMessage =
   | { collisionPort: "spawn"; slot: number; port: MessagePort }
   | { collisionPort: "close" | "failed"; slot: number }
   | { collisionPort: "connect"; port: MessagePort }
-  | { collisionPort: "fault" };
+  | { collisionPort: "alive" | "fault" };
 
 function isPort(value: unknown): value is MessagePort {
   if (!value || typeof value !== "object") return false;
@@ -19,7 +19,7 @@ export function collisionPortMessage(value: unknown): CollisionPortMessage | nul
     case "spawn": return slot && isPort(m.port) ? m as CollisionPortMessage : null;
     case "close": case "failed": return slot ? m as CollisionPortMessage : null;
     case "connect": return isPort(m.port) ? m as CollisionPortMessage : null;
-    case "fault": return m as CollisionPortMessage;
+    case "alive": case "fault": return m as CollisionPortMessage;
     default: return null;
   }
 }

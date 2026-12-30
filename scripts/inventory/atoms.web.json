@@ -4000,6 +4000,12 @@
      "id": "listener:useKeyboardShortcuts.ts:window.keyup"
     },
     {
+     "id": "listener:viewer/collisionWorker.ts:self.error"
+    },
+    {
+     "id": "listener:viewer/collisionWorker.ts:self.unhandledrejection"
+    },
+    {
      "id": "listener:viewerPerf.ts:document.visibilitychange"
     },
     {
