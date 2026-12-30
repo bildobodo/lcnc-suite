@@ -496,10 +496,21 @@ describe("the fat path draws exactly the GL path's pairs (Codex R39)", () => {
   // and uncounted).
   const gc = (globalThis as { gc?: () => void }).gc;
   const tick = () => new Promise(r => setTimeout(r, 0));
-  async function survivors(refs: Alloc[]) {
-    // a WeakRef keeps its target alive through the job that made it
-    await tick(); gc!(); await tick(); gc!();
-    return refs.flatMap(r => { const b = r.ref.deref(); return b ? [{ buffer: b, site: r.site, bytes: r.bytes }] : []; });
+  async function survivors(refs: Alloc[], held: ReadonlySet<ArrayBufferLike>) {
+    const alive = () => refs.flatMap(r => { const b = r.ref.deref(); return b ? [{ buffer: b, site: r.site, bytes: r.bytes }] : []; });
+    // a WeakRef keeps its target alive through the job that made it — and an
+    // optimizing compile in the background the scope of the function it works
+    // on, a finished build's scratch with it (red twice under load; forced by
+    // node's --concurrent-recompilation-delay). A leak outlives EVERY
+    // collection: collect until nothing unheld is left, 3 s at most.
+    // (Only a yes or no crosses the waits: a list kept here would hold what it names.)
+    const settled = () => refs.every(r => { const b = r.ref.deref(); return !b || held.has(b); });
+    const until = Date.now() + 3000;
+    for (;;) {
+      await tick(); gc!(); await tick(); gc!();
+      if (settled() || Date.now() > until) return alive();
+      await new Promise(r => setTimeout(r, 20));
+    }
   }
   for (const mode of ["fat", "gl"] as const) {
     for (const [name, make] of Object.entries(variants)) {
@@ -512,9 +523,9 @@ describe("the fat path draws exactly the GL path's pairs (Codex R39)", () => {
         c.setRapidsVisible(false);
         refs.push(...allocationsDuring(() => c.setReveal({ run: [1001, 1003], feed: false, rapid: true } as any)).refs);
         refs.push(...allocationsDuring(() => c.rebuild(ctx)).refs);
-        const alive = await survivors(refs);
-        expect(alive.length, "the build holds what it drew").toBeGreaterThan(0);
         const held = c.heldBuffers();
+        const alive = await survivors(refs, held);
+        expect(alive.length, "the build holds what it drew").toBeGreaterThan(0);
         expect(alive.filter(a => !held.has(a.buffer)).map(a => `${a.site}: ${a.bytes} B`)).toEqual([]);
       });
     }
