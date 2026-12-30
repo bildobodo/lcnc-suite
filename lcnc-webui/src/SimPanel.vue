@@ -691,7 +691,7 @@ function onRootKey(e: KeyboardEvent) {
         <HelpIcon label="Timeline list">Up to 400 rows near the shown one; ‹ › reach all. × collision, ▲ soft limit (offsets as parsed), ● tool change.</HelpIcon>
       </div>
 
-      <div v-if="!rows.length" class="emptyState">{{ total ? "None of this kind." : "No collisions, limit violations or tool changes." }}</div>
+      <div v-if="!rows.length" class="emptyState">{{ total ? "None of this kind." : "No marks on the timeline." }}</div>
       <div v-else ref="scroller" v-sticky-head class="simTable dataTable scroll-thin fade-scroll" :class="{ locked: !can.armed }" @focusin="onListFocusIn"
            :style="{ '--sim-row-h': `${rowH}px` }" :data-rendered="`${range.hi - range.lo}/${rows.length}`" :data-list-complete="listComplete ? 1 : 0">
         <!-- The marked row's highlight while the list glides: where the list

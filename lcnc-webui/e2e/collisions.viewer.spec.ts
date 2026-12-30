@@ -596,6 +596,8 @@ test("a preview published in the run names the earlier verdict only, until it is
   const summary = page.locator(".simSummary .sumItem").first();
   await expect(summary).toHaveAttribute("aria-label", `Earlier preview: ${found} collision${found === 1 ? "" : "s"}`);
   await expect(page.locator(".simPanel .checkRow")).toContainText("Not checked yet");
+  // the empty list speaks of its marks only: it said "No collisions" here
+  await expect(page.locator(".simPanel .emptyState")).toHaveText(/^(None of this kind|No marks on the timeline)\.$/);
   const previous = () => page.evaluate(() => window.__viewerDiag!.getCollisionPrevious!());
   expect(await previous()).toEqual({ collisions: found, text: `${found} collision${found === 1 ? "" : "s"}`,
                                     complete: true, version: 4121 });
@@ -2197,6 +2199,9 @@ test("a side run stopped by its budget keeps its contact band at its own coverag
     window.Worker = Tap;
   });
   await prepare(page, context, { file: "/side-stopped.ngc", version: 29149, lines: [1, 2], joints: [-100, 0, -100, 0, 0], feed: [[0, 0, -100], [10, 0, -100]] });
+  // the whole model first: the check starts on the parts there are, and a
+  // side run asked before the last STL is one of a part of the machine
+  await expect.poll(() => page.evaluate(() => window.__viewerDiag?.ready === true), { message: "the whole model is there", timeout: 30_000 }).toBe(true);
   await expect.poll(() => sweepDone(page), { timeout: 60_000 }).toBe(true);
   await page.locator(".scrubBar").getByRole("checkbox", { name: "Sim" }).check();
   await expect.poll(() => page.evaluate(() => (window as any).__r149.side?.id ?? null)).not.toBeNull();
