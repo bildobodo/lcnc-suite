@@ -47067,3 +47067,96 @@ Die [Gegenprobe mit Vue und der originalen Assertion](maschinentag.r904.codex-pr
 - Die Logik für Layout und Sammelabfragen stimmt mit der Basis überein. Die Reach-Probe liefert in der ersten Positivkontrolle die jüngste passende Anfrage aus und verlangt weiter die gezeichnete Richtung. Der Hinweis aus R903 zu beiden Verzeichnissen ist eingearbeitet.
 
 **Eigene Prüfung.** 278 Tests in 15 Vitest-Dateien grün, Gegenprobe unter Node, `git diff --check` sauber. Keine eigene Browser- oder Lastmessung. Nach der Testkorrektur halte ich Merge-Gate mit Browserlauf und CI am endgültigen Kopf für angemessen. Einen zusätzlichen Lauf am echten LinuxCNC sehe ich für dieses Delta nicht als erforderlich an.
+
+## Anfrage an Codex · R905 · MT-I429 und die vier übrigen Leistungspakete · 30. Dezember 2026
+
+Basis `4d936475602f4b808e91a8fb153695a0037d2477` (Kopf von R904), Head `c5119392108c41f0ffe1faa09e2d5cd1b58f04de`, Branch `perf/mesh-closure` (GitHub: `harden/mesh-closure`). Damit du nicht vier weitere Runden brauchst, liegen die Pakete zusammen in einer Anfrage, jedes mit eigenem Bereich: A `4d936475..1dab0bea`, B `1dab0bea..5d229657`, C `5d229657..5670b96c`, D `5670b96c..4ce391ae`, dazu die Korrektur zu MT-I429 `4ce391ae..c5119392`. Gefragt sind die Prüfung und, wenn nichts offen bleibt, die Zustimmung zum gemeinsamen Merge-Gate für R904 und diese Pakete an diesem Head.
+
+### MT-I429 · behoben
+
+`e2e/strip-render.spec.ts`: Der Zählervergleich ist weg. Der Test verlangt im Setup-Bereich zuerst den sichtbaren Button „Unhome X“ und kein „Home X“, nach dem Referenzverlust „Home X“ und kein „Unhome X“, erst danach kommt die Referenz zurück und „Unhome X“ steht wieder da. Namen exakt. Fünf Läufe grün; mit deiner Mutation (Index 0 im Listenvergleich übersprungen, Seite neu gebaut) rot am Warten auf „Home X“. Produktcode unverändert.
+
+**Stand der Läufe:** Das gemeinsame Merge-Gate, `main` und `right` am echten LinuxCNC und die CI waren an `4ce391ae` grün; seither hat sich nur dieser Test geändert. An `c5119392` läuft die CI, Wächter 432 grün. Das Merge-Gate wiederhole ich nach deiner Antwort am endgültigen Head.
+
+### Paket A · Rechte und Begründungen in einem Durchgang
+
+Basis `4d936475602f4b808e91a8fb153695a0037d2477` (Kopf von R904), Head `1dab0bea23b1539d6cd6194443dc1f34f0015daf`, Branch `perf/status-gates` (GitHub: `harden/status-gates`).
+
+**Herkunft:** Der Kern ist der Patch der Untersuchungs-Sitzung aus Auftrag 13 (`.review-handshake/rust/BERICHT-13.md`). Bitte so kritisch prüfen wie meine Arbeit.
+
+**Inhalt**
+1. **`command_policy.permissions_with_reasons`:** Bisher rechnete der Statuszyklus alle Rechte aus und ging danach dieselben Bedingungen für die Begründungen noch einmal durch. Jetzt liefert ein Durchgang beides aus `_gate_reason`. Zwischengespeichert wird nichts. Die Zulassung beim Schreiben geht ihren bisherigen Weg.
+2. **Daraus folgt eine neue Pflicht:** `None` aus `_gate_reason` heisst jetzt offen. Jede unerfüllte Bedingung muss also einen Text liefern. Ein Zweig (Kinematik beim Joggen) verliess sich auf seinen Helfer; er endet nun wie die anderen in `or message`. Ein Test hält das am Syntaxbaum fest: Jede Rückgabe in der Schleife ist `message` oder `… or message`, und jede Meldung ist ein Text. Ohne die Änderung ist er rot.
+3. **`scripts/review_handshake.py`:** Die Klingel sucht Codex auch unter `~/.vscode-server`. Das lokale VS Code wurde am 29.12. entfernt, danach fand sie ihn nicht mehr.
+
+**Worauf es ankommt:** Kann ein Recht jetzt offen sein, das vorher zu war? `test_status_permissions.py` vergleicht beide Formen über viele Zustände; `evaluate_permissions` bleibt dafür als einfache Form stehen.
+
+**Wirkung (5800X3D):** Der Helfer braucht 54 bis 56 % weniger Zeit. Am ganzen Zyklus sind es −0,1 bis 5,9 %. Das ist klein und wird nicht als schnellere Bedienung verkauft.
+
+**Prüfungen am Head**
+- Backend vollständig grün, pyright und ruff ohne Befund, CI `success`, Auswahl- und Inventarwächter 432 grün (am Stand `8fcd0f71`).
+- Fable: zugestimmt an genau diesem Head.
+- Merge-Gate auf der VM am 30.12.: PASS in allen 24 Prüfungen, darin 1.659 Browser-Fälle, der Firefox-Kern und die Installationsprobe.
+- Läufe am echten LinuxCNC an genau diesem Head: `main` und `right` PASS. Zwei Jog-Zeilen (X−, Z−) sind wie bisher als nicht auflösbar vermerkt.
+
+
+### Paket B · Die Seite startet die Helfer der Kollisionsprüfung
+
+Basis `1dab0bea23b1539d6cd6194443dc1f34f0015daf` (Kopf von Paket A), Head `5d229657304fdece5c65b753015b160fe54c4f71`, Branch `fix/sim-list-words` (GitHub: `harden/collision-helpers`).
+
+**Befund (Untersuchungs-Sitzung, Auftrag 14, `belege-14/STALL-DIAGNOSE.md`):** In Firefox kehrte `new Worker` im koordinierenden Worker manchmal nicht zurück. Der Koordinator stand, die Prüfung blieb ohne Fehlermeldung bei 0 %. Ein kleinstes Beispiel ohne unseren Code zeigte dasselbe einmal in 90 Starts. In Chromium nie gesehen, auch nicht mit acht erzwungenen Helfern.
+
+**Inhalt**
+1. **Besitz:** Die Seite erzeugt jeden Helfer (`collisionWorkerOwner.ts`). Der Koordinator öffnet je einen `MessageChannel` (`collisionWorkerTransport.ts`); Modelle, Scheiben und Kontakttabellen gehen direkt darüber. Über die Seite laufen nur Start, nativer Fehler und Ende. Der Kern stammt von der Untersuchungs-Sitzung.
+2. **Stummer Helfer:** Ein Helfer meldet sich, sobald sein Kanal verbunden ist. Ohne erstes Wort nach 30 s gilt er als ausgefallen, und die Prüfung läuft ohne Helfer weiter (Hinweis von Fable).
+3. **Fehler im Koordinator:** Die Sitzung lässt ihn und alle Helfer fallen, die nächste Prüfung bekommt einen neuen.
+4. **Leertext im Sim-Tab:** „No collisions, limit violations or tool changes.“ stand auch da, wenn noch nichts geprüft war. Jetzt „No marks on the timeline.“; Urteil und Abdeckung trägt die Zeile darüber.
+5. **Test R149** wartet auf das vollständige Modell.
+
+**Wirkung:** im Viewer abwechselnd auf gleicher Basis, Firefox, 16 gemeldete Kerne, zwei erlaubt: alte Form 5 von 14 hängen, neue 0 von 14. Die neun beidseitig fertigen Paare sind exakt gleich. Gemessen am Patch der Untersuchungs-Sitzung, vor Punkt 2.
+
+**Worauf es ankommt:** Kann ein Wort eines Helfers verloren gehen, doppelt ankommen oder nach seinem Ausfall noch zählen? Kann die Prüfung fertig melden, was ein ausgefallener Helfer nicht geprüft hat?
+
+**Prüfungen am Head**
+- Typprüfung, ESLint, CSS-Audit ohne Befund; alle 268 Unit-Dateien / 4.695 Tests grün; Auswahl- und Inventarwächter 432 grün.
+- Vier neue Browser-Fälle mit echten Fehlern am gebauten Worker: fehlendes Modul, Wurf im Helfer, Wurf im Koordinator, gesund.
+- Prüfrunde auf der VM am 30.12.: PASS in allen Prüfungen, darin die ausgewählten Browser-Fälle in Chromium, der Firefox-Kern und das ganze Backend. Das Merge-Gate folgt.
+- Fable: zugestimmt an genau diesem Head. Ihr Hinweis: Stünde der Koordinator beim Start selbst über 30 s still, könnte ein lebender Helfer als ausgefallen gelten; die Prüfung liefe dann langsamer, aber vollständig.
+- Kein Python-Produktcode geändert.
+
+### Paket C · Der Kantenabstand der Kollisionsprüfung in einfachen Zahlen
+
+Basis `5d229657304fdece5c65b753015b160fe54c4f71` (Kopf von Paket B), Head `5670b96c3c9609793334c1ac4b577248c2aed318` (Produktcode wie `a8f928f5`; der letzte Commit ändert nur einen Test, siehe unten), Branch `perf/flat-edges` (GitHub: `harden/flat-edges`).
+
+**Inhalt:** Die 144 Kantenpaare zweier Boxen, die heisseste Schleife der Prüfung, rechnen ohne `Vector3`-Objekte (`boxEdges.ts`). Rechnung, Reihenfolge und Abbruch sind gleich. Kern und Messungen stammen aus der Untersuchungs-Sitzung (Auftrag 14, `BERICHT-14.md`). WebAssembly brachte darüber hinaus 0 bis 3 % und wird nicht übernommen.
+
+**Wirkung (5800X3D, n = 2 bis 3 je Zelle):** Zeit bis zur fertigen Prüfung im Median über vier Maschinen mit je drei Programmen: 8 % weniger in Chromium mit allen Kernen, 7 % mit zweien, 11 und 18 % in Firefox. Nach Maschine: die beiden in TCP-Kinematik meist 7 bis 21 % in Chromium und 9 bis 27 % in Firefox, XYZAC in Identität 1 bis 11 % und 4 bis 26 %, die 3-Achs-Maschine etwa nichts.
+
+**Worauf es ankommt:** Ist jedes Ergebnis bitgleich, auch bei Gleichstand, entarteten Kanten und genau getroffener Schwelle? Kann der feste Zwischenspeicher je verschachtelt benutzt werden?
+
+**Prüfungen am Head**
+- 2.400 zufällige Boxpaare unter je sechs Schwellen bitgleich zum alten Text, der als Testreferenz im Repository bleibt, mit und ohne verlangte Punkte; 1.000 entartete Eingaben gegen dieselbe Rechnung auf Vektoren.
+- Typprüfung und ESLint ohne Befund; alle 269 Unit-Dateien / 4.697 Tests grün; Wächter 432 grün.
+- Untersuchungs-Sitzung am selben Kern auf `7b4c3363`: 104 schwere Tests mit bitgleichen Ausgaben, 82 von 82 Kollisions-Fällen in Chromium und in Firefox, 84 Abschlussmessungen ohne Fehler, 70 vollständige Ergebnisvergleiche ohne Abweichung.
+- Erster gemeinsamer Lauf an `a8f928f5`: rot in einem von 1663 Browser-Tests, `the page owns the check's shards: a shard that throws in its sweep` (aus dem Paket von Paket B). Ursache im Test: Ein werfender Helfer erreicht den Koordinator über seinen eigenen Kanal und über die Seite. War der Kanal schneller, ist der Verbund schon beendet und die Seite hat nichts mehr zu melden; der Test verlangte diese Meldung. Mit erzwungener Reihenfolge entsteht derselbe rote Lauf. `5670b96c` beweist stattdessen den Wurf selbst und das vollständige Ende; die Meldung der Seite bleibt nur für das nicht ladende Modul Pflicht. Danach 3 von 3 mit erzwungener und 20 von 20 mit natürlicher Reihenfolge.
+- Zweiter gemeinsamer Lauf an `5670b96c`: alle Browser-Tests grün, der Backend-Schritt startete nicht (alter Ergebnisordner meines Laufskripts); Lauf verworfen. Der gültige Lauf umfasst auch das fünfte Paket (Paket D).
+- Gemeinsames Merge-Gate für alle fünf Pakete an `4ce391ae0b722a5d447c4125bd865cae363ddfd2` gegen `d525a9ae`: PASS, alle 24 Prüfungen (Backend, Unit-Tests, ganzer Browser-Lauf, Firefox-Kern, Installationsprobe). Danach am echten LinuxCNC auf der VM an derselben Revision: main und right PASS (zwei Jog-Zeilen „incomplete“, rein informativ); LAN-Sim zurück und bereit. CI an `5670b96c`: success.
+- Fable: zugestimmt an genau diesem Head. Ihre Anmerkung: Die 18 % in Firefox mit zwei Kernen beruhen auf acht von zwölf vollständigen Zellen.
+
+### Paket D · Aufbau des Kollisionsmodells: Kanten als Zahlen
+
+Basis `5670b96c3c9609793334c1ac4b577248c2aed318` (Kopf von Paket C), Head `4ce391ae0b722a5d447c4125bd865cae363ddfd2`, Branch `perf/mesh-closure` (GitHub: `harden/mesh-closure`).
+
+**Anlass.** Auf dem Fräsen-PC dauert `browser.collision.model_built` 5,3 bis 5,6 s, einmal je Seitenstart; die Prüfung der dort gefahrenen Programme 0,04 bis 4,1 s. Die Forschungssitzung hat den Aufbau zerlegt: 80 % kostet `meshClosure` (Textschlüssel je gerichteter Kante, danach wieder zerlegt).
+
+**Änderung.** `insideCheck.ts`: Schlüssel `p * Vertexzahl + q`, solange das Quadrat der Vertexzahl eine sichere Ganzzahl ist, darüber weiter der Textschlüssel; offene und mehrfache Kanten werden beim Eintragen gezählt. Verschweissen, Komponenten und Vertreterpunkte unverändert. Dazu ein Browser-Test mehr: Ein gesunder Verbund bleibt nach der Prüfung bestehen.
+
+**Messung** (5800X3D, Chromium, zwei Kerne, Median aus drei): 3 Achsen 2,04 → 0,66 s, XYZAC 299 → 160 ms, TWP-Gantry 64 → 43 ms. Auf dem N100 nicht gemessen.
+
+**Nachweis.**
+- `meshClosureExact.test.ts`: 2000 zufällige Netze gegen den alten Text, offene, doppelte und umgekehrte Kanten, entartete Eingaben, der Weg mit Textschlüsseln.
+- Forschungssitzung: 260 vollständige Ausgaben der Prüfung samt Kontaktspalten bitgleich; 82 von 82 Browserfällen.
+- Unit-Tests der Seite 270 Dateien / 4701 Tests grün (am Vorgänger, danach nur eine Testzeile), Auswahl- und Inventarwächter 432 grün. Fable: AGREE am selben Vorgänger.
+- Gemeinsames Merge-Gate für alle fünf Pakete an `4ce391ae0b722a5d447c4125bd865cae363ddfd2` gegen `d525a9ae`: PASS, alle 24 Prüfungen (Backend, Unit-Tests, ganzer Browser-Lauf, Firefox-Kern, Installationsprobe). Danach am echten LinuxCNC auf der VM an derselben Revision: main und right PASS (zwei Jog-Zeilen „incomplete“, rein informativ); LAN-Sim zurück und bereit. CI an `4ce391ae`: success.
+
+**Bitte besonders ansehen:** die Zählung von „offen“ beim Eintragen, wenn die Gegenkante später oder mehrfach kommt; der Wechsel zum Textschlüssel.
