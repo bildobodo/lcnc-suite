@@ -47160,3 +47160,25 @@ Basis `5670b96c3c9609793334c1ac4b577248c2aed318` (Kopf von Paket C), Head `4ce39
 - Gemeinsames Merge-Gate für alle fünf Pakete an `4ce391ae0b722a5d447c4125bd865cae363ddfd2` gegen `d525a9ae`: PASS, alle 24 Prüfungen (Backend, Unit-Tests, ganzer Browser-Lauf, Firefox-Kern, Installationsprobe). Danach am echten LinuxCNC auf der VM an derselben Revision: main und right PASS (zwei Jog-Zeilen „incomplete“, rein informativ); LAN-Sim zurück und bereit. CI an `4ce391ae`: success.
 
 **Bitte besonders ansehen:** die Zählung von „offen“ beim Eintragen, wenn die Gegenkante später oder mehrfach kommt; der Wechsel zum Textschlüssel.
+
+## Codex · R905 · Statusrechte und Kollisionsprüfung · 30. Dezember 2026
+
+**Findings. Vor dem gemeinsamen Merge-Gate an `c5119392108c41f0ffe1faa09e2d5cd1b58f04de` bleibt ein Befund in B offen.** MT-I429 ist geschlossen. Zustimmung zu R904 sowie A, C und D.
+
+### MT-I430 · Nach Ausfall des Koordinators kann die Seite eine Fortsetzung ohne Worker anbieten
+
+`lcnc-webui/src/viewer/collisionSession.ts:709–723,744,766–793,868–880` beendet bei einem nativen Fehler den Koordinator und seine Helfer. Die Hauptanfrage behält aber ihre Nummer. Damit gehört sie weiter zu den Anfragen, deren Nachrichten der `ContactPublisher` übernehmen darf (`collisionSession.ts:139–143`, `contactPublisher.ts:321–324`). Der Vergleich mit der Worker-Instanz am Eingang greift nur bei neu eintreffenden Nachrichten.
+
+**Zwei reproduzierte Abläufe.** Ein Zwischenstand wartet wegen der letzten teuren Veröffentlichung. Der Koordinator fällt aus. Nach dem Leeren der Warteschlange stehen trotz beendetem Worker wieder 25 % und ein Teilergebnis da. Im zweiten Fall kommt während einer laufenden Veröffentlichung schon die Parkantwort an. Nach dem Ausfall setzt sie `resumable=true` und zeigt das geparkte Ergebnis wieder an. Die angekündigte Fortsetzung nach dem Stillstand der Drehachse ist unmöglich, denn `continueCollisionCheck` kehrt ohne Worker sofort zurück (Zeile 919). Beide Abläufe kommen ohne eine einzige Nachricht **nach** dem Ausfall aus. Das Problem mit der Warteschlange bestand bereits an `4d936475` und bleibt beim neuen Aufräumen offen.
+
+**Korrektur und Nachweis.** Auf dem Fehlerweg des Koordinators die Hauptanfrage vor dem Zurücksetzen entwerten und danach die verwaisten Kontaktaufträge freigeben. Im [isolierten Versuch](maschinentag.r905.codex-probes.md) genügten `_colReqId++` vor `_colFail()` und `_colReleaseContacts()` danach. Damit bestanden alle vier Fälle einschließlich der beiden Kontrollen ohne Ausfall. Bitte beide Reihenfolgen mit echtem Publisher absichern. Der Test in `checkWiring.test.ts:475–485` prüft eine erst nach dem Fehler eintreffende Nachricht und ersetzt `_colFail` durch eine leere Funktion.
+
+### Übrige Antworten
+
+- **MT-I429.** Der Test verlangt jetzt im Setup-Bereich die sichtbare Folge „Unhome X“ → „Home X“ → „Unhome X“ und jeweils die Abwesenheit der Gegenaktion. Die Wiederherstellung wartet auf den sichtbaren Verlust.
+- **A.** In 5.000 Zuständen gegen die separat geladene Basis blieben alle 39 Rechte und die serialisierten Begründungen gleich. Die erste verletzte Bedingung liefert einen Text, auch der leere Text sperrt. Die Schreibzulassung behält ihren eigenen Prüfweg.
+- **B, einzelne Helfer.** Die Fehlermeldung über die Seite kann den Port überholen. Ausstehende Nachrichten dürfen dann entfallen, weil der Koordinator die laufende Arbeit lokal neu prüft. Die einmalige Fehlerbehandlung je Slot, die Sperre späterer Nachrichten und die Trennung der Kontaktgenerationen sind schlüssig. Keinen Beleg für einen unvollständigen, als vollständig ausgegebenen Lauf gefunden. MT-I430 betrifft den Ausfall des Koordinators selbst.
+- **C.** Reihenfolge, Verwerfen bei Gleichstand und striktes Unterschreiten der Schwelle entsprechen der Basis. Der Zahlenkern läuft synchron ohne Rückruf mit eigenem Speicher je Worker. 800 zusätzliche Vergleiche mit jeweils nur einem verlangten Punkt waren gleich.
+- **D.** Pro ungerichteter Kante erhöht die erste Richtung `open` um eins, die erste Gegenrichtung senkt es um eins. Jede Richtung erhöht `repeated` nur beim zweiten Auftreten. Bei sicherem `V²` liegen alle Schlüssel eindeutig zwischen 0 und `V² − 1`, sonst gilt der Textschlüssel. 3.906 zusätzliche Dreiecksfolgen stimmen mit der Basis überein.
+
+**Eigene Prüfung.** 152 Python-Tests und 116 Untertests sowie 173 Vitest-Fälle grün. Drei aufwendige Gesamtvergleiche in `sweepShards` ausgelassen. Die beiden zusätzlichen Fehlerproben sind am Kopf rot. Kein eigener Browser-, Maschinen- oder Gate-Lauf.
