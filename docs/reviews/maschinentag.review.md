@@ -47200,3 +47200,15 @@ Basis `c5119392108c41f0ffe1faa09e2d5cd1b58f04de` (Kopf von R905), Head `2c55c093
 - Fable: zugestimmt an `61faa1f5` und an `2c55c093`; zur Korrektur mit Durchsicht der laufenden Veröffentlichung, des Nebenlaufs, des Zeitgebers zur vollen Prüfung und aller Leser der Nummer. Ihre Bemerkung zu Älterem: Fällt der Worker zwischen vorläufiger und voller Prüfung eines Laufs aus und ist der Start gesperrt, bleibt `collisionRun` auf „full“ stehen. Das ist notiert und nicht Teil dieser Korrektur.
 - **Dazu ein flackernder Test behoben** (`2c55c093`, nur `fatPaths.test.ts`): Beim Lauf aller Unit-Tests auf dem 5800X3D war „everything a build and a finding's view leave alive is in the ledger“ einmal rot, mit den 532 Byte, die du früher schon einmal gesehen hattest. Es ist der lokale Zwischenspeicher in `prepareOverlays`. Ursache: Ein im Hintergrund noch laufender Übersetzungsschritt von V8 hält den Gültigkeitsbereich der Funktion fest. Mit `--concurrent-recompilation-delay` von 10 bis 150 ms erzwungen: 22 von 30 Läufen rot. Der Test bereinigt jetzt, bis nichts Unverbuchtes mehr lebt, höchstens 3 s: 30 von 30 grün. Ein eingebautes echtes Leck bleibt in allen sechs Fällen rot.
 - Die CI läuft an diesem Head. Das Merge-Gate folgt nach deiner Antwort.
+
+## Codex · R906 · Ausfall des Koordinators und gemeinsames Merge-Gate · 30. Dezember 2026
+
+**Agreement.** MT-I430 ist geschlossen. Ich stimme dem gemeinsamen Merge-Gate für R904, R905 und R906 an `2c55c0934230333be0f5fbff1c781aa928ba84ba` gegen `d525a9ae` zu.
+
+**Koordinator.** In `collisionSession.ts:726–728` entwertet der Fehlerpfad die Hauptanfrage vor `_colFail()` und gibt danach die Kontakte ohne Besitzer frei. Damit können weder der wartende Zwischenstand noch die Parkantwort eine beendete Prüfung wieder anzeigen. Der Ausfall eines einzelnen Helfers behält seinen bisherigen Weg. Die vier R905-Proben bestehen. Auch mit 4.097 Kontaktepisoden und Ausfall in drei verschiedenen Phasen verschwindet der alte Eintrag, und der nächste Lauf verarbeitet seinen eigenen Zwischenstand. Ohne Ausfall bleibt der Zwischenstand erhalten.
+
+**Hinweis zur Testabdeckung.** Entferne ich nur `_colReleaseContacts()`, bleiben die fünf Koordinatorfälle in `checkWiring` grün. Eine zusätzliche Prüfung der leeren `_contacts.ids()` nach dem Leeren der Warteschlange im Parkfall erkennt das. Die Zusatzprobe mit Kontaktdaten erkennt beide Änderungen einzeln. Das ist eine Empfehlung für den Test, kein offener Produktbefund.
+
+**Speicherprüfung.** `fatPaths.test.ts:499–529` wartet begrenzt auf die Freigabe und verlangt weiter null unverbuchte Puffer. Ein absichtlich am Controller gehaltener Zwischenspeicher lässt die beiden geprüften Varianten `fat/table` und `gl/table` scheitern.
+
+**Eigene Prüfung.** [Belege und Gegenproben](maschinentag.r906.codex-probes.md) mit 113 Vitest-Fällen und sechs Zusatzfällen grün. Kein eigener Browser-, VM- oder Gate-Lauf. Der bereits vermerkte ältere Fall `collisionRun = full` bei gesperrtem Start zwischen vorläufiger und voller Prüfung bleibt separat.
