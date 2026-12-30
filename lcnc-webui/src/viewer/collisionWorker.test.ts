@@ -33,26 +33,53 @@ async function setup(cores = 4) {
   vi.resetModules();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   const sent: Msg[] = [], workers: FakeWorker[] = [];
-  class FakeWorker {
+  class FakePort {
+    peer!: FakePort;
     onmessage: ((e: { data: Msg }) => void) | null = null;
-    onerror: ((e: unknown) => void) | null = null;
+    onmessageerror: (() => void) | null = null;
+    closed = false;
+    postMessage(v: Msg) { if (!this.closed && !this.peer.closed) this.peer.onmessage?.({ data: structuredClone(v) }); }
+    start() {}
+    close() { this.closed = true; }
+  }
+  class FakeChannel {
+    port1 = new FakePort(); port2 = new FakePort();
+    constructor() { this.port1.peer = this.port2; this.port2.peer = this.port1; }
+  }
+  class FakeWorker {
+    onerror: ((e: { message: string; preventDefault: () => void }) => void) | null = null;
     messages: Msg[] = [];
     terminated = false;
-    constructor() { workers.push(this); }
-    postMessage(v: Msg) { this.messages.push(structuredClone(v)); }
-    terminate() { this.terminated = true; }
-    emit(v: Msg) { this.onmessage?.({ data: structuredClone(v) }); }
-    /** An error the sub-worker did not handle; says whether it was handled. */
+    port: FakePort;
+    slot: number;
+    constructor(port: FakePort, slot: number) {
+      this.port = port; this.slot = slot; workers.push(this);
+      port.onmessage = e => this.messages.push(e.data);
+    }
+    terminate() { this.terminated = true; this.port.close(); }
+    emit(v: Msg) { this.port.postMessage(v); }
+    /** The page catches a native shard error and reports it to the coordinator. */
     fail(): boolean {
       let prevented = false;
       this.onerror?.({ message: "synthetic failure", preventDefault: () => { prevented = true; } });
       return prevented;
     }
   }
-  const scope = { onmessage: null as ((e: { data: Msg }) => void) | null, postMessage: (m: Msg) => sent.push(structuredClone(m)),
-    navigator: { hardwareConcurrency: cores }, location: { href: "https://test.invalid/collisionWorker.js" } };
+  const scope = {
+    onmessage: null as ((e: { data: Msg }) => void) | null,
+    addEventListener() {},
+    postMessage(m: Msg) {
+      if (m.collisionPort === "spawn") {
+        const worker = new FakeWorker(m.port, m.slot);
+        worker.onerror = error => { error.preventDefault(); scope.onmessage!({ data: { collisionPort: "failed", slot: m.slot } }); };
+      } else if (m.collisionPort === "close") workers.find(w => w.slot === m.slot)?.terminate();
+      else sent.push(structuredClone(m));
+    },
+    navigator: { hardwareConcurrency: cores }, location: { href: "https://test.invalid/collisionWorker.js" },
+  };
   vi.stubGlobal("self", scope);
-  vi.stubGlobal("Worker", FakeWorker);
+  vi.stubGlobal("MessageChannel", FakeChannel);
+  vi.stubGlobal("Worker", class { constructor() { throw new Error("a Worker must be created on the page"); } });
   await import("./collisionWorker");
   return { sent, workers, send: (data: Msg) => scope.onmessage!({ data }) };
 }
@@ -125,7 +152,7 @@ describe("a partial is every shard's latest word (VP-I47)", () => {
 });
 
 describe("a failing sub-worker (VP-I48, VP-I49)", () => {
-  it("is handled where it happens — it never reaches the page's onerror", async () => {
+  it("is handled by the shard owner — it never becomes the coordinator's onerror", async () => {
     const { workers, send } = await setup();
     send(req(10));
     expect(workers[1]!.fail()).toBe(true);

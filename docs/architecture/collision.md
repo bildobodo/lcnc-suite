@@ -458,7 +458,12 @@ the model — before the sweep, so a cancelled check still counts its build — 
 `collision.model_built` / `collision.model_reused` with its `model_gen` (a new one per model key);
 `sweep_start` names `model_gen` and `max_shards`, `sweep_done` `shards` and `tool_variant_ms`
 (`collisions.viewer.spec`: a tool change re-checks with no bodies, every instance that built reuses it). An IDLE automatic check waits for the gateway's drift decision (P2b-2, `viewer/driftWait.ts`): at most 3 s for a decision (one named fallback, `collision.check_fallback`), a named parse until its publication is adopted; the wait belongs to (program generation, input generation, connection). A NEW check (every start path: the re-check timer, a run check and its reuse, the run's entry, a simulation entry, a parked check's continue, a main or side post) starts only through the START ADMISSION (plan checks v3 §2, Codex R515/R516 rest B): a status RECORDED for this connection and this visibility epoch adopted (`ws/statusStore.ts` `startAdmitted`; the gateway echoes the page's epoch as `vis_epoch` only on a poll begun after the show, bound to the publication its status loop selected). A hidden tab gets no status, so it starts nothing new; the job already admitted computes on; a repair of the OWNED logical job passes (`_colJob`: the needBodies repost, the side retry, the run check's provisional → full); a refusal is owed and replayed once after the opening flush. "Off" reaches a hidden tab through the gateway's settings reconcile at the top of the status loop (`lcnc-gateway/settings_reconcile.py`): the device switched off ends every tab's worker. Formerly OrbitControls start/end paused a running sweep (a busy worker is off the main thread but not off the machine — it starved the Mac's GPU 3–4 frames behind, 2026-09-10); the operator decided on 2026-11-26 that the check runs through. PARALLEL (2026-10-07, operator): a main request is split over
-K sub-workers — instances of collisionWorker.ts itself, each sweeping one
+K sub-workers — created by the PAGE (`collisionWorkerOwner.ts`), never inside
+the coordinator: Firefox's `new Worker` in a worker sometimes never returned
+and the check stood at 0 % (decisions, 2026-12-30); the coordinator opens a
+`MessageChannel` per shard (`collisionWorkerTransport.ts`), the data goes over
+it directly and only creation, a native error and the end cross the page —
+instances of collisionWorker.ts itself, each sweeping one
 SHARD of the model's pairs (`CollisionOptions.shard`: after the baseline
 every shard splits the pairs the same way, longest first by a cost — a pair
 inside the margin at the first pose weighs its two meshes' triangles, else
@@ -478,7 +483,7 @@ own certificates, contact state, cutting origin and table rows — no state
 crosses a shard. K = the cores but TWO (the page and the browser's own
 processes — Codex R90; four cores make two shards), at most 8, and no more
 copies of the model than 4 M triangles allow (every shard holds the whole
-BVH model); one shard or no Worker in the worker's scope: the single-core
+BVH model); one shard or no `MessageChannel`: the single-core
 path as before. A sub-worker that FAILS takes the pool down for good and
 moves what was in flight to this core WITH the owner's state (VP-I48/I49):
 a running sweep starts again with the seam's hold, a cancelled one is
@@ -488,9 +493,9 @@ a continue starts it from the beginning; with nothing swept yet to hand
 over, the stop is answered as an error at once (Codex R91: a run started
 for it waited under a (then hidden-tab) pause, the stop unanswered) — and the side run
 on shard 0 runs again here; a shard that ends at its sample backstop counts
-in the progress with what it swept, never as done (R91); the coordinator handles the sub-worker's error event
-(`preventDefault`): unhandled, Chromium and Firefox pass it on to the page's
-`onerror`, which drops the sweep (measured). "No side run on a shard" is
+in the progress with what it swept, never as done (R91); a sub-worker's own throw reaches the coordinator as a word on its
+channel, after everything it said before; a module that does not load is
+reported by the page, which handles the error event (`preventDefault`). "No side run on a shard" is
 `null`, never an id (−1 is the owner's first side id, VP-I50). The sample
 backstop is per shard: `coarsened` from 4 M samples, the hard stop
 (`truncated.reason = "samples"`) past 16 M — a pool may take K times that. The ceiling is the costliest pair: on

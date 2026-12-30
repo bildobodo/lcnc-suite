@@ -54,6 +54,10 @@ import { mergeShardResults } from "./sweepShards";
 import type { PartFrameWcs } from "./partFrame";
 import { ContactStore, REQUEST_BUDGET, deltaTransfer, shareOf, type StoreBudget, type StoreDelta } from "./contactStore";
 
+import { createCollisionWorkerTransport, type CollisionShardPort } from "./collisionWorkerTransport";
+
+const workerTransport = createCollisionWorkerTransport((message, transfer) => self.postMessage(message, { transfer }));
+
 export interface CollisionReq {
   id: number;
   machine: CollisionMachine;
@@ -256,7 +260,7 @@ function postWord(run: Run, state: WordState, progress?: number): void {
   if (progress !== undefined) run.word.progress = progress;
   const word: ShardWord = { shard: run.word.shard, instance: _instance, gen: run.word.gen, wseq: ++_wseq,
                             wt: _clockNow(), progress: run.word.progress, state };
-  self.postMessage({ id: run.id, word });
+  workerTransport.postMessage({ id: run.id, word });
 }
 /** The MAIN sweep — the one that parks, continues and pauses. */
 let _run: Run | null = null;
@@ -291,7 +295,7 @@ function sendContacts(run: Run, extra?: Record<string, unknown>): boolean {
   // the generation's first delta (round B2)
   const pairs = run.pairsSent ? null : run.model.pairs.map(([a, b]) => [run.model.bodies[a]!.id, run.model.bodies[b]!.id]);
   run.pairsSent = true;
-  self.postMessage({ id: run.id, contacts, ...(pairs ? { contactPairs: pairs } : {}), ...extra }, { transfer: deltaTransfer(delta) });
+  workerTransport.postMessage({ id: run.id, contacts, ...(pairs ? { contactPairs: pairs } : {}), ...extra }, { transfer: deltaTransfer(delta) });
   return true;
 }
 
@@ -335,7 +339,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick | CollisionClk>, holds: Holds
         restoreBaseTool(_run.model);
         postWord(_run, "cancelled");
         _run = null;
-        self.postMessage({ id: d.cancel, cancelled: true });
+        workerTransport.postMessage({ id: d.cancel, cancelled: true });
       } else {
         _run.cancelled = true;
       }
@@ -401,7 +405,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick | CollisionClk>, holds: Holds
       // the other one asks for the bodies: an honest rebuild, P2b-1)
       model = _resident.model;
     } else {
-      self.postMessage({ id, needBodies: true });
+      workerTransport.postMessage({ id, needBodies: true });
       return;
     }
     if (model.pairs.length === 0) {
@@ -409,10 +413,10 @@ function handleLocal(d: Exclude<Msg, CollisionTick | CollisionClk>, holds: Holds
       // relative motion — nothing to check. Surface it honestly.
       // No moving pair: nothing to certify, so the guarantee holds vacuously
       // — unless a body was left out for having no facet with area (VP-I46).
-      self.postMessage({ id, model: use, shard: shardOf });
+      workerTransport.postMessage({ id, model: use, shard: shardOf });
       const bodies = bodyClasses(model);
       const empty = d.contacts ? new ContactStore(id, d.contacts.generation).takeDelta(true) : null;
-      self.postMessage({ id, result: { staticContacts: [], samples: 0, coarsened: false, uncertified: geometryNote(model), pairCount: 0, bvhMs: model.bvhMs, sweepMs: 0, truncated: null, ...(bodies ? { bodies } : {}),
+      workerTransport.postMessage({ id, result: { staticContacts: [], samples: 0, coarsened: false, uncertified: geometryNote(model), pairCount: 0, bvhMs: model.bvhMs, sweepMs: 0, truncated: null, ...(bodies ? { bodies } : {}),
                                        modelBuilds: _modelBuilds },
                          ...(empty ? { contacts: [empty] } : {}) });
       return;
@@ -455,13 +459,13 @@ function handleLocal(d: Exclude<Msg, CollisionTick | CollisionClk>, holds: Holds
     use.variantMs = Math.round(performance.now() - tv0);
     // this instance's word for the join — before the sweep: a check cancelled
     // later still counts the build it caused
-    self.postMessage({ id, model: use, shard: shardOf });
+    workerTransport.postMessage({ id, model: use, shard: shardOf });
     // a main run of this worker ALONE (not a pool's shard): its expected set
     // is this instance (plan guided v3 §3 — the single path and the fall back
     // say the same shape as the pool)
     if (!side && !options.shard) {
       const expect: ShardExpect = { k: 1, instance: _instance, gen: d.contacts?.generation ?? null };
-      self.postMessage({ id, expect });
+      workerTransport.postMessage({ id, expect });
     }
     run.it = sweepCollisionsIter(model, track, wcs, { ...options, maxMs: undefined, clock: activeClock, snapshot: run.snapshot,
                                                        ...(baseTool ? { baseTool } : {}),
@@ -475,7 +479,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick | CollisionClk>, holds: Holds
       run.stopped = true;
       run.lastSliceEnd = 0;   // parked time is no gap between slices
       postWord(run, "parked");
-      self.postMessage({ id, stopped: true, result: run.snapshot.take!("stopped") });
+      workerTransport.postMessage({ id, stopped: true, result: run.snapshot.take!("stopped") });
       sendContacts(run);
     };
     const pump = () => {
@@ -505,14 +509,14 @@ function handleLocal(d: Exclude<Msg, CollisionTick | CollisionClk>, holds: Holds
         _contactRuns.delete(id);
         restoreBaseTool(run.model);   // the epilogue never ran (TWP-07)
         postWord(run, "failed");
-        self.postMessage({ id, error: String((err as Error)?.message ?? err) });
+        workerTransport.postMessage({ id, error: String((err as Error)?.message ?? err) });
         return;
       }
       // the slice ended: its word goes out now, once per new tick — a slice
       // cut short by a cancel ran only the epilogue, no sweep
       if (run.witness && !slice.cancelled && tick > run.witness.said) {
         run.witness.said = tick;
-        self.postMessage({ id, witness: { shard: run.witness.shard, gen: run.witness.gen, tick,
+        workerTransport.postMessage({ id, witness: { shard: run.witness.shard, gen: run.witness.gen, tick,
                                           progress: slice.done ? 1 : slice.progress, instance: _instance } });
       }
       if (!slice.done) {
@@ -528,7 +532,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick | CollisionClk>, holds: Holds
         // this slice computed: the instance's own word (plan guided v3 §3) —
         // before the progress, which the bar reads
         postWord(run, "computing", slice.progress);
-        self.postMessage(partial ? { id, progress: slice.progress, partial } : { id, progress: slice.progress });
+        workerTransport.postMessage(partial ? { id, progress: slice.progress, partial } : { id, progress: slice.progress });
         // the contacts so far — the first interval at the end of the slice that
         // wrote it — while no delta waits for its acknowledgement
         sendContacts(run);
@@ -538,7 +542,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick | CollisionClk>, holds: Holds
       }
       release();
       clearSnapshot(run.snapshot);
-      if (slice.cancelled) { _contactRuns.delete(id); postWord(run, "cancelled"); self.postMessage({ id, cancelled: true }); return; }
+      if (slice.cancelled) { _contactRuns.delete(id); postWord(run, "cancelled"); workerTransport.postMessage({ id, cancelled: true }); return; }
       // the iterator ended REGULARLY: the compute end, before any wait for the
       // last acknowledgement (plan checks v3 §3.1; never at a cancel, a park,
       // an error — those return above or never reach here)
@@ -546,7 +550,7 @@ function handleLocal(d: Exclude<Msg, CollisionTick | CollisionClk>, holds: Holds
       postWord(run, "ended", slice.result?.truncated ? slice.result.truncated.covered : 1);
       if (run.witness) {
         const end: CollisionComputeEnd = { shard: run.witness.shard, gen: run.witness.gen, tick, instance: _instance };
-        self.postMessage({ id, computeEnd: end });
+        workerTransport.postMessage({ id, computeEnd: end });
       }
       run.cost = { shard: shardOf, instance: _instance, gen: d.contacts?.generation ?? null,
                    sweepMs: Math.round(run.activeMs), gapMs: Math.round(run.gapMs), finalMs: 0 };
@@ -560,12 +564,12 @@ function handleLocal(d: Exclude<Msg, CollisionTick | CollisionClk>, holds: Holds
         return;
       }
       run.cost.finalMs = Math.round(performance.now() - run.computeEndAt);
-      self.postMessage({ id, result: { ...slice.result, modelBuilds: _modelBuilds }, costs: [run.cost] });
+      workerTransport.postMessage({ id, result: { ...slice.result, modelBuilds: _modelBuilds }, costs: [run.cost] });
     };
     run.pump = pump;
     pump();
   } catch (err) {
-    self.postMessage({ id, error: String((err as Error)?.message ?? err) });
+    workerTransport.postMessage({ id, error: String((err as Error)?.message ?? err) });
   }
 }
 
@@ -654,7 +658,7 @@ interface PoolRun {
  *  owner continues it (from the beginning, here) or cancels it. */
 interface LostParked extends HoldFlags { req: CollisionReq }
 
-let _shards: Worker[] = [];
+let _shards: CollisionShardPort[] = [];
 let _shardModel: string[] = [];          // the modelKey each shard holds
 let _bodies: { key: string; bodies: CollisionBody[] } | null = null;
 let _poolRun: PoolRun | null = null;
@@ -662,7 +666,7 @@ let _lostParked: LostParked | null = null;
 /** The side request on shard 0. Null is none — every number is a side id
  *  the owner may use (−1 is its first; Codex R90 VP-I50). */
 let _sideOnShard: { req: CollisionReq; cancelling: boolean; progress: number } | null = null;
-let _poolBroken = typeof Worker !== "function";
+let _poolBroken = typeof MessageChannel !== "function";
 
 function shardCount(d: CollisionReq): number {
   if (_poolBroken || d.options.shard) return 1;
@@ -704,12 +708,12 @@ function postProgress(run: PoolRun, now: boolean): void {
     if (partial) {
       run.partialDirty = false;
       run.nextPartialAt = performance.now() + META_MS;
-      self.postMessage({ id: run.id, progress, partial });
+      workerTransport.postMessage({ id: run.id, progress, partial });
       run.posted = progress;
       return;
     }
   }
-  if (progress !== run.posted) self.postMessage({ id: run.id, progress });
+  if (progress !== run.posted) workerTransport.postMessage({ id: run.id, progress });
   run.posted = progress;
 }
 
@@ -728,7 +732,7 @@ function forwardContacts(run: PoolRun, extra?: Record<string, unknown>): boolean
   run.ownerWaiting++;
   const pairs = !run.pairsSent && run.pairs ? run.pairs : null;
   if (pairs) run.pairsSent = true;
-  self.postMessage({ id: run.id, contacts, ...(pairs ? { contactPairs: pairs } : {}), ...extra }, { transfer: contacts.flatMap(deltaTransfer) });
+  workerTransport.postMessage({ id: run.id, contacts, ...(pairs ? { contactPairs: pairs } : {}), ...extra }, { transfer: contacts.flatMap(deltaTransfer) });
   return true;
 }
 
@@ -736,22 +740,22 @@ function onShardMessage(k: number, m: any): void {
   // a shard's own words go on as they come — EVERY new word, named by the
   // shard (plan guided v3 §3: no suppression on an unchanged minimum hides
   // a shard; the minimum below stays the bar's)
-  if (m.word) { self.postMessage({ id: m.id, word: { ...m.word, shard: k } }); return; }
+  if (m.word) { workerTransport.postMessage({ id: m.id, word: { ...m.word, shard: k } }); return; }
   // its clock answer, forwarded: the whole forwarding lies inside the
   // page's [p0, p1] (Codex R565 Q-G6)
-  if (m.clkReply) { self.postMessage({ clkReply: { ...m.clkReply, shard: k } }); return; }
+  if (m.clkReply) { workerTransport.postMessage({ clkReply: { ...m.clkReply, shard: k } }); return; }
   // a shard's witness words go on as they come, whatever became of its run —
   // real work is evidence of its own (Codex R185); named by the shard
-  if (m.witness) { self.postMessage({ id: m.id, witness: { ...m.witness, shard: k } }); return; }
+  if (m.witness) { workerTransport.postMessage({ id: m.id, witness: { ...m.witness, shard: k } }); return; }
   // its compute end likewise (plan checks v3 §3.1), named by the shard
-  if (m.computeEnd) { self.postMessage({ id: m.id, computeEnd: { ...m.computeEnd, shard: k } }); return; }
+  if (m.computeEnd) { workerTransport.postMessage({ id: m.id, computeEnd: { ...m.computeEnd, shard: k } }); return; }
   // a shard's word for the join goes on as it comes — the build happened,
   // whatever becomes of the run (P2b-1) — named by the shard (plan checks v3
   // §3.4: a warm model's `model_reused` binds its instance to a shard too)
-  if (m.model) { self.postMessage({ id: m.id, model: m.model, shard: k }); return; }
+  if (m.model) { workerTransport.postMessage({ id: m.id, model: m.model, shard: k }); return; }
   if (_sideOnShard && m.id === _sideOnShard.req.id) {
     if (m.progress !== undefined) _sideOnShard.progress = m.progress;
-    self.postMessage(m);
+    workerTransport.postMessage(m);
     if (m.result || m.error || m.cancelled || m.needBodies) _sideOnShard = null;
     return;
   }
@@ -765,17 +769,17 @@ function onShardMessage(k: number, m: any): void {
   }
   if (m.needBodies) {
     if (_bodies?.key === run.req.modelKey) { _shardModel[k] = ""; _shards[k]!.postMessage(shardRequest(run.req, k, run.k)); }
-    else { run.ended = true; self.postMessage({ id: run.id, needBodies: true }); }
+    else { run.ended = true; workerTransport.postMessage({ id: run.id, needBodies: true }); }
     return;
   }
   if (m.error) {
     run.ended = true;
     _shards.forEach((w, i) => { if (i !== k) w.postMessage({ cancel: run.id }); });
-    self.postMessage({ id: run.id, error: m.error });
+    workerTransport.postMessage({ id: run.id, error: m.error });
     return;
   }
   if (m.cancelled) {
-    if (++run.cancelled >= run.k) { run.ended = true; self.postMessage({ id: run.id, cancelled: true }); }
+    if (++run.cancelled >= run.k) { run.ended = true; workerTransport.postMessage({ id: run.id, cancelled: true }); }
     return;
   }
   if (m.progress !== undefined) {
@@ -797,13 +801,13 @@ function onShardMessage(k: number, m: any): void {
       if (run.parked.some(p => p)) {
         run.stopPending = false;
         run.parkedPosted = true;
-        self.postMessage({ id: run.id, stopped: true, result: merged });
+        workerTransport.postMessage({ id: run.id, stopped: true, result: merged });
         forwardContacts(run);
       } else {
         run.ended = true;
         const costs = run.costs.flatMap(c => c ?? []);
         if (run.stores) { if (!forwardContacts(run, { result: merged, costs })) run.finalMsg = { result: merged, costs }; }
-        else self.postMessage({ id: run.id, result: merged, costs });
+        else workerTransport.postMessage({ id: run.id, result: merged, costs });
       }
       return;
     }
@@ -840,7 +844,7 @@ function drainForward(dr: PoolDrain): void {
   const extra = dr.finalMsg;
   dr.finalMsg = null;
   dr.ownerWaiting++;
-  self.postMessage({ id: dr.id, contacts, ...(extra ?? {}) }, { transfer: contacts.flatMap(deltaTransfer) });
+  workerTransport.postMessage({ id: dr.id, contacts, ...(extra ?? {}) }, { transfer: contacts.flatMap(deltaTransfer) });
 }
 
 /** The owner applied the pool's last contact message. */
@@ -877,10 +881,10 @@ function poolFailed(): void {
   // coverage, which its rows alone cannot tell (an open contact names its
   // entry only; Codex R150 VP150-02)
   if (run?.stores && !run.cancelling) {
-    self.postMessage({ id: run.id, heldCoverage: { generation: run.stores[0]!.generation, covered: run.progress.slice() } });
+    workerTransport.postMessage({ id: run.id, heldCoverage: { generation: run.stores[0]!.generation, covered: run.progress.slice() } });
   }
   if (side?.req.contacts && !side.cancelling) {
-    self.postMessage({ id: side.req.id, heldCoverage: { generation: side.req.contacts.generation, covered: [side.progress] } });
+    workerTransport.postMessage({ id: side.req.id, heldCoverage: { generation: side.req.contacts.generation, covered: [side.progress] } });
   }
   // what the coordinator took over is still owed in its generation (VP-I98)
   if (run?.stores && !run.cancelling && (run.ownerWaiting || run.finalMsg || run.stores.some(s => s.pending()))) {
@@ -892,7 +896,7 @@ function poolFailed(): void {
     run.ended = true;
     const holds = { pausedDiag: run.pausedDiag };
     if (run.cancelling) {
-      self.postMessage({ id: run.id, cancelled: true });
+      workerTransport.postMessage({ id: run.id, cancelled: true });
     } else if (run.parkedPosted || run.stopPending) {
       const swept = run.stopPending ? poolView(run, "stopped") : null;
       if (run.stopPending && !swept) {
@@ -901,9 +905,9 @@ function poolFailed(): void {
         // checkpoint — Codex R91 VP-I49: a hold never let it): the stop
         // is answered at once, as the end of this sweep. The owner shows the
         // check as not run; the next request sweeps afresh.
-        self.postMessage({ id: run.id, error: "a sweep worker failed before anything was swept — stopped, not resumable" });
+        workerTransport.postMessage({ id: run.id, error: "a sweep worker failed before anything was swept — stopped, not resumable" });
       } else {
-        if (swept) self.postMessage({ id: run.id, stopped: true, result: swept });
+        if (swept) workerTransport.postMessage({ id: run.id, stopped: true, result: swept });
         _lostParked = { req: nextGeneration(run.req), ...holds };
       }
     } else {
@@ -911,7 +915,7 @@ function poolFailed(): void {
     }
   }
   if (side) {
-    if (side.cancelling) self.postMessage({ id: side.req.id, cancelled: true });
+    if (side.cancelling) workerTransport.postMessage({ id: side.req.id, cancelled: true });
     // run again here: its next generation, its tables counted afresh (VP-I99)
     else handleLocal(onThisCore(nextGeneration(side.req)));
   }
@@ -921,16 +925,12 @@ function ensureShards(n: number): boolean {
   while (_shards.length > n) { _shards.pop()!.terminate(); _shardModel.pop(); }
   while (_shards.length < n) {
     const k = _shards.length;
-    let w: Worker;
-    try { w = new Worker(self.location.href, { type: "module" }); }
-    catch { _poolBroken = true; return false; }
-    w.onmessage = (e: MessageEvent) => onShardMessage(k, e.data);
-    w.onerror = (ev: Event) => {
-      // Handled HERE: unhandled, a sub-worker's error goes on to this
-      // worker's scope and the page's onerror, which drops the sweep.
-      ev.preventDefault?.();
-      if (_shards.includes(w)) poolFailed();
-    };
+    let w: CollisionShardPort;
+    try {
+      w = workerTransport.createShard(e => onShardMessage(k, e.data), () => {
+        if (_shards.includes(w)) poolFailed();
+      });
+    } catch { _poolBroken = true; return false; }
     _shards.push(w);
     _shardModel.push("");
   }
@@ -939,20 +939,20 @@ function ensureShards(n: number): boolean {
 
 /** A control message for a parked sweep whose shards failed. */
 function onLostParked(lp: LostParked, d: Msg): void {
-  if ("cancel" in d) { _lostParked = null; self.postMessage({ id: lp.req.id, cancelled: true }); }
+  if ("cancel" in d) { _lostParked = null; workerTransport.postMessage({ id: lp.req.id, cancelled: true }); }
   else if ("continue" in d) { _lostParked = null; handleLocal(onThisCore(lp.req), lp); }
   else if ("pause" in d) setHold(lp, d.why, true);
   else if ("resume" in d) setHold(lp, d.why, false);
   // A stop: it is parked already.
 }
 
-self.onmessage = (e: MessageEvent<Msg>) => {
+const receive = (e: MessageEvent<Msg>) => {
   const d = e.data;
   if ("clk" in d) {
     // the clock exchange (plan guided v4 §2): this instance's stamp now, and
     // on to every shard — nothing of a run is touched, no word is counted
     const reply: ClkReply = { n: d.clk, instance: _instance, w: _clockNow(), shard: null };
-    self.postMessage({ clkReply: reply });
+    workerTransport.postMessage({ clkReply: reply });
     for (const w of _shards) w.postMessage(d);
     return;
   }
@@ -1047,6 +1047,12 @@ self.onmessage = (e: MessageEvent<Msg>) => {
   // the pool's expected set: k shards (their instances are named by their
   // own words; plan guided v3 §3)
   const expect: ShardExpect = { k, instance: _instance, gen: req.contacts?.generation ?? null };
-  self.postMessage({ id: req.id, expect });
+  workerTransport.postMessage({ id: req.id, expect });
   _shards.forEach((w, i) => w.postMessage(shardRequest(req, i, k)));
 };
+
+// Only the page constructs workers. A shard's first native message binds its
+// port; every request and reply afterwards uses that direct connection.
+self.onmessage = e => { if (!workerTransport.receiveNative(e, receive)) receive(e); };
+self.addEventListener("error", workerTransport.fault);
+self.addEventListener("unhandledrejection", workerTransport.fault);

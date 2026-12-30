@@ -77,13 +77,15 @@ function owner() {
     let _colNeedBodiesRetried = false, _colPendingRun = undefined;
     const collisionBusy = { value: true }, emitTelemetry = () => {}, _colFail = () => {};
     const runCollisionCheck = () => { _colReqId++; };
-    class Worker { postMessage() {} }
+    class Worker { ended = false; postMessage() {} terminate() { this.ended = true; } }
+    const createOwnedCollisionWorker = () => new Worker();
+    const worker = () => _colGetWorker();
     const posted = [];
     const post = (data) => { posted.push(data); _colGetWorker().onmessage({ data }); };
     const shown = () => collisionPartial.value;
     const keepShown = (on) => { _colKeepShown = on; };
     const pubs = () => publications;`,
-    { ContactPublisher, CollisionProgressTelemetry, CLK_EVERY_MS }, ["post", "posted", "shown", "keepShown", "pubs", "emitted", "slow", "sideCalls", "setSide"]);
+    { ContactPublisher, CollisionProgressTelemetry, CLK_EVERY_MS }, ["post", "posted", "shown", "keepShown", "pubs", "emitted", "slow", "sideCalls", "setSide", "worker"]);
 }
 /** Request `id`'s sweep side (generation 0): `add` appends a stay of pair 0
  *  — with a touch interval or a near miss — and gives its delta. */
@@ -433,5 +435,51 @@ describe("a shard's own word, the expected set and a clock answer through the vi
     ui.post({ clkReply: { n: 1, instance: "A", w: 5, shard: 0 } });
     expect(ui.pubs(), "nothing published").toBe(pubs);
     expect(ui.shown(), "the shown partial unchanged").toBe(shown);
+  });
+});
+
+describe("collision workers are owned by the page", () => {
+  it("never constructs a Worker inside the coordinator or its local runtime imports", () => {
+    // Firefox can block synchronously in a nested module Worker constructor.
+    // This invariant is deterministic even when that browser race is not.
+    const seen = new Set<string>(), constructors: string[] = [];
+    const scan = (filename: string): void => {
+      if (seen.has(filename)) return;
+      seen.add(filename);
+      const source = fs.readFileSync(filename, "utf8");
+      const ast = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true);
+      const visit = (node: ts.Node): void => {
+        if (ts.isNewExpression(node) && /^(?:(?:self|globalThis|window)\.)?Worker$/.test(node.expression.getText(ast))) {
+          constructors.push(`${path.basename(filename)}:${ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1}`);
+        }
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)
+            && node.moduleSpecifier.text.startsWith(".") && !node.importClause?.isTypeOnly) {
+          const bindings = node.importClause?.namedBindings;
+          const typeOnly = !node.importClause?.name && bindings && ts.isNamedImports(bindings)
+            && bindings.elements.every(n => n.isTypeOnly);
+          if (!typeOnly) {
+            const base = path.resolve(path.dirname(filename), node.moduleSpecifier.text);
+            const dependency = [base, `${base}.ts`, path.join(base, "index.ts")].find(f => fs.existsSync(f) && fs.statSync(f).isFile());
+            if (dependency) scan(dependency);
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(ast);
+    };
+    scan(path.resolve(__dirname, "collisionWorker.ts"));
+    expect(constructors, "create shards on the page and give them direct ports").toEqual([]);
+  });
+});
+
+describe("the coordinator owner after a native failure", () => {
+  it("ends the failed worker, ignores its late words and creates a fresh worker for the next check", () => {
+    const ui = owner(), first = ui.worker();
+    first.onerror({ message: "synthetic coordinator failure" });
+    expect(first.ended).toBe(true);
+    const next = ui.worker();
+    expect(next).not.toBe(first);
+    first.onmessage({ data: { id: 12, progress: 0.1, partial: result({ notes: ["stale"] }) } });
+    expect(ui.shown()).toBeNull();
   });
 });

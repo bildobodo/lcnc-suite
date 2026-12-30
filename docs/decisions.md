@@ -13767,3 +13767,17 @@ Operator: "ja" to the plan (v1–v6, Codex R891–R896). LinuxCNC's binding keep
 **A lost writer** (its process ended, no answer, LinuxCNC read nothing, a stop not proven sent) lowers the safety chain for good; the way back is a new process whose first command is E-Stop, then the operator's own reset. Rejected: taking the old channel up again, since nobody knows what still lies in it. That LinuxCNC's command buffer is a queue is proven as the gateway connects (the INI and the NML file older than LinuxCNC, a plain file); not proven, only LinuxCNC's restart leads back. Taken for granted: nobody swaps the configuration folder for another one while LinuxCNC runs. Rejected: Python's `multiprocessing` and a thread with a private interpreter (the binding is not made for it).
 
 **Tests.** `test_command_writer.py`, `test_write_gate.py`, `test_hal_chain.py`, `test_regain.py`, `test_writer_lane.py`, `test_writer_contract.py`; on the real LinuxCNC the cases in `docs/testing.md`, "The process that sends to LinuxCNC".
+
+## 2026-12-30 — The page starts the collision check's helpers, not the check itself
+
+Found by the research session while it measured another thing: with Firefox reporting 16 cores and allowed two, the check sometimes stood at 0 % for good. The last thing the coordinating worker did was `new Worker` for one of its shards; the call never returned, so no time limit there could have helped, and no error event came. A small page without any of our code showed the same once in 90 starts.
+
+**Now the page creates every shard** and gives it one end of a channel the coordinator opened. Models, slices and contact tables go over that channel directly; the page sees only a shard's start, its native error and its end. The coordinator's end takes all its shards with it.
+
+**Measured** in the viewer, old and new in turn on the same base: the old form stood in 5 of 14 checks, the new one in none of 14; the nine pairs that both finished gave exactly equal results. Not seen in Chromium, with eight forced shards either.
+
+Rejected: a time limit on the start (the coordinator itself is blocked), starting the shards one after another (the first one could already hang).
+
+**The empty timeline list** said "No collisions, limit violations or tool changes." with nothing checked yet. It now speaks of its marks only; the summary above it carries the verdict and how much was checked.
+
+**Tests.** `collisionWorkerOwner.test.ts`, `collisionWorkerTransport.test.ts`, `checkWiring.test.ts` (no worker is made inside the coordinator or what it imports), the module, runtime and ending cases in `collisions.viewer.spec.ts`.

@@ -264,7 +264,7 @@ test("the first touch shows while the near miss's acknowledgement is held: its d
     const Real = window.Worker;
     const Tapped = function (url: string | URL, opts?: WorkerOptions) {
       const w = new Real(url, opts);
-      if (!/collisionWorker/.test(String(url))) return w;
+      if (!/collisionWorker/.test(String(url)) || opts?.name === "collision-shard") return w;
       const post = w.postMessage.bind(w) as (m: unknown, t?: Transferable[]) => void;
       w.postMessage = ((m: unknown, t?: Transferable[]) => {
         if (m && typeof m === "object" && "contactsAck" in m && tap.hold) { tap.acks++; tap.held.push(() => post(m, t)); return; }
@@ -1084,7 +1084,7 @@ async function installLateTap(page: Page) {
     const Real = window.Worker;
     const Tapped = function (url: string | URL, opts?: WorkerOptions) {
       const w = new Real(url, opts);
-      if (!/collisionWorker/.test(String(url))) return w;
+      if (!/collisionWorker/.test(String(url)) || opts?.name === "collision-shard") return w;
       const post = w.postMessage.bind(w) as (m: unknown, t?: Transferable[]) => void;
       w.postMessage = ((m: any, t?: Transferable[]) => {
         if (m && typeof m === "object" && "track" in m && !m.side) tap.mains.push(m.id);
@@ -1320,7 +1320,7 @@ async function installWorkerTap(page: Page) {
     const Real = window.Worker;
     const Tapped = function (url: string | URL, opts?: WorkerOptions) {
       const w = new Real(url, opts);
-      if (!/collisionWorker/.test(String(url))) return w;
+      if (!/collisionWorker/.test(String(url)) || opts?.name === "collision-shard") return w;
       const kinds = new Map<number, TapReq["kind"]>();
       let sawRange = false;
       let handler: ((ev: MessageEvent) => unknown) | null = null;
@@ -1826,7 +1826,7 @@ async function sideRunReady(page: Page, context: BrowserContext) {
     const Real = window.Worker;
     const Tapped = function (url: string | URL, opts?: WorkerOptions) {
       const w = new Real(url, opts);
-      if (!/collisionWorker/.test(String(url))) return w;
+      if (!/collisionWorker/.test(String(url)) || opts?.name === "collision-shard") return w;
       const post = w.postMessage.bind(w);
       let handler: any = null;
       Object.defineProperty(w, "onmessage", { configurable: true, get: () => handler, set: f => { handler = f; } });
@@ -1969,7 +1969,7 @@ test("a boundary contact before the first table: the basis card reads its displa
     const Real = window.Worker;
     const Tap = function (url: string | URL, opts?: WorkerOptions) {
       const w = new Real(url, opts);
-      if (!/collisionWorker/.test(String(url))) return w;
+      if (!/collisionWorker/.test(String(url)) || opts?.name === "collision-shard") return w;
       const post = w.postMessage.bind(w);
       let handler: any = null;
       Object.defineProperty(w, "onmessage", { configurable: true, get: () => handler, set: f => { handler = f; } });
@@ -2029,7 +2029,7 @@ async function sideRunHeld(page: Page, context: BrowserContext, file = "/side-he
     const Real = window.Worker;
     const Tapped = function (url: string | URL, opts?: WorkerOptions) {
       const w = new Real(url, opts);
-      if (!/collisionWorker/.test(String(url))) return w;
+      if (!/collisionWorker/.test(String(url)) || opts?.name === "collision-shard") return w;
       const post = w.postMessage.bind(w);
       let handler: any = null;
       Object.defineProperty(w, "onmessage", { configurable: true, get: () => handler, set: f => { handler = f; } });
@@ -2184,7 +2184,7 @@ test("a side run stopped by its budget keeps its contact band at its own coverag
     const Real = window.Worker;
     const Tap = function (url: string | URL, opts?: WorkerOptions) {
       const w = new Real(url, opts);
-      if (!/collisionWorker/.test(String(url))) return w;
+      if (!/collisionWorker/.test(String(url)) || opts?.name === "collision-shard") return w;
       const post = w.postMessage.bind(w);
       let handler: any = null;
       Object.defineProperty(w, "onmessage", { configurable: true, get: () => handler, set: f => { handler = f; } });
@@ -2237,28 +2237,29 @@ test("a side run stopped by its budget keeps its contact band at its own coverag
 // wait (so the pool cannot end first), and on the page's word sub-worker 0
 // fails. The rerun is held by the seam's hold: its own tables have nothing yet.
 const FAIL_HOOK = `(() => {
-  const RealWorker = self.Worker;
-  if (!RealWorker) return;
+  const RealChannel = self.MessageChannel;
   const subs = [];
   let held = false;
-  self.Worker = function (url, opts) {
-    const w = new RealWorker(url, opts);
-    subs.push(w);
+  self.MessageChannel = function () {
+    const channel = new RealChannel(), port = channel.port1;
+    subs.push(port);
     let handler = null;
-    Object.defineProperty(w, "onmessage", { configurable: true, get: () => handler, set: f => { handler = f; } });
-    w.addEventListener("message", e => {
-      if (held) return;
+    Object.defineProperty(port, "onmessage", { configurable: true, get: () => handler, set: f => { handler = f; } });
+    port.addEventListener("message", e => {
+      if (held && e.data?.collisionPort !== "fault") return;
       handler && handler(e);
       const c = e.data && e.data.contacts;
       if (c && c.some(d => d.intervals && d.intervals.count > 0)) { held = true; self.postMessage({ __poolHeld: true }); }
     });
-    return w;
+    return channel;
   };
+  self.MessageChannel.prototype = RealChannel.prototype;
   self.addEventListener("message", e => {
     if (e.data && e.data.__failShard !== undefined) {
       e.stopImmediatePropagation();
-      const w = subs[e.data.__failShard];
-      if (w) w.dispatchEvent(new ErrorEvent("error", { message: "a failing sweep worker (test)" }));
+      const port = subs[e.data.__failShard];
+      // The same ordered fault word a real runtime error posts on this port.
+      if (port) port.dispatchEvent(new MessageEvent("message", { data: { collisionPort: "fault" } }));
     }
   });
 })();
@@ -2276,7 +2277,7 @@ test("a sweep worker fails mid-run: the earlier run's finding stays listed throu
     const Real = window.Worker;
     const Tap = function (url: string | URL, opts?: WorkerOptions) {
       const w = new Real(url, opts);
-      if (!/collisionWorker/.test(String(url))) return w;
+      if (!/collisionWorker/.test(String(url)) || opts?.name === "collision-shard") return w;
       tap.w = w;
       const post = w.postMessage.bind(w);
       let handler: any = null;
@@ -2349,7 +2350,7 @@ async function joinPage(page: Page, context: BrowserContext, file: string) {
     const Real = window.Worker;
     const Tap = function (url: string | URL, opts?: WorkerOptions) {
       const w = new Real(url, opts);
-      if (!/collisionWorker/.test(String(url))) return w;
+      if (!/collisionWorker/.test(String(url)) || opts?.name === "collision-shard") return w;
       let handler: any = null;
       Object.defineProperty(w, "onmessage", { configurable: true, get: () => handler, set: f => { handler = f; } });
       w.addEventListener("message", e => handler?.(e));
@@ -2458,7 +2459,7 @@ for (const kind of ["a near miss alone", "an undecidable gap alone", "no row at 
       const Real = window.Worker;
       const Tap = function (url: string | URL, opts?: WorkerOptions) {
         const w = new Real(url, opts);
-        if (!/collisionWorker/.test(String(url))) return w;
+        if (!/collisionWorker/.test(String(url)) || opts?.name === "collision-shard") return w;
         let handler: any = null;
         Object.defineProperty(w, "onmessage", { configurable: true, get: () => handler, set: f => { handler = f; } });
         w.addEventListener("message", e => handler?.(e));
@@ -2949,3 +2950,76 @@ test("a slow last reader of collision publication fails closed after its view is
   expect(late.current, "the new reader still works").not.toBeNull();
   await ctl({ op: "reset" });
 });
+
+// The page owns every shard (decisions, 2026-12-30): a real module error, a
+// real throw inside a shard and one inside the coordinator, on the built
+// worker — the check still ends whole, and no shard outlives its owner.
+/** Four cores (two shards) in the page and in each worker; `fault` on the
+ *  first shard ("module", "runtime") or on the first coordinator ("root"). */
+async function ownedWorkers(page: Page, context: BrowserContext, fault: string) {
+  await context.route(/\/static\/collisionWorker-.*\.js(\?|$)/, async route => {
+    const mode = new URL(route.request().url()).searchParams.get("fault");
+    if (mode === "module") { await route.fulfill({ contentType: "application/javascript", body: 'import "./no-such-module.mjs";' }); return; }
+    const source = await (await route.fetch()).text();
+    const cores = 'Object.defineProperty(navigator,"hardwareConcurrency",{configurable:true,get:()=>4});\n';
+    const faults = `self.addEventListener("message", e => {
+      if (e.data?.collisionPort === "connect") e.data.port.addEventListener("message", function fail(e) {
+        if (e.data?.track) { this.removeEventListener("message", fail); throw new Error("a shard's own error (test)"); }
+      });
+      if (e.data?.crash) throw new Error("the coordinator's own error (test)");
+    });\n`;
+    await route.fulfill({ contentType: "application/javascript", body: cores + source + (mode ? faults : "") });
+  });
+  await context.route("**/no-such-module.mjs", r => r.fulfill({ status: 404, body: "" }));
+  await page.addInitScript(({ fault }) => {
+    Object.defineProperty(navigator, "hardwareConcurrency", { configurable: true, get: () => 4 });
+    const seen: any = (window as any).__owned = { created: 0, failed: 0, relayed: 0, errors: [], ended: [], root: null };
+    window.Worker = new Proxy(window.Worker, { construct(target, args, newTarget) {
+      if (!/collisionWorker/.test(String(args[0]))) return Reflect.construct(target, args, newTarget);
+      const index = seen.created++, url = new URL(String(args[0]), location.href);
+      if (index === (fault === "root" ? 0 : 1) && fault !== "none") url.searchParams.set("fault", fault);
+      const w: Worker = Reflect.construct(target, [url, args[1]], newTarget);
+      const post = w.postMessage.bind(w) as (m: unknown, t?: Transferable[]) => void, end = w.terminate.bind(w);
+      w.postMessage = ((m: any, t?: Transferable[]) => { if (m?.collisionPort === "failed") seen.failed++; post(m, t ?? []); }) as any;
+      w.terminate = () => { seen.ended.push(index); end(); };
+      if (args[1]?.name === "collision-shard") w.addEventListener("message", () => { seen.relayed++; });
+      w.addEventListener("error", e => { seen.errors.push(index); e.preventDefault(); });
+      if (index === 0) seen.root = w;
+      return w;
+    } });
+  }, { fault });
+}
+for (const [fault, what] of [
+  ["none", "two healthy shards"],
+  ["module", "a shard whose module does not load"],
+  ["runtime", "a shard that throws in its sweep"],
+  ["root", "a coordinator that throws"],
+] as const) {
+  test(`the page owns the check's shards: ${what}`, async ({ page, context }) => {
+    test.setTimeout(120_000);
+    await ownedWorkers(page, context, fault);
+    const owned = () => page.evaluate(() => { const { root: _root, ...seen } = (window as any).__owned; return seen as
+      { created: number; failed: number; relayed: number; errors: number[]; ended: number[] }; });
+    const whole = async () => {
+      await expect(page.locator(".scrubBar .checkSlot")).toHaveText("100 %", { timeout: 60_000 });
+      await expect(clashRows(page).first().locator(".rowPick")).toHaveText("L7", { timeout: 60_000 });
+    };
+    await prepare(page, context, { file: `/owned-${fault}.ngc`, version: 24100, lines: [1, 6, 7, 8], joints: [-100, 0, 0, 0, 0],
+      feed: [[0, 0, -100], [0, 0, -380], [240, 0, -380], [240, 0, -100]] });
+    await whole();
+    expect((await owned()).created, "the coordinator and its shards, all made by the page").toBeGreaterThanOrEqual(3);
+    expect((await owned()).relayed, "no shard's word crosses the page").toBe(0);
+    if (fault === "module" || fault === "runtime") {
+      await expect.poll(async () => (await owned()).ended.slice().sort(), { message: "the pool is ended whole" }).toEqual([1, 2]);
+      expect((await owned()).errors).toContain(1);
+      expect((await owned()).failed, "the coordinator was told").toBeGreaterThan(0);
+      return;
+    }
+    await page.evaluate(crash => { const w = (window as any).__owned.root as Worker; if (crash) w.postMessage({ crash: true }); else w.terminate(); }, fault === "root");
+    await expect.poll(async () => (await owned()).ended.slice().sort(), { message: "its shards end with it" }).toEqual([0, 1, 2]);
+    if (fault !== "root") return;
+    await publishFile(`/owned-${fault}.ngc`, 24101);
+    await expect.poll(async () => (await owned()).created, { message: "the next check gets a fresh one", timeout: 30_000 }).toBeGreaterThanOrEqual(6);
+    await whole();
+  });
+}

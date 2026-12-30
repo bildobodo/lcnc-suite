@@ -403,7 +403,7 @@ async function installDeliverTap(page: Page) {
     const Real = window.Worker;
     const Tapped = function (url: string | URL, opts?: WorkerOptions) {
       const w = new Real(url, opts);
-      if (!/collisionWorker/.test(String(url))) return w;
+      if (!/collisionWorker/.test(String(url)) || opts?.name === "collision-shard") return w;
       const post = w.postMessage.bind(w) as (m: unknown, t?: Transferable[]) => void;
       w.postMessage = ((m: any, t?: Transferable[]) => {
         if (m && typeof m === "object" && "track" in m && !m.side) tap.mains.push(m.id);

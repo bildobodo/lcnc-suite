@@ -1,3 +1,4 @@
+import { createOwnedCollisionWorker } from "./collisionWorkerOwner";
 import { collisionModelKey } from "./collisionModelKey";
 import { computed, onUnmounted, ref, shallowRef, toRaw, watch, nextTick } from "vue";
 import { getCachedGeometry, getCollisionGeometry, machineReady } from "./machineAssetCache";
@@ -666,7 +667,7 @@ export function createCollisionSession(deps: CollisionSessionDeps) {
 
   function _colGetWorker(): Worker {
     if (!_colWorker) {
-      const w = new Worker(new URL("./collisionWorker.ts", import.meta.url), { type: "module" });
+      const w = createOwnedCollisionWorker();
       _colWorker = w;
       _colModelSent = null;   // a fresh worker holds no model
       _colProgressEnd();      // a new worker: its instances start afresh
@@ -713,6 +714,10 @@ export function createCollisionSession(deps: CollisionSessionDeps) {
       // read 0% until a program change (the part-frame worker already had it).
       _colWorker.onerror = (ev: ErrorEvent) => {
         if (_colWorker !== w) return;
+        _colWorker = null;
+        _colModelSent = null;
+        w.terminate(); // includes every page-owned shard; the next check gets a fresh owner
+        _colProgressEnd();
         console.error("[collision] worker error:", ev.message);
         emitTelemetry("collision.sweep_failed", { msg: `worker error: ${ev.message}` });
         _colFail();
