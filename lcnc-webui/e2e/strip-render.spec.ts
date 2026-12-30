@@ -59,11 +59,20 @@ test("unchanged jogging avoids status renders, while positions, gates and held-l
   await expect(coordinate).toHaveValue(/^77\./);
   const snapshot = (await ctl({ op: "snapshot" })) as any;
   const permissions = snapshot.snapshot.connect.status.data.permissions;
-  // One joint loses its home: the list is a new one, the section shows it.
+  // One joint loses its home: the section names the axis' other action, and
+  // again when it has it back (a count of renders would prove neither).
   const homed = snapshot.snapshot.connect.status.data.homed_joints as boolean[];
+  const setup = page.locator('[data-strip="setup"]');
+  const homeX = setup.getByRole("button", { name: "Home X", exact: true });
+  const unhomeX = setup.getByRole("button", { name: "Unhome X", exact: true });
+  await expect(unhomeX).toBeVisible();
+  await expect(homeX).toHaveCount(0);
   await ctl({ op: "status_delta", data: { homed_joints: homed.map((h, i) => (i === 0 ? !h : h)) } });
-  await expect.poll(() => page.evaluate(() => (window as any).__stripRenders.SetupStrip as number)).toBeGreaterThan(rest);
+  await expect(homeX).toBeVisible();
+  await expect(unhomeX).toHaveCount(0);
   await ctl({ op: "status_delta", data: { homed_joints: homed } });
+  await expect(unhomeX).toBeVisible();
+  await expect(homeX).toHaveCount(0);
   await ctl({ op: "status_delta", data: { permissions: { ...permissions, jog: false } } });
   await expect(jog.getByRole("button", { name: "X+", exact: true })).toBeDisabled();
   await ctl({ op: "status_delta", data: { permissions: { ...permissions, jog: true } } });
