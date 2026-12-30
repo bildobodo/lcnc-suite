@@ -1,5 +1,7 @@
 """The status's two policy views stay byte-identical and fresh together."""
+import ast
 from dataclasses import fields, replace
+import inspect
 import random
 from types import SimpleNamespace
 from typing import Optional
@@ -41,6 +43,22 @@ def legacy(state):
 def test_both_policy_views_have_the_same_bytes_as_the_two_old_calls():
     for state in states():
         assert msgspec.msgpack.encode(policy.permissions_with_reasons(state)) == msgspec.msgpack.encode(legacy(state))
+
+
+def test_an_unmet_requirement_never_opens_its_gate_for_want_of_a_text():
+    # None is "open": a requirement without a text of its own, or a helper that
+    # names nothing for a state it was asked about, would open what is closed.
+    for gate, reqs in policy.GATE_REQUIREMENTS.items():
+        for _ok, message in reqs:
+            assert isinstance(message, str), gate
+    # Every answer inside the loop ends in the requirement's own message.
+    tree = ast.parse(inspect.getsource(policy._gate_reason))
+    loop = next(node for node in ast.walk(tree) if isinstance(node, ast.For))
+    answers = [node.value for node in ast.walk(loop) if isinstance(node, ast.Return)]
+    assert len(answers) >= 8
+    for value in answers:
+        last = value.values[-1] if isinstance(value, ast.BoolOp) and isinstance(value.op, ast.Or) else value
+        assert isinstance(last, ast.Name) and last.id == 'message', ast.unparse(value)
 
 
 def test_the_next_call_reads_its_state_and_returns_its_own_containers():

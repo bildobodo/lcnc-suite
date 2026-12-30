@@ -6,7 +6,7 @@ import { STATUS_NOT_CURRENT } from "./statusText";
  * Permission classes — which controls are enabled in which machine state.
  *
  * The POLICY now lives on the backend (issue #19). `gateway.py` computes these
- * classes from machine state — `command_policy.evaluate_permissions()`, the
+ * classes from machine state — `command_policy.permissions_with_reasons()`, the
  * mirror of what this file used to compute — and ships them in every status
  * payload as `status.data.permissions`. This module no longer re-derives the
  * policy; it only applies the two genuinely CLIENT-LOCAL terms the backend

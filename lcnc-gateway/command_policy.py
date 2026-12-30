@@ -871,7 +871,8 @@ STATELESS_GATES = frozenset(g for g, reqs in GATE_REQUIREMENTS.items() if not re
 def evaluate_permissions(s: MachineState) -> Dict[str, bool]:
     """The permission classes for `s` (one per GATE_REQUIREMENTS entry), derived from GATE_REQUIREMENTS — the
     same table check_command() reports denials from, so a gate's decision and its
-    deny message can't drift (review #6)."""
+    deny message can't drift (review #6). The plain form, held against the one the
+    status takes (`permissions_with_reasons`) by test_status_permissions.py."""
     return {gate: all(ok(s) for ok, _ in reqs)
             for gate, reqs in GATE_REQUIREMENTS.items()}
 
@@ -880,14 +881,16 @@ def _gate_reason(gate: str, s: MachineState) -> Optional[str]:
     """The FIRST unmet requirement's operator-readable message for `gate` in
     state `s`, None when the gate is open — the one resolver check_command
     (a denied command) and permission_reasons (a dimmed control) share, so
-    the two can never explain the same closed gate differently."""
+    the two can never explain the same closed gate differently. An unmet
+    requirement ALWAYS answers a text: None opens the gate, so every branch ends
+    in the requirement's own message."""
     for ok, message in GATE_REQUIREMENTS[gate]:
         if not ok(s):
             # The composite rules' reasons name the exact stranded state.
             if ok is _R_RUNNABLE[0]:
                 return kins_runnable(s) or message
             if ok is _R_JOG_KINS[0]:
-                return _unsupported_mode_msg(s)
+                return _unsupported_mode_msg(s) or message
             if ok is _R_STEP[0]:
                 return step_refusal(s) or message
             if ok is _R_MACHINE_FRAME[0]:
