@@ -443,10 +443,10 @@ class StatusPayload:
     #: Every configured rotary axis is within ROTARY_ZERO_TOL_DEG of zero.
     #: True on a machine with no rotary axes at all. None when the position is
     #: unreadable — the gate then refuses rather than assuming zero. Surface-map
-    #: Z compensation is a 3-AXIS feature (a machine-Z shim applied after
-    #: kinematics, valid only with the tool normal to the mapped surface and the
-    #: map's XY grid aligned to the work), so probing or applying it tilted is
-    #: directionally wrong.
+    #: Z compensation is a 3-AXIS feature (a number for axis Z, added before
+    #: the inverse kinematics, valid only with the tool normal to the mapped
+    #: surface and the map's XY grid aligned to the work), so probing or
+    #: applying it tilted is directionally wrong.
     rotary_at_zero: Optional[bool]
     #: A proven table axis stands off zero (table_turned): a zero probed now
     #: holds for this angle only.

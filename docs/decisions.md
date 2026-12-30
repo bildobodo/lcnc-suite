@@ -13805,3 +13805,9 @@ On the milling machine's PC (N100, one check worker) the trace showed 5.3 to 5.6
 **Not taken.** Other tree builders (AVERAGE, SAH) and 32 triangles per leaf: distances no longer bit-equal, and slower sweeps. Four per leaf, one shared component pass, trees built on demand: under 10 % on the large model. Building ahead in idle time saves no work and helps only if the program comes seconds later. Keeping the result in the browser works over LAN HTTP too, but needs its own storage, limits and clean-up, and does nothing for the first start. A box in the frame's place: more contacts and a sweep five times as long; a fitting `collision` mesh in the machine's own model stays the way for that.
 
 **Tests.** `meshClosureExact.test.ts` compares against the old text kept in `meshClosureReference.fixture.ts`: random meshes, open, doubled and reversed edges, degenerate input and the text-key path. The research session also compared 260 whole outputs of the check, contact columns included: no difference.
+
+## 2026-12-30 — Where LinuxCNC adds the surface map's height (a correction)
+
+Our comments and the entry on the tilted surface map said the external offset is applied after the kinematics. It is not: motion adds it to the axis position first and runs the inverse kinematics on the sum (2.9.4 `control.c`: `axis_update_coord_with_bound` before `kinematicsInverse`; `axis.c` `axis_apply_ext_offsets_to_carte_pos`). So `axis.z.eoffset` is Z in the input space of the ACTIVE kinematics.
+
+**Nothing changes in what is refused.** The map is looked up at the machine's X/Y and follows no rotary axis, and nothing in LinuxCNC keeps a running program from turning one or switching the kinematics while it is on. It matters for a later map on machines with rotary axes (research report 16): under the plane kinematics the correction can already point along the plane's normal.

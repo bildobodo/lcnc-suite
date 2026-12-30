@@ -517,9 +517,9 @@ describe("the coordinator owner after a native failure", () => {
       if (tasks.length || timers.size) throw Error("the publisher never came to rest"); };
     const start = () => watch(() => _colStage(), _colOnStageChange);
     const slow = () => { _contacts.lastPassMs = 30; };
-    const pending = () => _contacts.pending;`,
+    const pending = () => _contacts.pending, ids = () => _contacts.ids();`,
     { ContactPublisher, CollisionProgressTelemetry, CLK_EVERY_MS, contactOwners, ref: shallowRef, watch, nextTick },
-    ["worker", "post", "state", "flush", "start", "slow", "pending"]);
+    ["worker", "post", "state", "flush", "start", "slow", "pending", "ids"]);
   it.each([
     ["a picture waiting for its turn", "partial", false], ["a picture waiting for its turn", "partial", true],
     ["a park reply behind a running publication", "parked", false], ["a park reply behind a running publication", "parked", true],
@@ -533,7 +533,9 @@ describe("the coordinator owner after a native failure", () => {
     await ui.flush();
     stop();
     expect(w.ended).toBe(failure);
-    if (failure) expect(ui.state()).toEqual({ worker: false, busy: false, progress: 0, partial: false, result: false, resumable: false });
-    else expect(ui.state()).toMatchObject(mode === "partial" ? { worker: true, partial: true, progress: 0.25 } : { worker: true, result: true, resumable: true });
+    if (failure) {
+      expect(ui.state()).toEqual({ worker: false, busy: false, progress: 0, partial: false, result: false, resumable: false });
+      expect(ui.ids(), "its tables go too").toEqual([]);
+    } else expect(ui.state()).toMatchObject(mode === "partial" ? { worker: true, partial: true, progress: 0.25 } : { worker: true, result: true, resumable: true });
   });
 });

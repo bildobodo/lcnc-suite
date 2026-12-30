@@ -1145,8 +1145,8 @@ COMMAND_EFFECTS: Dict[str, str] = {
     "load_file": "input_action", "unload_file": "input_action",
     # asks for a parse; writes no input
     "reparse_preview": "none",
-    # the surface map's external Z offset is no parse input (a HAL shim after
-    # kinematics); its method switch reloads a map, never a parse file
+    # the surface map's external Z offset is no parse input (motion adds it to
+    # axis Z while running); its method switch reloads a map, never a parse file
     "set_compensation": "none", "set_compensation_method": "none", "comp_answer": "none",
     # a manual change mid-program: the tool's offset moves — the TLO edge
     "confirm_tool_change": "drift_only",

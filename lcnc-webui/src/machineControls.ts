@@ -74,7 +74,7 @@ export const BUTTON_TYPES = {
   calApply:       { gate: 'armed',    variant: 'primary', size: 'md' },
   calDiscard:     { gate: 'armed',    variant: 'danger',  size: 'md' },
   // Surface-map scan: `probe` plus every rotary parked at zero. The map is a
-  // machine-Z shim valid only with the tool normal to the mapped surface and
+  // number for axis Z, valid only with the tool normal to the mapped surface and
   // the grid aligned to the work, so probing one tilted is directionally wrong.
   // the guided surface map (SurfaceGuide.vue): ON needs every rotary at zero;
   // OFF stays open at idle, also while an ON is on its way, which closes `ready`
