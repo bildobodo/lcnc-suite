@@ -1143,21 +1143,33 @@ def reset_twp_params(self):
     twp_matrix = np.asmatrix(np.identity(4))
 
 
+# LCNC-SUITE: int() cut a Q0.9 down to Q0 before anything checked it (Codex R909)
+def _q_word(c, default):
+    """The block's Q, as an integer where it is one; Q0.9 stays 0.9 and is no
+    Q any branch knows."""
+    q = c.q_number if c.q_flag else default
+    return int(q) if float(q).is_integer() else q
+
+
 # LCNC-SUITE: a P2 definition takes four blocks, a P3 one two (Codex R907/R908).
 def _join_series(self, command, p, q, calls):
     """Whether this block belongs to a series: Q0 begins one, every further
     block must be the next Q of the same command and P word, from the same
-    file. LinuxCNC's own G68.2 asks for the same order.
+    file. LinuxCNC's own G68.2 asks for an ascending order too (its P2 may
+    leave Q0 out, its P3 counts Q1 and Q2).
 
-    So what an aborted program left behind ends with the next Q0, and a
-    program that starts in the middle of a definition is refused."""
+    So what an aborted program left behind ends with the next Q0. A block
+    from the middle of a definition is refused unless the blocks before it
+    came from a file of the same name."""
     global twp_flag, twp_build_params
     source = (command, self.filename)
+    if q not in range(calls):
+        return False
     if q == 0:
         twp_flag = [p, calls] + ['empty'] * calls
         twp_build_params = {'source': source}
         return True
-    return (twp_build_params.get('source') == source and 0 < q < calls
+    return (twp_build_params.get('source') == source
             and twp_flag == [p, calls] + ['done'] * q + ['empty'] * (calls - q))
 
 
@@ -1864,7 +1876,7 @@ def g682(self, **words):
     if p == 0: # true euler angles (this is the default mode)
         twp_flag = [int(p), 1, 'empty'] # one call to define the twp in this mode
         # parse requested order of rotations (default is '313' ie: ZXZ)
-        q = str(int(c.q_number if c.q_flag else 313))
+        q = str(_q_word(c, 313))
         if q not in ['121','131','212','232','313','323']:
              # reset the twp parameters
             reset_twp_params(self)
@@ -1907,7 +1919,7 @@ def g682(self, **words):
     elif p == 1: # non-true euler angles, eg: 'pitch,roll,yaw'
         twp_flag = [int(p), 1, 'empty'] # one call to define the twp in this mode
         # parse requested order of rotations (default is '123' ie: XYZ)
-        q = str(int(c.q_number if c.q_flag else 123))
+        q = str(_q_word(c, 123))
 
         if q not in ['123','132','213','231','312','321']:
             # reset the twp parameters
@@ -1953,7 +1965,7 @@ def g682(self, **words):
         # Point 1: defines the origin of the twp
         # Point 2: direction from P1 to P2 defines the positive x direction on the twp (tool-x)
         # Point 3: defines the positive y side and with P1 and P2 defines the xy work plane (tool-z)
-        q = int(c.q_number if c.q_flag else 0)
+        q = _q_word(c, 0)
         if not _join_series(self, 'G68.2', 2, q, 4): # four calls needed
             q = None # refused below
         # this mode needs four calls to fill all required parameters
@@ -2039,7 +2051,7 @@ def g682(self, **words):
             log.debug("G68.2 P2: Built twp-transformation-matrix: \n%s", twp_matrix)
 
     elif p == 3: # two vectors (vector 1 defines the tool-x and vector 2 defines the tool-z)
-        q = int(c.q_number if c.q_flag else 0)
+        q = _q_word(c, 0)
         if not _join_series(self, 'G68.2', 3, q, 2): # two calls needed
             q = None # refused below
         log.debug('twp_build_params: %s', twp_build_params)
@@ -2213,7 +2225,7 @@ def g684(self, **words):
     if p == 0: # true euler angles (this is the default mode)
         twp_flag = [int(p), 1, 'empty'] # one call to define the twp in this mode
         # parse requested order of rotations (default is '313' ie: ZXZ)
-        q = str(int(c.q_number if c.q_flag else 313))
+        q = str(_q_word(c, 313))
 
         if q not in ['121','131','212','232','313','323']:
             _drop_series()
@@ -2256,7 +2268,7 @@ def g684(self, **words):
     elif p == 1: # non-true euler angles, eg: 'pitch,roll,yaw'
         twp_flag = [int(p), 1, 'empty'] # one call to define the twp in this mode
         # parse requested order of rotations (default is '123' ie: XYZ)
-        q = str(int(c.q_number if c.q_flag else 123))
+        q = str(_q_word(c, 123))
 
         if q not in ['123','132','213','231','312','321']:
             _drop_series()
@@ -2300,7 +2312,7 @@ def g684(self, **words):
         # Point 1: defines the origin of the twp
         # Point 2: direction from P1 to P2 defines the positive x direction on the twp (tool-x)
         # Point 3: defines the positive y side and with P1 and P2 defines the xy work plane (tool-z)
-        q = int(c.q_number if c.q_flag else 0)
+        q = _q_word(c, 0)
         if not _join_series(self, 'G68.4', 2, q, 4): # four calls needed
             q = None # refused below
         # this mode needs four calls to fill all required parameters
@@ -2387,7 +2399,7 @@ def g684(self, **words):
             log.debug("G68.4 P2: Built twp-transformation-matrix: \n%s", twp_matrix)
 
     elif p == 3: # two vectors (vector 1 defines the tool-x and vector 2 defines the tool-z)
-        q = int(c.q_number if c.q_flag else 0)
+        q = _q_word(c, 0)
         if not _join_series(self, 'G68.4', 3, q, 2): # two calls needed
             q = None # refused below
         if q == 0: # define new origin and first vector (direction of x in the twp)

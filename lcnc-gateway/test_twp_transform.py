@@ -259,7 +259,7 @@ class TestTheRemapsThreePoints(unittest.TestCase):
         with open(path) as f:
             tree = ast.parse(f.read())
         wanted = {"g682", "g683", "g684", "g53x_core", "g69_core",
-                  "reset_twp_params", "_join_series", "_drop_series",
+                  "reset_twp_params", "_join_series", "_drop_series", "_q_word",
                   "_clear_pose_stamp", "point_to_matrix", "matrix_to_point",
                   "twp_calc_euler_rot_matrix", "Rx", "Ry", "Rz"}
         tree.body = [
@@ -549,6 +549,33 @@ class TestTheRemapsThreePoints(unittest.TestCase):
                         me.points(name, self.GOOD, range(len(left), 4)), "exit")
                     self._refused("from Q0 to Q3")
                     self.assertEqual(me.defined, was)
+
+    def test_a_q_that_is_no_whole_number_is_refused(self):
+        """R909 MT-I436: Q0.9 replaced the origin, Q3.9 published the plane."""
+        for name in ("g682", "g684"):
+            for p, calls, axis in ((2, 4, {"y": 10}), (3, 2, {"k": 1})):
+                for q in (0.9, calls - 1 + 0.9, -0.5):
+                    with self.subTest(command=name, p=p, q=q):
+                        me = self._ready_for(name)
+                        was, status, at = me.defined, me.status, me.origin()
+                        for k in range(calls - 1):
+                            self.assertEqual(me.call(name, p=p, q=k, x=10 * k, i=1), "ok")
+                        self.assertEqual(me.call(name, p=p, q=q, x=99, **axis), "exit")
+                        self._refused("must follow one another")
+                        # the open series is gone with it
+                        self.assertEqual(me.call(name, p=p, q=calls - 1, **axis), "exit")
+                        self._refused("must follow one another")
+                        self.assertEqual((me.defined, me.status), (was, status))
+                        self._same(me.origin(), at)
+            for p, q in ((0, 313.9), (1, 123.9)):
+                with self.subTest(command=name, p=p, q=q):
+                    me = self._ready_for(name)
+                    was = me.defined
+                    self.assertEqual(me.call(name, p=p, q=q, i=30), "exit")
+                    self._refused("Q-Word")
+                    self.assertEqual(me.defined, was)
+                    self.assertEqual(me.call(name, p=p, q=float(int(q)), i=30), "ok")
+                    self.assertEqual(me.defined, was + 1)
 
     def test_a_series_is_one_command_and_one_p_word(self):
         # the preview lets a G68.2 follow the points of an increment

@@ -83,7 +83,10 @@ Preview mechanics (all edits tagged `LCNC-SUITE` in `python/remap.py`):
     (upstream: IndexError);
   - the blocks of a `P2` / `P3` definition must come in order from `Q0`, in
     one file (upstream took any order, so blocks left by an aborted program
-    could complete or swallow the next definition);
+    could complete or swallow the next definition). **After an abort begin
+    every definition at `Q0` again, in MDI too:** the blocks set before it are
+    still there, and the next `Q` from a file of the same name goes on with
+    them. A `Q` that is no whole number is refused (upstream cut it off);
   - the "TWP already active" / "not reachable" refusals preserve the plane
     instead of wiping it; `M530 Q1` is the re-orient;
   - `M530 Q2` (lcnc-suite original, 2026-08-31): ADOPT the current head
