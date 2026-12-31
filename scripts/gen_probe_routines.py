@@ -31,7 +31,7 @@ OUT = ROOT / "lcnc-gateway/probe_routines.py"
 
 def sources() -> list[Path]:
     return sorted((ROOT / "subroutines/probe_basic").glob("probe_*.ngc")) + [
-        ROOT / "subroutines/surfacemap/surface_scan.ngc"]
+        ROOT / "subroutines/surfacemap/surface_scan.ngc"] + sorted((ROOT / "subroutines/plane_setup").glob("*.ngc"))
 
 
 def rows() -> dict[str, tuple[str, tuple[int, ...], tuple[str, ...], bool]]:

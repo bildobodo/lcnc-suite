@@ -1,0 +1,368 @@
+"""Actual dispatcher/writer, scripted contact with z = .2*y - 100.
+Results travel through the real message consumer before the drain ends.
+"""
+import asyncio
+import copy
+import math
+import re
+import threading
+import time
+from types import SimpleNamespace
+from unittest import mock
+
+import fake_linuxcnc
+linuxcnc = fake_linuxcnc.install()
+import gateway  # noqa: E402
+import gw_link  # noqa: E402
+import gw_state  # noqa: E402
+import gw_plane  # noqa: E402
+import gw_points  # noqa: E402
+import gw_cal  # noqa: E402
+from link_fixture import current  # noqa: E402
+from test_admission_fields import _Base  # noqa: E402
+from reader_fixture import COMP_OFF  # noqa: E402
+from test_plane_gateway import FACTS  # noqa: E402
+
+CONTROLLER_RESTS = True
+POINT = dict(cmd='twp_face_point', slot=1, search_mm=20., lift_mm=2.,
+             fast_mm_min=200., slow_mm_min=40., return_mm_min=300.)
+
+
+class FaceGatewayTests(_Base):
+    def setUp(self):
+        super().setUp()
+        self._switchable(twp=True, identity_first=True, cmds={0: 'M428', 1: 'M429', 2: 'M430'})
+        st = current().stat
+        st.axis_mask, st.joints, st.homed = 63, 6, (1,)*6
+        st.task_state, st.task_mode = linuxcnc.STATE_ON, linuxcnc.MODE_MDI
+        st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
+        st.position = st.actual_position = (*st.joint_actual_position, 0., 0., 0.)
+        st.tool_offset = (0., 0., 80., 0., 0., 0., 0., 0., 0.)
+        st.g92_offset = st.g5x_offset = (0.,)*9
+        st.rotation_xy, st.g5x_index = 0., 1
+        st.program_units, st.gcodes, st.tool_in_spindle = 2, (900, 940, 430, 400), 99
+        st.settings, st.spindle = (0., 100., 0.), ({'enabled': 0, 'speed': 0.},)
+        st.tool_table = (SimpleNamespace(id=99, zoffset=80., diameter=4.),)
+        self.pins = {**COMP_OFF, 'kins_type': 0, 'twp_defined': 0, 'twp_active': 0,
+                     'twp_nutation': 45., 'twp_table_y': 35., 'twp_table_z': 125., 'probe_input': False,
+                     'twp_head_y': 140., 'twp_head_z': 480., 'twp_head_x_offset': 0., 'twp_head_y_offset': 0.}
+        self.messages, self.strokes, self.moves = [], [], []
+        self.code, self.missing, self.wrong_token, self.extra = {}, set(), set(), None
+        self.after_phase, self.fail_drain, self.cancel_phase = None, False, None
+        self.thread = threading.get_ident()
+        self.run_number, self.probe_tool = 100, 99.
+        self.pending_plane = None
+        for name, value in [('_points', None), ('_point_run', None), ('_points_wire', None), ('_points_defining', False), ('_points_last_reserved', 0)]:
+            self.enterContext(mock.patch.object(gw_points, name, value))
+        self.enterContext(mock.patch.object(gw_plane, '_plane_facts', lambda: copy.deepcopy(FACTS)))
+        self.enterContext(mock.patch.object(gw_plane._PlaneRun, 'read_g54', self.g54))
+        self.enterContext(mock.patch.object(gw_plane._PlaneRun, 'read_parameters', self.params))
+        self.enterContext(mock.patch.object(gateway, '_routine_facts', lambda *_: (frozenset(), False)))
+        self.enterContext(mock.patch.object(gw_cal, '_cal_record', lambda *_: {'state': 'active', 'unit': 'mm', 'rev': 1, 'value': 0.}))
+        self.enterContext(mock.patch.object(gw_cal, '_cal_drain_proof', self.drain))
+        self.enterContext(mock.patch.object(gw_points, 'reserve_run', self.reserve))
+        self.enterContext(mock.patch.object(gw_state, '_reader_request', self.rpc))
+        self.cmd.wait_complete = lambda *_: linuxcnc.RCS_DONE
+        self.cmd.mdi = self.mdi
+        self.publish()
+
+    def _send(self, msg, **state):
+        return super()._send(dict(msg), kins_type=0, twp_defined=bool(self.pins['twp_defined']),
+            twp_active=bool(self.pins['twp_active']), inpos=True, current_vel=0., **state)
+
+    def reserve(self, *_):
+        self.run_number += 1
+        return self.run_number, False
+
+    async def g54(self):
+        return (*current().stat.g5x_offset, current().stat.rotation_xy)
+
+    async def params(self, keys):
+        self.assertEqual(keys, [3014, *range(5221, 5231)])
+        return {'3014': self.probe_tool, **dict(zip(map(str, range(5221, 5231)), await self.g54()))}
+
+    def publish(self):
+        now = time.monotonic()
+        self.pins.update(read_started=now, read_finished=now,
+                         z_place={'r0': now, 'r1': now, 'z': current().stat.joint_actual_position[2]})
+        self.reader.snapshot(**self.pins)
+
+    async def rpc(self, request, **_):
+        self.assertEqual(request, 'snapshot')
+        self.publish()
+        reply = dict(self.pins)
+        if self.pending_plane is not None:
+            self.pins.update(self.pending_plane)
+            self.pending_plane = None
+        return reply
+
+    async def drain(self, owner):
+        self.assertIs(owner, gw_link.link())
+        self.assertEqual(gw_points._points_consume(owner, self.messages), [])
+        self.messages.clear()
+        phase = gw_points._point_run.phase if gw_points._point_run else 0
+        if phase == self.cancel_phase:
+            raise asyncio.CancelledError()
+        if self.after_phase:
+            self.after_phase(phase)
+        return 'injected unproven stream' if self.fail_drain and phase else None
+
+    def mdi(self, line):
+        self.assertNotEqual(threading.get_ident(), self.thread)
+        self.cmd.calls.append(('mdi', (line,), {}))
+        st = current().stat
+        if line.startswith(('G21', 'G20')):
+            st.program_units = 1 if line.startswith('G20') else 2
+            st.gcodes = (910 if 'G91' in line else 900, 950 if 'G95' in line else 940, 430, 400)
+        elif line == 'G69':
+            self.pins.update(twp_defined=0, twp_active=0)
+        elif line.startswith('G68.2'):
+            fields = {k: float(v) for k, v in re.findall(r'([XYZIJK])([-+0-9.]+)', line)}
+            a, b, c = (math.radians(fields[k]) for k in 'IJK')
+            ca, sa, cb, sb, cc, sc = math.cos(a), math.sin(a), math.cos(b), math.sin(b), math.cos(c), math.sin(c)
+            # Independent closed-form Rz(a) Rx(b) Rz(c), no plane_setup.
+            x = (ca*cc-sa*cb*sc, sa*cc+ca*cb*sc, sb*sc)
+            z = (sa*sb, -ca*sb, cb)
+            self.pending_plane = {'twp_defined': 1, 'twp_active': 0}
+            for i, axis in enumerate('xyz'):
+                self.pending_plane.update({'twp_po'+axis: fields[axis.upper()], 'twp_o'+axis: 0.,
+                                           'twp_x'+axis: x[i], 'twp_z'+axis: z[i]})
+            # Status is defined BEFORE the real matrix: the common kernel
+            # must wait through this first (well-formed but wrong) frame.
+            self.pins.update(twp_defined=1, twp_active=0,
+                twp_pox=0., twp_poy=0., twp_poz=0., twp_ox=0., twp_oy=0., twp_oz=0.,
+                twp_xx=1., twp_xy=0., twp_xz=0., twp_zx=0., twp_zy=0., twp_zz=1.)
+        elif line.startswith('O<plane_face_z>'):
+            run, phase, target, feed, tool = [float(x) for x in re.findall(r'\[([^]]+)\]', line)]
+            phase, run = int(phase), int(run)
+            self.strokes.append(phase)
+            self.assertEqual(tool, 99.)
+            x, y, z = st.actual_position[:3]
+            before = z-80.
+            code = self.code.get(phase, 0)
+            contact = phase in (1, 3) and code == 0
+            end = .2*y-100. if contact else target if code == 2 or phase in (2, 4) else before
+            self.moves.append((phase, before, end))
+            st.position = st.actual_position = (x, y, end+80., *st.actual_position[3:])
+            st.joint_actual_position = (x, y, end+80., *st.joint_actual_position[3:])
+            self.pins['probe_input'] = bool(contact or code == 3)
+            if phase not in self.missing:
+                token = run-1 if phase in self.wrong_token else run
+                text = (f'LCNC_PLANE_POINT run={token}.000000 phase={phase} code={code} contact={int(contact)} '
+                        f'x={x} y={y} z={end} start_z={before} end_z={end} free={int(not self.pins["probe_input"])}')
+                self.messages.append((0, text))
+                if self.extra:
+                    self.messages.append((0, self.extra(text)))
+        self.publish()
+        return 0
+
+    def next_point(self, slot):
+        row = gw_points._points
+        return {**POINT, 'slot': slot, 'collection_id': row.ident, 'expected_revision': row.revision}
+
+    def test_fast_lift_slow_return_then_complete(self):
+        before = tuple(current().stat.joint_actual_position)
+        answer = self._send(POINT)
+        self.assertTrue(answer['ok'], answer)
+        self.assertTrue(answer['valid'])
+        self.assertTrue(answer['retracted'])
+        self.assertEqual(self.strokes, [1, 2, 3, 4])
+        self.assertEqual(current().stat.joint_actual_position, before)
+        self.assertEqual(answer['point'], (10., 20., -94.))
+        self.assertEqual(answer['collection']['points']['1']['state'], 'complete')
+
+    def test_no_hit_only_returns_up_and_gives_no_point(self):
+        for phase in (1, 3):
+            with self.subTest(phase=phase):
+                self.code = {phase: 2}
+                msg = POINT if gw_points._points is None else {**self.next_point(1), 'replace': True}
+                self.strokes.clear()
+                answer = self._send(msg)
+                self.assertFalse(answer['ok'], answer)
+                self.assertIsNone(answer['point'])
+                self.assertEqual(self.strokes, [1, 4] if phase == 1 else [1, 2, 3, 4])
+                self.assertTrue(answer['retracted'])
+                self.assertGreaterEqual(self.moves[-1][2], self.moves[-1][1])
+
+    def test_stuck_after_lift_does_not_start_slow_contact(self):
+        self.code = {2: 3, 4: 3}
+        answer = self._send(POINT)
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(self.strokes, [1, 2, 4])
+        self.assertFalse(answer['valid'])
+
+    def test_wrong_tool_or_already_triggered_never_starts(self):
+        self.probe_tool = 98.
+        answer = self._send(POINT)
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(self.strokes, [])
+        self.probe_tool = 99.
+        self.pins['probe_input'] = True
+        self.publish()
+        self.assertFalse(self._send(POINT)['ok'])
+        self.assertEqual(self.strokes, [])
+
+    def test_abort_at_each_boundary_sends_no_following_motion(self):
+        for phase in range(1, 5):
+            with self.subTest(phase=phase):
+                gw_points._points = None
+                self.pins['probe_input'] = False
+                self.publish()
+                self.cancel_phase = phase
+                self.strokes.clear()
+                answer = self._send(POINT)
+                self.assertFalse(answer['ok'], answer)
+                self.assertEqual(self.strokes, list(range(1, phase+1)))
+                self.assertIsNone(answer['point'])
+
+    def test_missing_stale_duplicate_and_unsettled_results_refuse_next_motion(self):
+        for failure in ('missing', 'old', 'duplicate', 'drain'):
+            with self.subTest(failure=failure):
+                gw_points._points = None
+                self.pins['probe_input'] = False
+                self.publish()
+                self.strokes.clear()
+                self.missing = {1} if failure == 'missing' else set()
+                self.wrong_token = {1} if failure == 'old' else set()
+                self.extra = (lambda word: word) if failure == 'duplicate' else None
+                self.fail_drain = failure == 'drain'
+                answer = self._send(POINT)
+                self.assertFalse(answer['ok'], answer)
+                self.assertEqual(self.strokes, [1])
+
+    def test_basis_change_between_strokes_never_retracts(self):
+        def change(phase):
+            if phase == 1:
+                current().stat.g5x_offset = (1.,)+(0.,)*8
+        self.after_phase = change
+        answer = self._send(POINT)
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(self.strokes, [1])
+
+    def test_geometry_change_between_strokes_refuses_before_return(self):
+        def change(phase):
+            if phase == 1:
+                self.pins['twp_head_y'] += 1.
+                self.publish()
+        self.after_phase = change
+        answer = self._send(POINT)
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(self.strokes, [1])
+
+    def test_changed_radius_at_last_write_read_never_starts(self):
+        # Once the point has its basis, alter only the live tool diameter
+        # at the write's own read; the page's status remains unchanged.
+        def change():
+            if gw_points._point_run is not None:
+                current().stat.tool_table = (SimpleNamespace(id=99, zoffset=80., diameter=4.2),)
+        real = gw_link._WriteStatus.hold
+
+        def held(channel):
+            change()
+            return real(channel)
+        with mock.patch.object(gw_link._WriteStatus, 'hold', held):
+            answer = self._send(POINT)
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(self.strokes, [])
+
+    def test_unconfirmed_started_stroke_requests_abort_never_return(self):
+        stopped = []
+
+        async def stop(owner):
+            stopped.append(owner)
+        original = self.cmd.wait_complete
+        def unconfirmed(*args):
+            if self.strokes:
+                raise RuntimeError('Injected missing completion')
+            return original(*args)
+        self.cmd.wait_complete = unconfirmed
+        with mock.patch.object(gateway, '_point_basis_stop', stop):
+            answer = self._send(POINT)
+        self.assertFalse(answer['ok'], answer)
+        self.assertTrue(answer['stop_requested'])
+        self.assertEqual(self.strokes, [1])
+        self.assertEqual(stopped, [gw_link.link()])
+
+    def test_internal_abort_is_bound_to_the_old_link(self):
+        from link_fixture import use
+        owner = gw_link.link()
+        use(self, cmd=self.cmd)
+        before = len(self.cmd.calls)
+        asyncio.run(gateway._point_basis_stop(owner))
+        self.assertEqual(len(self.cmd.calls), before)
+
+    def test_collection_invalidates_even_when_basis_is_restored(self):
+        self.assertTrue(self._send(POINT)['ok'])
+        st = current().stat
+        st.g5x_offset = (1.,)+(0.,)*8
+        gw_points._points_step(gw_link.link())
+        st.g5x_offset = (0.,)*9
+        gw_points._points_step(gw_link.link())
+        self.assertFalse(gw_points._points_wire['valid'])
+        answer = self._send(self.next_point(2))
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(self.strokes, [1, 2, 3, 4])
+
+    def test_stale_collection_cannot_be_silently_replaced(self):
+        answer = self._send(POINT)
+        self.assertTrue(answer['ok'], answer)
+        for msg in (POINT, {**self.next_point(2), 'expected_revision': 0}):
+            self.assertFalse(self._send(msg)['ok'])
+        self.assertEqual(self.strokes, [1, 2, 3, 4])
+        row = gw_points._points
+        result = self._send({'cmd': 'twp_points_reset', 'collection_id': row.ident, 'expected_revision': row.revision})
+        self.assertTrue(result['ok'], result)
+        self.assertIsNone(gw_points._points_wire)
+
+    def test_status_explicitly_clears_a_discarded_collection(self):
+        import ws_fanout
+        fields = dict(status_data={}, errors=[], clients_list=[], armed=True)
+        self.assertNotIn('plane_points', ws_fanout.build_status_envelope(**fields))
+        self.assertTrue(self._send(POINT)['ok'])
+        envelope = ws_fanout.build_status_envelope(**fields, plane_points=gw_points._points_wire)
+        self.assertTrue(envelope['plane_points']['valid'])
+        row = gw_points._points
+        self.assertTrue(self._send({'cmd': 'twp_points_reset', 'collection_id': row.ident, 'expected_revision': row.revision})['ok'])
+        envelope = ws_fanout.build_status_envelope(**fields, plane_points=gw_points._points_wire)
+        self.assertIn('plane_points', envelope)
+        self.assertIsNone(envelope['plane_points'])
+
+    def three_points(self):
+        for slot, (x, y) in enumerate(((10., 20.), (50., 20.), (10., 40.)), 1):
+            st = current().stat
+            st.position = st.actual_position = (x, y, -10., 0., 0., 0., 0., 0., 0.)
+            st.joint_actual_position = (x, y, -10., 0., 0., 0.)
+            self.publish()
+            reply = self._send(POINT if slot == 1 else self.next_point(slot))
+            self.assertTrue(reply['ok'], reply)
+
+    def test_three_points_define_through_shared_readback_kernel_no_motion(self):
+        self.three_points()
+        before = current().stat.joint_actual_position
+        row = gw_points._points
+        self.cmd.calls.clear()
+        answer = self._send({'cmd': 'twp_define_points', 'collection_id': row.ident, 'expected_revision': row.revision})
+        self.assertTrue(answer['ok'], answer)
+        self.assertEqual(current().stat.joint_actual_position, before)
+        self.assertEqual(len(self._mdi_lines()), 1)
+        self.assertTrue(self._mdi_lines()[0].startswith('G68.2 P0 Q313 R0 '))
+        n = (0., -.2/math.sqrt(1.04), 1/math.sqrt(1.04))
+        distance = -98/math.sqrt(1.04)-2
+        for got, expected in zip(answer['plane']['origin'], (distance*v for v in n)):
+            self.assertAlmostEqual(got, expected, delta=2e-6)
+        for row, normal in zip(answer['plane']['rotation'], n):
+            self.assertAlmostEqual(row[2], normal, delta=2e-8)
+        self.assertTrue(answer['collection']['applied'])
+
+    def test_fourth_point_difference_is_information_not_a_define_block(self):
+        self.three_points()
+        # A deliberately displaced fourth point cannot move the three-point
+        # plane, and its nonzero residual does not close Define.
+        row = gw_points._points
+        row.begin(4, False)
+        row.end(4, (30., 30., -90.), 900)
+        candidate = row.candidate()
+        self.assertTrue(candidate['ok'])
+        self.assertGreater(abs(candidate['fourth_distance_mm']), 1.)
+        answer = self._send({'cmd': 'twp_define_points', 'collection_id': row.ident, 'expected_revision': row.revision})
+        self.assertTrue(answer['ok'], answer)

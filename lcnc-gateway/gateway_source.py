@@ -31,7 +31,7 @@ LAYERS: Tuple[str, ...] = ("gw_halview.py", "gw_phase.py", "gw_link.py", "gw_fac
                            "gw_coords.py", "gw_toolsetter.py", "gw_start.py", "gw_lane.py", "gw_drift.py",
                            "gw_sources.py", "gw_settings.py", "gw_files.py", "gw_turn.py", "gw_regain.py", "gw_tools.py",
                            "gw_params.py", "gw_zeros.py", "gw_g30.py",
-                           "gw_preview.py", "gw_scan.py", "gw_cal.py", "gw_plane.py")
+                           "gw_preview.py", "gw_scan.py", "gw_cal.py", "gw_plane.py", "gw_points.py")
 
 _Fn = (ast.FunctionDef, ast.AsyncFunctionDef)
 _IN_A_STRING = re.compile(r"\w+(\.\w+)*$")

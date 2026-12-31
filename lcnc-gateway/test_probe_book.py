@@ -13,7 +13,7 @@ from probe_book import OFFSET_KEY, PROBE_KEYS, ProbeBook, machine_outcome, routi
 from probe_routines import ROUTINES
 
 ROOT = Path(__file__).resolve().parents[1]
-BUNDLE = [ROOT / "subroutines/probe_basic", ROOT / "subroutines/surfacemap"]
+BUNDLE = [ROOT / "subroutines/probe_basic", ROOT / "subroutines/surfacemap", ROOT / "subroutines/plane_setup"]
 
 
 class TestTheBooking(unittest.TestCase):
@@ -195,6 +195,9 @@ class TestTheBundledRoutines(unittest.TestCase):
         self.assertEqual({n for n, r in ROUTINES.items() if OFFSET_KEY in r[1]}, {"probe_cal_reset"})
 
     def test_a_proven_effect_needs_the_bundled_file_and_its_calls(self):
+        self.assertEqual(routine_effect("plane_face_z", self.bundle(), self.env()), frozenset())
+        raw_face = (BUNDLE[2] / "plane_face_z.ngc").read_bytes()
+        self.assertIsNone(routine_effect("plane_face_z", self.bundle({"plane_face_z": raw_face+b'\n#3032=0\n'}), self.env()))
         self.assertEqual(routine_effect("probe_round_boss", self.bundle(), self.env()), frozenset())
         # the same name from another file on the path
         self.assertIsNone(routine_effect("probe_round_boss", self.bundle({"probe_round_boss": b"o<probe_round_boss> sub\n"}), self.env()))

@@ -550,6 +550,9 @@ def viewer_init_joints(joint_linear: Optional[Sequence[bool]],
     return {"joints": joint_count, "joint_linear": types}
 
 
+_ABSENT_PLANE_STATE = object()
+
+
 def build_status_envelope(
     *,
     status_data: Any,
@@ -576,6 +579,7 @@ def build_status_envelope(
     preview_wait: Optional[dict] = None,
     drift_decision: Optional[dict] = None,
     vis_epoch: Optional[int] = None,
+    plane_points: Any = _ABSENT_PLANE_STATE,
 ) -> dict:
     """Assemble the per-tick status envelope.
 
@@ -620,6 +624,9 @@ def build_status_envelope(
         msg["config_warning"] = config_warning
     if probe_results:
         msg["probe_results"] = probe_results
+    if plane_points is not _ABSENT_PLANE_STATE:
+        # Explicit null clears a discarded collection on the next frame.
+        msg["plane_points"] = plane_points
     if rfl_status is not None:
         # RFL guard progress (measuring / safe_z / starting / failures)
         # — top-level sibling of `data`, same pattern as safety_trip.

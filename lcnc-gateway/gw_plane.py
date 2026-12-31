@@ -121,7 +121,8 @@ async def _plane_before_queue(msg: dict, armed: bool) -> Optional[dict]:
 
 
 class _PlaneRun:
-    def __init__(self, cmd: str, armed: bool, *, origin=None, angles=None, replace=False, asked_plane=None):
+    def __init__(self, cmd: str, armed: bool, *, origin=None, angles=None, replace=False, asked_plane=None,
+                 definition: Optional[plane_setup.Plane] = None, extra_admit=None, before_read=None):
         # Only schema-validated fields cross this boundary, never a raw msg.
         self.cmd, self.armed_at_entry = cmd, armed
         self.origin, self.angles, self.replace, self.asked_plane = origin, angles, replace, asked_plane
@@ -139,6 +140,9 @@ class _PlaneRun:
         self.retract = False
         self.nutation: Optional[float] = None
         self.original_modal: Optional[tuple[int, int]] = None
+        self.definition = definition
+        self.extra_admit = extra_admit
+        self.before_read = before_read
 
     def owned(self) -> None:
         if not gw_link._link_is_current(self.owner) or self.reader_generation != gw_state._hal_bridge.reader_connection:
@@ -163,10 +167,16 @@ class _PlaneRun:
     def admit_plane(self) -> Optional[str]:
         try:
             self.owned()
+            if self.before_read is not None:
+                self.before_read()
             read = gw_state._controller_read(self.armed_at_entry)
             why = gw_state._gate_on(self.gate, read, self.armed_at_entry)
             if why:
                 return why
+            if self.extra_admit is not None:
+                why = self.extra_admit()
+                if why:
+                    return why
             now = self.stat_basis()
             if self.basis is not None:
                 for key in ("tool", "tool_number", "units", "distance"):
@@ -231,7 +241,8 @@ class _PlaneRun:
             await asyncio.sleep(.01)
         raise ValueError(_PLANE_UNREAD)
 
-    async def mdi(self, line: str, stage: str, *, modal: Optional[tuple[int, int]] = None) -> float:
+    async def mdi(self, line: str, stage: str, *, modal: Optional[tuple[int, int]] = None,
+                  probe_effect=gw_lane._BY_TEXT, began=None, wait_timeout: float = 120.) -> float:
         why = mdi_line_refusal(line) or self.admit_plane()
         if why:
             raise ValueError(why)
@@ -239,7 +250,8 @@ class _PlaneRun:
         if changes_plane:
             self.reply_after = math.inf  # a pre-completion frame proves no outcome
         errors = gw_state._err_notes.total
-        rc = await gw_lane._cmd_blocking(self.owner, gw_link.op(linuxcnc.command.mdi, line), wait=120, admit=self.admit_plane)
+        rc = await gw_lane._cmd_blocking(self.owner, gw_link.op(linuxcnc.command.mdi, line), wait=wait_timeout,
+                                        admit=self.admit_plane, probe_effect=probe_effect, began=began)
         if rc != getattr(linuxcnc, "RCS_DONE", 1):
             raise ValueError("Plane command failed — check controller messages")
         ended = await self.idle_plane()
@@ -253,10 +265,14 @@ class _PlaneRun:
         return ended
 
     async def read_g54(self) -> tuple[float, ...]:
+        values = await self.read_parameters(list(range(5221, 5231)))
+        return _plane_numbers([values[str(k)] for k in range(5221, 5231)], 10)
+
+    async def read_parameters(self, keys: list[int]) -> dict:
+        """A fresh interpreter save, same owner/admission as each plane write."""
         path = await gw_state._beside(gw_state._resolve_var_file_path)
         if not path:
             raise ValueError(_PLANE_G54)
-        keys = list(range(5221, 5231))
         async with gw_lane._file_turn(gw_params._get_var_file_lock()):
             before, _ = await gw_params._var_file_thread(read_var_snapshot, path, keys)
             rc = await gw_lane._cmd_blocking(self.owner, gw_link.op(linuxcnc.command.task_plan_synch), wait=5, admit=self.admit_plane)
@@ -268,7 +284,8 @@ class _PlaneRun:
         if after == before:
             raise ValueError(_PLANE_G54)
         try:
-            return _plane_numbers([values[str(k)] for k in keys], 10)
+            _plane_numbers([values[str(k)] for k in keys], len(keys))
+            return values
         except (KeyError, ValueError) as exc:
             raise ValueError(_PLANE_G54) from exc
 
@@ -287,9 +304,11 @@ class _PlaneRun:
         if self.expected["defined"]:
             ended = await self.mdi("G69", "cleared")
             self.expected = await self.snapshot(ended, lambda view, snap: not view["defined"] and snap.get("kins_type") == 0)
-        assert self.angles is not None
-        i, j, k = self.angles
-        plane = plane_setup.Plane(self.origin, plane_setup.matrix_from_angles(i, j, k))
+        plane = self.definition
+        if plane is None:
+            assert self.angles is not None
+            i, j, k = self.angles
+            plane = plane_setup.Plane(self.origin, plane_setup.matrix_from_angles(i, j, k))
         line = plane_setup.definition_command(plane)
         if line is None:
             raise ValueError("Plane incomplete — enter origin and all angles")

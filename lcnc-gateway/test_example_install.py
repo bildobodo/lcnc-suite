@@ -153,7 +153,7 @@ class ExampleInstallTest(unittest.TestCase):
         self.install()
         config = installer.values((self.dest / name).read_text())
         self.assertEqual(config["RS274NGC", "SUBROUTINE_PATH"],
-                         "twp/remap_subs:twp/demos:subroutines/probe_basic:subroutines/tool_length_probe:subroutines/surfacemap:~/linuxcnc/macros")
+                         "twp/remap_subs:twp/demos:subroutines/probe_basic:subroutines/tool_length_probe:subroutines/surfacemap:subroutines/plane_setup:~/linuxcnc/macros")
         self.assertEqual(config["DISPLAY", "WEBUI_MACRO_DIR"], "~/linuxcnc/macros")
 
     def test_a_line_linuxcnc_would_cut_refuses_the_install(self):

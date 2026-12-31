@@ -156,4 +156,7 @@ ROUTINES: Dict[str, Tuple[str, Tuple[int, ...], Tuple[str, ...], bool]] = {
     "surface_scan": (
         "f0bd6242c00673948031547293089b9c6791f68509627fbf8c374f9458f30def",
         (), (), False),
+    "plane_face_z": (
+        "be473e56b5feb4e3d3b9a1a7b105b12ef1b1e6caeaa4902ec339f71383a5335b",
+        (), (), False),
 }

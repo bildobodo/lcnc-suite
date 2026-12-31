@@ -910,6 +910,10 @@
      "id": "status:errors"
     },
     {
+     "id": "status:plane_points",
+     "unread": true
+    },
+    {
      "id": "status:preview_failed"
     },
     {
@@ -989,6 +993,12 @@
      "id": "routine:go_to_zero",
      "via": [
       "command_policy.py"
+     ]
+    },
+    {
+     "id": "routine:plane_face_z",
+     "via": [
+      "gateway.py"
      ]
     },
     {

@@ -43,6 +43,10 @@ LIMITS = cp.MachineLimits(n_axes=3, n_joints=3, max_jog_velocity=50.0, max_spind
 # below derive their wrong forms from. Held against COMMAND_SCHEMA: a command
 # with a required field and no row here fails `test_the_table_covers_the_schema`.
 VALID = {
+    "twp_face_point": {"slot": 1, "search_mm": 20, "lift_mm": 2, "fast_mm_min": 200,
+                       "slow_mm_min": 40, "return_mm_min": 300},
+    "twp_points_reset": {"collection_id": "abc", "expected_revision": 2},
+    "twp_define_points": {"collection_id": "abc", "expected_revision": 6},
     "twp_define_angles": {"origin": [0, 0, 0], "angles": [10, 20, 30], "convention": "rotated"},
     "twp_orient": {"expected_plane": {"origin": [0, 0, 0], "datum": [0, 0, 0],
                                        "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],

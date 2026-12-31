@@ -127,6 +127,12 @@ export type WsCommand =
   | { cmd: "twp_define_angles"; origin: [number, number, number]; angles: [number, number, number];
       convention: "rotated"; replace?: boolean; expected_plane?: PlaneExpectation }
   | { cmd: "twp_orient"; expected_plane: PlaneExpectation }
+  | { cmd: "twp_face_point"; collection_id?: string; expected_revision?: number; slot: 1 | 2 | 3 | 4;
+      replace?: boolean; search_mm: number; lift_mm: number; fast_mm_min: number;
+      slow_mm_min: number; return_mm_min: number }
+  | { cmd: "twp_points_reset"; collection_id: string; expected_revision: number }
+  | { cmd: "twp_define_points"; collection_id: string; expected_revision: number;
+      replace?: boolean; expected_plane?: PlaneExpectation }
   // Jogging (single axis)
   // `lease` (P1b): the input gesture's jog lease (jogLease.ts) — REQUIRED
   // here: every continuous jog the WebUI sends carries one (the gateway takes

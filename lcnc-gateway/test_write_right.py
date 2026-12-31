@@ -165,7 +165,7 @@ class TestTheResumeEntry(unittest.TestCase):
 #: _follow_up scope of the list below; "either": the caller's
 NML_SITES = {
     "_PlaneRun.mdi": (1, "command: each plane stage admits a fresh controller read"),
-    "_PlaneRun.read_g54": (1, "command: synchronise G54 for comparison, never write offsets"),
+    "_PlaneRun.read_parameters": (1, "command: synchronise G54/probe tool for comparison, never write offsets"),
     "_reload_tool_table": (1, "follow-up"),
     "_send_tool_load.section": (1, "command"),
     "set_mode": (1, "either"),
@@ -240,7 +240,9 @@ FOLLOW_UPS = {
 #: who marks a write as a stop (no right is asked): the stop commands'
 #: dispatch, every jog stop, and the stop of a spindle run from line started
 #: and did not hand over (3b-2 C); a jog START clears the mark
-STOP_PLACES = ["_handle_locked", "_rfl_spindle_off", "_send_jog_stop", "_start_jogs"]
+# _point_basis_stop uses the existing Abort lane on the point's own Link;
+# it can stop an invalid measurement, never initiate recovery motion.
+STOP_PLACES = ["_handle_locked", "_point_basis_stop", "_rfl_spindle_off", "_send_jog_stop", "_start_jogs"]
 
 
 class _Sites(ast.NodeVisitor):

@@ -3406,9 +3406,39 @@
      ]
     },
     {
+     "id": "cmd:twp_define_points",
+     "members": [
+      "collection_id",
+      "expected_plane",
+      "expected_revision",
+      "replace"
+     ]
+    },
+    {
+     "id": "cmd:twp_face_point",
+     "members": [
+      "collection_id",
+      "expected_revision",
+      "fast_mm_min",
+      "lift_mm",
+      "replace",
+      "return_mm_min",
+      "search_mm",
+      "slot",
+      "slow_mm_min"
+     ]
+    },
+    {
      "id": "cmd:twp_orient",
      "members": [
       "expected_plane"
+     ]
+    },
+    {
+     "id": "cmd:twp_points_reset",
+     "members": [
+      "collection_id",
+      "expected_revision"
      ]
     },
     {

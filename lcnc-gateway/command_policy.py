@@ -1039,6 +1039,9 @@ COMMAND_GATES: Dict[str, str] = {
     "twp_capture": "twpCapture",
     "twp_define_angles": "twpDefine",
     "twp_orient": "twpOrient",
+    "twp_face_point": "probeCycle",
+    "twp_define_points": "twpDefine",
+    "twp_points_reset": "armed",
     # A form's confirmed values into the interpreter, named by their purpose
     # (settings split package 3, R336: probe / surface / toolsetter — each
     # its own variables and switch); replaced `set_probe_vars`.
@@ -1150,6 +1153,7 @@ COMMAND_EFFECTS: Dict[str, str] = {
     "set_wcs": "input_action", "clear_wcs": "input_action", "touchoff": "input_action",
     "twp_capture": "input_action", "set_params": "input_action",
     "twp_define_angles": "input_action", "twp_orient": "input_action",
+    "twp_face_point": "input_action", "twp_define_points": "input_action", "twp_points_reset": "none",
     "probe_run": "input_action", "surface_scan_run": "input_action",
     "tool_measure": "input_action", "tool_unload_measure": "input_action",
     # the confirming read synchs the parameters into the file (task_plan_synch)
@@ -1677,6 +1681,17 @@ COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
                           "convention": Choice(frozenset({"rotated"}), required=True),
                           "replace": Flag(), "expected_plane": Entry(_PLANE_EXPECT)},
     "twp_orient": {"expected_plane": Entry(_PLANE_EXPECT, required=True)},
+    "twp_face_point": {
+        "collection_id": Text(max_len=32), "expected_revision": Num(lo=0, hi=SAFE_INT_MAX, integer=True),
+        "slot": Num(lo=1, hi=4, integer=True, required=True), "replace": Flag(),
+        "search_mm": Num(lo=.001, hi=1000, required=True), "lift_mm": Num(lo=.001, hi=1000, required=True),
+        "fast_mm_min": Num(lo=.001, hi=10000, required=True), "slow_mm_min": Num(lo=.001, hi=10000, required=True),
+        "return_mm_min": Num(lo=.001, hi=10000, required=True)},
+    "twp_points_reset": {"collection_id": Text(max_len=32, required=True),
+        "expected_revision": Num(lo=0, hi=SAFE_INT_MAX, integer=True, required=True)},
+    "twp_define_points": {"collection_id": Text(max_len=32, required=True),
+        "expected_revision": Num(lo=0, hi=SAFE_INT_MAX, integer=True, required=True),
+        "replace": Flag(), "expected_plane": Entry(_PLANE_EXPECT)},
     # --- jogging: axis INDEX is structural (reject), velocity is a slider (clamp)
     #
     # `vel` IS SIGNED and the bound must be symmetric. For jog_cont the sign is
@@ -2068,7 +2083,7 @@ def validate_payload(cmd: str, msg: Mapping[str, JsonValue], limits: MachineLimi
         raise ValueError(f"{cmd}: unknown command")
     if cmd == "twp_define_angles" and msg.get("convention") != "rotated":
         raise ValueError(f"{cmd}: Invalid convention — use rotated")
-    if cmd in ("twp_define_angles", "twp_orient"):
+    if cmd in ("twp_define_angles", "twp_orient", "twp_face_point", "twp_define_points", "twp_points_reset"):
         try:
             return _check_object(cmd, "", msg, schema, limits)
         except ValueError as exc:

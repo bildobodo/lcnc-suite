@@ -622,6 +622,7 @@ import gw_preview
 import gw_scan
 import gw_cal
 import gw_plane
+import gw_points
 from hal_chain import HalChain
 
 # How long the HAL heartbeat outlives the last sign of life of any screen
@@ -768,6 +769,12 @@ async def _reader_configure_extra_pins() -> None:
         pins["kins_primary_angle"] = f"{_kp}primary-angle"
         pins["kins_secondary_angle"] = f"{_kp}secondary-angle"
         pins["twp_nutation"] = f"{_kp}nut-angle"
+        pins["twp_table_y"] = f"{_kp}y-rot-axis"
+        pins["twp_table_z"] = f"{_kp}z-rot-axis"
+        pins["twp_head_y"] = f"{_kp}y-pivot"
+        pins["twp_head_z"] = f"{_kp}z-pivot"
+        pins["twp_head_x_offset"] = f"{_kp}x-offset"
+        pins["twp_head_y_offset"] = f"{_kp}y-offset"
         # TWP state + plane definition from the twp-helper comp (P3
         # operator surface: mode chip, plane visualization). Same trsrn
         # gate: the shipped trsrn config IS the TWP stack; a trsrn config
@@ -1944,6 +1951,7 @@ async def _status_poller():
             with _PARTS.part("start record"):
                 _coord_instance_step()
             raw_errs = _coord_consume(polled_link, raw_errs)
+            raw_errs = gw_points._points_consume(polled_link, raw_errs)
             try:
                 _coord_wire_now["v"] = _coord_basis_status()
             except Exception as e:  # noqa: BLE001 - never stops the status loop: the entry says unknown
@@ -1974,6 +1982,8 @@ async def _status_poller():
                 gw_state._comp_open_step()
                 gw_scan._scan_run_step(t0, polled_link)
                 gw_scan._scan_step(st.interp_state == linuxcnc.INTERP_IDLE, st.homed)
+                if gw_points._points_step(polled_link):
+                    gw_state.register_bg_task(asyncio.create_task(_point_basis_stop(polled_link)))
                 _surface_step()
             with _PARTS.part("compensation data"):
                 _surface_map_now["v"] = _surface_map_status()
@@ -7729,6 +7739,10 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
         refused = await gw_plane._plane_before_queue(msg, armed)
         if refused is not None:
             return refused
+    if msg.get("cmd") in ("twp_face_point", "twp_define_points"):
+        refused = await gw_points._points_before_queue(msg, armed)
+        if refused is not None:
+            return refused
     reply = await _handle_locked(msg, armed, conn_key)
     if reply is not _WITHDRAW_PROOF:
         return reply
@@ -7861,6 +7875,20 @@ async def _reselect_manual(mode: int, admit: Callable[[], Optional[str]]) -> Dic
         return {"ok": False, "error": why}
     await gw_lane.set_mode(mode, force=True, admit=reselect_admit, chosen=True)
     return {"ok": True}
+
+
+async def _point_basis_stop(owner: Optional[gw_link.Link]) -> None:
+    """A point lost its measurement basis: the existing Abort, on its Link.
+    The status observer never starts a return or any other recovery move.
+    """
+    async with _stop_turn():
+        if owner is None or not gw_link._link_is_current(owner):
+            return
+        token = gw_state._stop_write.set(True)
+        try:
+            await _cmds_machine_state("abort", {"cmd": "abort"}, False, None)
+        finally:
+            gw_state._stop_write.reset(token)
 
 
 async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
@@ -9526,6 +9554,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
     one 1600-line function was too complex for pyright to analyze)."""
     if cmd == "twp_define_angles" or cmd == "twp_orient":
         return await gw_plane._plane_command(cmd, msg, armed)
+    if cmd == "twp_face_point" or cmd == "twp_points_reset" or cmd == "twp_define_points":
+        return await gw_points._points_command(cmd, msg, armed, _routine_facts, _point_basis_stop)
     if cmd == "clear_wcs":
         require_armed(armed)
         blocked = gw_params.reject_if_auto_running()
@@ -13632,6 +13662,7 @@ async def ws_endpoint(ws: WebSocket):
                                 or _reserved_fixture_warning) else None
                         ),
                         probe_results=client.probe_results,
+                        plane_points=gw_points._points_wire,
                         rfl_status=gw_start._rfl_status,
                         rfl_spindle_open=gw_lane._rfl_spindles.shown(),
                         vis_epoch=(_vis_epoch_sel if _vis_now else None),

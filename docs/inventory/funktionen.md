@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1318 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1323 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 50 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -525,11 +525,23 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
+| **Geführte Ebene: Flächenpunkte messen und definieren (Backend)** `F-PLANE-FACE` | — | 5 | 4 | 4 | 0 |
 | **Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut** `F-PROBE` | Einstellungen › Probing, Tab „Probing“, Tab „Probing“ › Surface | 88 | 9 | 9 | 0 |
 | **Taster kalibrieren** `F-PROBECAL` | Tab „Probing“ | 19 | 10 | 10 | 0 |
 | **Fläche abtasten (Surface-Scan)** `F-SURFACE` | Tab „Probing“, Tab „Probing“ › Surface | 23 | 5 | 5 | 0 |
 | **Flächenkompensation ein/aus und Interpolation umschalten** `F-COMP` | Dialog, Tab „Probing“, Tab „Probing“ › Surface | 19 | 5 | 5 | 0 |
 | **Frage der Flächenkompensation: vor und nach dem Vermessen eines Werkzeugs, am Programmende und nach einem Abbruch** `F-COMPASK` | Kompensationsfrage (Werkzeugwechsel, Programmende, Abbruch) | 8 | 6 | 6 | 0 |
+
+### Geführte Ebene: Flächenpunkte messen und definieren (Backend)
+
+- **S1 (Wirkung):** Ein Punkt besteht aus vier getrennt zugelassenen Z-Fahrten, mit Rückkehr zur Starthöhe und ohne XY-/Drehachsenbewegung. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_face_gateway.py` — test_fast_lift_slow_return_then_complete
+- **S2 (Daten):** Der Radius wird im Raum entlang der Werkzeugachse addiert, danach folgt der Tischtransform. Drei Mittelpunkte bestimmen die radiuskorrigierte Fläche mit orthogonaler G54-Projektion als Ursprung. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_plane_points.py` — test_radius_is_added_in_room_before_table_rotation; gateway: `test_plane_points.py` — test_common_normal_radius_and_orthogonal_origin
+- **S3 (Abbruch):** Abbruch oder geänderte Grundlage erlaubt keine Folgefahrt; alte oder unbewiesene Kontaktmeldungen vervollständigen keinen Punkt. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_face_gateway.py` — test_abort_at_each_boundary_sends_no_following_motion; gateway: `test_face_gateway.py` — test_geometry_change_between_strokes_refuses_before_return; gateway: `test_face_gateway.py` — test_missing_stale_duplicate_and_unsettled_results_refuse_next_motion
+- **S4 (Daten):** Define nutzt den gemeinsamen Matrix-Rücklesekern. Der vierte Punkt meldet seinen Abstand, ohne eine gut bestimmte Ebene zu sperren. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_face_gateway.py` — test_three_points_define_through_shared_readback_kernel_no_motion; gateway: `test_face_gateway.py` — test_fourth_point_difference_is_information_not_a_define_block
 
 ### Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut
 
@@ -768,6 +780,7 @@ Je Schalter (Einstellungen › Features) die Funktionen und was mit ihren Atomen
 | macros | Makros verwalten: anlegen, bearbeiten, umbenennen, löschen, importieren, herunterladen `F-MACROFILES` | geschaltet 30, bleibt lesbar 3 | — |
 | macros | Makro starten (Tab, Leiste, Parameter-Dialog) `F-MACRORUN` | geschaltet 6 | — |
 | keiner (Ausnahme) | Antast-Auslösung simulieren (nur Sim) `F-SIMTRIP` | bleibt 3 | Diagnose des Taster-Eingangs, nur in Dev-Builds sichtbar, serverseitig nur Arm — benannte Ausnahme (R336), kein Schalter |
+| probing | Geführte Ebene: Flächenpunkte messen und definieren (Backend) `F-PLANE-FACE` | geschaltet 4, bleibt lesbar 1 | — |
 | probing | Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut `F-PROBE` | geschaltet 39, nach Inhalt 1, bleibt lesbar 39, gemeinsam 9 | — |
 | probing | Taster kalibrieren `F-PROBECAL` | geschaltet 19 | — |
 | surfaceMap | Flächenkompensation ein/aus und Interpolation umschalten `F-COMP` | geschaltet 2, nach Inhalt 5, bleibt lesbar 9, bleibt 3 | Kompensation AUS ist immer zugelassen; EIN und die Methode gehören zum Schalter |
@@ -831,5 +844,5 @@ Dieselben Funktionen, geordnet nach dem Ort, an dem man sie bedient.
 | jedes Bedienelement | Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe `SYS-CONTROLS` |
 | „?“-Hilfe | Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe `SYS-CONTROLS` |
 
-**Ohne eigenes Bedienelement** (über Befehle, Tasten, Einstellungen oder das Gateway): Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige `F-COORD`, Geführte Ebene: Winkel definieren und Kopf ausrichten (Backend) `F-PLANE-SETUP`, Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung `SYS-CONN`, Statusübertragung (Rahmen und gemeinsame Felder) `SYS-STATUS`, Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile `SYS-CONFIG`
+**Ohne eigenes Bedienelement** (über Befehle, Tasten, Einstellungen oder das Gateway): Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige `F-COORD`, Geführte Ebene: Winkel definieren und Kopf ausrichten (Backend) `F-PLANE-SETUP`, Geführte Ebene: Flächenpunkte messen und definieren (Backend) `F-PLANE-FACE`, Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung `SYS-CONN`, Statusübertragung (Rahmen und gemeinsame Felder) `SYS-STATUS`, Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile `SYS-CONFIG`
 

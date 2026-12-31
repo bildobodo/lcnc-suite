@@ -61,6 +61,9 @@ UNIT_PURPOSES = frozenset({"probe", "calibration", "surface"})
 #: switched by its purposes, `set_compensation` only when it switches ON.
 COMMAND_FEATURES = {
     "probe_run": "probing",
+    "twp_face_point": "probing",
+    "twp_define_points": "probing",
+    "twp_points_reset": "probing",
     # P5: the calibration candidate is probing's (plan v6: the switch at the commit)
     "cal_apply": "probing",
     "cal_discard": "probing",

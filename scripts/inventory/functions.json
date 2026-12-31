@@ -27,8 +27,9 @@
     {"id": "S3c", "kind": "Wirkung", "text": "Die Frist eines schweigenden Clients läuft für sich: steht die Statusabfrage oder ein Versand, ist der Tab verborgen oder schaut ein anderer Bildschirm zu, verliert er seine Freigabe trotzdem; ein nicht freigegebener wird geschlossen.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_client_watch.py", "title": "test_a_silent_unarmed_one_is_closed_and_gone"}, {"layer": "gateway", "file": "test_client_watch.py", "title": "test_the_fault_of_one_leaves_the_others_their_deadline"}, {"layer": "gateway", "file": "test_client_watch.py", "title": "test_the_watch_that_died_runs_again_for_who_is_there"}]}
    ]},
   {"id": "F-ESTOP", "area": "sicherheit", "name": "Not-Halt auslösen und zurücksetzen",
-   "atoms": ["control:SafetyStrip.vue|MachineBtn:estop|*=1", "control:SafetyStrip.vue|div|*=1", "cmd:estop", "cmd:estop_reset", "status:data.estop",
-             "status:data.is_estop", "status:data.emc_enable_in", "listener:SafetyStrip.vue:*=2", "listener:pressGesture.ts:*=3"],
+   "atoms": ["control:SafetyStrip.vue|MachineBtn:estop|*=1", "control:SafetyStrip.vue|div|*=1", "cmd:estop",
+             "cmd:estop_reset", "status:data.estop", "status:data.is_estop", "status:data.emc_enable_in",
+             "listener:SafetyStrip.vue:*=2", "listener:pressGesture.ts:*=3"],
    "uses": ["key:estop", "pad:estop"],
    "statements": [
     {"id": "S1", "kind": "Bedienbarkeit", "text": "Escape löst genau einen Not-Halt aus, auch bei offener Zahlentastatur, und nie ein Zurücksetzen.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "keyboard-guards.spec.ts", "title": "number keypad open: Space/Backspace send nothing, Escape sends exactly estop"}, {"layer": "browser", "file": "keyboard-guards.spec.ts", "title": "repeated Escape in E-Stop never sends estop_reset"}]},
@@ -106,9 +107,10 @@
   {"id": "F-JOG", "area": "bewegen", "name": "Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren",
    "atoms": ["control:JogStrip.vue|div|*=1", "control:JogStrip.vue|MachineBtn:*=6",
              "control:JogStrip.vue|MachineSelect:*=1", "control:RateRow.vue|MachineBtn:jogSpeed*=3",
-             "control:JogStrip.vue|ChoiceGroup:Jog step|*=1", "control:JogStrip.vue|ChoiceGroup:Jog axes|*=1", "cmd:jog_*=9", "listener:JogStrip.vue:*=5",
-             "listener:useJogPointers.ts:*=4", "ini:DISPLAY/*_LINEAR_VELOCITY=3", "ini:DISPLAY/*_ANGULAR_VELOCITY=3",
-             "status:data.limit_state", "status:data.move_off", "ini:DISPLAY/INCREMENTS", "ini:DISPLAY/WEBUI_JOINT_*=3"],
+             "control:JogStrip.vue|ChoiceGroup:Jog step|*=1", "control:JogStrip.vue|ChoiceGroup:Jog axes|*=1",
+             "cmd:jog_*=9", "listener:JogStrip.vue:*=5", "listener:useJogPointers.ts:*=4",
+             "ini:DISPLAY/*_LINEAR_VELOCITY=3", "ini:DISPLAY/*_ANGULAR_VELOCITY=3", "status:data.limit_state",
+             "status:data.move_off", "ini:DISPLAY/INCREMENTS", "ini:DISPLAY/WEBUI_JOINT_*=3"],
    "uses": ["key:jog_x+", "padButton:btn_lb"],
    "statements": [
     {"id": "S1", "kind": "Abbruch", "text": "Die Geste merkt sich beim Drücken ihren Stopp: das Loslassen liefert genau den Stopp, den das Drücken gestartet hat, auch wenn Schritt oder Belegung sich inzwischen ändern (Entscheidung, ohne Browser).", "applies": ["alle"], "evidence": [{"layer": "unit", "file": "jogGesture.test.ts", "title": "ends a gesture with the stop recorded at its start, whatever changed since"}]},
@@ -182,8 +184,8 @@
    ]},
   {"id": "F-WCS", "area": "koordinaten", "name": "Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen",
    "atoms": ["control:SetupStrip.vue|ChoiceGroup:Work offset|*=1", "control:OffsetPanel.vue|*=6",
-             "cmd:get_wcs_table", "cmd:set_wcs", "cmd:clear_wcs", "status:data.wcs_table", "status:data.wcs_prov_a", "status:data.wcs_prov_open",
-             "status:data.rotation_xy"],
+             "cmd:get_wcs_table", "cmd:set_wcs", "cmd:clear_wcs", "status:data.wcs_table", "status:data.wcs_prov_a",
+             "status:data.wcs_prov_open", "status:data.rotation_xy"],
    "statements": [
     {"id": "S1", "kind": "Unbekannt", "text": "Unbekannt ist nie null: die Zusammenfassung nennt, was unbekannt ist, und sagt „none“ nur, wenn alles bekannt ist.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "offsets.spec.ts", "title": "unknown is never zero: the summary names what is unknown, and says 'none' only when all is known"}]},
     {"id": "S2", "kind": "Ablehnung", "text": "Ein Nullpunkt wird bei aktiver Flächenkompensation nicht geschrieben.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_command_policy.py", "title": "test_touchoff_blocked_with_eoffset"}]},
@@ -225,12 +227,27 @@
     {"id": "S4", "kind": "Abbruch", "text": "Abbruch während B/C lässt die definierte Ebene im Identitätsrahmen und sperrt planeFrame. Eine spätere Aktivierung wird nicht gesendet.", "applies": ["6axis_twp_xyzabc"], "evidence": [{"layer": "gateway", "file": "test_plane_gateway.py", "title": "test_abort_during_bc_leaves_identity_defined_and_plane_frame_closed"}]},
     {"id": "S5", "kind": "Ablehnung", "text": "Aktuelle Controller-Lesungen entscheiden vor der Warteschlange und erneut im Schreib-Thread; eine inzwischen geänderte Ebene wird nicht ersetzt.", "applies": ["6axis_twp_xyzabc"], "evidence": [{"layer": "gateway", "file": "test_plane_gateway.py", "title": "test_current_gate_before_queue"}, {"layer": "gateway", "file": "test_plane_gateway.py", "title": "test_current_plane_checked_again_in_write_thread"}]}
    ]},
+  {"id": "F-PLANE-FACE", "area": "antasten", "name": "Geführte Ebene: Flächenpunkte messen und definieren (Backend)",
+   "atoms": ["cmd:twp_face_point", "cmd:twp_points_reset", "cmd:twp_define_points", "status:plane_points",
+             "routine:plane_face_z"],
+   "feature": {"switch": "probing", "roles": {
+    "cmd:twp_face_point": "switched",
+    "cmd:twp_points_reset": "switched",
+    "cmd:twp_define_points": "switched",
+    "status:plane_points": "readable",
+    "routine:plane_face_z": "switched"
+   }},
+   "statements": [
+    {"id": "S1", "kind": "Wirkung", "text": "Ein Punkt besteht aus vier getrennt zugelassenen Z-Fahrten, mit Rückkehr zur Starthöhe und ohne XY-/Drehachsenbewegung.", "applies": ["6axis_twp_xyzabc"], "evidence": [{"layer": "gateway", "file": "test_face_gateway.py", "title": "test_fast_lift_slow_return_then_complete"}]},
+    {"id": "S2", "kind": "Daten", "text": "Der Radius wird im Raum entlang der Werkzeugachse addiert, danach folgt der Tischtransform. Drei Mittelpunkte bestimmen die radiuskorrigierte Fläche mit orthogonaler G54-Projektion als Ursprung.", "applies": ["6axis_twp_xyzabc"], "evidence": [{"layer": "gateway", "file": "test_plane_points.py", "title": "test_radius_is_added_in_room_before_table_rotation"}, {"layer": "gateway", "file": "test_plane_points.py", "title": "test_common_normal_radius_and_orthogonal_origin"}]},
+    {"id": "S3", "kind": "Abbruch", "text": "Abbruch oder geänderte Grundlage erlaubt keine Folgefahrt; alte oder unbewiesene Kontaktmeldungen vervollständigen keinen Punkt.", "applies": ["6axis_twp_xyzabc"], "evidence": [{"layer": "gateway", "file": "test_face_gateway.py", "title": "test_abort_at_each_boundary_sends_no_following_motion"}, {"layer": "gateway", "file": "test_face_gateway.py", "title": "test_geometry_change_between_strokes_refuses_before_return"}, {"layer": "gateway", "file": "test_face_gateway.py", "title": "test_missing_stale_duplicate_and_unsettled_results_refuse_next_motion"}]},
+    {"id": "S4", "kind": "Daten", "text": "Define nutzt den gemeinsamen Matrix-Rücklesekern. Der vierte Punkt meldet seinen Abstand, ohne eine gut bestimmte Ebene zu sperren.", "applies": ["6axis_twp_xyzabc"], "evidence": [{"layer": "gateway", "file": "test_face_gateway.py", "title": "test_three_points_define_through_shared_readback_kernel_no_motion"}, {"layer": "gateway", "file": "test_face_gateway.py", "title": "test_fourth_point_difference_is_information_not_a_define_block"}]}
+   ]},
   {"id": "F-LOAD", "area": "programm", "name": "Programm laden, neu laden, entladen",
    "atoms": ["control:GcodePanel.vue|MachineBtn:fileOp|*=3", "control:FileBrowser.vue|*=5",
              "control:App.vue|MachineBtn:bannerReload|*=2", "cmd:load_file", "cmd:unload_file", "http:GET /files",
              "http:GET /gcode", "http:GET /subfile", "status:data.active_file", "status:data.program_unconfirmed",
-             "status:data.program_id",
-             "ini:DISPLAY/PROGRAM_PREFIX"],
+             "status:data.program_id", "ini:DISPLAY/PROGRAM_PREFIX"],
    "statements": [
     {"id": "S1", "kind": "Bedienbarkeit", "text": "Ein Programm lädt in E-Stop, ausgeschaltet und unreferenziert: nur Arm und Leerlauf zählen.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "setup-gates.spec.ts", "title": "a program loads in E-Stop, off and unhomed: programLoad, no power or homing (BG-03)"}, {"layer": "gateway", "file": "test_button_gates_d.py", "title": "test_open_in_estop_off_and_unhomed"}, {"layer": "gateway", "file": "test_button_gates_d.py", "title": "test_closed_disarmed_running_or_unread"}]},
     {"id": "S2", "kind": "Ablehnung", "text": "Laden und Entladen werden abgelehnt, solange ein Start in Arbeit ist.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_button_gates_d.py", "title": "test_a_start_in_progress_refuses_load_and_unload"}]},
@@ -285,7 +302,8 @@
              "control:GcodePanel.vue|MachineRadio:displaySetting|*=3",
              "control:GcodePanel.vue|MachineToggle:displaySetting|*=1", "cmd:auto_run",
              "setting:machine.runFromLine", "setting:machine.rfl*=3", "control:SettingsPanel.vue|*runFromLine*=1",
-             "control:SettingsPanel.vue|*rflSpindle*=4", "control:SettingsPanel.vue|*rflSafeZ*=1", "status:rfl_status", "status:rfl_spindle_open", "status:run_basis"],
+             "control:SettingsPanel.vue|*rflSpindle*=4", "control:SettingsPanel.vue|*rflSafeZ*=1",
+             "status:rfl_status", "status:rfl_spindle_open", "status:run_basis"],
    "statements": [
     {"id": "S1", "kind": "Daten", "text": "Start ab Zeile ist EIN auto_run, gebunden an das gezeigte Programm, seine Version und die Zeile; die Aktion im Dialog ist ein Halten.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "run-hold.spec.ts", "title": "Run from line: Start only opens the dialog on a tap; the dialog's action is a hold bound to the program and the line"}, {"layer": "browser", "file": "run-hold.spec.ts", "title": "Run from line with a pre-measurement is ONE auto_run carrying the toolsetter's values and its program — nothing waits in the browser (Codex R16 XZ-07)"}]},
     {"id": "S2", "kind": "Wirkung", "text": "Der sichere Z-Schritt vor dem Start hebt Z von unten auf Maschinen-Oberkante und senkt es nie; liegt Z schon oben, entfällt er (die gesendete Befehlsfolge gegen ein simuliertes STAT).", "applies": ["Machine"], "evidence": [{"layer": "gateway", "file": "test_rfl_guard.py", "title": "test_safe_z_reached_from_below_starts"}, {"layer": "gateway", "file": "test_rfl_guard.py", "title": "test_safe_z_above_zero_skips_mdi"}]},
@@ -330,9 +348,9 @@
   {"id": "F-TOOLTABLE", "area": "werkzeug", "name": "Werkzeugtabelle ansehen, suchen, sortieren",
    "atoms": ["control:ToolTablePanel.vue|button|*=3", "control:ToolTablePanel.vue|MachineInput:toolSearch|*=1",
              "control:ToolTablePanel.vue|MachineSelect:toolSearch|*=1", "control:ToolTablePanel.vue|tr|*=1",
-             "control:ToolTablePanel.vue|MachineBtn:retry|*=2", "control:HudToolDetails.vue|*=1", "cmd:get_tool_table",
-             "http:GET /tool-table", "status:data.tool_table_z", "ini:EMCIO/TOOL_TABLE", "ini:EMCIO/DB_PROGRAM",
-             "listener:ToolTablePanel.vue:*=2"],
+             "control:ToolTablePanel.vue|MachineBtn:retry|*=2", "control:HudToolDetails.vue|*=1",
+             "cmd:get_tool_table", "http:GET /tool-table", "status:data.tool_table_z", "ini:EMCIO/TOOL_TABLE",
+             "ini:EMCIO/DB_PROGRAM", "listener:ToolTablePanel.vue:*=2"],
    "statements": [
     {"id": "S1", "kind": "Daten", "text": "Eine Tabellenlesung gilt nur als vollständig, wenn LinuxCNCs eigene Tabelle sie belegt (Regel R): jede Zeile innerhalb der Toleranz gleich, dieselben Werkzeuge, ein Zeilenende am Schluss, keine ungelesene Zeile; jeder Schnitt einer io-Schreibung ist nicht vollständig.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_tool_proof.py", "title": "test_every_cut_of_150_tools"}, {"layer": "gateway", "file": "test_tool_proof.py", "title": "test_the_cut_last_digit_is_a_proven_row_of_a_partial_read"}, {"layer": "gateway", "file": "test_tool_proof.py", "title": "test_every_checkpoint_is_complete"}, {"layer": "gateway", "file": "test_tool_proof_gateway.py", "title": "test_partial_after_the_attempts_with_the_tools_named"}]},
     {"id": "S2", "kind": "Unbekannt", "text": "Ein zufälliger Werkzeugwechsler, eine Werkzeugdatenbank oder eine nicht gelesene Steuerungstabelle machen die Lesung „nicht geprüft“ mit Grund — nie „keine Werkzeuge“; eine fehlgeschlagene Lesung zeigt keine Zeilen.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_tool_proof.py", "title": "test_an_unread_or_empty_controller_table_is_not_read_never_no_tools"}, {"layer": "gateway", "file": "test_tool_proof_gateway.py", "title": "test_a_random_changer_reads_unchecked_with_its_rows"}, {"layer": "gateway", "file": "test_tool_proof_gateway.py", "title": "test_a_corrupt_library_is_no_read_never_cached_rows"}, {"layer": "browser", "file": "tool-table-read.spec.ts", "title": "the read's proof: partial and unchecked name it, a failed read is not empty, 'No tools' only complete"}]},
@@ -374,8 +392,8 @@
              "control:ToolTablePanel.vue|MachineBtn:fileBrowse|@click=openLoad(readLoadBtn)",
              "control:ToolTablePanel.vue|MachineBtn:fileBrowse|@click=openLoad(writeLoadBtn)",
              "control:ToolTablePanel.vue|MachineBtn:close|@click=endLoadResult",
-             "control:ToolTablePanel.vue|MachineBtn:close|@click=loadError = null",
-             "control:ToolLoadDialog.vue|*=4", "cmd:tool_table_preview", "cmd:tool_table_load"],
+             "control:ToolTablePanel.vue|MachineBtn:close|@click=loadError = null", "control:ToolLoadDialog.vue|*=4",
+             "cmd:tool_table_preview", "cmd:tool_table_load"],
    "statements": [
     {"id": "S1", "kind": "Ablehnung", "text": "Angeboten wird das Laden der Werkzeugdatei nur, wenn LinuxCNCs eigener Leser aus ihr dasselbe macht wie die Suite, die Datei das Werkzeug in der Spindel enthält und nichts unbekannt ist — EINE Regel für Vorschau, Lesung und Auslösen, ihre Reihenfolge ist der Vorrang der Ursachen; sonst der Grund mit Ausweg (≤ 60 Zeichen), an Knopf, Bearbeitung und Notiz dieselben Worte.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_tool_load.py", "title": "test_each_row_has_its_words"}, {"layer": "gateway", "file": "test_tool_load.py", "title": "test_the_loadable_file"}, {"layer": "gateway", "file": "test_tool_load.py", "title": "test_by_pairs"}, {"layer": "gateway", "file": "test_tool_load.py", "title": "test_the_second_cause_alone"}, {"layer": "gateway", "file": "test_tool_load.py", "title": "test_the_nine_files"}, {"layer": "gateway", "file": "test_tool_load.py", "title": "test_every_admitted_file_reads_the_same"}, {"layer": "gateway", "file": "test_tool_load.py", "title": "test_what_is_wrong_with_the_file_comes_first"}, {"layer": "gateway", "file": "test_tool_load_gateway.py", "title": "test_the_words_are_the_previews"}, {"layer": "browser", "file": "tool-load.spec.ts", "title": "offered where the file may be loaded: the partial read's note, the write note, More — closed with the reason"}]},
     {"id": "S2", "kind": "Daten", "text": "Der Vergleich nennt entfernte, geänderte und neue Werkzeuge aus EINER Lesung (Datei, dann LinuxCNCs Tabelle der eigenen Verbindung), bindet beide Seiten (Datei und Tabelle samt Spindelwerkzeug) und sendet nichts; Taschen und Bemerkungen sind nicht vergleichbar und werden so benannt.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_tool_load_gateway.py", "title": "test_it_names_both_directions_and_binds_both_sides"}, {"layer": "gateway", "file": "test_tool_load_gateway.py", "title": "test_it_is_a_free_read_of_one_attempt_that_sends_nothing"}, {"layer": "gateway", "file": "test_tool_load_gateway.py", "title": "test_its_owner_is_judged_last"}, {"layer": "gateway", "file": "test_tool_load_gateway.py", "title": "test_the_file_then_the_owners_table_then_its_spindle"}, {"layer": "gateway", "file": "test_tool_load.py", "title": "test_the_memory_rev_changes_with_every_field_a_tool_and_the_spindle"}, {"layer": "gateway", "file": "test_tool_load.py", "title": "test_the_differences_both_directions"}, {"layer": "browser", "file": "tool-load.spec.ts", "title": "the dialog: counts, what is not compared, the list removed → changed → added, one request with exactly base and removed"}, {"layer": "browser", "file": "tool-load.spec.ts", "title": "1000 removed and 1000 added: the counts name all, the rows come in portions"}, {"layer": "browser", "file": "tool-load.spec.ts", "title": "a press compares once, the button says so and nothing moves; a refused comparison opens no dialog"}]},
@@ -394,8 +412,9 @@
              "control:ToolTablePanel.vue|MachineBtn:dialogCancel|@click=replaceConfirm = false",
              "control:ToolTablePanel.vue|MachineSelect:toolEdit|v-model=importMode",
              "control:ToolTablePanel.vue|MachineBtn:close|@click=import*=2",
-             "control:App.vue|MachineBtn:fileBrowse|@click=toolTableRef?.toggleImportBrowser()", "control:App.vue|MachineBtn:fileBrowse|@click=toolTableRef?.uploadLibrary()", "http:POST /import-tool-library*=3",
-             "http:GET /tool-library-file*=2", "ini:DISPLAY/TOOL_LIBRARY_DIR"],
+             "control:App.vue|MachineBtn:fileBrowse|@click=toolTableRef?.toggleImportBrowser()",
+             "control:App.vue|MachineBtn:fileBrowse|@click=toolTableRef?.uploadLibrary()",
+             "http:POST /import-tool-library*=3", "http:GET /tool-library-file*=2", "ini:DISPLAY/TOOL_LIBRARY_DIR"],
    "statements": [
     {"id": "S1", "kind": "Daten", "text": "Vorhandene Werkzeuge werden standardmäßig nur in den Metadaten aufgefrischt; die gemessene Länge bleibt.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "tool-import.spec.ts", "title": "existing tools default to reviewed metadata refresh, not full replacement"}, {"layer": "gateway", "file": "test_tool_refresh.py", "title": "test_real_preview_and_refresh_preserve_exact_table_bytes"}]},
     {"id": "S2", "kind": "Ablehnung", "text": "Vollständiges Ersetzen erfordert die ausdrückliche Wahl dieser Art und zeigt die Längen, die ersetzt werden; eine veraltete Prüfung fällt nie auf Ersetzen zurück.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "tool-import.spec.ts", "title": "full replacement requires selecting that mode and shows length replacement"}, {"layer": "browser", "file": "tool-import.spec.ts", "title": "stale review stays visible as an error and never falls back to replacement"}]},
@@ -418,9 +437,10 @@
     {"id": "S2", "kind": "Wirkung", "text": "Auf echtem LinuxCNC wartet M6 bis zur ausdrücklichen Bestätigung (5 s gehalten: Anforderung offen, Interpreter nicht idle, Werkzeug unverändert, mit 20 Hz geprüft) und läuft dann mit dem neuen Werkzeug und seiner Länge weiter.", "applies": ["3axis_xyz"], "evidence": [{"layer": "native", "file": "native_run.py", "title": "m6-hold", "profile": "3axis_xyz"}]}
    ]},
   {"id": "F-TOOLMEASURE", "area": "werkzeug", "name": "Werkzeuglänge messen (M600) und Werkzeug entladen",
-   "atoms": ["control:App.vue|MachineBtn:toolMeasure|*=1", "control:SurfaceGuide.vue|MachineBtn:toolMeasure|*=2", "control:App.vue|MachineBtn:toolUnload|*=1",
-             "cmd:tool_measure", "cmd:tool_unload_measure", "routine:M600", "remap:M600", "remap:M601",
-             "status:data.tool_length", "status:data.tool_offset", "status:data.tool_diameter"],
+   "atoms": ["control:App.vue|MachineBtn:toolMeasure|*=1", "control:SurfaceGuide.vue|MachineBtn:toolMeasure|*=2",
+             "control:App.vue|MachineBtn:toolUnload|*=1", "cmd:tool_measure", "cmd:tool_unload_measure",
+             "routine:M600", "remap:M600", "remap:M601", "status:data.tool_length", "status:data.tool_offset",
+             "status:data.tool_diameter"],
    "uses": ["cmd:mdi", "cmd:auto_run"],
    "feature": {"switch": "toolsetter", "note": "Unload bleibt: mit Toolsetter aus ist der Werkzeugwechsel M6 G43 (ein gespeichertes M600 verweigert das Ausschalten)", "roles": {
     "control:App.vue|MachineBtn:toolMeasure|*=1": "switched",
@@ -485,7 +505,8 @@
              "routine:probe_left_*=1", "routine:probe_right_*=1", "routine:probe_top_*=4",
              "routine:probe_corner_*=4", "routine:probe_rect_*=3", "routine:probe_round_*=3",
              "routine:probe_ridge_*=2", "routine:probe_valley_*=4", "routine:probe_z_*=1", "status:probe_results",
-             "status:data.probe_*=2", "status:data.probed_position", "status:data.probing", "status:data.table_turned", "ini:DISPLAY/WEBUI_TABLE_AXES", "setting:probe.*=29"],
+             "status:data.probe_*=2", "status:data.probed_position", "status:data.probing",
+             "status:data.table_turned", "ini:DISPLAY/WEBUI_TABLE_AXES", "setting:probe.*=29"],
    "feature": {"switch": "probing", "roles": {
     "control:ProbePanel.vue|MachineBtn:probeCell|@click=run*Probe(op)*=5": "switched",
     "control:ProbePanel.vue|MachineInput:probeParam|*=5": "helper",
@@ -561,7 +582,8 @@
     {"id": "S9", "kind": "Daten", "text": "Kalibrieren misst nur: der Auftrag trägt immer #3030 = 1 und #3031 = 0, auch mit gespeichertem Auto Zero.", "applies": ["alle"], "evidence": [{"layer": "unit", "file": "probeJob.test.ts", "title": "Auto Zero and Set Rotation go out only where they act"}]}
    ]},
   {"id": "F-SURFACE", "area": "antasten", "name": "Fläche abtasten (Surface-Scan)",
-   "atoms": ["control:ProbePanel.vue|MachineBtn:surfaceRefresh|*=1", "control:SurfaceGuide.vue|MachineBtn:surfaceScan|*=1",
+   "atoms": ["control:ProbePanel.vue|MachineBtn:surfaceRefresh|*=1",
+             "control:SurfaceGuide.vue|MachineBtn:surfaceScan|*=1",
              "control:SurfaceGuide.vue|MachineInput:scanParam|*=1", "control:SurfaceGuide.vue|MachineBtn:guide*=12",
              "control:SurfaceGuide.vue|MachineBtn:toolLoad|*=1", "control:GridPicture.vue|*=2",
              "control:ProbePanel.vue|MachineToggle:viewerSetting|*=1", "routine:surface_scan",
@@ -594,7 +616,8 @@
              "control:App.vue|MachineBtn:dialogCancel|@click=cancelCompToggle",
              "control:SurfaceGuide.vue|MachineBtn:retry|@click=emit('retryGrid')", "cmd:set_compensation",
              "cmd:set_compensation_method", "cmd:get_comp_grid", "http:GET /comp_grid", "status:data.comp_method",
-             "status:data.comp_grid_version", "status:data.eoffset_enabled", "status:data.can_tilt", "status:data.tilt_refusal", "status:data.eoffset_z"],
+             "status:data.comp_grid_version", "status:data.eoffset_enabled", "status:data.can_tilt",
+             "status:data.tilt_refusal", "status:data.eoffset_z"],
    "feature": {"switch": "surfaceMap", "note": "Kompensation AUS ist immer zugelassen; EIN und die Methode gehören zum Schalter", "roles": {
     "control:ProbePanel.vue|MachineBtn:compOff|*=2": "stays",
     "control:SurfaceGuide.vue|MachineBtn:comp*=2": "variant",
@@ -622,8 +645,10 @@
     {"id": "S4", "kind": "Wirkung", "text": "Auf echtem LinuxCNC wirkt AN/AUS, und die drei Methoden unterscheiden sich an bekannten Punkten einer nicht ebenen Fläche: am Prüfpunkt trägt jede ihren Referenzwert aus den aufgezeichneten Punkten (± 0,002 mm), AN hält die Spitze 12 mm über dem Werkstück, AUS lässt den Offset ablaufen; nach einer XY-Verfahrt erreicht die eingeschwungene Kompensation den neuen Kartenwert.", "applies": ["3axis_xyz"], "evidence": [{"layer": "native", "file": "native_run.py", "title": "comp-nearest", "profile": "3axis_xyz"}, {"layer": "native", "file": "native_run.py", "title": "comp-nearest.counter-linear", "profile": "3axis_xyz"}, {"layer": "native", "file": "native_run.py", "title": "comp-linear", "profile": "3axis_xyz"}, {"layer": "native", "file": "native_run.py", "title": "comp-linear.counter-cubic", "profile": "3axis_xyz"}, {"layer": "native", "file": "native_run.py", "title": "comp-cubic", "profile": "3axis_xyz"}, {"layer": "native", "file": "native_run.py", "title": "comp-cubic.counter-nearest", "profile": "3axis_xyz"}, {"layer": "native", "file": "native_run.py", "title": "comp-on-off", "profile": "3axis_xyz"}, {"layer": "native", "file": "native_run.py", "title": "comp-on-off.counter-gap+0.05", "profile": "3axis_xyz"}, {"layer": "native", "file": "native_run.py", "title": "comp-after-xy", "profile": "3axis_xyz"}, {"layer": "native", "file": "native_run.py", "title": "comp-after-xy.counter-frozen", "profile": "3axis_xyz"}]}
    ]},
   {"id": "F-COMPASK", "area": "antasten", "name": "Frage der Flächenkompensation: vor und nach dem Vermessen eines Werkzeugs, am Programmende und nach einem Abbruch",
-   "atoms": ["control:CompAskDialog.vue|MachineBtn:compAnswer|*=2", "control:CompAskDialog.vue|MachineBtn:compAnswerOther|*=2",
-             "control:CompAskDialog.vue|MachineBtn:compContinue|*=2", "control:CompAskDialog.vue|MachineBtn:compContinueOther|*=1", "cmd:comp_answer"],
+   "atoms": ["control:CompAskDialog.vue|MachineBtn:compAnswer|*=2",
+             "control:CompAskDialog.vue|MachineBtn:compAnswerOther|*=2",
+             "control:CompAskDialog.vue|MachineBtn:compContinue|*=2",
+             "control:CompAskDialog.vue|MachineBtn:compContinueOther|*=1", "cmd:comp_answer"],
    "feature": {"switch": "surfaceMap", "note": "nur die Antwort EIN gehört zum Schalter; jede andere ist immer zugelassen", "roles": {
     "control:CompAskDialog.vue|MachineBtn:compAnswer|*=2": "variant",
     "control:CompAskDialog.vue|MachineBtn:compAnswerOther|*=2": "stays",
@@ -757,8 +782,9 @@
              "control:App.vue|MachineBtn:dialogCancel|@click=settingsDiscard = null",
              "control:App.vue|MachineBtn:dialogDanger|@click=confirmSettingsDiscard",
              "control:App.vue|MachineBtn:dialogCancel|@click=tabLeaveAsk = null",
-             "control:App.vue|MachineBtn:dialogDanger|@click=confirmTabLeave", "cmd:save_settings", "cmd:get_settings",
-             "http:*/settings=1", "http:*/settings/{section}=2", "section:*=15", "listener:defaults.ts:*=1"],
+             "control:App.vue|MachineBtn:dialogDanger|@click=confirmTabLeave", "cmd:save_settings",
+             "cmd:get_settings", "http:*/settings=1", "http:*/settings/{section}=2", "section:*=15",
+             "listener:defaults.ts:*=1"],
    "statements": [
     {"id": "S1", "kind": "Ablehnung", "text": "Eine Maschinen-Sektion speichert nur ein freigegebener Schreiber (403 sonst); die Sektionen des eigenen Geräts brauchen kein Arm.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_button_gates_b.py", "title": "test_a_protected_section_needs_an_armed_writer"}, {"layer": "gateway", "file": "test_button_gates_b.py", "title": "test_a_device_section_goes_to_the_tokens_device_without_arm"}]},
     {"id": "S2", "kind": "Daten", "text": "Eine Einstellung, die erst gespeichert wirkt, wird Feld für Feld gespeichert, auf genau dem aktuellen Stand der Sektion: hat ein anderer Client dasselbe Feld inzwischen geändert, gilt seines und die Anzeige sagt es; die Änderung eines anderen Feldes bleibt.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_store_rule.py", "title": "test_every_sequence"}, {"layer": "browser", "file": "settings-save.spec.ts", "title": "two pages: a change made meanwhile elsewhere is never overwritten, another field's stays"}]},
@@ -767,8 +793,9 @@
     {"id": "S5", "kind": "Bedienbarkeit", "text": "Jedes Bedienelement einer Maschinen-Sektion sagt mit einem Balken, ob der Server den gezeigten Wert hält: noch nicht (gelb) oder abgelehnt (rot); nichts verschiebt sich dafür.", "applies": ["alle"], "evidence": [{"layer": "browser", "file": "field-states.spec.ts", "title": "${name}: every control's bar — changed, refused, held — moves nothing and is whole", "instances": ["desktop", "touch landscape", "touch portrait at 150 %"]}]}
    ]},
   {"id": "F-DEVICES", "area": "oberflaeche", "name": "Geräteliste: dieses Gerät speichern und benennen, Simulation schalten, andere Geräte verwalten",
-   "atoms": ["control:DevicesSettings.vue|*=13", "cmd:device_save", "cmd:device_rename", "cmd:device_reset", "cmd:device_delete",
-             "http:GET /devices", "listener:deviceToken.ts:window.storage", "setting:simulation.enabled"],
+   "atoms": ["control:DevicesSettings.vue|*=13", "cmd:device_save", "cmd:device_rename", "cmd:device_reset",
+             "cmd:device_delete", "http:GET /devices", "listener:deviceToken.ts:window.storage",
+             "setting:simulation.enabled"],
    "statements": [
     {"id": "S1", "kind": "Ablehnung", "text": "Ein verbundenes Gerät wird nie gelöscht; ein anderes Gerät ändert nur ein freigegebener Schreiber, das eigene braucht kein Arm.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_button_gates_b.py", "title": "test_a_connected_device_is_never_deleted"}, {"layer": "gateway", "file": "test_button_gates_b.py", "title": "test_another_device_needs_an_armed_writer"}, {"layer": "gateway", "file": "test_device_profiles.py", "title": "test_a_connected_device_is_never_deleted_and_an_offline_one_only_armed"}, {"layer": "browser", "file": "devices.spec.ts", "title": "another device: its simulation, rename and reset need arm — a connected one's too; a connected one is never deleted"}]},
     {"id": "S2", "kind": "Wirkung", "text": "Eine Verbindung wird mit ihrem ersten hello an ihr Gerät gebunden; ihre ersten Einstellungen sind die ihres Geräts, eine Geräteänderung erreicht nur dieses Gerät.", "applies": ["alle"], "evidence": [{"layer": "gateway", "file": "test_device_profiles.py", "title": "test_no_settings_before_the_hello_then_the_own_devices"}, {"layer": "gateway", "file": "test_device_profiles.py", "title": "test_a_devices_change_reaches_only_its_own_connections"}, {"layer": "gateway", "file": "test_device_profiles.py", "title": "test_a_later_hello_never_swaps_the_binding"}]},
@@ -803,8 +830,7 @@
    "atoms": ["control:HalshowTab.vue|*=5", "control:DebugTab.vue|*=3", "cmd:halshow_live", "cmd:timing_log",
              "cmd:client_diag", "http:POST /telemetry", "http:GET /health", "listener:ws/telemetry.ts:*=4",
              "listener:viewerPerf.ts:*=3", "listener:actionTelemetry.ts:*=3",
-             "control:App.vue|MachineBtn:bannerAction|@click=reloadPage",
-             "ini:DISPLAY/DEBUG", "ini:DISPLAY/LOG_DIR"]},
+             "control:App.vue|MachineBtn:bannerAction|@click=reloadPage", "ini:DISPLAY/DEBUG", "ini:DISPLAY/LOG_DIR"]},
   {"id": "F-KEYBOARD", "area": "eingabe", "name": "Tastatur-Bedienung und Tastenbelegung",
    "atoms": ["control:KeyboardTab.vue|*=8", "listener:KeyboardTab.vue:*=2", "listener:useKeyboardShortcuts.ts:*=2",
              "key:*=21", "setting:keyboard.*=3",
@@ -842,12 +868,13 @@
              "control:MachineRadio.vue|*=1", "control:MachineSelect.vue|*=1", "control:MachineSlider.vue|*=1",
              "control:MachineToggle.vue|*=2", "control:ChoiceGroup.vue|*=1", "control:HelpIcon.vue|*=1",
              "control:MoreMenu.vue|*=2", "control:DetailsPopover.vue|*=1", "control:DialogFrame.vue|*=2",
-             "listener:modalRegistry.ts:*=3", "listener:touchDetect.ts:*=2", "listener:dragScroll.ts:*=2", "listener:MachineBtn.vue:*=2",
-             "listener:DetailsPopover.vue:*=1", "listener:HelpIcon.vue:*=1", "listener:MoreMenu.vue:*=2",
-             "listener:MachineSlider.vue:window.blur",
+             "listener:modalRegistry.ts:*=3", "listener:touchDetect.ts:*=2", "listener:dragScroll.ts:*=2",
+             "listener:MachineBtn.vue:*=2", "listener:DetailsPopover.vue:*=1", "listener:HelpIcon.vue:*=1",
+             "listener:MoreMenu.vue:*=2", "listener:MachineSlider.vue:window.blur",
              "listener:App.vue:document.focusin", "listener:App.vue:document.keydown",
              "listener:App.vue:document.pointerdown", "listener:App.vue:window.blur",
-             "listener:App.vue:document.visibilitychange", "listener:statusWatch.ts:document.visibilitychange", "status:data.permissions", "status:data.permission_reasons"]},
+             "listener:App.vue:document.visibilitychange", "listener:statusWatch.ts:document.visibilitychange",
+             "status:data.permissions", "status:data.permission_reasons"]},
   {"id": "SYS-CONN", "area": "system", "name": "Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung",
    "atoms": ["frame:*=3", "cmd:heartbeat", "cmd:tab_visibility", "http:GET /ready", "http:WEBSOCKET /ws",
              "http:MIDDLEWARE http", "http:GET /", "http:GET /index.html", "http:MOUNT /", "listener:lcncWs.ts:*=1",
@@ -869,7 +896,8 @@
              "status:data.joints_beyond_limit"]},
   {"id": "SYS-CONFIG", "area": "system", "name": "Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile",
    "atoms": ["ini:AXIS_*=8", "ini:JOINT_*=8", "ini:TRAJ/LINEAR_UNITS", "ini:TRAJ/MAX_*_VELOCITY=2",
-             "ini:KINS/KINEMATICS", "ini:EMCMOT/SERVO_PERIOD", "ini:HAL/HALCMD", "ini:EMC/NML_FILE", "ini:RS274NGC/*=5", "profile:*=3", "status:config_warning"]}
+             "ini:KINS/KINEMATICS", "ini:EMCMOT/SERVO_PERIOD", "ini:HAL/HALCMD", "ini:EMC/NML_FILE",
+             "ini:RS274NGC/*=5", "profile:*=3", "status:config_warning"]}
  ],
  "excludedAtoms": {}
 }

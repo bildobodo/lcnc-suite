@@ -1,0 +1,54 @@
+(One upright Z stroke. The gateway owns all four phases and their basis.)
+(No remap, work-offset write, G92 edit, XY move or persistent parameter.)
+(Arguments: run, phase 1..4, absolute Z target mm, feed mm/min, probe tool.)
+(1 fast G38.3; 2 lift; 3 slow G38.3; 4 return to the captured start.)
+o<plane_face_z> sub
+  o<preview> if [#<_task> EQ 0]
+    o<plane_face_z> return
+  o<preview> endif
+  G21 G90 G94
+  M66 E0 L0
+  #<start> = #<_z>
+  #<code> = 0
+  #<contact> = 0
+  #<cx> = 0
+  #<cy> = 0
+  #<cz> = 0
+  o<arguments> if [[#1 LT 1] OR [#1 GT 9999999] OR [FIX[#1] NE #1] OR [#2 LT 1] OR [#2 GT 4] OR [FIX[#2] NE #2] OR [#4 LE 0]]
+    (abort, Invalid face stroke arguments)
+  o<arguments> endif
+  o<basis> if [[#5400 NE #5] OR [#3014 NE #5] OR [#5220 NE 1] OR [#<_hal[motion.switchkins-type]> NE 0] OR [#<_spindle_on> NE 0]]
+    (abort, Face stroke basis changed)
+  o<basis> endif
+  o<probe> if [[#2 EQ 1] OR [#2 EQ 3]]
+    o<free_before> if [#<_hal[motion.probe-input]> NE 0]
+      #<code> = 1
+    o<free_before> elseif [#3 GE #<start>]
+      #<code> = 4
+    o<free_before> else
+      G38.3 Z#3 F#4
+      #<contact> = #5070
+      #<cx> = #5061
+      #<cy> = #5062
+      #<cz> = #5063
+      o<no_hit> if [#<contact> EQ 0]
+        #<code> = 2
+      o<no_hit> endif
+    o<free_before> endif
+  o<probe> else
+    (An error return is upward only. Equality needs no motion.)
+    o<up> if [#3 LT #<start>]
+      #<code> = 4
+    o<up> elseif [#3 GT #<start>]
+      G1 Z#3 F#4
+    o<up> endif
+  o<probe> endif
+  M66 E0 L0
+  #<end> = #<_z>
+  #<free> = [#<_hal[motion.probe-input]> EQ 0]
+  o<stuck> if [[[#2 EQ 2] OR [#2 EQ 4]] AND [#<free> EQ 0]]
+    #<code> = 3
+  o<stuck> endif
+  (DEBUG, LCNC_PLANE_POINT run=#1 phase=#2 code=#<code> contact=#<contact> x=#<cx> y=#<cy> z=#<cz> start_z=#<start> end_z=#<end> free=#<free>)
+o<plane_face_z> endsub
+M2
