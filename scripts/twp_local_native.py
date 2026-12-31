@@ -274,6 +274,9 @@ def make_step(nr, sv):
             try:
                 c.request('abort')
                 idle()
+                # The Abort is still being worked off right after IDLE; the
+                # mode choice waits for that, an MDI line is refused as busy.
+                c.request('set_mode', mode=1)
                 # Restore_lan owns the independent process cleanup. Do not
                 # automatically translate a stranded probe out of a bore.
                 record('LOCAL_CLEANUP', nr._vars(c, keys) == g54, pose=pose())
