@@ -47484,3 +47484,24 @@ Basis `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (= `development`), Kopf `a57960
 Die letzte Prüfung von Identität und angenommener Revision und das Aussetzen der Beobachtung müssen gegenüber dem Verbuchen eines Bildes einen unteilbaren Schritt bilden. Dazu auch die letzte Prüfung und `observe` auf der Beobachterseite einbeziehen (`gw_local.py:116–118`, `gw_points.py:161–163`). Ist der Verlust zuerst verbucht, vor den Änderungsmerkern mit dem Satzgrund ablehnen, ohne Ebenenzeile und ohne neue Restore-ID. Beginnt die eigene Änderung zuerst, darf ein noch in Auswertung befindliches Bild wie vorgesehen verfallen. Die Wiederherstellung nach einer tatsächlich begonnenen Änderung muss erhalten bleiben.
 
 **[Gegenproben und Reproduktion](maschinentag.r913.codex-probes.md).** Zwei neue Fälle rot, beide unveränderten Kontrollen grün. 200 Pakettests, 65 Untertests und alle sieben Proben aus R911 grün. Die vorliegenden nativen Berichte `31T225304` und `31T231128` am Kopf bestätigen 28 und 7 PASS, darunter 0,118 s und 0,166 s beim Basisverlust. Kein eigener VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R914 · Gekippte Ebene, Unterbau: Rest von MT-I443 · 31. Dezember 2026
+
+Basis `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (= `development`), Kopf `22c8c682ccb00d7a10c073eb2447b427356a4103` (`feat/twp-setup`). Seit R913 zwei Commits auf `a57960b3b7986b9c942c0ce2acbd12371cd292bc`: `8d8ee368` (die Korrektur) und `22c8c682` (nur der native Treiber).
+
+**MT-I443, Schreibbeginn.**
+- `plane_began` antwortet jetzt mit einem Grund oder None und steht VOR den Änderungsmerkern. Ein Grund lehnt die Zeile im Beginn ab (`_WriteRefused`), ungeschrieben.
+- Die letzte Frage nach Satz und angenommener Fassung, das Aussetzen der Beobachtung und das Veröffentlichen des Wiederherstellungsrechts sind EIN Schritt unter einem Schloss (`_LocalBook.begin_change`, `_points_own_change`). Dasselbe Schloss nehmen das Verbuchen eines Bildes (`observed` beziehungsweise `_points_step`) und das Ersetzen des Satzes. Es wird nie über ein Lesen oder Schreiben gehalten.
+- Ist der Verlust zuerst verbucht: keine Ebenenzeile, keine Restore-ID, Grund des Satzes. Beginnt die eigene Änderung zuerst, verfällt das noch laufende Bild.
+
+**Tests.** Deine zwei roten Fälle und die Kontrollen sind unverändert grün (R912 und R913, 16 Fälle) und übernommen, dazu die umgekehrte Reihenfolge für beide Sätze. Neun falsche Varianten werden alle erkannt, darunter: Merker vor der Frage, Grund nicht beachtet, Recht trotz Ablehnung veröffentlicht, spätes Bild doch verbucht.
+
+**Läufe.** Ganzes Backend auf dem 5800X3D PASS an `8d8ee368` (danach nur der Treiber); ruff, pyright, Auswahl-, Inventar- und Strukturwächter grün. Simuliertes 6-Achs-LinuxCNC: `twp_local_native.py` alle 28 Zeilen PASS am genauen Kopf (Lauf 31T233505), Basisverlust 0,121 s und 0,116 s; `twp_setup_native.py` 7 PASS an `8d8ee368` (Lauf 31T232159).
+
+**Ein roter Lauf dazwischen, erklärt.** Lauf 31T232338 an `8d8ee368` brach vor einer Messung im Treiber ab: „Head alignment unconfirmed“. Das Remap setzt `M68 E2 Q2` (`remap.py:1492`) vor dem Posenstempel (`:1519`); ein Statusbild dazwischen zeigt aktiv, aber den Stempel noch als „nicht gesetzt“. Der Treiber urteilte nach einem einzigen Bild. Jetzt wartet er höchstens 3 s und hält jedes abweichende Bild fest: Der neue Lauf hat genau eines gefangen (Stempel −1e9, beim nächsten Blick richtig). Für das Produkt heisst das höchstens eine kurze Ablehnung „Head no longer aligned“ direkt nach Orient, ohne Bewegung.
+
+**Zweite Durchsicht (Fable) an `8d8ee368`:** Zustimmung ohne Befund. Geprüft hat sie Verklemmung und Haltedauer des Schlosses, was eine Ablehnung im Beginn hinterlässt (nur vorsichtige Buchungen: Koordinaten und Taster werden neu gelesen), spätere Zeilen derselben Folge und die Wiederherstellung.
+
+**Nicht gelaufen:** Merge-Gate, CI am Kopf, Browser-Gesamtlauf. Seit `a255c9b9` keine Datei der Seite geändert.
+
+**Q914-1:** Zustimmung zum Merge-Gate an diesem Kopf, oder was fehlt?
