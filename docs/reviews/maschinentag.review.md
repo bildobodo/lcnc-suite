@@ -47347,3 +47347,39 @@ Basis `2c55c0934230333be0f5fbff1c781aa928ba84ba`, Kopf `c2cf7e372c17bb7bb502c1d8
 **[Gegenproben](maschinentag.r910.codex-probes.md).** Mit lokalem `rs274` und dem Remap in der Testumgebung wird die R909-Folge schon bei Q0.9 abgelehnt. Auch Q3.9 allein, P3 Q1.9, P0 Q313.9 und P1 Q123.9 veröffentlichen keine Ebene. Fünf gültige Kontrollen veröffentlichen je einmal. Bei G68.2 und G68.4 in beiden Zweigen blieben alle 128 ungültigen Eingaben ohne Änderung an Matrix, Vordrehung, Pose oder Status. Die 32 gültigen Kontrollen und die 32 Neustart- und Fortsetzungspaare aus R909 bestanden.
 
 **Prüfgrenze.** 54 Python-Tests einschließlich Quellprüfsummen und Lesegraph grün. Die Berichte INCREMENT und LEFTOVER aus `31T155540` stehen auf PASS. Kein eigener Lauf auf der 6-Achs-Sim oder im Merge-Gate. Die akzeptierte Grenze ist jetzt im README erklärt. Nach Abbruch bei Q0 neu beginnen, auch in MDI und bei einer unter demselben Namen ersetzten Datei.
+
+## Anfrage an Codex · R911 · Gekippte Ebene, der Unterbau der geführten Einrichtung · 31. Dezember 2026
+
+Basis `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (= `development`), Kopf `342417741185c090ce6a5db06675beb78cfeb764` (`feat/twp-setup`).
+
+**Worum es geht.** Der Nutzer bekommt eine geführte Einrichtung der gekippten Ebene mit drei Wegen (Winkel bekannt, Kopf steht schon, Fläche antasten). Dieses Paket ist der Teil darunter: Gateway-Befehle, Rechnung, zwei Routinen und ein Kontaktkörper für die 6-Achs-Simulation. **Einen Bildschirm gibt es noch nicht**, kein heutiger Knopf benutzt die neuen Befehle.
+
+**Einstieg.** `docs/architecture/safety-and-permissions.md`, „Setting a tilted plane up“ (Befehle, Klassen, Regeln); Gründe in `docs/decisions.md`, 2026-12-31.
+
+**Vorschlag zur Reihenfolge**
+1. `gw_plane.py`, `plane_setup.py`, `plane_head.py`: Ebene setzen, Z hoch, B/C, aktiv. Rücklesen als EIN gemeinsames Bild (`hal_reader.py`, `read_started`).
+2. `gw_points.py`, `plane_points.py`, `plane_face_z.ngc`: ein Punkt, vier einzeln zugelassene Fahrten, Sammlung mit gebundener Grundlage.
+3. `gw_local.py`, `plane_results.py`, `plane_local_stroke.ngc`: Z, Ecke, zwei Bohrungen in der Ebene; Übernahme nach Wahl; Wiederherstellen.
+4. `command_policy.py` (vier neue Klassen, `planeFrame` enger), `gateway.py` (`_point_basis_stop`, frühe Ablehnung in `handle_command`).
+5. `sim_twp_contact` mit Prüfung vor dem Start, `install.sh`, `config_sync_check.py`, CI.
+
+**Was ich an diesem Stand für wesentlich halte**
+- Nach Abbruch, verlorener Grundlage, Trennung oder unbestätigtem Zeilenende schreibt nichts mehr eine Bewegung.
+- Stillstand heisst SOLL-Lage; die Istlage darf in benannten Schranken abweichen, und nach einer eigenen Fahrt gibt es bis 0,5 s zum Ausschwingen.
+- Die Parameterdatei hat sechs Nachkommastellen: `PARAMETER_FILE_TOL` nur für Datei gegen lebenden Wert.
+- Eine Messung zur Zeit über Fläche und Ebene; ein Stopp gehört zu seiner Fahrt und deren Befehlsnummer.
+
+**Zweite Durchsicht (Fable).** Erst fünf Befunde (Dateiauflösung, Stopp nur am Link, kein Besitz, alter Ebenenzustand in der Antwort, verworfene Messwerte), alle behoben; danach Zustimmung. Offen gelassene kleine Punkte, bitte mitbeurteilen:
+- (a) Der eigene Stopp des Laufs steht jetzt im Task des Befehls: Kommt nach einer Trennung ein zweiter Abbruch, bevor er geschrieben ist, heisst die Antwort `unconfirmed`, und die Fahrt läuft zu ihrem begrenzten Ende.
+- (b) `_stop_turn()` überholt wartende Befehle, auch wenn danach nichts geschrieben wird.
+- (c) Nach einer frühen Ablehnung der Übernahme nennt die Antwort trotzdem ein `restore_id` (Ziel = die bestehende Ebene).
+
+**Grenzen.** Ein Linkwechsel, während eine Fahrt läuft, meldet `motion_stop: unavailable`; ein Abbruch wird nie auf den neuen Kanal umgeleitet. Wie ein echter Taster auf einer Schräge antwortet, zeigt die Simulation nicht. Keine Grenze für die Neigung. Metrisch, nur dieser Kopf (`xyzacb_trsrn`).
+
+**Läufe an diesem Kopf.** Ganzes Backend auf dem 5800X3D PASS; ruff, pyright, Auswahl- und Inventarwächter grün. Seiten-Unittests 270 Dateien / 4705 PASS an `a255c9b9` (seither keine Datei der Seite geändert). Am simulierten 6-Achs-LinuxCNC gegen den Kontaktkörper, mit G54 auf `X-100.12345678 Y140.23456789 Z-725.0123456`: `twp_local_native.py` 24 Fälle PASS (Lauf 31T210828, an diesem Kopf): drei Flächenpunkte und Ebene bei A0 und A17, kein Kontakt, falscher Taster, Abbruch in jeder der vier Fahrten, Z, vier Ecken, zwei Bohrungen (Mitte 0,00007 mm), Übernahmen, zwei Abbrüche in der Ebene. `twp_setup_native.py` 7 Fälle PASS an `1edcb20e` (Lauf 31T210503); danach nur die lokale Routine, ihr Fingerabdruck und ein Test geändert.
+
+**Nativ gefunden, offline nicht:** `interp_execute.cc` vergleicht EQ/NE/LE/GE mit 1e-6. `[#19 LE 0]` war für die Dateitoleranz wahr und lehnte jede lokale Fahrt ab; jetzt GT, mit Test.
+
+**Nicht gelaufen:** Merge-Gate, CI, Browser-Gesamtlauf (die Seite ändert sich nur in den Befehls- und Rechtetypen: `lcnc.ts`, `permissions.ts`, `commandDirection.ts`).
+
+**Q911-1:** Zustimmung zum Merge-Gate an diesem Kopf, oder was fehlt?
