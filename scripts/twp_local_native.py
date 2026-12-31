@@ -145,23 +145,30 @@ def make_step(nr, sv):
         def approach(point):
             # Abort can revoke the frame. Never interpret the next Z/XY
             # in identity merely because a previous reply was active.
-            nr._wait(c, lambda s: s.get('kins_type') == 2 and s.get('g5x_index') == 6
-                     and s.get('twp_defined') and s.get('twp_active'), 3, 'known active G59 before approach')
             # The remap raises `active` a moment before it writes the pose
             # pins, so ONE status frame can carry the new state with the old
-            # stamps. Wait for the pair, and keep every frame that differed.
+            # stamps. Frame AND stamps are therefore judged on one and the
+            # same copy, until it shows both; every other look is counted.
             began, odd = time.monotonic(), []
             while True:
+                if c.error:
+                    raise RuntimeError(f'Connection lost before approach: {c.error}')
+                with c.record_lock:
+                    seen = dict(c.status)
                 stat.poll()
-                stamped = [c.status.get('twp_pose_'+axis) for axis in 'abc']
-                if all(v is not None and abs(float(v)-stat.joint_position[i+3]) <= .05 for i, v in enumerate(stamped)):
+                stamped = [seen.get('twp_pose_'+axis) for axis in 'abc']
+                framed = (seen.get('kins_type') == 2 and seen.get('g5x_index') == 6
+                          and seen.get('twp_defined') is True and seen.get('twp_active') is True)
+                if framed and all(v is not None and abs(float(v)-stat.joint_position[i+3]) <= .05
+                                  for i, v in enumerate(stamped)):
                     break
-                odd.append(dict(after=time.monotonic()-began, stamped=stamped, joints=list(stat.joint_position[3:6])))
+                odd.append(dict(after=time.monotonic()-began, framed=framed, stamped=stamped,
+                                joints=list(stat.joint_position[3:6])))
                 if time.monotonic()-began > 3:
                     raise RuntimeError(f'Head alignment unconfirmed; no test recovery move: {odd[0]} … {odd[-1]}')
                 time.sleep(.005)
             if odd:
-                events.append(dict(cmd='late_pose_stamp', first=odd[0], last=odd[-1], frames=len(odd)))
+                events.append(dict(cmd='late_pose_stamp', first=odd[0], last=odd[-1], looks=len(odd)))
             target = local(point)
             go('G21 G90 G94 F100')
             go('G0 Z50')

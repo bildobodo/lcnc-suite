@@ -9450,3 +9450,47 @@ def test_the_reset_waits_for_the_heartbeat_to_be_back_in_hal(tmp_path):
     with trace.open("a") as f:
         f.write(rising)
     assert nr._ls_beating(ctx, 0.05) is True
+
+
+# -- R914 MT-I444: the plane driver's approach -------------------------------
+
+def _local_approach(later):
+    """The driver's own `approach` against one frame, then `later` on top."""
+    import ast
+    import threading
+    import types
+    source = Path(__file__).with_name("twp_local_native.py")
+    found = [n for n in ast.walk(ast.parse(source.read_text()))
+             if isinstance(n, ast.FunctionDef) and n.name == "approach"]
+    assert len(found) == 1
+    client = types.SimpleNamespace(error=None, record_lock=threading.Lock(), status={
+        "kins_type": 2, "g5x_index": 6, "twp_defined": True, "twp_active": True,
+        "twp_pose_a": -1e9, "twp_pose_b": -1e9, "twp_pose_c": -1e9})
+    now, lines, events = [0.0], [], []
+
+    def sleep(seconds):
+        now[0] += seconds
+        client.status.update({"twp_pose_a": 0.0, "twp_pose_b": -28.431706, "twp_pose_c": 100.155889, **later})
+    env = {"time": types.SimpleNamespace(monotonic=lambda: now[0], sleep=sleep), "c": client,
+           "stat": types.SimpleNamespace(joint_position=(0.0, 0.0, 0.0, 0.0, -28.431706, 100.155889), poll=lambda: None),
+           "go": lines.append, "events": events, "local": lambda point: point}
+    exec(compile(ast.Module(body=[found[0]], type_ignores=[]), str(source), "exec"), env)
+    try:
+        env["approach"]((-35.0, 40.0, 8.0))
+    except RuntimeError as why:
+        return lines, events, str(why)
+    return lines, events, None
+
+
+def test_local_approach_goes_once_frame_and_stamps_are_one_picture():
+    lines, events, why = _local_approach({})
+    assert why is None and len(lines) == 4
+    assert [e["looks"] for e in events] == [1]
+
+
+@pytest.mark.parametrize("later", [
+    {"kins_type": 0, "g5x_index": 1}, {"g5x_index": 9}, {"twp_active": False},
+    {"twp_defined": None}, {"twp_pose_a": -1e9}, {"twp_pose_c": None}])
+def test_local_approach_moves_nothing_when_the_frame_is_lost_while_waiting(later):
+    lines, _, why = _local_approach(later)
+    assert lines == [] and "Head alignment unconfirmed" in (why or "")
