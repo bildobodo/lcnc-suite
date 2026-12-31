@@ -279,8 +279,11 @@ def make_step(nr, sv):
             reset()
             approach((-35., 40., 8.))
             params['fast_mm_min'] = 30.
+            # Outside a servo section: its gate rightly refuses the setp, and
+            # BasisLoss records pose, planner state and time by itself.
             with BasisLoss(ctx, stat, 'LOCAL_BASIS_LOSS') as loss:
-                reply, _ = measured('LOCAL_BASIS_LOSS', lambda: measure('z', basis_loss=loss))
+                reply = measure('z', basis_loss=loss)
+                idle()
                 record('LOCAL_BASIS_LOSS', not reply.get('ok') and not reply.get('valid')
                     and reply.get('motion_stop') == 'written' and loss.seconds is not None and loss.seconds < 1.,
                     reply=reply, stop_seconds=loss.seconds)
