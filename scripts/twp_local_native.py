@@ -147,11 +147,21 @@ def make_step(nr, sv):
             # in identity merely because a previous reply was active.
             nr._wait(c, lambda s: s.get('kins_type') == 2 and s.get('g5x_index') == 6
                      and s.get('twp_defined') and s.get('twp_active'), 3, 'known active G59 before approach')
-            stat.poll()
-            status = c.status
-            stamped = [status.get('twp_pose_'+axis) for axis in 'abc']
-            if any(v is None or abs(float(v)-stat.joint_position[i+3]) > .05 for i, v in enumerate(stamped)):
-                raise RuntimeError('Head alignment unconfirmed; no test recovery move')
+            # The remap raises `active` a moment before it writes the pose
+            # pins, so ONE status frame can carry the new state with the old
+            # stamps. Wait for the pair, and keep every frame that differed.
+            began, odd = time.monotonic(), []
+            while True:
+                stat.poll()
+                stamped = [c.status.get('twp_pose_'+axis) for axis in 'abc']
+                if all(v is not None and abs(float(v)-stat.joint_position[i+3]) <= .05 for i, v in enumerate(stamped)):
+                    break
+                odd.append(dict(after=time.monotonic()-began, stamped=stamped, joints=list(stat.joint_position[3:6])))
+                if time.monotonic()-began > 3:
+                    raise RuntimeError(f'Head alignment unconfirmed; no test recovery move: {odd[0]} … {odd[-1]}')
+                time.sleep(.005)
+            if odd:
+                events.append(dict(cmd='late_pose_stamp', first=odd[0], last=odd[-1], frames=len(odd)))
             target = local(point)
             go('G21 G90 G94 F100')
             go('G0 Z50')
