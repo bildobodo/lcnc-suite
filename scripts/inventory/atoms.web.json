@@ -3396,6 +3396,22 @@
      "members": []
     },
     {
+     "id": "cmd:twp_define_angles",
+     "members": [
+      "angles",
+      "convention",
+      "expected_plane",
+      "origin",
+      "replace"
+     ]
+    },
+    {
+     "id": "cmd:twp_orient",
+     "members": [
+      "expected_plane"
+     ]
+    },
+    {
      "id": "cmd:unhome",
      "members": [
       "axis"

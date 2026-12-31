@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1308 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1318 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 50 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -224,6 +224,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige** `F-COORD` | — | 2 | 6 | 6 | 0 |
 | **Kinematik-Modus umschalten: Machine, TCP, Plane** `F-KINS` | Leiste › Jog | 3 | 1 | 1 | 0 |
 | **Geschwenkte Ebene (TWP): erfassen, aufheben, neu ausrichten** `F-TWP` | Leiste › Setup | 31 | 3 | 3 | 0 |
+| **Geführte Ebene: Winkel definieren und Kopf ausrichten (Backend)** `F-PLANE-SETUP` | — | 2 | 5 | 5 | 0 |
 
 ### Antippen (Touch-off) und Nullen je Achse
 
@@ -273,6 +274,19 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_command_policy.py` — test_plane_kins_with_its_plane_and_g59_runs; gateway: `test_command_policy.py` — test_plane_kins_without_a_plane_refuses; gateway: `test_command_policy.py` — test_plane_kins_with_g54_selected_refuses_the_post_m2_state; gateway: `test_button_gates.py` — test_unknown_current_fixture_cannot_reuse_old_g59
 - **S3 (Wirkung):** Erfassen, Ausrichten und Aufheben ändern Ebene und Nullpunkt, wie die Anzeige es sagt. — gilt für: Machine, Plane
   - Beleg: script: `twp_capture_check.py` — {label}: gateway capture ok (je: A=35) (live, nicht im Gate); script: `twp_capture_check.py` — {label}: plane normal == tool axis (je: A=35) (live, nicht im Gate); script: `twp_capture_check.py` — {label}: DRO ~0 at the tip (je: A=35) (live, nicht im Gate); script: `twp_reorient_check.py` — tool normal to plane again (live, nicht im Gate); script: `twp_reorient_check.py` — stored plane unchanged by the re-orient (live, nicht im Gate); script: `twp_capture_check.py` — G: G69 recovers — undefined, G54, identity kins, machine ON (live, nicht im Gate)
+
+### Geführte Ebene: Winkel definieren und Kopf ausrichten (Backend)
+
+- **S1 (Ablehnung):** Winkel verlangen convention=rotated und vollständige endliche Werte; eine bestehende Ebene verlangt eine ausdrückliche, passende Ersetzungsbestätigung. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_plane_gateway.py` — test_define_requires_convention_and_finite_complete_fields; gateway: `test_plane_gateway.py` — test_existing_plane_needs_exact_explicit_replacement
+- **S2 (Daten):** Define bestätigt erst die vollständig zurückgelesene neue Matrix nach abgeschlossener Zeile. Es bewegt keine Achse und vergleicht G54 vor und nach dem Befehl. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_plane_gateway.py` — test_define_waits_for_whole_new_matrix_no_motion_g54_untouched
+- **S3 (Wirkung):** Orient prüft Erreichbarkeit vor dem Schreiben, bestätigt Z auch ohne Hub, bewegt nur B/C und aktiviert erst danach die Ebene. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_plane_gateway.py` — test_orient_orders_retract_bc_then_activation_and_keeps_xya; gateway: `test_plane_gateway.py` — test_z_already_high_skips_move_but_confirms_height_twice; gateway: `test_plane_gateway.py` — test_unreachable_or_unknown_geometry_never_writes
+- **S4 (Abbruch):** Abbruch während B/C lässt die definierte Ebene im Identitätsrahmen und sperrt planeFrame. Eine spätere Aktivierung wird nicht gesendet. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_plane_gateway.py` — test_abort_during_bc_leaves_identity_defined_and_plane_frame_closed
+- **S5 (Ablehnung):** Aktuelle Controller-Lesungen entscheiden vor der Warteschlange und erneut im Schreib-Thread; eine inzwischen geänderte Ebene wird nicht ersetzt. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_plane_gateway.py` — test_current_gate_before_queue; gateway: `test_plane_gateway.py` — test_current_plane_checked_again_in_write_thread
 
 ## Programm
 
@@ -727,7 +741,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 218 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung** `SYS-CONN` | — | 26 | 5 | 5 | 0 |
 | **Statusübertragung (Rahmen und gemeinsame Felder)** `SYS-STATUS` | — | 9 | 0 | 0 | Aussagen noch nicht formuliert |
-| **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 24 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 32 | 0 | 0 | Aussagen noch nicht formuliert |
 
 ### Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung
 
@@ -817,5 +831,5 @@ Dieselben Funktionen, geordnet nach dem Ort, an dem man sie bedient.
 | jedes Bedienelement | Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe `SYS-CONTROLS` |
 | „?“-Hilfe | Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe `SYS-CONTROLS` |
 
-**Ohne eigenes Bedienelement** (über Befehle, Tasten, Einstellungen oder das Gateway): Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige `F-COORD`, Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung `SYS-CONN`, Statusübertragung (Rahmen und gemeinsame Felder) `SYS-STATUS`, Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile `SYS-CONFIG`
+**Ohne eigenes Bedienelement** (über Befehle, Tasten, Einstellungen oder das Gateway): Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige `F-COORD`, Geführte Ebene: Winkel definieren und Kopf ausrichten (Backend) `F-PLANE-SETUP`, Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung `SYS-CONN`, Statusübertragung (Rahmen und gemeinsame Felder) `SYS-STATUS`, Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile `SYS-CONFIG`
 

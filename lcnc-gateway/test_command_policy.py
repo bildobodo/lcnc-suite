@@ -389,7 +389,7 @@ class TestCheckCommand(unittest.TestCase):
             self.assertEqual(gate_refusal(gate, state(can_tilt=True, z_flat=False)) is None, gate == "safety")
 
     def test_the_plane_frame_is_no_way_round_it(self):
-        plane = dict(can_tilt=True, kins_switchable=True, twp_capable=True, kins_type=0, twp_defined=True, twp_aligned=True)
+        plane = dict(can_tilt=True, kins_switchable=True, twp_capable=True, kins_type=0, twp_defined=True, twp_active=True, twp_aligned=True)
         self.assertIsNone(gate_refusal("planeFrame", state(**plane)))
         self.assertIsNotNone(gate_refusal("planeFrame", state(**plane, eoffset_enabled=True)))
 
@@ -1051,7 +1051,7 @@ class TestPlaneFrame(unittest.TestCase):
 
     def _s(self, **over):
         base = dict(kins_switchable=True, twp_capable=True, kins_type=0, g5x_index=1,
-                    twp_defined=True, twp_aligned=True)
+                    twp_defined=True, twp_active=True, twp_aligned=True)
         base.update(over)
         return state(**base)
 
@@ -1060,6 +1060,7 @@ class TestPlaneFrame(unittest.TestCase):
         self.assertIn("No Plane frame", plane_frame_check(self._s(twp_capable=False)))
         self.assertIn("unknown", plane_frame_check(self._s(kins_type=None)))
         self.assertIn("No plane defined", plane_frame_check(self._s(twp_defined=False)))
+        self.assertIn("Orient", plane_frame_check(self._s(twp_active=False)))
         self.assertIn("Orient", plane_frame_check(self._s(twp_aligned=False)))
         # A plain mill: the first rule, never a later one.
         self.assertIn("No Plane frame", plane_frame_check(state()))

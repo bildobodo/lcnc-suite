@@ -91,7 +91,7 @@ export type Permissions = {
    *  command_policy.goto_zero_plan. */
   goZero: boolean;
   /** planeFrame: ready + the Plane jog frame is a legal selection — TWP
-   *  machine, a plane defined, the HEAD still aligned with it (the A/B/C
+   *  machine, a plane defined and active, the HEAD still aligned with it (the A/B/C
    *  orient stamp vs the live rotaries). A bare M430 reuses whatever frame
    *  the kins pins last held. Backend: command_policy.plane_frame_check. */
   planeFrame: boolean;
@@ -130,6 +130,9 @@ export type Permissions = {
    *  decision 2026-08-31), no rotary/G92 offsets. One button: G69 → G68.3
    *  at the tool tip → no-move G53.1 P0. Backend: twp_capture_check. */
   twpCapture: boolean;
+  /** Guided plane definition and separate, verified head orientation. */
+  twpDefine: boolean;
+  twpOrient: boolean;
   /** surfaceComp: probe + a machine that cannot tilt — may START surface-map
    *  work (scan a new map, switch compensation ON). The map moves machine Z
    *  alone: no rotary axis, no kinematics that switch (operator 2026-12-27).
@@ -162,7 +165,7 @@ export type Permissions = {
 export const GATE_NAMES = [
   "idle", "jog", "override", "ready", "run", "machineFrame", "probeCycle", "toolMeasure", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame",
   "pause", "resume", "step",
-  "abort", "spindleStop", "toolChangeConfirm", "compAnswer", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture",
+  "abort", "spindleStop", "toolChangeConfirm", "compAnswer", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture", "twpDefine", "twpOrient",
   "surfaceComp", "surfaceScan", "programLoad", "modeManual", "modeCoord", "spindleManual", "armEnable", "estopReset",
   "safety", "setup", "sourceWrite", "toolTableWrite", "armed", "always",
 ] as const;
@@ -176,7 +179,7 @@ export const GATE_NAMES = [
  */
 const BUSY_GATES: ReadonlySet<keyof Permissions> = new Set([
   "idle", "override", "ready", "run", "machineFrame", "probeCycle", "toolMeasure", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame", "probe",
-  "zero", "touchoff", "touchoffRotary", "twpCapture", "surfaceComp", "surfaceScan", "setup", "sourceWrite", "toolTableWrite",
+  "zero", "touchoff", "touchoffRotary", "twpCapture", "twpDefine", "twpOrient", "surfaceComp", "surfaceScan", "setup", "sourceWrite", "toolTableWrite",
   "programLoad", "modeManual", "modeCoord", "spindleManual",
 ]);
 

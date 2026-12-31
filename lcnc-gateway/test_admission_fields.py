@@ -479,7 +479,7 @@ class TestGoToZero(_Base):
 # 4. set_kins_mode (E): Plane on the current read, its orient stamps the basis
 # ---------------------------------------------------------------------------
 class TestKinsMode(_Base):
-    ALIGNED = dict(twp_defined=True, twp_pose_a=0.0, twp_pose_b=0.0, twp_pose_c=0.0)
+    ALIGNED = dict(twp_defined=True, twp_active=True, twp_pose_a=0.0, twp_pose_b=0.0, twp_pose_c=0.0)
 
     def setUp(self):
         super().setUp()

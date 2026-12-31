@@ -2948,7 +2948,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         return [a[0] for n, a, _k in self.cmd.calls if n == "mdi"]
 
     # A defined plane whose orient stamp matches the live rotaries (TWP-04).
-    ALIGNED = dict(twp_defined=True, twp_pose_a=0.0, twp_pose_b=0.0, twp_pose_c=0.0,
+    ALIGNED = dict(twp_defined=True, twp_active=True, twp_pose_a=0.0, twp_pose_b=0.0, twp_pose_c=0.0,
                    rotary_abc=[0.0, 0.0, 0.0])
 
     def test_machine_frame_calls_the_subroutine_at_the_stamp_angle(self):
@@ -2964,7 +2964,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         # units flag — the sub owns G90/G21 under M73, never bare G0 lines.
         gw_facts._kins_is_switchable = lambda: True
         gw_facts._twp_capable = lambda: True   # the TWP stack (trsrn)
-        r = self._send({"cmd": "go_to_zero"}, kins_type=2, twp_active=True, g5x_index=6,
+        r = self._send({"cmd": "go_to_zero"}, kins_type=2, g5x_index=6,
                        work_pos=[1.0, 2.0, -5.0], **self.ALIGNED)
         self.assertTrue(r["ok"], r)
         self.assertEqual(self._mdi_lines(), ["O<twp_goto_zero> CALL [25.0000] [1]"])
@@ -2974,7 +2974,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         # without work_pos is not a refusal.
         gw_facts._kins_is_switchable = lambda: True
         gw_facts._twp_capable = lambda: True   # the TWP stack (trsrn)
-        r = self._send({"cmd": "go_to_zero"}, kins_type=2, twp_active=True, g5x_index=6,
+        r = self._send({"cmd": "go_to_zero"}, kins_type=2, g5x_index=6,
                        **self.ALIGNED)
         self.assertTrue(r["ok"], r)
         self.assertEqual(self._mdi_lines(), ["O<twp_goto_zero> CALL [25.0000] [1]"])
@@ -2984,7 +2984,7 @@ class TestGoToZeroAndJogStopDispatch(unittest.TestCase):
         # longer the tool axis, so the retract promise cannot be kept.
         gw_facts._kins_is_switchable = lambda: True
         gw_facts._twp_capable = lambda: True   # the TWP stack (trsrn)
-        r = self._send({"cmd": "go_to_zero"}, kins_type=2, twp_active=True, g5x_index=6,
+        r = self._send({"cmd": "go_to_zero"}, kins_type=2, g5x_index=6,
                        **{**self.ALIGNED, "rotary_abc": [0.0, 5.0, 0.0]})
         self.assertFalse(r["ok"]); self.assertIn("Orient", r["error"])
         self.assertEqual(self._mdi_lines(), [])

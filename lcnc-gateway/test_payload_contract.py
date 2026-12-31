@@ -43,6 +43,10 @@ LIMITS = cp.MachineLimits(n_axes=3, n_joints=3, max_jog_velocity=50.0, max_spind
 # below derive their wrong forms from. Held against COMMAND_SCHEMA: a command
 # with a required field and no row here fails `test_the_table_covers_the_schema`.
 VALID = {
+    "twp_define_angles": {"origin": [0, 0, 0], "angles": [10, 20, 30], "convention": "rotated"},
+    "twp_orient": {"expected_plane": {"origin": [0, 0, 0], "datum": [0, 0, 0],
+                                       "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+                                       "defined": True, "active": False}},
     "jog_cont": {"axis": 0, "vel": 10.0},
     "jog_incr": {"axis": 0, "vel": 10.0, "distance": 1.0},
     "jog_stop": {"axis": 0},
@@ -97,7 +101,7 @@ VALID = {
 WRONG = {cp.Num: [True, "1"], cp.Enum: [True, 1.5, "1"], cp.Flag: ["false", 0, 1, "true"],
          cp.Seq: [{}, "x"], cp.Text: [5, ["x"]], cp.Choice: [5, ["x"], "nope"],
          cp.AxisMap: [[], "x", {}], cp.VarNumbers: [[], "x"], cp.PurposeSets: [[], "x"],
-         cp.ToolLoadBase: [[], "x", {}]}
+         cp.ToolLoadBase: [[], "x", {}], cp.Entry: [[], "x", {}]}
 
 # A valid 0 / false stays valid and unchanged (N4)
 ZERO_TWINS = [("jog_cont", "vel", 0.0), ("jog_incr", "vel", 0.0), ("spindle_forward", "speed", 0),

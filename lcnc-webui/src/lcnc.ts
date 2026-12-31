@@ -50,6 +50,14 @@ export type ToolEditField = typeof TOOL_EDIT_FIELDS[number];
 /** The table a row belongs to, as get_tool_table names it: its canonical
  *  path and the LinuxCNC instance the gateway is bound to. */
 export interface ToolTableIdentity { path: string; instance: string }
+/** One confirmed plane, echoed whole when replacing or orienting it. */
+export interface PlaneExpectation {
+  origin: [number, number, number];
+  rotation: [[number, number, number], [number, number, number], [number, number, number]];
+  datum: [number, number, number];
+  defined: boolean;
+  active: boolean;
+}
 /** What a table read — and a load comparison — is of, whole (TF-2): that
  *  table, its configuration and the gateway's connection to LinuxCNC. */
 export interface ToolReadOwner extends ToolTableIdentity { ini: string; link: string }
@@ -116,6 +124,9 @@ export type WsCommand =
   | { cmd: "go_to_zero" }
   | { cmd: "run_macro"; name: string; revision: string; args: number[] }
   | { cmd: "twp_capture" }
+  | { cmd: "twp_define_angles"; origin: [number, number, number]; angles: [number, number, number];
+      convention: "rotated"; replace?: boolean; expected_plane?: PlaneExpectation }
+  | { cmd: "twp_orient"; expected_plane: PlaneExpectation }
   // Jogging (single axis)
   // `lease` (P1b): the input gesture's jog lease (jogLease.ts) — REQUIRED
   // here: every continuous jog the WebUI sends carries one (the gateway takes

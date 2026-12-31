@@ -655,13 +655,14 @@ _R_GOZERO: Requirement = (lambda s: goto_zero_plan(s, 0.0, 0.0)[1] is None,
 #: refusal text (set_kins_mode mode 2), the `planeFrame` gate that dims the
 #: JogStrip radio, and check_command. A bare M430 reuses whatever frame the
 #: kins pins last held, so the frame is offered only while a plane is
-#: defined and the head is still aligned with it.
+#: defined, active and the head is still aligned with it.
 _PLANE_FRAME_RULES: Requirements = (
     (lambda s: s.twp_capable,
      "No Plane frame on this machine"),
     (lambda s: s.kins_type is not None, _KINS_UNKNOWN),
     (lambda s: s.twp_defined,
      "No plane defined — Capture one or run G68.2"),
+    (lambda s: s.twp_active, "Plane not active — Orient first"),
     (lambda s: s.twp_aligned, _HEAD_NOT_ALIGNED),
 )
 
@@ -743,6 +744,15 @@ _NO_EOFFSET: Requirements = _COMP_OFF + _FLAT_OR_OFF
 _MODE_SWITCH: Requirements = (_R_MOTION_KNOWN, _R_STANDS, _R_HOMING_KNOWN, _R_NOT_HOMING)
 _G30_SYNCH: Requirements = (_R_TASK_MODE_KNOWN, _R_SYNCH_POSSIBLE)
 
+# Capture forbids an existing plane; planeFrame requires the finished solve.
+# These two sequences need neither of those assumptions at their entry.
+_R_PLANE_DEFINED: Requirement = (lambda s: s.twp_defined, "No plane defined — define it first")
+_PLANE_SETUP: Requirements = (
+    (lambda s: s.twp_capable, "Plane unavailable — check machine setup"),
+    (lambda s: s.kins_type is not None, _KINS_UNKNOWN),
+    _R_G92_CLEAN, _R_MOTION_KNOWN, _R_STILL,
+)
+
 # gate -> ordered requirements (armed/estop/enabled first → sensible messages).
 GATE_REQUIREMENTS: Dict[str, Requirements] = {
     "idle":     _BASE + _IDLE,
@@ -817,6 +827,8 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     # the live rotaries, origin at the tip, no-move orient. Defined through
     # twp_capture_check above.
     "twpCapture": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + _TWP_CAPTURE_RULES,
+    "twpDefine": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + _PLANE_SETUP,
+    "twpOrient": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + _PLANE_SETUP + (_R_PLANE_DEFINED,),
     # May the operator START surface-map work — probe a new map, or switch
     # compensation ON? `probe` on a machine that cannot tilt. Deliberately NOT
     # the gate on set_compensation itself: that command must stay usable in
@@ -1021,6 +1033,8 @@ COMMAND_GATES: Dict[str, str] = {
     # under `probe`; now routed + stamped server-side, see touchoff_route).
     "touchoff": "touchoff",
     "twp_capture": "twpCapture",
+    "twp_define_angles": "twpDefine",
+    "twp_orient": "twpOrient",
     # A form's confirmed values into the interpreter, named by their purpose
     # (settings split package 3, R336: probe / surface / toolsetter — each
     # its own variables and switch); replaced `set_probe_vars`.
@@ -1131,6 +1145,7 @@ COMMAND_EFFECTS: Dict[str, str] = {
     "tool_change": "input_action", "go_to_zero": "input_action", "set_kins_mode": "input_action",
     "set_wcs": "input_action", "clear_wcs": "input_action", "touchoff": "input_action",
     "twp_capture": "input_action", "set_params": "input_action",
+    "twp_define_angles": "input_action", "twp_orient": "input_action",
     "probe_run": "input_action", "surface_scan_run": "input_action",
     "tool_measure": "input_action", "tool_unload_measure": "input_action",
     # the confirming read synchs the parameters into the file (task_plan_synch)
@@ -1176,6 +1191,7 @@ CALIBRATION_GATE = "toolMeasure"
 #: the classes whose commands send MDI, a parameter synch or a mode switch
 #: from an idle controller: they wait for it at rest (gateway._rest_refusal)
 REST_GATES = frozenset({"run", "step", "ready", "probe", "machineFrame", "probeCycle", "toolMeasure", "goZero", "touchoff", "twpCapture",
+                        "twpDefine", "twpOrient",
                         "surfaceComp", "surfaceScan", "parameterRead", "g30Capture", "g30Write"})
 
 
@@ -1373,6 +1389,7 @@ class Entry:
     """One element of a list of objects (the jog multi forms): its own
     fields, each checked like a top-level field."""
     fields: Mapping[str, object]
+    required: bool = False
 
 
 @dataclass(frozen=True)
@@ -1646,7 +1663,16 @@ _START_ASK_FIELDS: Dict[str, object] = {
                       "kind": Choice(frozenset({"continue", "limited", "unchecked"}), required=True)}),
 }
 
+_PLANE_VECTOR = Seq(max_len=3, min_len=3, required=True, item=Num())
+_PLANE_EXPECT = {"origin": _PLANE_VECTOR, "datum": _PLANE_VECTOR,
+                 "rotation": Seq(max_len=3, min_len=3, required=True, item=_PLANE_VECTOR),
+                 "defined": Flag(required=True), "active": Flag(required=True)}
+
 COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
+    "twp_define_angles": {"origin": _PLANE_VECTOR, "angles": _PLANE_VECTOR,
+                          "convention": Choice(frozenset({"rotated"}), required=True),
+                          "replace": Flag(), "expected_plane": Entry(_PLANE_EXPECT)},
+    "twp_orient": {"expected_plane": Entry(_PLANE_EXPECT, required=True)},
     # --- jogging: axis INDEX is structural (reject), velocity is a slider (clamp)
     #
     # `vel` IS SIGNED and the bound must be symmetric. For jog_cont the sign is
@@ -2036,6 +2062,13 @@ def validate_payload(cmd: str, msg: Mapping[str, JsonValue], limits: MachineLimi
     schema = COMMAND_SCHEMA.get(cmd)
     if schema is None:
         raise ValueError(f"{cmd}: unknown command")
+    if cmd == "twp_define_angles" and msg.get("convention") != "rotated":
+        raise ValueError(f"{cmd}: Invalid convention — use rotated")
+    if cmd in ("twp_define_angles", "twp_orient"):
+        try:
+            return _check_object(cmd, "", msg, schema, limits)
+        except ValueError as exc:
+            raise ValueError(f"{cmd}: Invalid fields — check values") from exc
     return _check_object(cmd, "", msg, schema, limits)
 
 

@@ -200,6 +200,18 @@
      "members": []
     },
     {
+     "id": "ini:AXIS_B/MAX_LIMIT"
+    },
+    {
+     "id": "ini:AXIS_B/MIN_LIMIT"
+    },
+    {
+     "id": "ini:AXIS_C/MAX_LIMIT"
+    },
+    {
+     "id": "ini:AXIS_C/MIN_LIMIT"
+    },
+    {
      "id": "ini:DISPLAY/DEBUG"
     },
     {
@@ -362,6 +374,18 @@
       "lcnc_suite_sim_6axis_twp_xyzabc.ini:JOINT_4",
       "lcnc_suite_sim_6axis_twp_xyzabc.ini:JOINT_5"
      ]
+    },
+    {
+     "id": "ini:JOINT_4/MAX_LIMIT"
+    },
+    {
+     "id": "ini:JOINT_4/MIN_LIMIT"
+    },
+    {
+     "id": "ini:JOINT_5/MAX_LIMIT"
+    },
+    {
+     "id": "ini:JOINT_5/MIN_LIMIT"
     },
     {
      "id": "ini:KINS/KINEMATICS"

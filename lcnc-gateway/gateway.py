@@ -621,6 +621,7 @@ import gw_g30
 import gw_preview
 import gw_scan
 import gw_cal
+import gw_plane
 from hal_chain import HalChain
 
 # How long the HAL heartbeat outlives the last sign of life of any screen
@@ -766,6 +767,7 @@ async def _reader_configure_extra_pins() -> None:
         pins["kins_pre_rot"] = f"{_kp}pre-rot"
         pins["kins_primary_angle"] = f"{_kp}primary-angle"
         pins["kins_secondary_angle"] = f"{_kp}secondary-angle"
+        pins["twp_nutation"] = f"{_kp}nut-angle"
         # TWP state + plane definition from the twp-helper comp (P3
         # operator surface: mode chip, plane visualization). Same trsrn
         # gate: the shipped trsrn config IS the TWP stack; a trsrn config
@@ -7722,6 +7724,10 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
     asks everything again — what another command did meanwhile refuses it.
     `program_changing` holds from the first to the end: no other load, unload
     or program write comes between."""
+    if msg.get("cmd") in ("twp_define_angles", "twp_orient"):
+        refused = await gw_plane._plane_before_queue(msg, armed)
+        if refused is not None:
+            return refused
     reply = await _handle_locked(msg, armed, conn_key)
     if reply is not _WITHDRAW_PROOF:
         return reply
@@ -9517,6 +9523,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
     """_handle_command_impl's commands: work offsets: clear, touch-off, plane capture, set. The reply, or _UNHANDLED
     for a command that is not one of these (split for the type check: the
     one 1600-line function was too complex for pyright to analyze)."""
+    if cmd == "twp_define_angles" or cmd == "twp_orient":
+        return await gw_plane._plane_command(cmd, msg, armed)
     if cmd == "clear_wcs":
         require_armed(armed)
         blocked = gw_params.reject_if_auto_running()

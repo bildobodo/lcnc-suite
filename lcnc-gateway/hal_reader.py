@@ -176,6 +176,11 @@ def _handle_request(msg: dict) -> dict:
             reply = {"type": "reply", "id": req_id, "ok": True}
         elif req == "halshow_dump":
             reply = {"type": "reply", "id": req_id, "ok": True, "result": _halshow_dump()}
+        elif req == "snapshot":
+            # A requested, newly acquired WHOLE snapshot, never the cached push.
+            # Plane setup asks only after its own MDI serial is through and
+            # the interpreter is idle (the TWP status precedes its matrix).
+            reply = {"type": "reply", "id": req_id, "ok": True, "result": _build_snapshot()}
         elif req == "set_servo_read":
             n = msg.get("joints")
             if not isinstance(n, int) or isinstance(n, bool) or not 0 <= n <= 16:
@@ -246,7 +251,8 @@ _snap_seq = 0
 def _build_snapshot() -> dict:
     global _pin_fail_last_reminder, _snap_seq
     _snap_seq += 1
-    snap = {"type": "snapshot", "ts": int(time.time() * 1000), "seq": _snap_seq}
+    snap = {"type": "snapshot", "ts": int(time.time() * 1000), "seq": _snap_seq,
+            "read_started": time.monotonic()}
     for source, field, coerce in SNAPSHOT_PINS:
         try:
             if field == LATCH_FIELD:
@@ -321,6 +327,7 @@ def _build_snapshot() -> dict:
             _pin_fail_last_reminder = now
             print(f"[READER] {len(_pin_fail_logged)} pin(s) still missing: "
                   f"{sorted(_pin_fail_logged)}", flush=True)
+    snap["read_finished"] = time.monotonic()
     return snap
 
 
@@ -358,6 +365,10 @@ def _consume_buf() -> None:
             continue
         reply = _handle_request(msg)
         try:
+            if msg.get("req") == "snapshot" and reply.get("ok"):
+                # Publish this very frame before resolving the RPC. The next
+                # write's admission must not see the preceding periodic push.
+                _send(client, reply["result"])
             _send(client, reply)
         except Exception:
             _drop_client(client)

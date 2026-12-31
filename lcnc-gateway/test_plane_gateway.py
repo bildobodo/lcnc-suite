@@ -1,0 +1,465 @@
+"""Guided plane: real dispatcher, policy, writer and fake controller.
+
+The reader RPC returns one NEW frame. Its first post-define frame deliberately
+has the new status and the OLD matrix (the remap's real publication order).
+"""
+import asyncio
+import copy
+import json
+import math
+import re
+import threading
+import time
+from types import SimpleNamespace
+from unittest import mock
+
+import fake_linuxcnc
+linuxcnc = fake_linuxcnc.install()
+import gateway  # noqa: E402
+import gw_plane  # noqa: E402
+import gw_state  # noqa: E402
+import gw_link  # noqa: E402
+import command_policy as cp  # noqa: E402
+import plane_setup  # noqa: E402
+from link_fixture import current  # noqa: E402
+from reader_fixture import COMP_OFF  # noqa: E402
+from test_admission_fields import _Base  # noqa: E402
+from test_command_dispatch import _payload  # noqa: E402
+
+CONTROLLER_RESTS = True
+REAL_G54_READ = gw_plane._PlaneRun.read_g54
+DEFINE = {"cmd": "twp_define_angles", "origin": [2, 3, 4], "angles": [0, 30, 10], "convention": "rotated"}
+FACTS = {"declaration": {"module": "xyzacb_trsrn", "identity_first": False}, "identity": "M428",
+         "joints": 6, "axis_mask": 63,
+         "unit": "mm", "limits": {"B": (-180, 180), "C": (-360, 360)},
+         "mapping": {"axes": [{"letter": a, "joint": i} for i, a in enumerate("XYZABC")], "reason": None}}
+
+
+class TestPlaneGateway(_Base):
+    def _send(self, msg, **state):
+        return super()._send(json.loads(json.dumps(msg)), kins_type=0, twp_defined=bool(self.pins["twp_defined"]),
+                             twp_active=bool(self.pins["twp_active"]), inpos=True, current_vel=0., **state)
+
+    def setUp(self):
+        super().setUp()
+        self._switchable(twp=True, identity_first=True, cmds={0: "M428", 1: "M429", 2: "M430"})
+        st = current().stat
+        st.axis_mask, st.joints, st.homed = 63, 6, (1,)*6
+        st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
+        st.tool_offset, st.g92_offset = (0.,)*9, (0.,)*9
+        st.g5x_offset, st.rotation_xy = (0.,)*9, 0.
+        st.program_units, st.gcodes, st.tool_in_spindle = 2, (900,), 5
+        st.task_mode = linuxcnc.MODE_MDI
+        st.position = (10., 20., -10., 0., 0., 0., 0., 0., 0.)
+        self.pins = {**COMP_OFF, "kins_type": 0, "twp_defined": 0, "twp_active": 0, "twp_nutation": 45.}
+        self.events, self.pending, self.on_line = [], None, None
+        self.g54 = (0.,)*10
+        self.g54_reads = 0
+        self.main_thread = threading.get_ident()
+        self.fail_line = None
+        self.cmd.wait_complete = lambda *_: linuxcnc.RCS_DONE
+        self.cmd.mdi = self.mdi
+        self.publish()
+        self.enterContext(mock.patch.object(gw_plane, "_plane_facts", lambda: copy.deepcopy(FACTS)))
+        self.enterContext(mock.patch.object(gw_state, "_reader_request", self.rpc))
+        self.enterContext(mock.patch.object(gw_plane._PlaneRun, "read_g54", self.g54_read))
+
+    async def g54_read(self):
+        self.g54_reads += 1
+        return self.g54
+
+    def publish(self):
+        now = time.monotonic()
+        self.pins.update(read_started=now, read_finished=now,
+                         z_place={"r0": now, "r1": now, "z": current().stat.joint_actual_position[2]})
+        self.reader.snapshot(**self.pins)
+
+    def plane(self, angles=(0, 30, 10), active=False):
+        p = plane_setup.Plane((2., 3., 4.), plane_setup.matrix_from_angles(*angles))
+        for a, o, d, x, z in zip("xyz", p.origin, self.g54, (r[0] for r in p.rotation), (r[2] for r in p.rotation)):
+            self.pins.update({"twp_po"+a: o, "twp_o"+a: d, "twp_x"+a: x, "twp_z"+a: z})
+        self.pins.update(twp_defined=1, twp_active=int(active))
+        self.publish()
+        return gw_plane._plane_view(self.pins)
+
+    async def rpc(self, req, **_):
+        self.assertEqual(req, "snapshot")
+        self.events.append(("snapshot", time.monotonic()))
+        self.publish()
+        result = copy.deepcopy(self.pins)
+        if self.pending is not None:
+            self.pins.update(self.pending)
+            self.pending = None
+        return result
+
+    def mdi(self, line):
+        self.assertNotEqual(threading.get_ident(), self.main_thread, "binding must run in writer thread")
+        self.cmd.calls.append(("mdi", (line,), {}))
+        self.events.append((line, time.monotonic()))
+        if self.on_line:
+            self.on_line(line)
+        if line == self.fail_line:
+            raise ValueError("Injected failure — retry")
+        st = current().stat
+        if line == "G69":
+            self.pins.update(twp_defined=0, twp_active=0, kins_type=0)
+        elif line.startswith("G68.2"):
+            old = copy.deepcopy(self.pins)
+            self.plane(tuple(DEFINE["angles"]))
+            self.pending = copy.deepcopy(self.pins)
+            self.pins = {**old, "twp_defined": 1, "twp_active": 0}
+        elif line == "M428":
+            self.pins["kins_type"] = 0
+        elif line == "M68 E2 Q1":
+            self.pins["twp_active"] = 0
+        elif line == "G53 G0 Z0":
+            st.joint_actual_position = (*st.joint_actual_position[:2], 0., *st.joint_actual_position[3:])
+        elif line.startswith("G53 G0 B"):
+            b, c = map(float, re.findall(r'[BC]([-+0-9.]+)', line))
+            st.joint_actual_position = (*st.joint_actual_position[:4], b, c)
+        elif line == "M530 P0 Q2":
+            self.pins.update(twp_active=1, kins_type=2)
+            self.pins.update({"twp_pose_"+a: v for a, v in zip("abc", st.joint_actual_position[3:6])})
+        elif line.startswith(("G20", "G21")):
+            st.program_units = 1 if line.startswith("G20") else 2
+            st.gcodes = (910,) if line.endswith("G91") else (900,)
+        self.publish()
+        return 0
+
+    def orient_msg(self, active=False):
+        expected = self.plane(active=active)
+        return {"cmd": "twp_orient", "expected_plane": expected}
+
+    def test_define_requires_convention_and_finite_complete_fields(self):
+        for change in ({"convention": None}, {"convention": "fixed"}, {"angles": [0, 2]}, {"origin": [0, math.inf, 0]}):
+            msg = {**DEFINE, **change}
+            if change == {"convention": None}:
+                del msg["convention"]
+            answer = self._send(msg)
+            self.assertFalse(answer["ok"], answer)
+            self.assertLessEqual(len(answer["error"]), 60)
+            self.assertEqual(self._mdi_lines(), [])
+
+    def test_define_waits_for_whole_new_matrix_no_motion_g54_untouched(self):
+        # A cleared plane can leave a VALID but unrelated matrix in the
+        # pins. Seeing defined=1 alone must not confirm that old matrix.
+        self.plane((10, 20, 30))
+        self.pins.update(twp_defined=0, twp_active=0)
+        self.publish()
+        answer = self._send(dict(DEFINE))
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(answer["plane_state"], "defined")
+        self.assertTrue(answer["g54_unchanged"])
+        self.assertEqual(self.g54_reads, 2)
+        lines = self._mdi_lines()
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("G68.2 P0 Q313 R0"), lines)
+        self.assertGreaterEqual(sum(e[0] == "snapshot" for e in self.events), 3)
+        self.assertTrue(plane_setup.definition_matches(
+            plane_setup.Plane(tuple(DEFINE["origin"]), plane_setup.matrix_from_angles(*DEFINE["angles"])),
+            plane_setup.Plane(answer["plane"]["origin"], answer["plane"]["rotation"])))
+        self.assertEqual(current().stat.joint_actual_position, (10., 20., -10., 0., 0., 0.))
+
+    def test_existing_plane_needs_exact_explicit_replacement(self):
+        expected = self.plane()
+        for change in ({}, {"replace": True}, {"replace": True, "expected_plane": {**expected, "origin": [3, 3, 4]}}):
+            answer = self._send({**DEFINE, **change})
+            self.assertFalse(answer["ok"], answer)
+            self.assertEqual(self._mdi_lines(), [])
+        answer = self._send({**DEFINE, "replace": True, "expected_plane": expected})
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(self._mdi_lines()[0], "G69")
+
+    def test_failed_replacement_reports_none_after_confirmed_clear(self):
+        expected = self.plane()
+        real = self.cmd.mdi
+        def fail(line):
+            if line.startswith("G68.2"):
+                self.cmd.calls.append(("mdi", (line,), {}))
+                self.publish()  # no new definition; the completed line left none
+                return 0
+            return real(line)
+        self.cmd.mdi = fail
+        answer = self._send({**DEFINE, "replace": True, "expected_plane": expected})
+        self.assertFalse(answer["ok"])
+        self.assertEqual((answer["plane_state"], answer["frame"]), ("none", "identity"))
+        self.assertIsNone(answer["g54_unchanged"])
+
+    def test_orient_orders_retract_bc_then_activation_and_keeps_xya(self):
+        msg = self.orient_msg()
+        answer = self._send(msg)
+        self.assertTrue(answer["ok"], answer)
+        lines = self._mdi_lines()
+        self.assertEqual(lines[:3], ["M428", "M68 E2 Q1", "G53 G0 Z0"])
+        self.assertTrue(lines[3].startswith("G53 G0 B"))
+        self.assertEqual(lines[4:], ["M530 P0 Q2"])
+        self.assertEqual((answer["plane_state"], answer["frame"]), ("active", "plane"))
+        self.assertEqual(tuple(current().stat.joint_actual_position[i] for i in (0, 1, 3)), (10, 20, 0))
+
+    def test_z_already_high_skips_move_but_confirms_height_twice(self):
+        msg = self.orient_msg()
+        st = current().stat
+        st.joint_actual_position = (10., 20., 1., 0., 0., 0.)
+        self.publish()
+        with mock.patch.object(gw_plane._PlaneRun, "height", autospec=True, side_effect=gw_plane._PlaneRun.height) as height:
+            answer = self._send(msg)
+        self.assertTrue(answer["ok"], answer)
+        self.assertNotIn("G53 G0 Z0", self._mdi_lines())
+        self.assertEqual(height.call_count, 2)
+        self.assertEqual(st.joint_actual_position[2], 1)
+
+    def test_unreachable_or_unknown_geometry_never_writes(self):
+        msg = self.orient_msg()
+        for facts in ({**FACTS, "limits": {"B": (-1, 1), "C": (-1, 1)}},
+                      {**FACTS, "mapping": {"reason": None, "axes": [{"letter": "B", "joint": 3}]}}):
+            with mock.patch.object(gw_plane, "_plane_facts", return_value=facts):
+                answer = self._send(msg)
+            self.assertFalse(answer["ok"], answer)
+            self.assertEqual(self._mdi_lines(), [])
+
+    def test_current_gate_before_queue(self):
+        current().stat.estop = True  # published display still says enabled
+        answer = self._send(dict(DEFINE))
+        self.assertFalse(answer["ok"], answer)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_current_plane_checked_again_in_write_thread(self):
+        expected = self.plane()
+        original = gw_plane._PlaneRun.admit_plane
+        def changed(run):
+            if threading.get_ident() != self.main_thread:
+                self.pins["twp_pox"] = 100.
+                self.publish()
+            return original(run)
+        with mock.patch.object(gw_plane._PlaneRun, "admit_plane", changed):
+            answer = self._send({**DEFINE, "replace": True, "expected_plane": expected})
+        self.assertFalse(answer["ok"], answer)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_program_inches_incremental_prepared_and_restored(self):
+        current().stat.program_units, current().stat.gcodes = 1, (910,)
+        answer = self._send(dict(DEFINE))
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(self._mdi_lines()[0], "G21 G90")
+        self.assertEqual(self._mdi_lines()[-1], "G20 G91")
+        self.assertEqual(answer["modal"]["units"], 1)
+
+    def test_abort_during_bc_leaves_identity_defined_and_plane_frame_closed(self):
+        msg = json.loads(json.dumps(self.orient_msg(active=True)))
+        gw_state._shared_status = _payload(kins_type=0, twp_defined=True, twp_active=True,
+                                          inpos=True, current_vel=0.)
+        async def scenario():
+            gw_link._cmd_lock = None
+            entered = threading.Event()
+            release = threading.Event()
+            def block(line):
+                if line.startswith("G53 G0 B"):
+                    entered.set()
+                    release.wait(3)
+            self.on_line = block
+            task = asyncio.create_task(gateway.handle_command(msg, True))
+            try:
+                self.assertTrue(await asyncio.to_thread(entered.wait, 3))
+                task.cancel()
+                answer = await asyncio.wait_for(task, 2)
+                self.assertFalse(answer["ok"], answer)
+                self.assertEqual((answer["frame"], answer["plane_state"]), ("identity", "defined"))
+                self.assertFalse(answer["plane"]["active"])
+                state = SimpleNamespace(twp_capable=True, kins_type=0, twp_defined=True, twp_active=False,
+                                        twp_aligned=True)
+                self.assertIsNotNone(cp.plane_frame_check(state))
+                self.assertNotIn("M530 P0 Q2", self._mdi_lines())
+            finally:
+                release.set()
+                await asyncio.sleep(.05)
+        asyncio.run(scenario())
+
+    def test_stale_rpc_and_reader_replacement_never_confirm(self):
+        async def stale(*_a, **_k):
+            return {**self.pins, "read_started": 0.}
+        with mock.patch.object(gw_state, "_reader_request", stale):
+            answer = self._send(dict(DEFINE))
+        self.assertFalse(answer["ok"], answer)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_unknown_g54_rotation_refuses(self):
+        for i in (3, 4, 5, 9):
+            self.g54 = tuple(1. if j == i else 0. for j in range(10))
+            answer = self._send(dict(DEFINE))
+            self.assertFalse(answer["ok"], answer)
+            self.assertEqual(self._mdi_lines(), [])
+
+    def test_g54_change_after_action_refuses_success(self):
+        async def changed():
+            self.g54_reads += 1
+            return (0.,)*10 if self.g54_reads == 1 else (0.,)*8+(1., 0.)
+        with mock.patch.object(gw_plane._PlaneRun, 'read_g54', side_effect=changed):
+            answer = self._send(dict(DEFINE))
+        self.assertFalse(answer['ok'], answer)
+        self.assertFalse(answer['g54_unchanged'])
+        self.assertEqual(len(self._mdi_lines()), 1)
+
+    def test_failed_clear_readback_is_unknown_not_previous_plane(self):
+        expected = self.plane()
+        real = self.rpc
+        async def unread(req, **kw):
+            if 'G69' in self._mdi_lines():
+                return None
+            return await real(req, **kw)
+        with mock.patch.object(gw_state, '_reader_request', unread):
+            answer = self._send({**DEFINE, 'replace': True, 'expected_plane': expected})
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(answer['plane_state'], 'unknown')
+        self.assertEqual(self._mdi_lines(), ['G69'])
+
+    def test_interruption_after_each_orient_stage_has_no_followup(self):
+        for stop_at in ('identity', 'plane_inactive', 'retracted', 'bc_reached', 'activation_sent'):
+            self.cmd.calls.clear()
+            st = current().stat
+            st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
+            msg = self.orient_msg(active=True)
+            real = gw_plane._PlaneRun.mdi
+            async def cut(run, line, stage, **kw):
+                value = await real(run, line, stage, **kw)
+                if stage == stop_at:
+                    raise asyncio.CancelledError()
+                return value
+            with mock.patch.object(gw_plane._PlaneRun, 'mdi', cut):
+                answer = self._send(msg)
+            self.assertFalse(answer['ok'], (stop_at, answer))
+            if stop_at != 'activation_sent':
+                self.assertNotIn('M530 P0 Q2', self._mdi_lines())
+            if stop_at == 'bc_reached':
+                self.assertEqual((answer['frame'], answer['plane_state']), ('identity', 'defined'))
+
+    def test_basis_changes_at_next_write_prevent_bc(self):
+        for change in ('tool', 'table', 'nutation', 'height'):
+            self.cmd.calls.clear()
+            st = current().stat
+            st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
+            st.tool_offset = (0.,)*9
+            self.pins['twp_nutation'] = 45.
+            msg = self.orient_msg()
+            real = gw_plane._PlaneRun.mdi
+            async def alter(run, line, stage, **kw):
+                if stage == 'bc_reached':
+                    if change == 'tool':
+                        st.tool_offset = (0., 0., 5., 0., 0., 0., 0., 0., 0.)
+                    elif change == 'table':
+                        st.joint_actual_position = (10., 20., 0., 5., 0., 0.)
+                    elif change == 'nutation':
+                        self.pins['twp_nutation'] = 50.
+                    else:
+                        st.joint_actual_position = (10., 20., -1., 0., 0., 0.)
+                    self.publish()
+                return await real(run, line, stage, **kw)
+            with mock.patch.object(gw_plane._PlaneRun, 'mdi', alter):
+                answer = self._send(msg)
+            self.assertFalse(answer['ok'], (change, answer))
+            self.assertFalse(any(line.startswith('G53 G0 B') for line in self._mdi_lines()), change)
+
+    def test_reader_connection_change_during_rpc_refuses(self):
+        real = self.rpc
+        bridge = gw_state._hal_bridge
+        previous = bridge._reader_gen
+        async def changed(req, **kw):
+            frame = await real(req, **kw)
+            bridge._reader_gen += 1
+            return frame
+        try:
+            with mock.patch.object(gw_state, '_reader_request', changed):
+                answer = self._send(dict(DEFINE))
+            self.assertFalse(answer['ok'], answer)
+            self.assertEqual(self._mdi_lines(), [])
+        finally:
+            bridge._reader_gen = previous
+
+    def test_idle_waits_for_this_serial_not_a_previous_idle(self):
+        from gateway_util import CONTROLLER_BUSY
+        import gw_lane
+        reads = []
+        run = gw_plane._PlaneRun('twp_define_angles', True)
+        with mock.patch.object(gw_lane, '_due_refusal', side_effect=[CONTROLLER_BUSY, CONTROLLER_BUSY, None]), \
+             mock.patch.object(gw_state, '_controller_read', side_effect=lambda _: (reads.append(time.monotonic()), SimpleNamespace(state=object()))[1]):
+            asyncio.run(run.idle_plane())
+        self.assertEqual(len(reads), 3)
+
+    def test_failed_status_poll_cannot_reuse_an_old_idle(self):
+        import gw_lane
+        run = gw_plane._PlaneRun('twp_define_angles', True)
+        with mock.patch.object(gw_state, '_controller_read', return_value=SimpleNamespace(state=None)), \
+             mock.patch.object(gw_lane, '_due_refusal', return_value=None):
+            with self.assertRaisesRegex(ValueError, 'Controller not read'):
+                asyncio.run(run.idle_plane())
+
+    def test_full_g54_read_uses_real_synch_and_changed_inode(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'linuxcnc.var'
+            text = ''.join(f'{n} 0\n' for n in range(5221, 5231))
+            path.write_text(text)
+            def synch():
+                self.cmd.calls.append(('task_plan_synch', (), {}))
+                new = path.with_suffix('.new')
+                new.write_text(text)
+                os.replace(new, path)
+            self.cmd.task_plan_synch = synch
+            with mock.patch.object(gw_state, '_resolve_var_file_path', return_value=str(path)), \
+                 mock.patch.object(gw_plane._PlaneRun, 'read_g54', REAL_G54_READ):
+                answer = self._send(dict(DEFINE))
+            self.assertTrue(answer['ok'], answer)
+            self.assertTrue(answer['g54_unchanged'])
+            self.assertEqual(self._names().count('task_plan_synch'), 2)
+            self.assertEqual(path.read_text(), text)
+
+    def test_shipped_trsrn_has_no_identityfirst_flag_or_generic_joint_map(self):
+        import configparser
+        from pathlib import Path
+        from gateway_util import parse_kins_config
+        config = configparser.ConfigParser(strict=False)
+        config.read(Path(__file__).resolve().parents[1]/'examples/sim_config/lcnc_suite_sim_6axis_twp_xyzabc.ini')
+        decl = parse_kins_config(config['KINS']['KINEMATICS'], [])
+        self.assertFalse(decl['identity_first'])
+        self.plane()
+        run = gw_plane._PlaneRun('twp_orient', True)
+        run.basis = run.stat_basis()
+        run.last_snapshot = self.pins
+        run.expected = gw_plane._plane_view(self.pins)
+        b, c = run.solve({**FACTS, 'declaration': decl,
+                          'mapping': {'reason': 'not declared', 'axes': [{'letter': a, 'joint': None} for a in 'XYZABC']},
+                          'limits': {a: (float(config['AXIS_'+a]['MIN_LIMIT']), float(config['AXIS_'+a]['MAX_LIMIT'])) for a in 'BC'}})
+        self.assertTrue(math.isfinite(b) and math.isfinite(c))
+
+    def test_changed_g54_datum_refuses_before_clearing_or_moving(self):
+        msg = self.orient_msg()
+        self.g54 = (1., 0., 0., 0., 0., 0., 0., 0., 0., 0.)
+        answer = self._send(msg)
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_final_read_lost_never_reports_success(self):
+        async def lose():
+            self.g54_reads += 1
+            if self.g54_reads == 2:
+                self.reader.lose()
+            return self.g54
+        with mock.patch.object(gw_plane._PlaneRun, 'read_g54', side_effect=lose):
+            answer = self._send(dict(DEFINE))
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(answer['plane_state'], 'unknown')
+
+    def test_gate_classes_each_close_on_unknown_or_unsafe_inputs(self):
+        from test_command_policy import state
+        baseline = dict(twp_capable=True, kins_type=0, twp_defined=True, g92_xyz_clean=True, motion_still=True)
+        for gate in ('twpDefine', 'twpOrient'):
+            self.assertIsNone(cp.gate_refusal(gate, state(**baseline)))
+            for change in ({'armed': False}, {'is_estop': True}, {'is_enabled': False}, {'is_homed': False},
+                           {'interp_known': False}, {'is_idle': False}, {'eoffset_enabled': True},
+                           {'eoffset_enabled': None}, {'twp_capable': False}, {'kins_type': None},
+                           {'g92_xyz_clean': False}, {'motion_still': False}, {'motion_still': None}):
+                reason = cp.gate_refusal(gate, state(**{**baseline, **change}))
+                self.assertIsNotNone(reason, (gate, change))
+                self.assertLessEqual(len(reason), 60)
+        self.assertIsNotNone(cp.gate_refusal('twpOrient', state(**{**baseline, 'twp_defined': False})))

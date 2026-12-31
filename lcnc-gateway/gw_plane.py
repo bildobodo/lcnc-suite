@@ -1,0 +1,446 @@
+"""Guided plane definition and staged orientation. No UI and no probing cycle.
+
+Every write belongs to the command's pinned Link, with a fresh admission.
+A stopped sequence sends no cleanup, rollback, or delayed activation.
+"""
+import asyncio
+import math
+import time
+from typing import Any, Optional, cast
+
+import linuxcnc
+import lcnc_trace as _trace
+import plane_setup
+from plane_head import head_solution
+from command_policy import COMMAND_GATES, MACHINE_BUSY, MachineLimits, validate_payload, mdi_line_refusal
+from gateway_util import CONTROLLER_BUSY, read_var_snapshot
+import gw_link
+import gw_facts
+import gw_state
+import gw_lane
+import gw_params
+
+_PLANE_UNREAD = "Plane not confirmed — wait for a fresh reading"
+_PLANE_CHANGED = "Plane changed — review it and try again"
+_PLANE_BASIS = "Machine basis changed — review it and try again"
+_PLANE_STOP = "Plane setup stopped — review position and retry"
+_PLANE_G54 = "G54 not confirmed — check the work offset"
+_PLANE_TOP = "Z height not confirmed — check position and retry"
+_PLANE_LINK = "Connection changed — reconnect and review the plane"
+
+
+def _plane_error(reason: str) -> dict[str, Any]:
+    _trace.emit("plane.refused", level="warn", reason=reason)
+    return {"ok": False, "error": reason if len(reason) <= 60 else
+            "Machine state changed — check status and retry"}
+
+
+def _plane_numbers(values: Any, length: int) -> tuple[float, ...]:
+    if not isinstance(values, (list, tuple)) or len(values) != length:
+        raise ValueError(_PLANE_UNREAD)
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
+        raise ValueError(_PLANE_UNREAD)
+    return tuple(float(v) for v in values)
+
+
+def _plane_view(snap: Any) -> dict[str, Any]:
+    """ALL fields from this ONE snapshot; never reader_get once per field."""
+    if not isinstance(snap, dict) or any(snap.get(k) not in (0, 1) for k in ("twp_defined", "twp_active")):
+        raise ValueError(_PLANE_UNREAD)
+    defined, active = bool(snap["twp_defined"]), bool(snap["twp_active"])
+    if active and not defined:
+        raise ValueError(_PLANE_UNREAD)
+    if not defined:
+        return {"defined": False, "active": False}
+    origin = _plane_numbers([snap.get("twp_po"+a) for a in "xyz"], 3)
+    datum = _plane_numbers([snap.get("twp_o"+a) for a in "xyz"], 3)
+    x = _plane_numbers([snap.get("twp_x"+a) for a in "xyz"], 3)
+    z = _plane_numbers([snap.get("twp_z"+a) for a in "xyz"], 3)
+    y = (z[1]*x[2]-z[2]*x[1], z[2]*x[0]-z[0]*x[2], z[0]*x[1]-z[1]*x[0])
+    rotation = tuple(zip(x, y, z))
+    plane = plane_setup.Plane(cast(plane_setup.Vec3, origin), cast(plane_setup.Mat3, rotation))
+    return {"origin": plane.origin, "rotation": plane.rotation, "datum": datum,
+            "defined": True, "active": active}
+
+
+def _plane_equal(want: dict, got: dict, flags: bool = True) -> bool:
+    if want.get("defined") is not got.get("defined"):
+        return False
+    if flags and want.get("active") is not got.get("active"):
+        return False
+    if not want.get("defined"):
+        return True
+    try:
+        match = plane_setup.definition_matches(plane_setup.Plane(want["origin"], want["rotation"]),
+                                               plane_setup.Plane(got["origin"], got["rotation"]))
+        a, b = _plane_numbers(want["datum"], 3), _plane_numbers(got["datum"], 3)
+        return match is True and max(abs(x-y) for x, y in zip(a, b)) <= 2e-6
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _plane_facts() -> dict[str, Any]:
+    """Read configuration off the loop, before the admission's STAT poll."""
+    decl = gw_facts._parse_kins_decl()
+    path = getattr(gw_link._stat_now(), "ini_filename", None)
+    if not path or not decl:
+        raise ValueError("Head geometry unknown — check machine setup")
+    ini = gw_facts._ini_open(path)
+    windows = {}
+    raw_windows = {
+        "B": (ini.find("AXIS_B", "MIN_LIMIT"), ini.find("AXIS_B", "MAX_LIMIT"),
+              ini.find("JOINT_4", "MIN_LIMIT"), ini.find("JOINT_4", "MAX_LIMIT")),
+        "C": (ini.find("AXIS_C", "MIN_LIMIT"), ini.find("AXIS_C", "MAX_LIMIT"),
+              ini.find("JOINT_5", "MIN_LIMIT"), ini.find("JOINT_5", "MAX_LIMIT")),
+    }
+    for axis, raw in raw_windows.items():
+        try:
+            low, high, jlow, jhigh = map(float, raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Head limits unknown — check machine setup") from exc
+        windows[axis] = (max(low, jlow), min(high, jhigh))
+    return {"declaration": decl, "limits": windows, "unit": gw_facts._declared_linear_unit(),
+            "identity": gw_facts._kins_mode_commands().get(0), "mapping": gw_facts._axis_joint_map(),
+            "joints": getattr(gw_link._stat_now(), "joints", None),
+            "axis_mask": getattr(gw_link._stat_now(), "axis_mask", None)}
+
+
+async def _plane_before_queue(msg: dict, armed: bool) -> Optional[dict]:
+    try:
+        validate_payload(msg["cmd"], msg, MachineLimits())
+        owner = gw_link.current_link()
+        # Read only these declaration facts off the loop. _command_facts
+        # owns per-turn INI bookkeeping and belongs UNDER the command lock.
+        facts = await gw_state._beside(gw_facts._decl_facts)
+        if owner is None or not gw_link._link_is_current(owner):
+            return _plane_error(_PLANE_LINK)
+        why = gw_state._gate_on(COMMAND_GATES[msg["cmd"]], gw_state._controller_read(armed, facts), armed)
+        return _plane_error(why) if why else None
+    except (ValueError, gw_link.NotConnected) as exc:
+        return _plane_error(str(exc))
+
+
+class _PlaneRun:
+    def __init__(self, cmd: str, armed: bool, *, origin=None, angles=None, replace=False, asked_plane=None):
+        # Only schema-validated fields cross this boundary, never a raw msg.
+        self.cmd, self.armed_at_entry = cmd, armed
+        self.origin, self.angles, self.replace, self.asked_plane = origin, angles, replace, asked_plane
+        self.owner = gw_link.link()
+        self.reader_generation = gw_state._hal_bridge.reader_connection
+        self.gate = COMMAND_GATES[cmd]
+        self.last_confirmed = "none"
+        self.last_snapshot: Optional[dict] = None
+        self.reply_after = 0.0
+        self.expected: Optional[dict] = None
+        self.basis: Optional[dict] = None
+        self.g54: Optional[tuple[float, ...]] = None
+        self.g54_unchanged: Optional[bool] = None
+        self.top_required = False
+        self.retract = False
+        self.nutation: Optional[float] = None
+        self.original_modal: Optional[tuple[int, int]] = None
+
+    def owned(self) -> None:
+        if not gw_link._link_is_current(self.owner) or self.reader_generation != gw_state._hal_bridge.reader_connection:
+            raise ValueError(_PLANE_LINK)
+        sign = gw_state._cmd_abort_sign.get()
+        if sign is not None and sign.is_set():
+            raise ValueError(_PLANE_STOP)
+
+    def stat_basis(self) -> dict:
+        st = self.owner.stat
+        joints = _plane_numbers(list(getattr(st, "joint_actual_position", ()) or ())[:6], 6)
+        tool = _plane_numbers(list(getattr(st, "tool_offset", ()) or ()), 9)
+        g92 = _plane_numbers(list(getattr(st, "g92_offset", ()) or ()), 9)
+        units = getattr(st, "program_units", None)
+        codes = list(getattr(st, "gcodes", ()) or ())
+        distance = 90 if 900 in codes else 91 if 910 in codes else None
+        number = getattr(st, "tool_in_spindle", None)
+        if units not in (1, 2) or distance is None or not isinstance(number, int) or any(abs(v) > 1e-9 for v in g92):
+            raise ValueError(_PLANE_BASIS)
+        return {"joints": joints, "tool": tool, "tool_number": number, "units": units, "distance": distance}
+
+    def admit_plane(self) -> Optional[str]:
+        try:
+            self.owned()
+            read = gw_state._controller_read(self.armed_at_entry)
+            why = gw_state._gate_on(self.gate, read, self.armed_at_entry)
+            if why:
+                return why
+            now = self.stat_basis()
+            if self.basis is not None:
+                for key in ("tool", "tool_number", "units", "distance"):
+                    if now[key] != self.basis[key]:
+                        return _PLANE_BASIS
+                indices = range(6) if self.cmd == "twp_define_angles" else (0, 1, 3)
+                if any(abs(now["joints"][i]-self.basis["joints"][i]) > 2e-6 for i in indices):
+                    return _PLANE_BASIS
+            if self.expected is not None and not _plane_equal(self.expected, _plane_view(read.hal)):
+                return _PLANE_CHANGED
+            if self.nutation is not None and (read.hal or {}).get("twp_nutation") != self.nutation:
+                return _PLANE_BASIS
+            if self.g54 is not None and getattr(self.owner.stat, "g5x_index", None) == 1:
+                row = (*_plane_numbers(list(getattr(self.owner.stat, "g5x_offset", ()) or ()), 9),
+                       float(getattr(self.owner.stat, "rotation_xy", math.nan)))
+                if any(not math.isfinite(v) for v in row) or max(abs(x-y) for x, y in zip(row, self.g54)) > 1e-9:
+                    return _PLANE_G54
+            if self.top_required or self.retract:
+                place = (read.hal or {}).get("z_place", {})
+                z, began = place.get("z"), place.get("r0")
+                if not isinstance(z, (int, float)) or not math.isfinite(z) or not isinstance(began, (int, float)) or time.monotonic()-began > .25:
+                    return _PLANE_TOP
+                if (self.retract and z >= 0) or (self.top_required and z < -2e-6):
+                    return _PLANE_TOP
+        except (ValueError, TypeError, gw_link.NotConnected) as exc:
+            return str(exc)
+        return None
+
+    async def idle_plane(self, timeout: float = 10) -> float:
+        end = time.monotonic()+timeout
+        while time.monotonic() < end:
+            self.owned()
+            read = gw_state._controller_read(self.armed_at_entry)  # poll NOW, including the echo of this line
+            if read.state is None:
+                raise ValueError("Controller not read — wait for a fresh status")
+            why = gw_lane._due_refusal(self.owner, still=True)
+            if why is None:
+                return time.monotonic()
+            if why not in (CONTROLLER_BUSY, MACHINE_BUSY):
+                raise ValueError("Controller not ready — check messages and retry")
+            await asyncio.sleep(.01)
+        raise ValueError("Controller still busy — check messages and retry")
+
+    async def snapshot(self, after: float, accept=None) -> dict:
+        end = time.monotonic()+2
+        while time.monotonic() < end:
+            self.owned()
+            generation = gw_state._hal_bridge.reader_connection
+            snap = await gw_state._reader_request("snapshot")
+            self.owned()
+            if generation != gw_state._hal_bridge.reader_connection:
+                raise ValueError(_PLANE_LINK)
+            if not isinstance(snap, dict) or not isinstance(snap.get("read_started"), (int, float)) or snap["read_started"] <= after:
+                raise ValueError(_PLANE_UNREAD)
+            try:
+                view = _plane_view(snap)
+                if accept is None or accept(view, snap):
+                    self.last_snapshot = snap
+                    return view
+            except (ValueError, TypeError):
+                pass
+            await asyncio.sleep(.01)
+        raise ValueError(_PLANE_UNREAD)
+
+    async def mdi(self, line: str, stage: str, *, modal: Optional[tuple[int, int]] = None) -> float:
+        why = mdi_line_refusal(line) or self.admit_plane()
+        if why:
+            raise ValueError(why)
+        changes_plane = stage in ("cleared", "definition_sent", "identity", "plane_inactive", "activation_sent")
+        if changes_plane:
+            self.reply_after = math.inf  # a pre-completion frame proves no outcome
+        errors = gw_state._err_notes.total
+        rc = await gw_lane._cmd_blocking(self.owner, gw_link.op(linuxcnc.command.mdi, line), wait=120, admit=self.admit_plane)
+        if rc != getattr(linuxcnc, "RCS_DONE", 1):
+            raise ValueError("Plane command failed — check controller messages")
+        ended = await self.idle_plane()
+        if changes_plane:
+            self.reply_after = ended
+        if gw_state._err_notes.total != errors:
+            raise ValueError("Plane command failed — check controller messages")
+        if modal is not None and self.basis is not None:
+            self.basis.update(units=modal[0], distance=modal[1])
+        self.last_confirmed = stage
+        return ended
+
+    async def read_g54(self) -> tuple[float, ...]:
+        path = await gw_state._beside(gw_state._resolve_var_file_path)
+        if not path:
+            raise ValueError(_PLANE_G54)
+        keys = list(range(5221, 5231))
+        async with gw_lane._file_turn(gw_params._get_var_file_lock()):
+            before, _ = await gw_params._var_file_thread(read_var_snapshot, path, keys)
+            rc = await gw_lane._cmd_blocking(self.owner, gw_link.op(linuxcnc.command.task_plan_synch), wait=5, admit=self.admit_plane)
+            if rc != getattr(linuxcnc, "RCS_DONE", 1):
+                raise ValueError(_PLANE_G54)
+            await self.idle_plane()
+            after, values = await gw_params._var_file_thread(read_var_snapshot, path, keys)
+        self.owned()
+        if after == before:
+            raise ValueError(_PLANE_G54)
+        try:
+            return _plane_numbers([values[str(k)] for k in keys], 10)
+        except (KeyError, ValueError) as exc:
+            raise ValueError(_PLANE_G54) from exc
+
+    async def height(self) -> float:
+        asked = await self.idle_plane()
+        def at_height(view, snap):
+            place = snap.get("z_place", {})
+            return (isinstance(place.get("r0"), (int, float)) and place["r0"] > asked
+                    and isinstance(place.get("z"), (int, float)) and math.isfinite(place["z"]))
+        await self.snapshot(asked, at_height)
+        assert self.last_snapshot is not None
+        return self.last_snapshot["z_place"]["z"]
+
+    async def define(self) -> None:
+        assert self.expected is not None and self.g54 is not None
+        if self.expected["defined"]:
+            ended = await self.mdi("G69", "cleared")
+            self.expected = await self.snapshot(ended, lambda view, snap: not view["defined"] and snap.get("kins_type") == 0)
+        assert self.angles is not None
+        i, j, k = self.angles
+        plane = plane_setup.Plane(self.origin, plane_setup.matrix_from_angles(i, j, k))
+        line = plane_setup.definition_command(plane)
+        if line is None:
+            raise ValueError("Plane incomplete — enter origin and all angles")
+        wanted = {"origin": plane.origin, "rotation": plane.rotation, "datum": self.g54[:3], "defined": True, "active": False}
+        ended = await self.mdi(line, "definition_sent")
+        self.expected = await self.snapshot(ended, lambda view, snap: _plane_equal(wanted, view))
+        self.last_confirmed = "defined"
+
+    def solve(self, facts: dict) -> tuple[float, float]:
+        assert self.expected is not None and self.basis is not None and self.last_snapshot is not None
+        decl = facts["declaration"]
+        # This kinematics hardcodes 0=identity and XYZABC joint order; it has
+        # NO sparm=identityfirst. The generic declaration's flag is false.
+        if decl.get("module") != "xyzacb_trsrn" or not facts["identity"]:
+            raise ValueError("Head geometry unsupported — check machine setup")
+        mapping = facts["mapping"]
+        order = dict(zip("XYZABC", range(6)))
+        if facts["joints"] != 6 or facts["axis_mask"] != 63 or any(
+                r["joint"] is not None and order.get(r["letter"]) != r["joint"] for r in mapping["axes"]):
+            raise ValueError("Head joints unknown — check machine setup")
+        # Both AXIS and JOINT windows constrain the physical B/C move.
+        joints = self.basis["joints"]
+        rotation = self.expected["rotation"]
+        b, c = head_solution([row[2] for row in rotation], joints[3], joints[4], joints[5], self.last_snapshot["twp_nutation"],
+                             facts["limits"]["B"], facts["limits"]["C"])
+        self.nutation = self.last_snapshot["twp_nutation"]
+        return b, c
+
+    async def orient(self, facts: dict, target: tuple[float, float]) -> None:
+        assert self.expected is not None and self.basis is not None
+        b, c = target
+        joints = self.basis["joints"]
+        ended = await self.mdi(facts["identity"], "identity")
+        previous = self.expected
+        self.expected = await self.snapshot(ended, lambda view, snap: snap.get("kins_type") == 0 and _plane_equal(previous, view))
+        # Keep the matrix, revoke the permission to enter its old frame.
+        inactive = {**self.expected, "active": False}
+        ended = await self.mdi("M68 E2 Q1", "plane_inactive")
+        self.expected = await self.snapshot(ended, lambda view, snap: _plane_equal(inactive, view) and snap.get("kins_type") == 0)
+        z = await self.height()
+        if z < 0:
+            self.retract = True
+            try:
+                await self.mdi("G53 G0 Z0", "retracted")
+            finally:
+                self.retract = False
+        # Also required when the move was skipped: a second, fresh proof.
+        if await self.height() < -2e-6:
+            raise ValueError(_PLANE_TOP)
+        self.top_required = True
+        self.last_confirmed = "z_confirmed"
+        await self.mdi(f"G53 G0 B{b:.9f} C{c:.9f}", "bc_reached")
+        actual = self.stat_basis()["joints"]
+        if max(abs(actual[4]-b), abs(actual[5]-c)) > 2e-5:
+            raise ValueError("Head position not confirmed — check and retry")
+        # Q2 adopts this proven pose, so it cannot choose the other branch.
+        ended = await self.mdi("M530 P0 Q2", "activation_sent")
+        wanted = {**self.expected, "active": True}
+        self.expected = await self.snapshot(ended, lambda view, snap: _plane_equal(wanted, view) and snap.get("kins_type") == 2
+                                            and max(abs(float(snap.get("twp_pose_"+axis, math.inf))-angle)
+                                                    for axis, angle in zip("abc", (joints[3], b, c))) < 2e-5)
+        self.top_required = False
+        self.last_confirmed = "oriented"
+
+    def reply(self, error: Optional[str] = None) -> dict:
+        snap = self.last_snapshot
+        if gw_link._link_is_current(self.owner) and self.reader_generation == gw_state._hal_bridge.reader_connection:
+            current = gw_state._reader_fresh_snapshot()
+            if current is None:
+                snap = None
+            elif snap is None or current.get("read_started", 0) >= snap.get("read_started", 0):
+                snap = dict(current)
+        else:
+            snap = None
+        if snap is not None and snap.get("read_started", 0) <= self.reply_after:
+            snap = None
+        try:
+            view = _plane_view(snap)
+        except (ValueError, TypeError):
+            view = None
+        state = "unknown" if view is None else "active" if view["active"] else "defined" if view["defined"] else "none"
+        frames: dict[Any, str] = {0: "identity", 1: "tcp", 2: "plane"}
+        frame = frames.get((snap or {}).get("kins_type"), "unknown")
+        modal = None
+        if gw_link._link_is_current(self.owner):
+            try:
+                st = self.stat_basis()
+                modal = {"units": st["units"], "distance": st["distance"], "tool_offset": st["tool"]}
+            except (ValueError, TypeError):
+                pass
+        return {**(_plane_error(error or "Plane setup failed — check messages and retry") if error is not None else {"ok": True}), "last_confirmed": self.last_confirmed,
+                "plane_state": state, "plane": view if view and view["defined"] else None,
+                "frame": frame, "modal": modal, "g54_unchanged": self.g54_unchanged}
+
+    async def run_plane(self) -> dict:
+        try:
+            why = self.admit_plane()
+            if why:
+                raise ValueError(why)
+            self.basis = self.stat_basis()
+            self.original_modal = (self.basis["units"], self.basis["distance"])
+            facts = await gw_state._beside(_plane_facts)
+            self.owned()
+            if facts["unit"] != "mm":
+                raise ValueError("Plane needs millimetres — check machine units")
+            self.expected = await self.snapshot(await self.idle_plane())
+            if self.expected["defined"]:
+                if self.cmd == "twp_define_angles" and self.replace is not True:
+                    raise ValueError("A plane exists — confirm its replacement")
+                if not _plane_equal(self.asked_plane or {}, self.expected):
+                    raise ValueError(_PLANE_CHANGED)
+            elif self.cmd == "twp_orient" or self.replace is True or self.asked_plane is not None:
+                raise ValueError(_PLANE_CHANGED)
+            elif getattr(self.owner.stat, "g5x_index", None) != 1:
+                raise ValueError("Define needs G54 — select G54 first")
+            target = self.solve(facts) if self.cmd == "twp_orient" else None
+            await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=self.admit_plane)
+            self.g54 = await self.read_g54()
+            if self.expected["defined"] and max(abs(a-b) for a, b in zip(self.g54[:3], self.expected["datum"])) > 2e-6:
+                raise ValueError(_PLANE_G54)
+            if any(abs(self.g54[i]) > 1e-9 for i in (3, 4, 5, 9)):
+                raise ValueError("G54 is rotated — clear rotary offsets and R")
+            if self.original_modal != (2, 90):
+                await self.mdi("G21 G90", "modal_prepared", modal=(2, 90))
+            if self.cmd == "twp_define_angles":
+                await self.define()
+            else:
+                assert target is not None
+                await self.orient(facts, target)
+            if self.original_modal != (2, 90):
+                units, distance = self.original_modal
+                await self.mdi(f"G{20 if units == 1 else 21} G{distance}", "modal_restored", modal=self.original_modal)
+            after = await self.read_g54()
+            self.g54_unchanged = max(abs(a-b) for a, b in zip(self.g54, after)) <= 1e-9
+            if not self.g54_unchanged:
+                raise ValueError("G54 changed — check the work offset")
+            why = self.admit_plane()
+            if why:
+                raise ValueError(why)
+            return self.reply()
+        except asyncio.CancelledError:
+            # The stop already owns its independent lane. No await and NO
+            # write here; return the remaining frame/plane with the refusal.
+            return self.reply(_PLANE_STOP)
+        except (ValueError, TypeError, OSError, RuntimeError, gw_link.NotConnected) as exc:
+            return self.reply(str(exc))
+
+
+async def _plane_command(cmd: str, msg: dict, armed: bool) -> dict:
+    validate_payload(cmd, msg, MachineLimits())
+    if cmd == "twp_define_angles":
+        return await _PlaneRun(cmd, armed, origin=msg["origin"], angles=msg["angles"],
+                               replace=msg.get("replace", False), asked_plane=msg.get("expected_plane")).run_plane()
+    return await _PlaneRun(cmd, armed, asked_plane=msg["expected_plane"]).run_plane()

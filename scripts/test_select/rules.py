@@ -423,6 +423,10 @@ RULES: tuple[Rule, ...] = (
     # ── Outside the frontend ─────────────────────────────────────────────
     Rule(("lcnc-gateway/**",), "the gateway: the browser suite runs against the mock",
          backend=True),
+    Rule(("lcnc-gateway/plane_setup.py", "lcnc-gateway/plane_head.py", "lcnc-gateway/gw_plane.py",
+          "lcnc-gateway/test_plane_*.py", "scripts/twp_setup_native.py"),
+         "guided plane definition and staged head orientation: pure geometry, current admission and abort",
+         backend=True, browser=SETUP, live=("live-twp", "twp-buttons")),
     Rule(("lcnc-gateway/command_policy.py", "lcnc-gateway/gateway.py", "lcnc-gateway/features.py",
           "lcnc-gateway/arming.py", "lcnc-gateway/jog_lease.py", "lcnc-gateway/soft_limit.py",
           "lcnc-gateway/command_lock.py", "lcnc-gateway/rotary_sides.py", "lcnc-gateway/gw_*.py",

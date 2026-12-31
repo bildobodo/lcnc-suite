@@ -164,6 +164,8 @@ class TestTheResumeEntry(unittest.TestCase):
 #: in _cmd_blocking's thread); "stop": none is asked; "follow-up": inside a
 #: _follow_up scope of the list below; "either": the caller's
 NML_SITES = {
+    "_PlaneRun.mdi": (1, "command: each plane stage admits a fresh controller read"),
+    "_PlaneRun.read_g54": (1, "command: synchronise G54 for comparison, never write offsets"),
     "_reload_tool_table": (1, "follow-up"),
     "_send_tool_load.section": (1, "command"),
     "set_mode": (1, "either"),
@@ -197,6 +199,7 @@ NML_SITES = {
 
 #: every HAL output and process end outside _cmd_blocking, the same way
 HAL_SITES = {
+    ("_reader_request", "_PlaneRun.snapshot"): (1, "reads: a newly acquired whole snapshot after line completion"),
     ("_hal_send", "_hal_write"): (1, "the one way a command's message leaves: its callers are asked"),
     ("_hal_send", "_heartbeat_loop"): (2, "sign of life, and its end"),
     ("_hal_send", "_estop_holds_hal"): (1, "E-Stop (a stop)"),

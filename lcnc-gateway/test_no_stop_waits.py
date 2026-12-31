@@ -749,7 +749,9 @@ class TestNoCoroutineAsksAFile(unittest.TestCase):
         self.assertLessEqual({"get_tool_tbl_path", "_tool_owner", "_ts_file_values", "table_time"}, asks, "it finds what it is for")
         coroutines = {node.name: set(self.calls(node)) for tree in trees.values() for node in ast.walk(tree)
                       if isinstance(node, ast.AsyncFunctionDef)}
-        commands, more = {n for n in coroutines if n.startswith("_cmds_")} | {"_handle_command_impl"}, {""}
+        # Include the public entry: plane setup fetches declaration facts
+        # beside the loop there, then polls before joining the command lock.
+        commands, more = {n for n in coroutines if n.startswith("_cmds_")} | {"handle_command", "_handle_command_impl"}, {""}
         while more:
             more = {c for n in commands for c in coroutines.get(n, ()) if c in coroutines} - commands
             commands |= more
