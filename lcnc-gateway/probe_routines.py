@@ -160,6 +160,6 @@ ROUTINES: Dict[str, Tuple[str, Tuple[int, ...], Tuple[str, ...], bool]] = {
         "be473e56b5feb4e3d3b9a1a7b105b12ef1b1e6caeaa4902ec339f71383a5335b",
         (), (), False),
     "plane_local_stroke": (
-        "f33bedd2adf774181690555c031aee52db83cd3297a55215cd41aa64f62c7e84",
+        "3a4b26d19df4d9187fcf0afa0275792ce77c53bff1112bd1cef7a5b16354c08f",
         (), (), False),
 }

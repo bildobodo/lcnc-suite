@@ -7,8 +7,10 @@ o<plane_local_stroke> sub
   o<preview> endif
   G21 G90 G94
   M66 E0 L0
+  (The interpreter's LE and GE take a difference under 0.000001 as equal:)
+  (the tolerance, half of that, is asked for with GT, which is exact.)
   #<bad> = [[#1 LT 1] OR [#1 GT 9999999] OR [FIX[#1] NE #1] OR [#2 LT 1] OR [#2 GT 32] OR [FIX[#2] NE #2]]
-  #<bad> = [#<bad> OR [#3 LT 1] OR [#3 GT 4] OR [FIX[#3] NE #3] OR [#4 LT 1] OR [#4 GT 3] OR [FIX[#4] NE #4] OR [#6 LE 0] OR [ABS[#8] NE 1] OR [#19 LE 0]]
+  #<bad> = [#<bad> OR [#3 LT 1] OR [#3 GT 4] OR [FIX[#3] NE #3] OR [#4 LT 1] OR [#4 GT 3] OR [FIX[#4] NE #4] OR [#6 LE 0] OR [ABS[#8] NE 1] OR [[#19 GT 0] EQ 0]]
   o<args> if [#<bad>]
     (abort, Invalid local stroke arguments)
   o<args> endif

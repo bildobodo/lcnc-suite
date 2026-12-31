@@ -6,6 +6,7 @@ import math
 import re
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -587,3 +588,17 @@ class LocalGatewayTests(_Base):
         self.assertFalse(reply['ok'], reply)
         self.assertNotIn('G69', self._mdi_lines())
         self.assertFalse(reply['results']['valid'])
+
+
+def test_the_routine_asks_for_its_tolerance_with_an_exact_comparison():
+    """LinuxCNC 2.9.4 interp_execute.cc: EQ, NE, LE and GE take two numbers
+    less than TOLERANCE_EQUAL (1e-6) apart as equal; GT and LT are exact.
+    `[#19 LE 0]` held for the file tolerance and refused every stroke, seen on
+    the simulated controller 2026-12-31, by no offline test."""
+    from plane_motion import PARAMETER_FILE_TOL
+    assert 0 < PARAMETER_FILE_TOL < 1e-6
+    text = (Path(__file__).resolve().parents[1]/'subroutines/plane_setup/plane_local_stroke.ngc').read_text()
+    code = '\n'.join(line.split('(')[0] for line in text.splitlines())
+    assert '[#19 GT 0]' in code
+    assert not re.search(r'#(19|<parameter_file_tol>)\]* (LE|GE|EQ|NE)|(LE|GE|EQ|NE) #(19|<parameter_file_tol>)', code)
+    assert re.search(r'GT #<parameter_file_tol>', code)
