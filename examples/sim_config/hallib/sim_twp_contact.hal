@@ -1,0 +1,40 @@
+# Six-axis profile ONLY; source after sim_toolsetter.hal and its plate setup.
+# Independent physical probe: T99, gauge-to-ball-tip 50 mm, radius 2 mm.
+# G43 and table edits do not change this physical probe. Other tools do not
+# activate the workpiece sensor. The toolsetter plate keeps its own model.
+# DISPLAY starts only after HAL: report the exact install command HERE.
+loadusr -w python3 sim_twp_contact/check_module.py
+loadrt sim_twp_contact count=1
+setp sim-twp-contact.0.enable TRUE
+setp sim-twp-contact.0.probe-tool 99
+setp sim-twp-contact.0.true-length 50
+setp sim-twp-contact.0.ball-radius 2
+net sim-twp-loaded-tool iocontrol.0.tool-number => sim-twp-contact.0.tool-number
+net sim-ts-x => sim-twp-contact.0.joint-x
+net sim-ts-y => sim-twp-contact.0.joint-y
+net sim-ts-z => sim-twp-contact.0.joint-z
+net sim-twp-a joint.3.pos-fb => sim-twp-contact.0.joint-a
+net sim-twp-b joint.4.pos-fb => sim-twp-contact.0.joint-b
+net sim-twp-c joint.5.pos-fb => sim-twp-contact.0.joint-c
+
+# Same physical head as this profile's explicit [HAL]HALCMD geometry. The
+# offline integration guard compares all seven numbers against the INI.
+setp sim-twp-contact.0.nut-angle 45
+setp sim-twp-contact.0.y-pivot 140
+setp sim-twp-contact.0.z-pivot 480
+setp sim-twp-contact.0.x-offset 0
+setp sim-twp-contact.0.y-offset 0
+setp sim-twp-contact.0.y-rot-axis 140
+setp sim-twp-contact.0.z-rot-axis -1325
+# Fixture location is physical, not a live work offset.
+setp sim-twp-contact.0.base-x -100
+setp sim-twp-contact.0.base-y 140
+setp sim-twp-contact.0.base-z -725
+
+# Manual -> old instance 1 -> this body -> plate -> motion. Insert BEFORE
+# the plate (last function here), AFTER instance 1. No lost manual input;
+# contact reaches motion in the next servo period, as with the old plate.
+unlinkp sim-toolsetter.0.manual
+net sim-ts-pass => sim-twp-contact.0.manual
+net sim-twp-pass sim-twp-contact.0.out => sim-toolsetter.0.manual
+addf sim-twp-contact.0 servo-thread -2

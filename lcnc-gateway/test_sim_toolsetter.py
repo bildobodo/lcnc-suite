@@ -243,7 +243,7 @@ if __name__ == "__main__":
 
 class TestComponentCheck(unittest.TestCase):
     """config_sync_check names a sim component that is not installed, with
-    the command — install.sh builds both; a hand-copied config lacks them."""
+    the command — install.sh builds them; a hand-copied config lacks them."""
 
     def setUp(self):
         import importlib
@@ -269,7 +269,9 @@ class TestComponentCheck(unittest.TestCase):
         import io
         mods = os.path.join(self.tmp.name, "modules")
         os.makedirs(mods)
-        open(os.path.join(mods, "xyzacb_trsrn.so"), "w").close()
+        for name in self.csc.SIM_COMPONENTS:
+            if name != "sim_toolsetter":
+                open(os.path.join(mods, name + ".so"), "w").close()
         out = io.StringIO()
         self.assertEqual(self.csc.check_components("/repo/examples/sim_config", out=out, modules=mods), 1)
         text = out.getvalue()
@@ -319,10 +321,16 @@ def _thread(lines):
 
 def _nets(lines):
     """{signal: {"writers": [...], "readers": [...]}} from `net` lines of the
-    form `net <sig> [<writer>] [=> <readers>]` (the suite's spelling)."""
+    form `net <sig> [<writer>] [=> <readers>]` (the suite's spelling), with
+    each `unlinkp` applied where it stands."""
     sigs = {}
     for ln in lines:
         w = ln.split()
+        if w[0] == "unlinkp":
+            for pins in sigs.values():
+                for side in ("writers", "readers"):
+                    pins[side] = [pin for pin in pins[side] if pin != w[1]]
+            continue
         if w[0] != "net":
             continue
         s = sigs.setdefault(w[1], {"writers": [], "readers": []})
@@ -361,7 +369,9 @@ class TestTheWorkpiece(unittest.TestCase):
         for pid, p in self.profiles().items():
             th = _thread(_program(p))
             self.assertLess(th.index("motion-controller"), th.index("sim-toolsetter.1"), pid)
-            self.assertEqual(th.index("sim-toolsetter.1") + 1, th.index("sim-toolsetter.0"), pid)
+            first, last = th.index("sim-toolsetter.1"), th.index("sim-toolsetter.0")
+            middle = ["sim-twp-contact.0"] if pid == "6axis_twp_xyzabc" else []
+            self.assertEqual(th[first:last+1], ["sim-toolsetter.1", *middle, "sim-toolsetter.0"], pid)
             if pid == "3axis_xyz":
                 chain = ["surf-dx", "surf-dy", "surf-dx2", "surf-dy2", "surf-tilt", "surf-curve", "surf-z"]
                 at = [th.index(f) for f in chain]
@@ -373,8 +383,14 @@ class TestTheWorkpiece(unittest.TestCase):
         for pid, p in self.profiles().items():
             nets = _nets(_program(p))
             self.assertEqual(nets["probe-in"], {"writers": [], "readers": ["sim-toolsetter.1.manual"]}, pid)
+            next_pin = "sim-twp-contact.0.manual" if pid == "6axis_twp_xyzabc" else "sim-toolsetter.0.manual"
             self.assertEqual(nets["sim-ts-pass"], {"writers": ["sim-toolsetter.1.out"],
-                                                   "readers": ["sim-toolsetter.0.manual"]}, pid)
+                                                   "readers": [next_pin]}, pid)
+            if pid == "6axis_twp_xyzabc":
+                self.assertEqual(nets["sim-twp-pass"], {"writers": ["sim-twp-contact.0.out"],
+                                                       "readers": ["sim-toolsetter.0.manual"]}, pid)
+            else:
+                self.assertNotIn("sim-twp-pass", nets, pid)
             self.assertEqual(nets["probe-input"], {"writers": ["sim-toolsetter.0.out"],
                                                    "readers": ["motion.probe-input"]}, pid)
             for pin in ("x", "y", "z"):

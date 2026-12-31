@@ -493,6 +493,17 @@ def make_copy(profile: str):
 def start_copy():
     def step(ctx):
         run, ini = ctx["run"], ctx["ini"]
+        # HAL can fail before DISPLAY ever runs. Name the missing TWP body
+        # before starting a unit, instead of waiting 180 s for /ready. Read
+        # the run's copy: older six-axis commits do not load this component.
+        if ini.name == "lcnc_suite_sim_6axis_twp_xyzabc.ini":
+            core = ini.parent / "hallib/core_sim_6.hal"
+            if core.is_file() and any(line.split("#", 1)[0].strip() == "source hallib/sim_twp_contact.hal"
+                                      for line in core.read_text().splitlines()):
+                from config_sync_check import component_problem
+                problem = component_problem(ctx["tree"] / "examples/sim_config", "sim_twp_contact")
+                if problem:
+                    raise Refused(problem)
         env = {"PATH": ctx["path"], "LCNC_LOG_DIR": str(run / "logs"), "PYTHONPYCACHEPREFIX": str(run / "pycache"),
                "LCNC_WEBUI_BROWSER": "0", "LCNC_WEBUI_HOST": "127.0.0.1", "LCNC_WEBUI_DEV": "0"}
         (run / "logs").mkdir(exist_ok=True)

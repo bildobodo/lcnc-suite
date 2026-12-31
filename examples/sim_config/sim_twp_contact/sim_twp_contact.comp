@@ -1,0 +1,157 @@
+component sim_twp_contact "Ball contact with the fixed 21b fixture in the six-axis TWP sim";
+description """
+The true gauge-to-ball-tip length and radius describe the PHYSICAL probe.
+No G43, work offset or switched-kinematics position is read. Joint feedback
+and the head geometry give its ball centre in machine space, then A maps it
+into the table frame. The fixture is the 21b 70 by 55 mm stock: Rx(20) Rz(3),
+front/right corner Rx(20)*(12,25,35*cos(20)), on the flat base Z=base-z.
+The two radius-6 holes at drawing (-50,12), (-10,12) are blind, depth 20 mm;
+21b specifies their centres and radii but no depth. All six outer faces,
+hole walls, rims and bottoms are represented; no infinite contact planes.
+The source is compiled, never installed or loaded by the offline tests.
+""";
+pin in float joint_x;
+pin in float joint_y;
+pin in float joint_z;
+pin in float joint_a;
+pin in float joint_b;
+pin in float joint_c;
+pin in float nut_angle = 45;
+pin in float y_pivot = 140;
+pin in float z_pivot = 480;
+pin in float x_offset = 0;
+pin in float y_offset = 0;
+pin in float y_rot_axis = 140;
+pin in float z_rot_axis = -1325;
+pin in float base_x = -100;
+pin in float base_y = 140;
+pin in float base_z = -725;
+pin in float true_length = 50 "Gauge to the ball's distal tip; a physical fixture constant, not G43";
+pin in float ball_radius = 2;
+pin in s32 tool_number "The CURRENT tool, iocontrol.0.tool-number, not the prepared tool";
+pin in s32 probe_tool = 99;
+pin in bit enable = 0;
+pin in bit manual;
+pin out bit valid;
+pin out bit contact;
+pin out bit out;
+pin out float centre_x;
+pin out float centre_y;
+pin out float centre_z;
+pin out float local_x;
+pin out float local_y;
+pin out float local_z;
+function _ fp;
+license "GPL";
+author "LCNC Suite";
+;;
+
+#include "rtapi_math.h"
+#include <math.h>
+
+typedef struct { double x, y, z; } V;
+static V v(double x, double y, double z) { V r={x,y,z}; return r; }
+static V plus(V a,V b) { return v(a.x+b.x,a.y+b.y,a.z+b.z); }
+static V minus(V a,V b) { return v(a.x-b.x,a.y-b.y,a.z-b.z); }
+static V times(V a,double s) { return v(a.x*s,a.y*s,a.z*s); }
+static double dotv(V a,V b) { return a.x*b.x+a.y*b.y+a.z*b.z; }
+static V crossv(V a,V b) { return v(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x); }
+static double clampv(double a,double lo,double hi) { return fmax(lo,fmin(hi,a)); }
+static double sq(double a) { return a*a; }
+static double radians(double a) { return a*0.017453292519943295769; }
+static V turnz(V a,double c,double s) { return v(c*a.x-s*a.y,s*a.x+c*a.y,a.z); }
+static V turnx(V a,double c,double s) { return v(a.x,c*a.y-s*a.z,s*a.y+c*a.z); }
+static V hinge(V a,V axis,double c,double s) {
+    return plus(plus(times(a,c),times(crossv(axis,a),s)),times(axis,dotv(axis,a)*(1-c)));
+}
+static double segment2(V p,V a,V b) {
+    V d=minus(b,a);
+    double den=dotv(d,d);
+    V e=minus(p,plus(a,times(d,den>0?clampv(dotv(minus(p,a),d)/den,0,1):0)));
+    return dotv(e,e);
+}
+static double triangle2(V p,V a,V b,V c) {
+    V ab=minus(b,a), ac=minus(c,a), n=crossv(ab,ac);
+    double nn=dotv(n,n);
+    if(nn>1e-20) {
+        double h=dotv(minus(p,a),n);
+        V q=minus(p,times(n,h/nn));
+        if(dotv(crossv(ab,minus(q,a)),n)>=0 &&
+           dotv(crossv(minus(c,b),minus(q,b)),n)>=0 &&
+           dotv(crossv(minus(a,c),minus(q,c)),n)>=0) return h*h/nn;
+    }
+    return fmin(segment2(p,a,b),fmin(segment2(p,b,c),segment2(p,c,a)));
+}
+static double quad2(V p,V a,V b,V c,V d) {
+    return fmin(triangle2(p,a,b,c),triangle2(p,a,c,d));
+}
+
+FUNCTION(_) {
+    double inputs[]={joint_x,joint_y,joint_z,joint_a,joint_b,joint_c,nut_angle,
+        y_pivot,z_pivot,x_offset,y_offset,y_rot_axis,z_rot_axis,
+        base_x,base_y,base_z,true_length,ball_radius};
+    int i;
+    valid=1; contact=0; out=manual;
+    for(i=0;i<18;i++) if(!isfinite(inputs[i])) valid=0;
+    if(true_length<=ball_radius || ball_radius<=0 || ball_radius>=6 || probe_tool<=0) valid=0;
+    if(!valid) { centre_x=centre_y=centre_z=local_x=local_y=local_z=0; return; }
+
+    /* Centre = gauge point - pivot lever (L-r), with the two physical head
+       rotations. Keeping this as vectors avoids borrowing the kins formula. */
+    double nu=radians(nut_angle), b=radians(joint_b), c=radians(joint_c), a=radians(joint_a);
+    V axis=v(0,sin(nu),cos(nu));
+    V lever=turnz(hinge(v(0,y_pivot,z_pivot+true_length-ball_radius),axis,cos(b),sin(b)),cos(c),sin(c));
+    V carriage=turnz(v(x_offset,y_offset,0),cos(c),sin(c));
+    V machine=minus(minus(v(joint_x+x_offset,joint_y+y_offset+y_pivot,joint_z+z_pivot),carriage),lever);
+    centre_x=machine.x; centre_y=machine.y; centre_z=machine.z;
+    V pivot=v(0,y_rot_axis,z_rot_axis);
+    V table=plus(pivot,turnx(minus(machine,pivot),cos(a),sin(a)));
+
+    double ct=cos(radians(20)), st=sin(radians(20));
+    double cy=cos(radians(3)), sy=sin(radians(3));
+    V corner=plus(v(base_x,base_y,base_z),turnx(v(12,25,35*ct),ct,st));
+    V p=turnz(turnx(minus(table,corner),ct,-st),cy,-sy);
+    local_x=p.x; local_y=p.y; local_z=p.z;
+    if(!enable || tool_number!=probe_tool) return;
+
+    /* A centre already in material intersects it. The blind bores remove
+       material only between their mouth and their bottom at local Z=-20. */
+    double holes[2]={-50,-10};
+    int in_hole=0;
+    for(i=0;i<2;i++) if(sq(p.x-holes[i])+sq(p.y-12)<36 && p.z>-20) in_hole=1;
+    if(p.x>=-70 && p.x<=0 && p.y>=0 && p.y<=55 && p.z<=0 && table.z>=base_z && !in_hole) {
+        contact=1; out=1; return;
+    }
+
+    /* Nearest point on the top rectangle with two circular cut-outs. */
+    V q=v(clampv(p.x,-70,0),clampv(p.y,0,55),0);
+    for(i=0;i<2;i++) {
+        double dx=q.x-holes[i], dy=q.y-12, rho=sqrt(dx*dx+dy*dy);
+        if(rho<6) q=v(holes[i]+(rho>1e-15?6*dx/rho:6),12+(rho>1e-15?6*dy/rho:0),0);
+    }
+    V dq=minus(p,q);
+    double best=dotv(dq,dq);
+
+    /* Four finite walls and flat TABLE-Z base. The bottom vertices are
+       projected along the face normal, exactly as in the 21b model. */
+    V top[4]={v(-70,0,0),v(0,0,0),v(0,55,0),v(-70,55,0)}, bottom[4];
+    for(i=0;i<4;i++) {
+        double height=corner.z-base_z+st*(sy*top[i].x+cy*top[i].y);
+        bottom[i]=v(top[i].x,top[i].y,-height/ct);
+    }
+    for(i=0;i<4;i++) {
+        int next=(i+1)%4;
+        best=fmin(best,quad2(p,top[i],top[next],bottom[next],bottom[i]));
+    }
+    best=fmin(best,quad2(p,bottom[0],bottom[1],bottom[2],bottom[3]));
+
+    /* Finite cylinders include the top/bottom rims; flat disks close the
+       blind holes. Their 20 mm depth is wholly above the flat stock base. */
+    for(i=0;i<2;i++) {
+        double rho=hypot(p.x-holes[i],p.y-12);
+        best=fmin(best,sq(rho-6)+sq(p.z-clampv(p.z,-20,0)));
+        best=fmin(best,sq(fmax(rho-6,0))+sq(p.z+20));
+    }
+    contact=best<=ball_radius*ball_radius;
+    out=manual || contact;
+}

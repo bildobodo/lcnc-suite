@@ -25,6 +25,7 @@ import difflib
 import os
 import json
 import shutil
+import shlex
 from pathlib import Path
 
 from install_examples import (render_ini, ini_line_problems, python_read_migration, PYTHON_MIGRATION_FILE,
@@ -173,6 +174,7 @@ def drifted_lines(repo_text, deployed_text, ini=False):
 SIM_COMPONENTS = {
     "sim_toolsetter": "sim_toolsetter/sim_toolsetter.comp",
     "xyzacb_trsrn": "twp/xyzacb_trsrn.comp",
+    "sim_twp_contact": "sim_twp_contact/sim_twp_contact.comp",
 }
 
 
@@ -193,6 +195,21 @@ def rtlib_dir(launcher=None):
     return None
 
 
+def component_problem(repo_dir, name, modules=None):
+    """The actionable diagnostic shared by the drift check and HAL startup.
+    An unknown module directory is unconfirmed, not a successful preflight.
+    This only reads paths: it never installs or loads a component.
+    """
+    source = Path(repo_dir).resolve() / SIM_COMPONENTS[name]
+    command = "sudo halcompile --install " + shlex.quote(str(source))
+    modules = modules if modules is not None else os.environ.get("LINUXCNC_RTLIB_DIR") or rtlib_dir()
+    if not modules:
+        return f"{name}: LinuxCNC module directory unknown — check LinuxCNC. Install if needed:\n  {command}"
+    if (Path(modules) / (name + ".so")).is_file():
+        return None
+    return f"{name} is not installed in {modules} — configs that load it will not start. Run:\n  {command}"
+
+
 def check_components(repo_dir, out=sys.stdout, modules=None):
     """Report every sim component whose module is not installed. Returns the
     number missing (0 = all present, or the module dir is unknown)."""
@@ -202,13 +219,11 @@ def check_components(repo_dir, out=sys.stdout, modules=None):
               "sim components not checked", file=out)
         return 0
     missing = 0
-    for name, source in SIM_COMPONENTS.items():
-        if os.path.exists(os.path.join(modules, name + ".so")):
-            continue
-        missing += 1
-        print(f"\n[COMPONENT] {name} is not installed in {modules} — the sim "
-              f"configs that load it will not start. Run:\n  sudo halcompile --install "
-              f"{os.path.join(os.path.abspath(repo_dir), source)}", file=out)
+    for name in SIM_COMPONENTS:
+        problem = component_problem(repo_dir, name, modules)
+        if problem:
+            missing += 1
+            print("\n[COMPONENT] " + problem, file=out)
     return missing
 
 

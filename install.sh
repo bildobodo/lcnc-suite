@@ -445,6 +445,7 @@ install_component "$TARGET_DIR/examples/sim_config/twp/xyzacb_trsrn.comp" "the 6
 # The sim configs' tool setter: trips the probe where a real tool setter
 # would (hallib/sim_toolsetter.hal) — every sim profile loads it.
 install_component "$TARGET_DIR/examples/sim_config/sim_toolsetter/sim_toolsetter.comp" "the simulated tool setter component"
+install_component "$TARGET_DIR/examples/sim_config/sim_twp_contact/sim_twp_contact.comp" "the six-axis TWP contact body"
 
 # Local INI settings stay operator-owned. Report functional template drift;
 # shared code follows the checkout and per-install secrets are excluded.

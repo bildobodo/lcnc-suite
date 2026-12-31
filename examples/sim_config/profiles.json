@@ -49,6 +49,7 @@
     "machine-5axis-xyzac",
     "machine-xyzacb-gantry",
     "sim_toolsetter",
+    "sim_twp_contact",
     "subroutines"
   ],
   "retired": [

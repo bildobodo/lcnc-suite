@@ -120,6 +120,11 @@ jobs:
       # never because an import failed (test_lcnc_iface.py's native name check,
       # package 2 Q352-4; test_cal_routines.py; test_path_kinds_worker.py's
       # chord tests; test_parse_witness.py's orphaned worker). The VM runs them.
+      # The TWP contact test compiles the actual .comp calculation with pin
+      # shims, without LinuxCNC. GCC must exist in CI; developer machines
+      # without a C compiler get an explicitly named skip in that test.
+      # halcompile --compile remains a separate LinuxCNC lab/native proof.
+      - run: gcc --version
       - run: python ../scripts/test_suite.py offline --component backend
         env:
           LCNC_NO_BINDING: "1"

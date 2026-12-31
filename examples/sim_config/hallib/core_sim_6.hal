@@ -81,6 +81,9 @@ setp sim-toolsetter.0.plate-x 1200
 setp sim-toolsetter.0.plate-y 1000
 setp sim-toolsetter.0.plate-z -1000
 
+# The six-axis TWP fixture; keeps the toolsetter and manual input in series.
+source hallib/sim_twp_contact.hal
+
 # create signals for tool loading loopback
 net tool-prep-loop iocontrol.0.tool-prepare iocontrol.0.tool-prepared
 
