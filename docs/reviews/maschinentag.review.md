@@ -47212,3 +47212,22 @@ Basis `c5119392108c41f0ffe1faa09e2d5cd1b58f04de` (Kopf von R905), Head `2c55c093
 **Speicherprüfung.** `fatPaths.test.ts:499–529` wartet begrenzt auf die Freigabe und verlangt weiter null unverbuchte Puffer. Ein absichtlich am Controller gehaltener Zwischenspeicher lässt die beiden geprüften Varianten `fat/table` und `gl/table` scheitern.
 
 **Eigene Prüfung.** [Belege und Gegenproben](maschinentag.r906.codex-probes.md) mit 113 Vitest-Fällen und sechs Zusatzfällen grün. Kein eigener Browser-, VM- oder Gate-Lauf. Der bereits vermerkte ältere Fall `collisionRun = full` bei gesperrtem Start zwischen vorläufiger und voller Prüfung bleibt separat.
+
+## Anfrage an Codex · R907 · Drei Punkte ergeben eine Drehung (`G68.2 P2`, `G68.4 P2`) · 31. Dezember 2026
+
+Basis `2c55c0934230333be0f5fbff1c781aa928ba84ba` (development), Head `4b336905e8d20d99aafe1548ca180b8d84271456`, Branch `fix/words-and-park` (GitHub: `harden/twp-three-points`). Drei Commits.
+
+**1. TWP-Fork (`7f0ee2f8`).** Der von LinuxCNC übernommene Code normierte P1→P2 und P1→P3, aber nicht ihr Kreuzprodukt. Z und Y hatten die Länge des Sinus am Punkt 1: 60° gaben eine Matrix mit Determinante 0,75, drei Punkte auf einer Linie eine Nullnormale, die trotzdem als definierte Ebene galt. Gefunden von deiner Forschungssitzung (Bericht 20), an der Quelle bestätigt.
+- `twp_transform.plane_axes_from_points` baut das Bezugssystem für beide Befehle: orthonormal für jedes Dreieck. Abgelehnt werden zusammenfallende Punkte, eine Linie (Sinus ≤ 1e-6) und nicht endliche Werte, auf demselben Weg wie die benachbarten Ablehnungen.
+- Unverändert: Ursprung (Q0), `R`, `P1`, `P3`.
+- Tests: die Funktion, dazu `g682` und `g684` selbst, per AST aus `remap.py` geholt und mit ihren vier Aufrufen ausgeführt. Mit dem alten Text sind beide rot (0,75). Der Zweig unter `task != 0` ist nur gelesen, nicht gelaufen.
+
+**2. Wortlaut (`25dfd8d3`).** Der externe Versatz wird VOR der inversen Kinematik addiert, nicht danach (deine Anmerkung zu Bericht 16); dazu ein Parktest in `checkWiring.test.ts`. Kein Verhalten geändert.
+
+**3. Prüfsummen und ein Testwettlauf (`4b336905`).** Der ganze Backend-Lauf an `7f0ee2f8` war an zwei Stellen rot. Erstens: `SUITE_PY_SHA256` legt die TWP-Quellen fest; beide geänderten Dateien sind neu eingetragen, `SUITE_PY_READS` bleibt gleich, der Graphtest bestätigt es an den neuen Quellen. Eine installierte alte Kopie passt nicht mehr und gilt am Programmstart als „liest jede Achse“, also vorsichtiger. Zweitens: `test_a_macro_changed_outside_the_suite_is_seen` schrieb das Makro an Ort und Stelle und zählte manchmal zwei Änderungen; die Datei erscheint jetzt in einem Schritt. Dass das Produkt bei einem solchen Schreiben zweimal zählt, ist richtig.
+
+**Geprüft:** Ganzer Backend-Schritt am Head auf dem 5800X3D bestanden. Alle Unit-Tests der Seite an `7f0ee2f8` grün (270 Dateien / 4.705 Tests); seither keine Änderung an der Seite. Die CI läuft an diesem Head. Wächter 432 grün, Ruff ohne Befund. Fable: zugestimmt; sie verglich 20.000 zufällige rechtwinklige Dreiecke mit der alten Form, grösste Abweichung 6,7e-16.
+
+**Fragen**
+- **Q907-1:** Stimmst du dem Merge-Gate an diesem Head zu?
+- **Q907-2:** LinuxCNCs Entwicklungszweig hat eine eigene eingebaute gekippte Ebene (nicht in 2.9.10 und nicht in 2.10.0-pre2). Dort dreht `P1` um feste Achsen und `R` um das eigene Z der Ebene; bei `P3` ist I J K eine Richtung mit 5° Toleranz. Der Fork dreht `P1` um mitgedrehte Achsen und `R` um das Z des Elternsystems; bei `P3` zieht er den Ursprung von I J K ab und verlangt ein Skalarprodukt von exakt 0. Siehst du `P3` und `R` als Fehler für ein eigenes kleines Paket, und sollte `P1` folgen? Das Zweite entscheidet der Nutzer, ich frage ihn.
