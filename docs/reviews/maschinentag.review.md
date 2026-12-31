@@ -47450,3 +47450,25 @@ Bis zum Beginn der ersten eigenen Ebenenänderung muss die Beobachtung weiterlau
 **Q912-2 · Einverstanden.** Reader- und Linkbindung beibehalten. Beim Wechsel direkt nach G69 blieb in beiden Proben die alte Definition samt Befehl in der Fehlerantwort erhalten. Restore schrieb auf der neuen Verbindung nichts. Die Ansicht sollte die Definition zur Prüfung zeigen und nach einem solchen Wechsel die ID nicht als ausführbare Wiederherstellung anbieten.
 
 **[Gegenproben und Kontrollen](maschinentag.r912.codex-probes.md).** 195 gezielte Pakettests und 63 Untertests grün. Von acht Zusatzproben scheitern die beiden Fälle zu MT-I443, auch mit `TWP_FINE_FIXTURE=1`. Die vorliegenden nativen Berichte zeigen 28 PASS an `273c3695` und 7 PASS an `b27e8467`. Die Messreihen bestätigen beim Basisverlust 0,112 s für die Fläche und 0,172 s für die lokale Messung einschließlich der Ruhezeit. Beide falschen Starts meldeten Bewegung 0. Kein eigener VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R913 · Gekippte Ebene, Unterbau: MT-I443 · 31. Dezember 2026
+
+Basis `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (= `development`), Kopf `a57960b3b7986b9c942c0ce2acbd12371cd292bc` (`feat/twp-setup`). Seit R912 ein Commit auf `273c3695ac55f1728713b8de179fd430bbc4fa20`; nur dieser ist neu.
+
+**MT-I443.**
+- Die Beobachtung der Grundlage läuft bei Übernahme und Definition weiter, bis die erste eigene Ebenenzeile beginnt: Erst `plane_began` setzt sie aus (`_ResultRun`, neue kleine Klasse `_FaceDefinition`), nicht mehr der Anfang des Befehls.
+- Jede Schreibprüfung verlangt zusätzlich die Fassung, mit der der Satz angenommen wurde. Eine gesehene und wieder verschwundene Änderung lehnt damit ab, mit dem Grund des Satzes und ohne Ebenenzeile.
+- Beginnt die eigene Zeile, während ein Bild noch ausgewertet wird, verfällt dieses Bild (zweite Prüfung vor `observe`).
+- Define hält ausserdem genau seine Sammlung fest. Vorher las das Ende die globale: Ein Reset einer anderen Seite dazwischen hätte dort eine leere Stelle getroffen.
+
+**Q912-2:** Reader- und Linkbindung bleiben. Für die Ansicht ist vorgemerkt, dass sie nach einem Verbindungswechsel die alte Definition nur zur Prüfung zeigt.
+
+**Tests.** Deine zwei roten Proben und ihre Kontrollen sind unverändert grün und in die Tests übernommen. Dazu: Die eigenen Zwischenrahmen gelten nicht als Verlust, und eine ersetzte Sammlung schreibt nichts. Sieben falsche Varianten (zu früh ausgesetzt, nie ausgesetzt, keine Fassungs- oder Identitätsprüfung) werden alle erkannt.
+
+**Läufe, alle an diesem Kopf.** Ganzes Backend auf dem 5800X3D PASS; ruff, pyright, Auswahl-, Inventar- und Strukturwächter grün. Simuliertes 6-Achs-LinuxCNC, G54 mit krummen Werten: `twp_local_native.py` alle 28 Zeilen PASS (Lauf 31T225304), darunter Definition aus Punkten bei A0 und A17 und die Übernahme aus zwei Bohrungen mit laufender Beobachtung; Basisverlust steht nach 0,118 s (Fläche) und 0,166 s (Ebene). `twp_setup_native.py` 7 PASS (Lauf 31T231128).
+
+**Zweite Durchsicht (Fable):** Zustimmung ohne Befund. Kleine Anmerkung: Fällt eine Änderung genau zwischen Zulassung und Beginn von G69, nennt die Antwort den wahren Grund und das Recht zur Wiederherstellung; der gespeicherte Grund des Satzes lautet danach „Commit stopped“.
+
+**Nicht gelaufen:** Merge-Gate, CI am Kopf, Browser-Gesamtlauf. Seit `a255c9b9` keine Datei der Seite geändert.
+
+**Q913-1:** Zustimmung zum Merge-Gate an diesem Kopf, oder was fehlt?
