@@ -1143,29 +1143,30 @@ def reset_twp_params(self):
     twp_matrix = np.asmatrix(np.identity(4))
 
 
-# LCNC-SUITE: a P2 definition takes four blocks, a P3 one two (Codex R907).
-def _join_series(command, p, q, calls):
-    """The series this block belongs to: the open one of the same command and
-    P word, else a new one.
+# LCNC-SUITE: a P2 definition takes four blocks, a P3 one two (Codex R907/R908).
+def _join_series(self, command, p, q, calls):
+    """Whether this block belongs to a series: Q0 begins one, every further
+    block must be the next Q of the same command and P word, from the same
+    file. LinuxCNC's own G68.2 asks for the same order.
 
-    A block whose Q is already there begins again. So a finished series is
-    never joined, and what an aborted program left behind is not mixed with
-    the next one's points. The 'active' mark G53.x leaves is no series."""
+    So what an aborted program left behind ends with the next Q0, and a
+    program that starts in the middle of a definition is refused."""
     global twp_flag, twp_build_params
-    if (twp_build_params.get('command') == command
-            and twp_flag[:2] == [p, calls]
-            and 'q%d' % q not in twp_build_params):
-        return
-    twp_flag = [p, calls] + ['empty'] * calls
-    twp_build_params = {'command': command}
+    source = (command, self.filename)
+    if q == 0:
+        twp_flag = [p, calls] + ['empty'] * calls
+        twp_build_params = {'source': source}
+        return True
+    return (twp_build_params.get('source') == source and 0 < q < calls
+            and twp_flag == [p, calls] + ['done'] * q + ['empty'] * (calls - q))
 
 
-# LCNC-SUITE: a refused increment changes nothing (Codex R907)
-def _drop_increment():
-    """Only the unfinished G68.4 goes: the active plane it would have built
-    on keeps its matrix, its pre-rotation, its pose and its status."""
+# LCNC-SUITE: a refused command changes nothing (Codex R907/R908)
+def _drop_series():
+    """Only the unfinished definition goes: a plane that is there keeps its
+    matrix, its pre-rotation, its pose and its status."""
     global twp_flag, twp_build_params
-    twp_flag = [0, 'active']
+    twp_flag = []
     twp_build_params = {}
 
 
@@ -1659,6 +1660,7 @@ def g683(self, **words):
 
     if  _task_mode and hal.get_value(twp_is_defined):
         # LCNC-SUITE: the defined plane stays as it is, see g682
+        _drop_series()
         msg =("G68.3 ERROR: TWP already defined.")
         log.debug(msg)
         _canon_error(self, msg)
@@ -1794,6 +1796,7 @@ def g682(self, **words):
     if  _task_mode and hal.get_value(twp_is_defined): # ie TWP has already been defined
         # LCNC-SUITE: the defined plane stays as it is (Codex R907): its status
         # stays too, and a status without its matrix orients to the wrong plane
+        _drop_series()
         msg = ("G68.2: TWP already defined.")
         log.debug(msg)
         _canon_error(self, msg)
@@ -1951,7 +1954,8 @@ def g682(self, **words):
         # Point 2: direction from P1 to P2 defines the positive x direction on the twp (tool-x)
         # Point 3: defines the positive y side and with P1 and P2 defines the xy work plane (tool-z)
         q = int(c.q_number if c.q_flag else 0)
-        _join_series('G68.2', 2, q, 4) # four calls needed
+        if not _join_series(self, 'G68.2', 2, q, 4): # four calls needed
+            q = None # refused below
         # this mode needs four calls to fill all required parameters
         if q == 0: # define new origin and rotation
             x = c.x_number if c.x_flag else 0
@@ -1982,7 +1986,7 @@ def g682(self, **words):
         else:
              # reset the twp parameters
             reset_twp_params(self)
-            msg = ("G68.2 P2: No recognised Q-Word found.")
+            msg = ("G68.2 P2: The Q-Words must follow one another from Q0 to Q3.")
             log.debug(msg)
             _canon_error(self, msg)
             yield INTERP_EXECUTE_FINISH # w/o this the error message is not displayed
@@ -2036,7 +2040,8 @@ def g682(self, **words):
 
     elif p == 3: # two vectors (vector 1 defines the tool-x and vector 2 defines the tool-z)
         q = int(c.q_number if c.q_flag else 0)
-        _join_series('G68.2', 3, q, 2) # two calls needed
+        if not _join_series(self, 'G68.2', 3, q, 2): # two calls needed
+            q = None # refused below
         log.debug('twp_build_params: %s', twp_build_params)
         if q == 0: # define new origin of the twp
             x = c.x_number if c.x_flag else 0
@@ -2059,7 +2064,7 @@ def g682(self, **words):
         else:
              # reset the twp parameters
             reset_twp_params(self)
-            msg = ("G68.2 P3: No recognised Q-Word found.")
+            msg = ("G68.2 P3: The Q-Words must follow one another from Q0 to Q1.")
             log.debug(msg)
             _canon_error(self, msg)
             yield INTERP_EXECUTE_FINISH # w/o this the error message is not displayed
@@ -2177,6 +2182,7 @@ def g684(self, **words):
 
     if _task_mode and not hal.get_value(twp_is_active): # ie there is currently no TWP defined
         # LCNC-SUITE: a plane that is defined but not oriented yet stays as it is
+        _drop_series()
         msg = ("G68.4: No TWP active to increment from. Run G68.2 or G68.3 first.")
         log.debug(msg)
         _canon_error(self, msg)
@@ -2210,7 +2216,7 @@ def g684(self, **words):
         q = str(int(c.q_number if c.q_flag else 313))
 
         if q not in ['121','131','212','232','313','323']:
-            _drop_increment()
+            _drop_series()
             msg = ("G68.4 (P0): No recognised Q-Word found.")
             log.debug(msg)
             _canon_error(self, msg)
@@ -2253,7 +2259,7 @@ def g684(self, **words):
         q = str(int(c.q_number if c.q_flag else 123))
 
         if q not in ['123','132','213','231','312','321']:
-            _drop_increment()
+            _drop_series()
             msg = ("G68.4 P1: No recognised Q-Word found.")
             log.debug(msg)
             _canon_error(self, msg)
@@ -2295,7 +2301,8 @@ def g684(self, **words):
         # Point 2: direction from P1 to P2 defines the positive x direction on the twp (tool-x)
         # Point 3: defines the positive y side and with P1 and P2 defines the xy work plane (tool-z)
         q = int(c.q_number if c.q_flag else 0)
-        _join_series('G68.4', 2, q, 4) # four calls needed
+        if not _join_series(self, 'G68.4', 2, q, 4): # four calls needed
+            q = None # refused below
         # this mode needs four calls to fill all required parameters
         if q == 0: # define new origin and rotation
             x = c.x_number if c.x_flag else 0
@@ -2324,8 +2331,8 @@ def g684(self, **words):
             twp_build_params['q3'] = [x3,y3,z3]
             twp_flag[5] = 'done'
         else:
-            _drop_increment()
-            msg = ("G68.4 P2: No recognised Q-Word found.")
+            _drop_series()
+            msg = ("G68.4 P2: The Q-Words must follow one another from Q0 to Q3.")
             log.debug(msg)
             _canon_error(self, msg)
             yield INTERP_EXECUTE_FINISH # w/o this the error message is not displayed
@@ -2348,7 +2355,7 @@ def g684(self, **words):
             # is on the right side of P1->P2 the tool-z points downwards.
             axes = plane_axes_from_points(p1, p2, p3)
             if axes is None:
-                _drop_increment()
+                _drop_series()
                 msg = ("G68.4 P2: The three points do not span a plane.")
                 log.debug(msg)
                 _canon_error(self, msg)
@@ -2381,7 +2388,8 @@ def g684(self, **words):
 
     elif p == 3: # two vectors (vector 1 defines the tool-x and vector 2 defines the tool-z)
         q = int(c.q_number if c.q_flag else 0)
-        _join_series('G68.4', 3, q, 2) # two calls needed
+        if not _join_series(self, 'G68.4', 3, q, 2): # two calls needed
+            q = None # refused below
         if q == 0: # define new origin and first vector (direction of x in the twp)
             x = c.x_number if c.x_flag else 0
             y = c.y_number if c.y_flag else 0
@@ -2401,8 +2409,8 @@ def g684(self, **words):
             twp_build_params['q1'] = [i1,j1,k1]
             twp_flag[3] = 'done'
         else:
-            _drop_increment()
-            msg = ("G68.4 P3: No recognised Q-Word found.")
+            _drop_series()
+            msg = ("G68.4 P3: The Q-Words must follow one another from Q0 to Q1.")
             log.debug(msg)
             _canon_error(self, msg)
             yield INTERP_EXECUTE_FINISH # w/o this the error message is not displayed
@@ -2427,7 +2435,7 @@ def g684(self, **words):
             log.debug("orth check: %s", orth)
             # the two vectors must be orthogonal
             if orth != 0:
-                _drop_increment()
+                _drop_series()
                 ## reset the parameter values
                 #twp_flag = [int(p), 2 , 'empty', 'empty'] # two calls needed
                 #twp_build_params = {'q0':[], 'q1':[]}
@@ -2463,7 +2471,7 @@ def g684(self, **words):
             log.debug("G68.4 P3: Built twp-transformation-matrix: \n%s", twp_matrix)
 
     else:
-        _drop_increment()
+        _drop_series()
         msg = ("G68.4: No recognised P-Word found.")
         log.debug(msg)
         _canon_error(self, msg)

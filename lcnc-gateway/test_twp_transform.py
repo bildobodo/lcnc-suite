@@ -8,6 +8,7 @@ these tests pin the geometry (pivot line, orthonormality, additivity), not
 the physical sign.
 """
 import ast
+import itertools
 import logging
 import math
 import os
@@ -258,7 +259,7 @@ class TestTheRemapsThreePoints(unittest.TestCase):
         with open(path) as f:
             tree = ast.parse(f.read())
         wanted = {"g682", "g683", "g684", "g53x_core", "g69_core",
-                  "reset_twp_params", "_join_series", "_drop_increment",
+                  "reset_twp_params", "_join_series", "_drop_series",
                   "_clear_pose_stamp", "point_to_matrix", "matrix_to_point",
                   "twp_calc_euler_rot_matrix", "Rx", "Ry", "Rz"}
         tree.body = [
@@ -307,6 +308,7 @@ class TestTheRemapsThreePoints(unittest.TestCase):
             remap_level = 0
             status = 0
             defined = 0     # how often a plane was published
+            filename = "part.ngc"
 
             def execute(self, line, *_a):
                 if line.startswith("M68 E2 Q"):
@@ -392,21 +394,20 @@ class TestTheRemapsThreePoints(unittest.TestCase):
         """The regular way in: G68.2, G53.x, then G68.4 — which leaves the
         flag at [0, 'active'], not empty (R907 MT-I431)."""
         for task in (0, 1):
-            for order in ((0, 1, 2, 3), (3, 1, 0, 2)):
-                with self.subTest(task=task, order=order):
-                    me = self._machine(task)
-                    me.orient()
-                    parent, at = me.rotation(), me.origin()
-                    self.assertEqual(me.points("g684", self.GOOD, order[:3]), "ok")
-                    # not complete yet: the plane is the one before
-                    self._same(me.rotation(), parent)
-                    self._same(me.origin(), at)
-                    self.assertEqual(me.status, 2)
-                    self.assertEqual(me.points("g684", self.GOOD, order[3:]), "ok")
-                    self._same(me.rotation(), parent)
-                    self._same(me.origin(), [a + b for a, b in
-                                             zip(at, parent @ (1, 2, 0))])
-                    self.assertEqual(me.status, 1)
+            with self.subTest(task=task):
+                me = self._machine(task)
+                me.orient()
+                parent, at = me.rotation(), me.origin()
+                self.assertEqual(me.points("g684", self.GOOD, (0, 1, 2)), "ok")
+                # not complete yet: the plane is the one before
+                self._same(me.rotation(), parent)
+                self._same(me.origin(), at)
+                self.assertEqual(me.status, 2)
+                self.assertEqual(me.points("g684", self.GOOD, (3,)), "ok")
+                self._same(me.rotation(), parent)
+                self._same(me.origin(), [a + b for a, b in
+                                         zip(at, parent @ (1, 2, 0))])
+                self.assertEqual(me.status, 1)
 
     def test_two_vectors_from_the_active_plane(self):
         me = self._machine(1)
@@ -424,8 +425,8 @@ class TestTheRemapsThreePoints(unittest.TestCase):
         refusals = (
             ("points on a line", "span a plane",
              lambda me: me.points("g684", self.LINE)),
-            ("P2 with Q7", "Q-Word", lambda me: me.call("g684", p=2, q=7)),
-            ("P3 with Q7", "Q-Word", lambda me: me.call("g684", p=3, q=7)),
+            ("P2 with Q7", "Q-Words", lambda me: me.call("g684", p=2, q=7)),
+            ("P3 with Q7", "Q-Words", lambda me: me.call("g684", p=3, q=7)),
             ("P0 with Q7", "Q-Word", lambda me: me.call("g684", p=0, q=7)),
             ("P1 with Q7", "Q-Word", lambda me: me.call("g684", p=1, q=7)),
             ("P9", "P-Word", lambda me: me.call("g684", p=9)),
@@ -487,40 +488,102 @@ class TestTheRemapsThreePoints(unittest.TestCase):
         me = self._machine(0)
         self.assertEqual(me.points("g682", self.GOOD), "ok")
         second = ((5, 6, 7), (10, 0, 0), (20, 0, 0), (10, 5, 0))
-        for order in ((0, 1, 2, 3), (3, 2, 1, 0)):
-            with self.subTest(order=order):
-                was = me.defined
-                self.assertEqual(me.points("g682", second, order[:3]), "ok")
-                self.assertEqual(me.defined, was)
-                self.assertEqual(me.points("g682", second, order[3:]), "ok")
-                self.assertEqual(me.defined, was + 1)
-                self._same(me.origin(), (5, 6, 7))
-                self.assertEqual(self.errors, [])
+        was = me.defined
+        self.assertEqual(me.points("g682", second, (0, 1, 2)), "ok")
+        self.assertEqual(me.defined, was)
+        self.assertEqual(me.points("g682", second, (3,)), "ok")
+        self.assertEqual(me.defined, was + 1)
+        self._same(me.origin(), (5, 6, 7))
+        self.assertEqual(self.errors, [])
 
-    def test_what_an_abort_left_is_not_mixed_in(self):
-        """Three of four blocks, then the program starts again with its blocks
-        in another order: the old third point must not complete the new ones."""
+    OLD = ((9, 9, 9), (0, 0, 0), (0, 10, 0), (5, 5, 5))
+
+    def _ready_for(self, name):
+        """A controller on which `name` may define: G68.4 needs a plane."""
         me = self._machine(1)
-        old = ((9, 9, 9), (0, 0, 0), (0, 10, 0), (5, 5, 5))
-        self.assertEqual(me.points("g682", old, (0, 1, 2)), "ok")
-        self.assertEqual(me.points("g682", self.GOOD, (0, 1, 3)), "ok")
-        self.assertEqual(me.status, 0)
-        self.assertEqual(me.points("g682", self.GOOD, (2,)), "ok")
-        self.assertEqual(me.status, 1)
-        self._same(me.origin(), (1, 2, 0))
-        # an increment's points are not a definition's (the preview allows it)
+        if name == "g684":
+            me.orient()
+        return me
+
+    def test_only_the_order_q0_to_q3_defines_a_plane(self):
+        """R908 MT-I435: with a free order one leftover block swallowed a
+        whole new series and every block of it answered OK."""
+        for name in ("g682", "g684"):
+            for order in itertools.permutations(range(4)):
+                with self.subTest(command=name, order=order):
+                    me = self._ready_for(name)
+                    was, status, at = me.defined, me.status, me.origin()
+                    got = me.points(name, self.GOOD, order)
+                    if order == (0, 1, 2, 3):
+                        self.assertEqual((got, me.defined), ("ok", was + 1))
+                        self.assertEqual(self.errors, [])
+                        continue
+                    self.assertEqual((got, me.defined), ("exit", was))
+                    self._refused("from Q0 to Q3")
+                    self.assertEqual(me.status, status)
+                    self._same(me.origin(), at)
+
+    def test_what_an_abort_left_ends_with_the_next_q0(self):
+        for name in ("g682", "g684"):
+            for left in ((0,), (0, 1), (0, 1, 2)):
+                with self.subTest(command=name, left=left):
+                    me, clean = self._ready_for(name), self._ready_for(name)
+                    self.assertEqual(me.points(name, self.OLD, left), "ok")
+                    was = me.defined
+                    self.assertEqual(me.points(name, self.GOOD, (0, 1, 2)), "ok")
+                    self.assertEqual(me.defined, was)
+                    self.assertEqual(me.points(name, self.GOOD, (3,)), "ok")
+                    self.assertEqual(me.defined, was + 1)
+                    self.assertEqual(clean.points(name, self.GOOD), "ok")
+                    self._same(me.rotation(), clean.rotation())
+                    self._same(me.origin(), clean.origin())
+
+    def test_a_program_cannot_go_on_with_anothers_points(self):
+        for name in ("g682", "g684"):
+            for left in ((0,), (0, 1), (0, 1, 2)):
+                with self.subTest(command=name, left=left):
+                    me = self._ready_for(name)
+                    self.assertEqual(me.points(name, self.OLD, left), "ok")
+                    was, me.filename = me.defined, "other.ngc"
+                    self.assertEqual(
+                        me.points(name, self.GOOD, range(len(left), 4)), "exit")
+                    self._refused("from Q0 to Q3")
+                    self.assertEqual(me.defined, was)
+
+    def test_a_series_is_one_command_and_one_p_word(self):
+        # the preview lets a G68.2 follow the points of an increment
         me = self._machine(0)
         me.orient()
-        self.assertEqual(me.points("g684", old, (0, 1, 2)), "ok")
+        self.assertEqual(me.points("g684", self.OLD, (0, 1, 2)), "ok")
         was = me.defined
-        self.assertEqual(me.points("g682", self.GOOD, (3,)), "ok")
+        self.assertEqual(me.points("g682", self.GOOD, (3,)), "exit")
+        self._refused("from Q0 to Q3")
         self.assertEqual(me.defined, was)
-        # another way to define a plane is another series
         me = self._machine(1)
-        self.assertEqual(me.points("g682", old, (1, 2, 3)), "ok")
-        self.assertEqual(me.call("g682", p=3, q=0, i=1), "ok")
-        self.assertEqual(me.points("g682", self.GOOD, (0,)), "ok")
+        self.assertEqual(me.points("g682", self.OLD, (0,)), "ok")
+        self.assertEqual(me.call("g682", p=3, q=1, k=1), "exit")
+        self._refused("from Q0 to Q1")
         self.assertEqual(me.status, 0)
+
+    def test_an_early_refusal_ends_the_open_series(self):
+        """R908 MT-I434: the refused command kept the points before it."""
+        cases = [("g684", wrong, p) for wrong in ("g682", "g683") for p in (2, 3)]
+        cases += [("g682", "g684", p) for p in (2, 3)]
+        for name, wrong, p in cases:
+            with self.subTest(series=name, refused=wrong, p=p):
+                me = self._ready_for(name)
+                parent, at = me.rotation(), me.origin()
+                was, status = me.defined, me.status
+                last = {2: 3, 3: 1}[p]
+                for q in range(last):
+                    self.assertEqual(me.call(name, p=p, q=q, x=10 * q, i=1), "ok")
+                self.assertEqual(me.call(wrong, x=5), "exit")
+                self.errors.clear()
+                self.assertEqual(me.call(name, p=p, q=last, y=10, k=1), "exit")
+                self._refused("must follow one another")
+                self.assertEqual((me.defined, me.status), (was, status))
+                self._same(me.rotation(), parent)
+                self._same(me.origin(), at)
 
 
 class TestCalcShortestDistance(unittest.TestCase):
