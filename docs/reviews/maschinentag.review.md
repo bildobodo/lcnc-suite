@@ -47383,3 +47383,29 @@ Basis `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (= `development`), Kopf `342417
 **Nicht gelaufen:** Merge-Gate, CI, Browser-Gesamtlauf (die Seite ändert sich nur in den Befehls- und Rechtetypen: `lcnc.ts`, `permissions.ts`, `commandDirection.ts`).
 
 **Q911-1:** Zustimmung zum Merge-Gate an diesem Kopf, oder was fehlt?
+
+## Codex · R911 · Geführte Einrichtung der gekippten Ebene · 31. Dezember 2026
+
+**Q911-1 · Findings.** Keine Zustimmung zum Merge-Gate für `342417741185c090ce6a5db06675beb78cfeb764` gegen `c2cf7e37`. Drei Befunde betreffen laufende oder unmittelbar bevorstehende Fahrten. Drei weitere betreffen die Übernahme und Wiederherstellung.
+
+### Fahrten
+
+**MT-I437 · Der bei Basisverlust angeforderte Stopp wartet hinter dem eigenen Hub.** `gateway.py:1987–1994,7891–7948`, `command_lock.py:141–145`, `gw_plane.py:327–333`. Der Poller startet einen eigenen Task. Nur der Inhaber der Befehlssperre kann sie mit `aside()` verleihen. Der Inhaber wartet in `_cmd_blocking` im einzigen Befehlsfaden auf das Zeilenende. Weder dessen Warteschleife noch `idle_plane` beachten hier `stop_requested`. Beim Wechsel des Tastkugeldurchmessers blieb der Stopp über mehrere Wartescheiben eingereiht. Nach dem eigens freigegebenen Fahrtende hieß es `not_needed`, kein Abort ging heraus. Das betrifft auch einen langen Suchhub. Bei Basisverlust die Wartephase des Inhabers kurz begrenzt verlassen, die offene Fahrt samt Seriennummer behalten und den Stopp im freigegebenen Befehlsfaden vor dem Loslassen der Messung zu Ende führen. Auch die Zeit zwischen Schreibbeginn und Nummer sowie die anschließende Ruheprüfung abdecken. Rotprobe für Fläche und Lokal mit ausstehendem Ende, das erst der Abort freigibt.
+
+**MT-I438 · Orient lässt den B/C-Eilgang in TCP zu.** `gw_plane.py:231–270,458–496`, `command_policy.py:_PLANE_SETUP`. Das frühere Bild beweist Identität. Am Schreiben genügt danach eine bekannte Kinematik. Ein Wechsel auf 1 unmittelbar vor B/C ließ sowohl `G53 G0 B… C…` als auch `M530 P0 Q2` in TCP passieren, mit positiver Antwort. Ab bestätigter Identität den erforderlichen Modus 0 bis einschließlich Aktivierungsauftrag bei jeder Schreibentscheidung prüfen, auch vor Z0. Die jeweils unbewegten Achsen mitführen und die erreichten B/C vor Q2 noch einmal binden.
+
+**MT-I439 · Die zugelassene Startlage eines Tasthubs kann überholt sein.** `gw_points.py:248–279`, `gw_local.py:137,213–244`. Für die Fläche bleibt Z offen, lokal bleiben alle drei Linearachsen offen. Die Prüfungen des Startwerts und der Querbewegung kommen erst nach der Fahrt. Nach dem Abheben um 10 mm versetztes Z ließ den langsamen Flächenhub von −84 statt −94 bis −96 laufen. Lokal wurde nach 5 mm X-Versatz noch der dritte Z-Hub geschrieben. Beide Ergebnisse wurden verworfen. Für jeden einzelnen Hub die bestätigte SOLL-Startlage bis zur letzten Schreibprüfung festhalten, auch quer zur Suchrichtung. Nach dem bestätigten eigenen Ende die nächste Lage übernehmen. Die Isttoleranz bleibt davon getrennt.
+
+### Übernahme und Wiederherstellung
+
+**MT-I440 · Der Commit verliert die Bindung an die gemessene Kopfpose vor G69.** `gw_points.py:112–116`, `gw_local.py:436–458,545–561`. Schon vor der ersten Ebenenänderung entfallen mit `commit_frame=True` die Posenprüfung und durch Normalisierung der Vergleich der Signatur. Nur `twp_pose_b` um 1° geändert, Gelenke und Matrix unverändert. G69, G68.2 und M530 gingen heraus. Die Ablehnung kam erst nach dem Löschen und Neudefinieren. Bis einschließlich G69 die vollständige gemessene Ausgangsbasis einschließlich aktiver Plane/G59 und Posenstempel verlangen. Erst danach die eigenen Zwischenzustände einzeln zulassen. Restore aus einer bestätigten Teilfolge gesondert behandeln.
+
+**MT-I441 · Ein nachgewiesener G54-Wechsel lässt den Messsatz wiederverwendbar.** `gw_local.py:90–100,283–286,477–478,509–511`. In G59 benutzt die Statusprüfung das gespeicherte Datum. Der frische Dateivergleich erkennt die Abweichung, verwirft den Satz aber nicht. Mit G54 X um 1 mm verändert blieben `valid=true` und Revision 2. Nach Rückkehr des alten Werts gelang derselbe Commit. Bei festgestellter Abweichung die betroffene Sammlung dauerhaft ungültig machen und die Revision erhöhen, auch beim Abschluss einer Messung. Eine lediglich falsche Erwartung des Aufrufers darf weiterhin die unveränderte Messung erhalten.
+
+**MT-I442 · Eine alte Restore-ID verbraucht einen fremden Messsatz.** `gw_local.py:43–68,483–516,533–539,566–587`. Zu Fable (c) gibt es eine konkrete Folge. Nach Ablehnung vor dem ersten G69 erhielt ich eine Restore-ID. Nach Reset und neuer Z-Messung akzeptierte der Dienst die alte ID, schrieb die drei Ebenenzeilen und markierte den **neuen** Satz als `applied=true`. Recovery erst bei begonnener Ebenenänderung veröffentlichen, an die betroffene Sammlung binden und bei Reset oder Ablösung entwerten. Ein Restore darf nie pauschal `used(True)` am gerade aktuellen Satz buchen. Den bestehenden positiven Wiederherstellungsfall nach tatsächlichem G69 beibehalten.
+
+### Weitere Antworten und Nachweis
+
+**Fable (a)** würde ich zusammen mit MT-I437 absichern. Ein zweites Cancel darf den einzigen angeforderten Stopp nicht abschneiden. Den Abschluss mit gehaltener Zuordnung abwarten, bei fehlendem Beleg weiter `unconfirmed` melden und nie auf einen neuen Link umleiten. **(b)** Die vorsichtige Reihenfolge von `_stop_turn()` ist vertretbar. Die spätere Erkenntnis, dass die Fahrt schon endete, sollte überholte Starts nicht wieder freigeben. **(c)** siehe MT-I442.
+
+**[Sieben rote Gegenproben mit Quelltext](maschinentag.r911.codex-probes.md).** Die vorhandenen gezielten Tests bestanden mit 155 Tests und 53 Untertests, der zweite Lauf mit `TWP_FINE_FIXTURE=1` mit 99 Tests und 23 Untertests. Die beiden vorliegenden nativen Berichte habe ich gegengeprüft. Kein eigener VM- oder Merge-Gate-Lauf.
