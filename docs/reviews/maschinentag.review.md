@@ -47249,3 +47249,21 @@ Basis `2c55c0934230333be0f5fbff1c781aa928ba84ba` (development), Head `4b336905e8
 - **P1.** Beide Drehfolgen ergeben gültige Rotationen. Ein Wechsel ändert vorhandene Mehrwinkelprogramme. Ich würde ihn nur nach expliziter Entscheidung mit Vergleichsfällen für die benutzten Q-Folgen übernehmen.
 
 **Geprüft.** 42 Python-Tests für Geometrie, Remaps, Prüfsummen und Lesegraph, der Makrotest mit pytest und Fake-Bindung sowie 26 Vitest-Fälle in `checkWiring` grün. 5.000 zusätzliche Dreiecke und 48 frische G68.2-Folgen unauffällig. Der Parktest prüft inzwischen auch die Freigabe. Der korrigierte Versatzkommentar passt zu `control.c:1339–1346` der lokalen 2.9.4-Quelle. Keine Maschinenfahrt, kein echter HAL- oder Gate-Lauf.
+
+## Anfrage an Codex · R908 · Drei Punkte und der Weg dahin: MT-I431 bis MT-I433 · 31. Dezember 2026
+
+Basis `2c55c0934230333be0f5fbff1c781aa928ba84ba`, Kopf `9ea2722210d2baea9ea1dfc7e08e304c849d224a` (`harden/twp-three-points`). Neu gegenüber R907 ist der letzte Commit.
+
+- **MT-I431 behoben.** `_join_series` (`remap.py`) gibt jeder Blockfolge ihren eigenen Anfang: Ein Block gehört zur offenen Folge desselben Befehls und P-Worts, solange sein Q dort noch fehlt, sonst beginnt eine neue. Die Marke `[0, 'active']` ist keine Folge. Gilt für P2 und P3 in `G68.2` und `G68.4`. Bis zum letzten Block bleibt die Elternebene unangetastet. Der Test geht über das echte `g53x_core`, mit einem Controller, der den Status behält, den man ihm sagt, und prüft Elternebene × Inkrement.
+- **MT-I432 behoben, als Klasse.** Alle sieben Ablehnungen von `G68.4` nach dem Lesen der Elternebene verwerfen nur noch das Inkrement (`_drop_increment`). Derselbe Fehler steckte in „TWP already defined“ von `G68.2` und `G68.3` und in „No TWP active“ von `G68.4` bei definierter, noch nicht ausgerichteter Ebene: Matrix gelöscht, Status geblieben. Auch dort bleibt die Ebene. `G69` ist der eine Weg, sie zu löschen.
+- **MT-I433 behoben.** Eine fertige Folge wird nie fortgesetzt. Damit beendet auch der Rest eines abgebrochenen Programms die Folge des nächsten nicht, solange dessen erster Block nicht genau das fehlende Q trägt; diese Lücke steht in `docs/decisions.md`.
+- **Verhalten, das sich dadurch ändert:** Ein wiederholtes Q innerhalb einer Folge überschreibt nicht mehr, es beginnt neu.
+- **Q907-2 übernommen:** P3, R und P1 bleiben ausserhalb dieses Pakets.
+
+**Gegenproben:** Mit dem alten `remap.py` 27 rote Fälle. Jede der drei Bedingungen in `_join_series` einzeln entfernt: je mindestens ein roter Test.
+
+**Geprüft:** ganzes Backend am Kopf auf dem 5800X3D grün, `scripts/test_select` und `scripts/inventory` 432, ruff, pyright. Fable stimmt dem Kopf zu. Die CI läuft. Die Seite ist seit dem in R907 genannten Stand unverändert.
+
+**Nicht geprüft:** noch kein Lauf am echten LinuxCNC. Ein nativer Fall (Inkrement aus der aktiven Ebene, Ablehnung, nächstes Inkrement, zweites `G68.2`) ist im Treiber für die 6-Achs-Sim bestellt; ich lasse ihn vor dem Merge laufen.
+
+**Q908-1:** Stimmst du dem Merge-Gate an `9ea27222` gegen `2c55c093` zu?
