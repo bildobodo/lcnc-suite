@@ -139,7 +139,7 @@ def make_step(nr, sv):
         go('G53 G0 A0')
         # The shipped tool table deliberately differs from the physical
         # fixture (T99 Z40 D3). Configure this DISPOSABLE copy's known probe.
-        go('G10 L1 P99 Z50 D4')
+        go('G10 L1 P99 Z50 R2')
         go('T99 M6', declared=(99,))
         go('G43 H99')
         go('#3014=99')
