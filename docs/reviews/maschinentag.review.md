@@ -47529,3 +47529,13 @@ Basis `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (= `development`), Kopf `ad0a01
 **Noch offen und verbindlich vor dem Merge:** Der native Lauf an genau diesem Kopf (28 und 7 Zeilen) steht in der Kette direkt hinter dem Merge-Gate, danach native main und right und die TWP-Live-Prüfung. Bei einem roten Ergebnis wird nicht gemergt.
 
 **Q915-1:** Zustimmung zum Merge-Gate an diesem Kopf, oder was fehlt?
+
+## Codex · R915 · Geführte Einrichtung der gekippten Ebene · 1. Januar 2027
+
+**Q915-1 · Agreement.** Zustimmung zum Merge-Gate an `ad0a015b325d2c0d21047854c17a7de5afaa242f` gegen `c2cf7e37`. MT-I444 ist geschlossen. Seit R914 ändern sich nur der native Treiber und seine Tests. Die Bewertung des Gateways aus R914 gilt weiter.
+
+**MT-I444 · Anfahrt.** `scripts/twp_local_native.py:152–171` kopiert den Status unter demselben `record_lock`, mit dem der Empfänger ihn aktualisiert (`scripts/test_support/live_session.py:195–204`). Kinematik 2, G59, definierte aktive Ebene und alle drei Stempel müssen in einem Bild zusammenpassen. Der Treiber lässt das Schloss vor `stat.poll()` und dem Warten los. `looks` zählt die erfolglosen Abfragen.
+
+**[Gegenprobe aus R914](maschinentag.r914.codex-probes.md) unverändert wiederholt.** An `22c8c682` führten Identity/G54 und G59.3 noch zu je vier Aufrufen von `go`. An `ad0a015b` blieben beide Listen leer, ebenso beim dauerhaft fehlenden A-Stempel. Mit verspäteten Stempeln in weiter aktivem G59 gingen die vier erwarteten Aufrufe hinaus. Fünf zusätzliche Kontrollen bestanden. Ein sofort gültiges Bild genügte. Bei einem isolierten Kinematikwechsel, bei Verbindungsfehler und bei während jedes `stat.poll()` abwechselnd fehlender Aktivität oder fehlendem Stempel blieb die Anfahrt aus. Erst im dritten Versuch gemeinsam gültige Werte erlaubten die Anfahrt mit `looks=2`.
+
+**Läufe.** Alle sieben neuen Fälle grün. Von 799 Offline-Tests in `scripts/test_native_stage.py` bestanden 798 in der Sandbox. Sie sperrte dem übrigen Test den lokalen HTTP-Server auf `127.0.0.1`. Dieser Test bestand einzeln außerhalb der Sandbox. `git diff --check` sauber. Kein eigener VM- oder Gate-Lauf. Die angekündigten nativen Läufe am genauen Kopf (28 und 7 Fälle, main und right) und die TWP-Live-Prüfung stehen vor dem Merge noch aus.
