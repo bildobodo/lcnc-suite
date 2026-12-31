@@ -18,10 +18,12 @@ import gw_state  # noqa: E402
 import gw_plane  # noqa: E402
 import gw_points  # noqa: E402
 import gw_cal  # noqa: E402
+import gw_tools  # noqa: E402
 from link_fixture import current  # noqa: E402
 from test_admission_fields import _Base  # noqa: E402
 from reader_fixture import COMP_OFF  # noqa: E402
 from test_plane_gateway import FACTS  # noqa: E402
+from feedback_fixture import lagging_feedback  # noqa: E402
 
 CONTROLLER_RESTS = True
 POINT = dict(cmd='twp_face_point', slot=1, search_mm=20., lift_mm=2.,
@@ -35,7 +37,7 @@ class FaceGatewayTests(_Base):
         st = current().stat
         st.axis_mask, st.joints, st.homed = 63, 6, (1,)*6
         st.task_state, st.task_mode = linuxcnc.STATE_ON, linuxcnc.MODE_MDI
-        st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
+        st.joint_position = st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
         st.position = st.actual_position = (*st.joint_actual_position, 0., 0., 0.)
         st.tool_offset = (0., 0., 80., 0., 0., 0., 0., 0., 0.)
         st.g92_offset = st.g5x_offset = (0.,)*9
@@ -137,14 +139,14 @@ class FaceGatewayTests(_Base):
             phase, run = int(phase), int(run)
             self.strokes.append(phase)
             self.assertEqual(tool, 99.)
-            x, y, z = st.actual_position[:3]
+            x, y, z = st.position[:3]
             before = z-80.
             code = self.code.get(phase, 0)
             contact = phase in (1, 3) and code == 0
             end = .2*y-100. if contact else target if code == 2 or phase in (2, 4) else before
             self.moves.append((phase, before, end))
-            st.position = st.actual_position = (x, y, end+80., *st.actual_position[3:])
-            st.joint_actual_position = (x, y, end+80., *st.joint_actual_position[3:])
+            st.position = st.actual_position = (x, y, end+80., *st.position[3:])
+            st.joint_position = st.joint_actual_position = (x, y, end+80., *st.joint_position[3:])
             self.pins['probe_input'] = bool(contact or code == 3)
             if phase not in self.missing:
                 token = run-1 if phase in self.wrong_token else run
@@ -170,6 +172,103 @@ class FaceGatewayTests(_Base):
         self.assertEqual(current().stat.joint_actual_position, before)
         self.assertEqual(answer['point'], (10., 20., -94.))
         self.assertEqual(answer['collection']['points']['1']['state'], 'complete')
+
+    def test_encoder_jitter_does_not_change_face_basis_or_stop_strokes(self):
+        st = current().stat
+        def jitter(phase):
+            sign = 1 if phase % 2 else -1
+            st.joint_actual_position = tuple(v+sign*(.002 if i < 3 else .0005) for i, v in enumerate(st.joint_position))
+            st.actual_position = tuple(v+sign*(.002 if i < 3 else .0005 if i < 6 else 0.) for i, v in enumerate(st.position))
+            self.publish()
+        self.after_phase = jitter
+        reply = self._send(POINT)
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual(self.strokes, [1, 2, 3, 4])
+        for i in range(8):
+            jitter(i)
+            self.assertFalse(gw_points._points_step(gw_link.link()))
+            self.assertIsNone(gw_points._points.invalid_reason)
+
+    def test_real_table_rotation_invalidates_face_collection(self):
+        self.assertTrue(self._send(POINT)['ok'])
+        st = current().stat
+        old = st.joint_position
+        st.joint_position = st.joint_actual_position = (*old[:3], .1, *old[4:])
+        gw_points._points_step(gw_link.link())
+        self.assertIsNotNone(gw_points._points.invalid_reason)
+        st.joint_position = st.joint_actual_position = old
+        gw_points._points_step(gw_link.link())
+        self.assertIsNotNone(gw_points._points.invalid_reason)
+
+    def test_feedback_settles_after_each_owned_face_stroke(self):
+        with lagging_feedback(self, lambda line: 2 if line.startswith('O<plane_face_z>') else None) as events:
+            reply = self._send(POINT)
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual(self.strokes, [1, 2, 3, 4])
+        self.assertEqual(len(events), 4)
+        self.assertTrue(all(e.get('settled', 0) >= .2 for e in events))
+
+    def test_feedback_that_never_settles_sends_no_next_face_stroke(self):
+        began = time.monotonic()
+        with lagging_feedback(self, lambda line: 2 if line.startswith('O<plane_face_z>') else None, stuck=True):
+            reply = self._send(POINT)
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(self.strokes, [1])
+        self.assertFalse(reply['valid'])
+        self.assertLess(time.monotonic()-began, 2.)
+
+    def test_abort_ends_face_feedback_wait_before_the_deadline(self):
+        began = time.monotonic()
+        with lagging_feedback(self, lambda line: 2 if line.startswith('O<plane_face_z>') else None, stuck=True, abort=True) as events:
+            reply = self._send(POINT)
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(self.strokes, [1])
+        self.assertTrue(events[0]['aborted'])
+        self.assertLess(time.monotonic()-began, .45)
+
+    def test_new_face_start_does_not_wait_away_bad_feedback(self):
+        st = current().stat
+        st.joint_actual_position = (*st.joint_position[:2], st.joint_position[2]+.05, *st.joint_position[3:])
+        with mock.patch.object(gw_plane._PlaneRun, 'settle_feedback', side_effect=AssertionError('new admission must be strict')):
+            reply = self._send(POINT)
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(self.strokes, [])
+
+    def test_commanded_xy_jog_during_face_stops_the_following_stroke(self):
+        def jog(phase):
+            if phase != 1:
+                return
+            st = current().stat
+            st.joint_position = st.joint_actual_position = (st.joint_position[0]+.1, *st.joint_position[1:])
+            st.position = st.actual_position = (st.position[0]+.1, *st.position[1:])
+        self.after_phase = jog
+        reply = self._send(POINT)
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(self.strokes, [1])
+
+    def test_rotary_feedback_outside_existing_tolerance_refuses_face(self):
+        st = current().stat
+        st.joint_actual_position = (*st.joint_position[:4], .1, 0.)
+        reply = self._send(POINT)
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(self.strokes, [])
+
+    def test_status_reuses_only_this_cycles_spindle_geometry(self):
+        self.assertTrue(self._send(POINT)['ok'])
+        with mock.patch.object(gw_tools, '_stat_tool_table', side_effect=AssertionError('second whole table read')):
+            gw_points._points_step(gw_link.link(), tool_geometry=(99, 80., 4.))
+            self.assertIsNone(gw_points._points.invalid_reason)
+            gw_points._points_step(gw_link.link(), tool_geometry=(99, 80., 5.))
+            self.assertIsNotNone(gw_points._points.invalid_reason)
+
+    def test_status_row_cannot_hide_tool_geometry_change_before_next_write(self):
+        self.assertTrue(self._send(POINT)['ok'])
+        gw_points._points_step(gw_link.link(), tool_geometry=(99, 80., 4.))
+        current().stat.tool_table = (SimpleNamespace(id=99, zoffset=80., diameter=5.),)
+        self.strokes.clear()
+        reply = self._send(self.next_point(2))
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(self.strokes, [])
 
     def test_no_hit_only_returns_up_and_gives_no_point(self):
         for phase in (1, 3):
@@ -331,7 +430,7 @@ class FaceGatewayTests(_Base):
         for slot, (x, y) in enumerate(((10., 20.), (50., 20.), (10., 40.)), 1):
             st = current().stat
             st.position = st.actual_position = (x, y, -10., 0., 0., 0., 0., 0., 0.)
-            st.joint_actual_position = (x, y, -10., 0., 0., 0.)
+            st.joint_position = st.joint_actual_position = (x, y, -10., 0., 0., 0.)
             self.publish()
             reply = self._send(POINT if slot == 1 else self.next_point(slot))
             self.assertTrue(reply['ok'], reply)

@@ -14,7 +14,7 @@ import plane_setup
 from plane_head import head_solution
 from command_policy import COMMAND_GATES, MACHINE_BUSY, MachineLimits, validate_payload, mdi_line_refusal
 from gateway_util import CONTROLLER_BUSY, read_var_snapshot, TWP_POSE_EPS_DEG
-from plane_motion import commanded_joints
+from plane_motion import commanded_joints, commanded_xyz, FeedbackNotSettled, LINEAR_FOLLOW_TOL_MM
 import gw_link
 import gw_facts
 import gw_state
@@ -28,6 +28,10 @@ _PLANE_STOP = "Plane setup stopped — review position and retry"
 _PLANE_G54 = "G54 not confirmed — check the work offset"
 _PLANE_TOP = "Z height not confirmed — check position and retry"
 _PLANE_LINK = "Connection changed — reconnect and review the plane"
+# A bounded allowance after OUR completed motion, not a looser admission:
+# 0.5 s leaves 0.3 s beyond the 0.2 s settling regression. No minimum delay;
+# abort is checked on each poll, separated by 10 ms cooperative sleeps.
+FEEDBACK_SETTLE_SECONDS = 0.5
 
 
 def _plane_error(reason: str) -> dict[str, Any]:
@@ -156,8 +160,7 @@ class _PlaneRun:
 
     def stat_basis(self) -> dict:
         st = self.owner.stat
-        joints = (commanded_joints(st) if self.fixed_joints is not None
-                  else _plane_numbers(list(getattr(st, "joint_actual_position", ()) or ())[:6], 6))
+        joints = commanded_joints(st)
         tool = _plane_numbers(list(getattr(st, "tool_offset", ()) or ()), 9)
         g92 = _plane_numbers(list(getattr(st, "g92_offset", ()) or ()), 9)
         units = getattr(st, "program_units", None)
@@ -203,7 +206,10 @@ class _PlaneRun:
                 z, began = place.get("z"), place.get("r0")
                 if not isinstance(z, (int, float)) or not math.isfinite(z) or not isinstance(began, (int, float)) or time.monotonic()-began > .25:
                     return _PLANE_TOP
-                if (self.retract and z >= 0) or (self.top_required and z < -2e-6):
+                commanded_z = now['joints'][2]
+                if abs(z-commanded_z) > LINEAR_FOLLOW_TOL_MM:
+                    return _PLANE_TOP
+                if (self.retract and commanded_z >= 0) or (self.top_required and commanded_z < -2e-6):
                     return _PLANE_TOP
         except (ValueError, TypeError, gw_link.NotConnected) as exc:
             return str(exc)
@@ -268,6 +274,38 @@ class _PlaneRun:
         self.last_confirmed = stage
         return ended
 
+    async def settle_feedback(self, *, cartesian: bool = False) -> None:
+        """inpos means planner done, not feedback settled (LinuxCNC 2.9.4).
+
+        Only called after our own completed motion. A new command, abort,
+        loss of power/reference or unread state ends the wait immediately.
+        The next write still performs its full, strict admission.
+        """
+        deadline = time.monotonic()+FEEDBACK_SETTLE_SECONDS
+        held = None
+        while True:
+            self.owned()
+            read = gw_state._controller_read(self.armed_at_entry)
+            state = read.state
+            if state is None or not state.armed or state.is_estop or not state.is_enabled or not state.is_homed:
+                raise ValueError(_PLANE_STOP)
+            why = gw_lane._due_refusal(self.owner, still=True)
+            if why:
+                raise ValueError(why)
+            now = commanded_joints(self.owner.stat, feedback_indices=())
+            if held is not None and max(abs(a-b) for a, b in zip(now, held)) > 2e-6:
+                raise ValueError(_PLANE_BASIS)
+            held = now if held is None else held
+            try:
+                commanded_joints(self.owner.stat)
+                if cartesian:
+                    commanded_xyz(self.owner.stat)
+                return
+            except FeedbackNotSettled:
+                if time.monotonic() >= deadline:
+                    raise
+            await asyncio.sleep(.01)
+
     async def read_g54(self) -> tuple[float, ...]:
         values = await self.read_parameters(list(range(5221, 5231)))
         return _plane_numbers([values[str(k)] for k in range(5221, 5231)], 10)
@@ -301,7 +339,13 @@ class _PlaneRun:
                     and isinstance(place.get("z"), (int, float)) and math.isfinite(place["z"]))
         await self.snapshot(asked, at_height)
         assert self.last_snapshot is not None
-        return self.last_snapshot["z_place"]["z"]
+        why = self.admit_plane()
+        if why:
+            raise ValueError(why)
+        command = self.stat_basis()['joints'][2]
+        if abs(self.last_snapshot['z_place']['z']-command) > LINEAR_FOLLOW_TOL_MM:
+            raise ValueError(_PLANE_TOP)
+        return command
 
     async def define(self) -> None:
         assert self.expected is not None and self.g54 is not None
@@ -360,6 +404,7 @@ class _PlaneRun:
             self.retract = True
             try:
                 await self.mdi("G53 G0 Z0", "retracted")
+                await self.settle_feedback()
             finally:
                 self.retract = False
         # Also required when the move was skipped: a second, fresh proof.
@@ -368,6 +413,7 @@ class _PlaneRun:
         self.top_required = True
         self.last_confirmed = "z_confirmed"
         await self.mdi(f"G53 G0 B{b:.9f} C{c:.9f}", "bc_reached")
+        await self.settle_feedback()
         actual = self.stat_basis()["joints"]
         if max(abs(actual[4]-b), abs(actual[5]-c)) > 2e-5:
             raise ValueError("Head position not confirmed — check and retry")
@@ -380,7 +426,7 @@ class _PlaneRun:
         assert self.expected is not None
         ended = await self.mdi("M530 P0 Q2", "activation_sent")
         wanted = {**self.expected, "active": True}
-        pose_tolerance = TWP_POSE_EPS_DEG if self.fixed_joints is not None else 2e-5
+        pose_tolerance = TWP_POSE_EPS_DEG
         self.expected = await self.snapshot(ended, lambda view, snap: _plane_equal(wanted, view) and snap.get("kins_type") == 2
                                             and max(abs(float(snap.get("twp_pose_"+axis, math.inf))-angle)
                                                     for axis, angle in zip("abc", pose)) < pose_tolerance)

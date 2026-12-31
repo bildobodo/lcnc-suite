@@ -79,21 +79,22 @@ def _local_context(owner: gw_link.Link) -> dict:
     return {'feature': gw_settings._feature_refusal('probing'), 'calibration': gw_points._points_context(owner)}
 
 
-def _local_current(owner: gw_link.Link, datum: tuple[float, ...], context: dict, *, commit=False) -> PointBasis:
+def _local_current(owner: gw_link.Link, datum: tuple[float, ...], context: dict, *, commit=False,
+                   tool_geometry: Optional[tuple] = None) -> PointBasis:
     if context['feature']:
         raise ValueError(context['feature'])
     return gw_points._points_basis(owner, gw_state._reader_fresh_snapshot(), context['calibration'],
-                                    local_plane=True, datum=datum, commit_frame=commit)
+                                    local_plane=True, datum=datum, commit_frame=commit, tool_geometry=tool_geometry)
 
 
-def _local_step(owner: Optional[gw_link.Link]) -> bool:
+def _local_step(owner: Optional[gw_link.Link], *, tool_geometry: Optional[tuple] = None) -> bool:
     results = _local_book.results
     if results is None or results.applied or _local_book.committing:
         return False
     try:
         if owner is None or results.basis.measurement.datum is None:
             raise ValueError(_LOCAL_BASIS)
-        now = _local_current(owner, results.basis.measurement.datum, _local_context(owner))
+        now = _local_current(owner, results.basis.measurement.datum, _local_context(owner), tool_geometry=tool_geometry)
         fixture = _local_fixture(owner)
     except (ValueError, TypeError, KeyError, gw_link.NotConnected):
         now, fixture = None, None
@@ -227,6 +228,7 @@ class _LocalRun(gw_plane._PlaneRun):
             self.stroke_unconfirmed = True
         await self.mdi(line, phase, probe_effect=frozenset(), began=began,
                        wait_timeout=max(120., abs(target-before)/feed*120.+30.))
+        await self.settle_feedback(cartesian=True)
         self.stroke_unconfirmed = False
         why = await gw_cal._cal_drain_proof(self.owner)
         self.owned()

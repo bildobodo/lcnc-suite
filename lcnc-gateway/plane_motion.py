@@ -14,12 +14,16 @@ from plane_points import finite_vector
 LINEAR_FOLLOW_TOL_MM = 0.01
 
 
+class FeedbackNotSettled(ValueError):
+    """Finite feedback outside its bound; other invalid state is not retryable."""
+
+
 def commanded_joints(st: Any, *, feedback_indices: tuple[int, ...] = (0, 1, 2, 3, 4, 5)) -> tuple[float, ...]:
     command = finite_vector(tuple(getattr(st, 'joint_position', ()) or ())[:6], 6)
     actual = finite_vector(tuple(getattr(st, 'joint_actual_position', ()) or ())[:6], 6)
     if any(abs(actual[i]-command[i]) > (LINEAR_FOLLOW_TOL_MM if i < 3 else TWP_POSE_EPS_DEG)
            for i in feedback_indices):
-        raise ValueError('Position feedback differs from command — check standstill')
+        raise FeedbackNotSettled('Position feedback differs from command — check standstill')
     return command
 
 
@@ -27,5 +31,5 @@ def commanded_xyz(st: Any) -> tuple[float, ...]:
     command = finite_vector(tuple(getattr(st, 'position', ()) or ())[:3], 3)
     actual = finite_vector(tuple(getattr(st, 'actual_position', ()) or ())[:3], 3)
     if max(abs(a-c) for a, c in zip(actual, command)) > LINEAR_FOLLOW_TOL_MM:
-        raise ValueError('Position feedback differs from command — check standstill')
+        raise FeedbackNotSettled('Position feedback differs from command — check standstill')
     return command

@@ -45,7 +45,7 @@ class TestPlaneGateway(_Base):
         self._switchable(twp=True, identity_first=True, cmds={0: "M428", 1: "M429", 2: "M430"})
         st = current().stat
         st.axis_mask, st.joints, st.homed = 63, 6, (1,)*6
-        st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
+        st.joint_position = st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
         st.tool_offset, st.g92_offset = (0.,)*9, (0.,)*9
         st.g5x_offset, st.rotation_xy = (0.,)*9, 0.
         st.program_units, st.gcodes, st.tool_in_spindle = 2, (900,), 5
@@ -113,10 +113,10 @@ class TestPlaneGateway(_Base):
         elif line == "M68 E2 Q1":
             self.pins["twp_active"] = 0
         elif line == "G53 G0 Z0":
-            st.joint_actual_position = (*st.joint_actual_position[:2], 0., *st.joint_actual_position[3:])
+            st.joint_position = st.joint_actual_position = (*st.joint_position[:2], 0., *st.joint_position[3:])
         elif line.startswith("G53 G0 B"):
             b, c = map(float, re.findall(r'[BC]([-+0-9.]+)', line))
-            st.joint_actual_position = (*st.joint_actual_position[:4], b, c)
+            st.joint_position = st.joint_actual_position = (*st.joint_position[:4], b, c)
         elif line == "M530 P0 Q2":
             self.pins.update(twp_active=1, kins_type=2)
             self.pins.update({"twp_pose_"+a: v for a, v in zip("abc", st.joint_actual_position[3:6])})
@@ -199,7 +199,7 @@ class TestPlaneGateway(_Base):
     def test_z_already_high_skips_move_but_confirms_height_twice(self):
         msg = self.orient_msg()
         st = current().stat
-        st.joint_actual_position = (10., 20., 1., 0., 0., 0.)
+        st.joint_position = st.joint_actual_position = (10., 20., 1., 0., 0., 0.)
         self.publish()
         with mock.patch.object(gw_plane._PlaneRun, "height", autospec=True, side_effect=gw_plane._PlaneRun.height) as height:
             answer = self._send(msg)
@@ -207,6 +207,56 @@ class TestPlaneGateway(_Base):
         self.assertNotIn("G53 G0 Z0", self._mdi_lines())
         self.assertEqual(height.call_count, 2)
         self.assertEqual(st.joint_actual_position[2], 1)
+
+    def test_define_and_orient_allow_feedback_steps_with_fixed_command(self):
+        st = current().stat
+        publish = self.publish
+        ticks = [0]
+        def noisy():
+            ticks[0] += 1
+            sign = 1 if ticks[0] % 2 else -1
+            st.joint_actual_position = tuple(v+sign*(.002 if i < 3 else .0005) for i, v in enumerate(st.joint_position))
+            publish()
+        self.publish = noisy
+        reply = self._send(DEFINE)
+        self.assertTrue(reply['ok'], reply)
+        st.joint_position = (*st.joint_position[:2], 0., *st.joint_position[3:])
+        msg = self.orient_msg()
+        self.cmd.calls.clear()
+        reply = self._send(msg)
+        self.assertTrue(reply['ok'], reply)
+        self.assertNotIn('G53 G0 Z0', self._mdi_lines())
+        self.assertIn('M530 P0 Q2', self._mdi_lines())
+
+    def test_define_rejects_a_real_commanded_jog_before_the_write(self):
+        real = gw_plane._PlaneRun.mdi
+        async def jog(run, line, *args, **kwargs):
+            st = current().stat
+            st.joint_position = st.joint_actual_position = (st.joint_position[0]+.1, *st.joint_position[1:])
+            return await real(run, line, *args, **kwargs)
+        with mock.patch.object(gw_plane._PlaneRun, 'mdi', jog):
+            reply = self._send(DEFINE)
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_orient_waits_for_feedback_after_retract_and_bc(self):
+        from feedback_fixture import lagging_feedback
+        def select(line):
+            return 2 if line == 'G53 G0 Z0' else 4 if line.startswith('G53 G0 B') else None
+        with lagging_feedback(self, select) as events:
+            reply = self._send(self.orient_msg())
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual([e['axis'] for e in events], [2, 4])
+        self.assertTrue(all(e.get('settled', 0) >= .2 for e in events))
+        self.assertIn('M530 P0 Q2', self._mdi_lines())
+
+    def test_orient_never_activates_if_bc_feedback_stays_wrong(self):
+        from feedback_fixture import lagging_feedback
+        with lagging_feedback(self, lambda line: 4 if line.startswith('G53 G0 B') else None, stuck=True):
+            reply = self._send(self.orient_msg())
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual((reply['frame'], reply['plane_state']), ('identity', 'defined'))
+        self.assertNotIn('M530 P0 Q2', self._mdi_lines())
 
     def test_unreachable_or_unknown_geometry_never_writes(self):
         msg = self.orient_msg()
@@ -316,7 +366,7 @@ class TestPlaneGateway(_Base):
         for stop_at in ('identity', 'plane_inactive', 'retracted', 'bc_reached', 'activation_sent'):
             self.cmd.calls.clear()
             st = current().stat
-            st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
+            st.joint_position = st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
             msg = self.orient_msg(active=True)
             real = gw_plane._PlaneRun.mdi
             async def cut(run, line, stage, **kw):
@@ -336,7 +386,7 @@ class TestPlaneGateway(_Base):
         for change in ('tool', 'table', 'nutation', 'height'):
             self.cmd.calls.clear()
             st = current().stat
-            st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
+            st.joint_position = st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
             st.tool_offset = (0.,)*9
             self.pins['twp_nutation'] = 45.
             msg = self.orient_msg()
@@ -346,11 +396,11 @@ class TestPlaneGateway(_Base):
                     if change == 'tool':
                         st.tool_offset = (0., 0., 5., 0., 0., 0., 0., 0., 0.)
                     elif change == 'table':
-                        st.joint_actual_position = (10., 20., 0., 5., 0., 0.)
+                        st.joint_position = st.joint_actual_position = (10., 20., 0., 5., 0., 0.)
                     elif change == 'nutation':
                         self.pins['twp_nutation'] = 50.
                     else:
-                        st.joint_actual_position = (10., 20., -1., 0., 0., 0.)
+                        st.joint_position = st.joint_actual_position = (10., 20., -1., 0., 0., 0.)
                     self.publish()
                 return await real(run, line, stage, **kw)
             with mock.patch.object(gw_plane._PlaneRun, 'mdi', alter):

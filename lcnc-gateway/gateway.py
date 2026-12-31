@@ -1984,9 +1984,9 @@ async def _status_poller():
                 gw_state._comp_open_step()
                 gw_scan._scan_run_step(t0, polled_link)
                 gw_scan._scan_step(st.interp_state == linuxcnc.INTERP_IDLE, st.homed)
-                if gw_points._points_step(polled_link):
+                if gw_points._points_step(polled_link, tool_geometry=(st.tool_number, st.tool_table_z, st.tool_diameter)):
                     gw_state.register_bg_task(asyncio.create_task(_point_basis_stop(polled_link)))
-                if gw_local._local_step(polled_link):
+                if gw_local._local_step(polled_link, tool_geometry=(st.tool_number, st.tool_table_z, st.tool_diameter)):
                     gw_state.register_bg_task(asyncio.create_task(_point_basis_stop(polled_link)))
                 _surface_step()
             with _PARTS.part("compensation data"):

@@ -15,8 +15,9 @@ from cal_runs import reserve_run
 from command_policy import MachineLimits, validate_payload
 from plane_setup import Plane, MeasurementBasis, Vec3, Mat3
 from plane_points import PointBasis, PointCollection, finite_vector, center_in_table, point_message
-from plane_motion import commanded_joints
+from plane_motion import commanded_joints, commanded_xyz
 from gateway_util import TWP_POSE_EPS_DEG
+from status_runtime import ROTARY_ZERO_TOL_DEG
 import gw_link
 import gw_facts
 import gw_state
@@ -52,11 +53,12 @@ def _points_context(owner: gw_link.Link) -> Optional[dict]:
 
 def _points_basis(owner: gw_link.Link, hal: Any, context: Optional[dict], *,
                   local_plane: bool = False, datum: Optional[tuple[float, ...]] = None,
-                  commit_frame: bool = False) -> PointBasis:
+                  commit_frame: bool = False, tool_geometry: Optional[tuple] = None) -> PointBasis:
     """Only fields of the current poll and ONE fresh reader frame.
 
-    The tool table is read live, like a tool reload's comparison. No cached
-    library entry or page-supplied radius stands in for the spindle tool.
+    Writes read the live tool table. A status observer may instead use the
+    spindle row already read in THIS poll's payload; no inter-poll cache or
+    library/page radius stands in for the controller's tool.
     """
     if not gw_link._link_is_current(owner) or not isinstance(hal, dict):
         raise ValueError(_POINT_BASIS)
@@ -70,24 +72,28 @@ def _points_basis(owner: gw_link.Link, hal: Any, context: Optional[dict], *,
             or hal.get('z_eoffset_enable') not in (False, 0)
             or finite_vector((hal.get('z_eoffset'),), 1)[0] != 0.):
         raise ValueError(_POINT_BASIS)
-    # During a contact XYZ is intentionally moving. Only fixed ABC belong
-    # to this status observer's feedback proof; write admission separately
-    # checks all joints after confirmed standstill.
-    joints = commanded_joints(st, feedback_indices=(3, 4, 5)) if local_plane else finite_vector(tuple(getattr(st, 'joint_actual_position', ()) or ())[:6], 6)
+    # XYZ is intentionally moving during contact; its following error is
+    # not a basis revision. Admissions check all joints at standstill.
+    joints = commanded_joints(st, feedback_indices=(3, 4, 5))
     tool = getattr(st, 'tool_in_spindle', None)
     offset = finite_vector(tuple(getattr(st, 'tool_offset', ()) or ()), 9)
     zero = (*finite_vector(tuple(getattr(st, 'g5x_offset', ()) or ()), 9),
             *finite_vector((getattr(st, 'rotation_xy', None),), 1))
     g92 = finite_vector(tuple(getattr(st, 'g92_offset', ()) or ()), 9)
     codes = tuple(getattr(st, 'gcodes', ()) or ())
-    if ((not local_plane and (abs(joints[4]) > 2e-6 or abs(joints[5]) > 2e-6)) or any(abs(g92[i]) > 1e-9 for i in range(9))
+    if ((not local_plane and (abs(joints[4]) > ROTARY_ZERO_TOL_DEG or abs(joints[5]) > ROTARY_ZERO_TOL_DEG)) or any(abs(g92[i]) > 1e-9 for i in range(9))
             or any(abs(zero[i]) > 1e-9 for i in (3, 4, 5, 9))
             or 430 not in codes or any(v in codes for v in (431, 432, 410, 420))
             or any(abs(offset[i]) > 1e-9 for i in range(9) if i != 2)):
         raise ValueError(_POINT_BASIS)
-    rows, rec = gw_tools._stat_tool_table(owner), context
-    row = next((r for r in rows or () if getattr(r, 'id', None) == tool), None)
-    length, diameter = finite_vector((getattr(row, 'zoffset', None), getattr(row, 'diameter', None)), 2)
+    rec = context
+    if tool_geometry is None:
+        rows = gw_tools._stat_tool_table(owner)
+        row = next((r for r in rows or () if getattr(r, 'id', None) == tool), None)
+        tool_geometry = (getattr(row, 'id', None), getattr(row, 'zoffset', None), getattr(row, 'diameter', None))
+    if len(tool_geometry) != 3 or tool_geometry[0] != tool:
+        raise ValueError('Probe geometry unknown — check tool and length')
+    length, diameter = finite_vector(tool_geometry[1:], 2)
     if diameter <= 0 or length < 0 or abs(length-offset[2]) > 2e-6 or not isinstance(tool, int) or tool < 1:
         raise ValueError('Probe geometry unknown — check tool and length')
     if rec is None or rec.get('state') != 'active' or rec.get('unit') != 'mm':
@@ -128,7 +134,7 @@ def _points_refresh() -> None:
         _points_wire['measuring'] = None if running is None else {'run_id': running.run_id, 'phase': running.phase}
 
 
-def _points_step(owner: Optional[gw_link.Link]) -> bool:
+def _points_step(owner: Optional[gw_link.Link], *, tool_geometry: Optional[tuple] = None) -> bool:
     """Status-cycle invalidation, sticky even if a value is later restored.
 
     True asks the root's existing independent abort lane to stop this run.
@@ -138,7 +144,8 @@ def _points_step(owner: Optional[gw_link.Link]) -> bool:
         return False
     try:
         context = None if owner is None else _points_context(owner)
-        now = None if owner is None or context is None else _points_basis(owner, gw_state._reader_fresh_snapshot(), context)
+        now = None if owner is None or context is None else _points_basis(owner, gw_state._reader_fresh_snapshot(), context,
+                                                                        tool_geometry=tool_geometry)
     except (ValueError, TypeError, KeyError, gw_link.NotConnected):
         now = None
     _points.observe(now)
@@ -236,10 +243,10 @@ class _FacePointRun(gw_plane._PlaneRun):
 
     def position_z(self) -> float:
         st = self.owner.stat
-        actual = finite_vector(tuple(getattr(st, 'actual_position', ()) or ()), 9)
+        command = commanded_xyz(st)
         zero = finite_vector(tuple(getattr(st, 'g5x_offset', ()) or ()), 9)
         tool = finite_vector(tuple(getattr(st, 'tool_offset', ()) or ()), 9)
-        return actual[2]-zero[2]-tool[2]
+        return command[2]-zero[2]-tool[2]
 
     async def stroke(self, phase: int, target: float, feed: float) -> dict:
         self.phase, self.result, self.result_error = phase, None, None
@@ -258,6 +265,7 @@ class _FacePointRun(gw_plane._PlaneRun):
         # basis observer alive until this exact stroke has ended.
         await self.mdi(line, f'point_phase_{phase}', probe_effect=frozenset(), began=stroke_began,
                        wait_timeout=max(120., abs(target-before)/feed*120.+30.))
+        await self.settle_feedback(cartesian=True)
         self.stroke_unconfirmed = False
         why = await gw_cal._cal_drain_proof(self.owner)
         self.owned()

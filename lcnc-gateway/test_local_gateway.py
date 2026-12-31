@@ -18,11 +18,13 @@ import gw_plane  # noqa: E402
 import gw_points  # noqa: E402
 import gw_local  # noqa: E402
 import gw_cal  # noqa: E402
+import gw_tools  # noqa: E402
 from link_fixture import current  # noqa: E402
 from test_admission_fields import _Base  # noqa: E402
 from reader_fixture import COMP_OFF  # noqa: E402
 from test_plane_gateway import FACTS  # noqa: E402
 import test_face_gateway as face_fixture  # noqa: E402
+from feedback_fixture import lagging_feedback  # noqa: E402
 
 CONTROLLER_RESTS = True
 LOCAL = dict(cmd='twp_plane_measure', kind='z', search_mm=20., lift_mm=2.,
@@ -81,6 +83,41 @@ class LocalGatewayTests(_Base):
     def reserve(self, *_):
         self.run_number += 1
         return self.run_number, False
+
+    def test_local_feedback_settles_after_each_owned_stroke(self):
+        with lagging_feedback(self, lambda line: 2 if line.startswith('O<plane_local_stroke>') else None) as events:
+            reply = self._send({**LOCAL, 'expected_plane': gw_plane._plane_view(self.pins)})
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual(len(self.moves), 4)
+        self.assertEqual(len(events), 4)
+        self.assertTrue(all(e.get('settled', 0) >= .2 for e in events))
+
+    def test_local_permanent_feedback_error_sends_no_retreat(self):
+        began = time.monotonic()
+        with lagging_feedback(self, lambda line: 2 if line.startswith('O<plane_local_stroke>') else None, stuck=True):
+            reply = self._send({**LOCAL, 'expected_plane': gw_plane._plane_view(self.pins)})
+        self.assertFalse(reply['ok'], reply)
+        self.assertFalse(reply['valid'])
+        self.assertEqual(len(self.moves), 1)
+        self.assertLess(time.monotonic()-began, 2.)
+
+    def test_local_abort_and_foreign_jog_end_feedback_wait(self):
+        for field in ('abort', 'jog'):
+            with self.subTest(field=field):
+                gw_local._local_book = gw_local._LocalBook()
+                st = current().stat
+                st.joint_actual_position, st.actual_position = st.joint_position, st.position
+                self.pins['probe_input'] = False
+                self.publish()
+                self.moves.clear()
+                began = time.monotonic()
+                with lagging_feedback(self, lambda line: 2 if line.startswith('O<plane_local_stroke>') else None,
+                                      stuck=True, **{field: True}) as events:
+                    reply = self._send({**LOCAL, 'expected_plane': gw_plane._plane_view(self.pins)})
+                self.assertFalse(reply['ok'], reply)
+                self.assertEqual(len(self.moves), 1)
+                self.assertTrue(events[0]['aborted' if field == 'abort' else 'jogged'])
+                self.assertLess(time.monotonic()-began, .45)
 
     async def g54(self):
         return self.g54_values
@@ -415,6 +452,14 @@ class LocalGatewayTests(_Base):
         st.joint_actual_position = (*st.joint_actual_position[:4], st.joint_position[4]+.1, st.joint_position[5])
         gw_local._local_step(gw_link.link())
         self.assertIsNotNone(gw_local._local_book.results.invalid_reason)
+
+    def test_local_status_reuses_spindle_row_but_invalidates_unknown(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        with mock.patch.object(gw_tools, '_stat_tool_table', side_effect=AssertionError('second whole table read')):
+            gw_local._local_step(gw_link.link(), tool_geometry=(99, 80., 4.))
+            self.assertIsNone(gw_local._local_book.results.invalid_reason)
+            gw_local._local_step(gw_link.link(), tool_geometry=(99, None, None))
+            self.assertIsNotNone(gw_local._local_book.results.invalid_reason)
 
     def test_cross_axis_jog_during_stroke_never_sends_retreat(self):
         def jog(step):
