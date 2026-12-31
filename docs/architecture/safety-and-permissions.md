@@ -2826,6 +2826,26 @@ Tests: `test_last_screen.py` (the rule alone; whole connections on a real socket
 
 The final signal `webui-estop-final` drives `iocontrol.0.emc-enable-in` AND `motion.enable`. The first makes task E-Stop the machine — only while task's main loop runs (emctaskmain.cc handles the aux E-Stop there). The second is read by the motion controller in the servo thread (control.c:786, "motion stopped by enable input": motion stops, the amplifiers are disabled, the machine goes off) and needs no task. Found because a command send to a task that does not echo holds the GIL for up to 5 s (emcmodule.cc `emcSendCommand`, EMC_COMMAND_TIMEOUT; M9): with milltask stopped by SIGSTOP during a 10 mm/s move, the latch dropped 1 s after the UI E-Stop, yet `motion-enabled` and `amp-enable-out` stayed TRUE and the axis ran on 11 s until task resumed; with the second end netted, the axis stopped in the same sample as the latch, task still stopped, and nothing restarted after SIGCONT. Guard: `test_estop_chain_hal.py` (the final signal reaches both ends; nothing else in the shipped hallib drives `motion.enable`). A machine HAL with its own chain nets ITS final signal (the operator's machine: `estop-ext`, 2026-12-05).
 
+## Setting a tilted plane up: the gateway's commands (operator 2026-12-31)
+
+The base of the guided setup; the page has no screen for it yet. Every step is ONE gateway command, never a line the page builds, so LinuxCNC's own tilted plane can take the fork's place later without the page noticing. Parts: `gw_plane.py` (define, orient), `gw_points.py` (points of the face), `gw_local.py` (measuring in the plane, taking a result over); the arithmetic without any machine access in `plane_setup.py`, `plane_head.py`, `plane_points.py`, `plane_results.py`, `plane_motion.py`.
+
+| Command | Class | Effect |
+|---|---|---|
+| `twp_define_angles`, `twp_define_points` | `twpDefine` | sets the plane; nothing moves, G54 stays |
+| `twp_orient` | `twpOrient` | Z to the top if it is below, proven twice, then B/C, then the plane active |
+| `twp_face_point` | `probeCycle` | one point of the slanted face with the head upright: Z only, back to the start height |
+| `twp_plane_measure` | `planeProbeCycle` | Z, one contact of an outside corner, or one hole, in the active plane |
+| `twp_result_commit`, `twp_restore_plane` | `planeResultCommit` | the measured zero into the plane; the earlier plane back |
+| `twp_points_reset`, `twp_results_reset` | `armed` | discards exactly the named collection |
+
+- **Each move is admitted by itself.** A probing cycle is several calls of a routine that makes ONE stroke; between them the whole admission runs again in the write's own thread. After an abort, a lost basis or an end that was not confirmed nothing more is sent: no return, no way out of a hole. A known "no contact" may go back to where it started.
+- **What was measured belongs to what it was measured under**: tool, applied length, ball radius, calibration, all ten G54 values, table and head pose, geometry pins, reference, connection. A change makes the collection invalid for good, also when the value comes back.
+- **Standstill is the COMMANDED position**; feedback may differ from it by `LINEAR_FOLLOW_TOL_MM` (0.01 mm) and `TWP_POSE_EPS_DEG`. `inpos` says the planner is done, not that the axis rests (2.9.4 `control.c`), so after an own move the feedback gets up to 0.5 s to settle; a new move is admitted without that patience.
+- **A contact is `#5061`–`#5063`**, copied right after the `G38.3`, plus the ball's radius along the tool; never `STAT.probed_position` (world coordinates before the offsets).
+- **A result is taken over by choice**: for X, Y, Z and the rotation the command says `measured` or `KEEP`; nothing unmeasured becomes zero. The way is G69, one `G68.2 P0`, `M530 P0 Q2`, each read back as one picture of status and matrix. It moves nothing. Stopped in between, the answer names the plane that is really there and `twp_restore_plane` can bring the old one back.
+- **Not proven:** how truly a real probe answers on a slanted face. The simulation's ball is ideal.
+
 ## Rotary axes off zero: probing and measuring (operator 2026-12-27)
 
 - **A tool is measured** (`toolMeasure`) with every configured rotary axis at 0 alone; `tool_touch_off.ngc` asks the

@@ -1437,6 +1437,12 @@ For a focused rerun, repeat `--gate NAME` with names such as `live-parity` or
 `twp_touchoff_check`. These reports say `scope: partial` and list omitted gates;
 they are not a substitute for the full acceptance record.
 
+## The tilted plane's commands (guided setup)
+
+Without a machine: `test_plane_setup.py`, `test_plane_head.py`, `test_plane_gateway.py`, `test_plane_points.py`, `test_face_gateway.py`, `test_plane_results.py`, `test_local_gateway.py`, and `test_sim_twp_contact.py`, which compares the contact body's C arithmetic with a second one in Python (`scripts/test_support/twp_contact_oracle.py`).
+
+On the simulated six-axis LinuxCNC, against a slanted body with two holes that a realtime component (`sim_twp_contact.comp`) puts under the probe: `scripts/twp_setup_native.py` (define, replace, orient, abort while turning), `scripts/twp_face_native.py` (three points and the plane from them with the table at 0 and at 17 degrees, no contact, wrong tool, an abort in each of the four strokes), `scripts/twp_local_native.py` (runs the face cases first, then Z, four corners, two holes, the results taken over, two aborts). They need the native stage's restore unit and give the LAN sim back.
+
 ## No stop waits for a file (3b-3)
 
 `lcnc-gateway/test_no_stop_waits.py` runs each way that has file work — an MDI

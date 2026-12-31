@@ -227,6 +227,9 @@ TIER 5 — Full ready (requires everything)
   touchoffRotary ─────── probe + identity kins + G54                    DRO touch-off / Zero (A/B/C)
   twpCapture ─────────── probe + capture rules (TWP machine, G54, no     Capture plane (one-button workflow 2)
                          plane defined, offsets clean)
+  twpDefine / twpOrient  base + idle + homed + !eoffset + a TWP machine with known kinematics, G92 clean, standing (orient: + a plane defined)
+  planeProbeCycle ────── the same standstill terms, the plane active with G59 (measuring IN the plane)
+  planeResultCommit ──── the same, in G54/Machine or G59/Plane (taking a measured zero over; restore)
 ```
 
 **State transition map — when gates open:**

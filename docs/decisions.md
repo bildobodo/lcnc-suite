@@ -13829,3 +13829,21 @@ The TWP fork took over upstream's three-point form, which normalised P1→P2 and
 **The pinned sources.** `gateway_util.SUITE_PY_SHA256` names both changed files anew; what their graph reads of the position is as before (`test_the_table_is_the_graph`). An installed copy of the old files no longer matches: its remaps then count as reading every axis at a program start — more is left unchecked, nothing wrongly — until the example is installed again.
 
 **Tests.** `test_twp_transform.py`: the function, and `g682` / `g684` themselves taken out of `remap.py` (red on the old text for both commands), with a controller that keeps the status it is told, so an increment starts where `G53.x` really leaves it. On the simulated six-axis LinuxCNC an abort was seen to leave the points in the interpreter; with the order, one, two and three leftover blocks ended with the next program's `Q0`, and another program that began after them was refused.
+
+## 2026-12-31 — A tilted plane is set up through gateway commands, and measured in the plane
+
+The operator chose a guided setup with three ways: the angles are known, the head already stands right, or a slanted face is probed with the 3D probe. This entry is about the commands under it; the screen follows.
+
+**Taken from the makers' controls** (Siemens and Heidenhain, read in their manuals): the probe stays in while the head turns, and the zero, the rotation and the height are measured afterwards, square to the face. Working the zero out from G54 with an upright probe is less exact the steeper the face. The retract belongs to the alignment, not to a hint beside it.
+
+**Decided by the operator:** the measured zero counts for the plane only, G54 stays; X and Y are cleared by hand before the turn, there is no park position; the angles turn about the axes as rotated so far; in the guide a tool is changed only with the table at 0.
+
+**No limit for the slope.** Nothing we have says how steep a face a given probe stands. The angle is reported, not judged.
+
+**Many short calls instead of one routine.** A probing cycle in one subroutine would run on after its basis is gone. One stroke per call costs some tenths of a second and lets every move be refused.
+
+**Commanded, not actual** (from reading, not seen on a machine): the first form compared the resting position to the last bit of the feedback. In the simulation both are equal; with encoders every collection would be expected to end at the first count.
+
+**Measured** on the simulated six-axis LinuxCNC against the contact body: the ball's centre within 0.0006 mm with the table at 0 and at 17 degrees, the holes' centres within 0.0001 mm, all four corners, G54 unchanged, no value after a missed contact or an abort. That proves the arithmetic and the order of moves, not a probe's accuracy.
+
+**Rejected:** `STAT.probed_position` as the source, a cleanup move after an abort, an automatic way back to the old plane.

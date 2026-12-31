@@ -26,6 +26,7 @@ update only the examples with:
 python3 scripts/install_examples.py
 sudo halcompile --install examples/sim_config/twp/xyzacb_trsrn.comp
 sudo halcompile --install examples/sim_config/sim_toolsetter/sim_toolsetter.comp
+sudo halcompile --install examples/sim_config/sim_twp_contact/sim_twp_contact.comp   # six-axis profile only
 linuxcnc ~/linuxcnc/configs/lcnc_suite_sim/lcnc_suite_sim_3axis_xyz.ini
 # Or choose lcnc_suite_sim_5axis_xyzac.ini / lcnc_suite_sim_6axis_twp_xyzabc.ini.
 ```
