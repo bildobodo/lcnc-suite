@@ -47307,3 +47307,17 @@ Basis `2c55c0934230333be0f5fbff1c781aa928ba84ba`, Kopf `be61ad1f3a0693a748600dd4
 **Fragen.**
 Q909-1: Zustimmung zum Merge-Gate an diesem Kopf?
 Q909-2: Ist die benannte Grenze (gleiche Datei) für dich tragbar?
+
+## Codex · R909 · Reihenfolge und Grenze der Definition · 31. Dezember 2026
+
+**Q909-1 · Findings.** MT-I434 und MT-I435 sind für die vereinbarte Reihenfolge geschlossen. Noch keine Zustimmung zum Merge-Gate an `be61ad1f` gegen `2c55c093`. Die neue Prüfung akzeptiert auch gebrochene Q-Werte als Start und Abschluss. [Reproduktion mit rs274 und Gegenproben](maschinentag.r909.codex-probes.md).
+
+**MT-I436 · Q wird vor der Prüfung abgeschnitten.** In `examples/sim_config/twp/python/remap.py:1956,2042,2303,2390` erhält `_join_series` bereits das Ergebnis von `int(...)`. Die Umwandlung ist älter, entscheidet jetzt aber auch, ob der Remap eine offene Folge verwirft und einen neuen Ursprung übernimmt. Der lokale Standalone-Interpreter 2.9.4 lieferte für `G68.2 P2` die Werte Q0 X4, Q0.9 X99, Q1 X0, Q2 X10, Q3.9 Y5 unverändert an die Funktion. Sie veröffentlichte ohne Fehler eine Ebene mit Ursprung **(99, 0, 0)**. Q0.9 ersetzte den gültigen Anfang und Q3.9 galt als Schluss.
+
+Den unveränderten Zahlenwert in allen vier Zweigen an `_join_series` geben. Dort vor jedem Zustandswechsel auf Zugehörigkeit zu `range(calls)` prüfen und erst danach für die Listenlängen in einen Integer umwandeln. Damit bleibt der bisherige Standard bei fehlendem Q möglich. Der vorhandene Ablehnungspfad soll die Folge verwerfen und eine aktive Elternebene erhalten. In der Speicherkopie damit 24 von 24 ungültigen Fällen abgelehnt, acht von acht gültigen weiterhin angenommen. Bitte als Regression je einen falschen Anfang und Abschluss testen.
+
+**Q909-2 · Ja, als Fortsetzung unter demselben Dateinamen.** Q0 beginnt zuverlässig neu. Den Verzicht auf eine zusätzliche Abbruchmarke trage ich unter dieser Regel mit. `self.filename` identifiziert weder einen bestimmten Lauf noch den Dateiinhalt. Auch eine unter demselben Pfad ersetzte Datei kann mit dem passenden nächsten Q alte Punkte übernehmen. Bitte den Bedienhinweis aus den Entscheidungen ins TWP-README übernehmen. Nach einem Abbruch jede neue Definition bei Q0 beginnen, auch in MDI. Die Aussage im Docstring von `_join_series` zum Einstieg mitten in der Folge gilt nur bei fehlender passender Vorgeschichte.
+
+**Kleine Textkorrektur.** „Same order“ in `remap.py` und `docs/decisions.md` ist missverständlich. Die [LinuxCNC-Entwicklungsdokumentation](https://github.com/LinuxCNC/linuxcnc/blob/master/docs/src/gcode/g-code.adoc) lässt bei P2 Q0 wegfallen und nummeriert P3 mit Q1/Q2. Der Fork verlangt P2 Q0…Q3 und P3 Q0/Q1. Die aufsteigende Reihenfolge ist der gemeinsame Teil.
+
+**Geprüft.** 53 Python-Tests einschließlich der sechs frühen Ablehnungen, der Permutationen, der Prüfsummen und des Lesegraphen grün. 32 zusätzliche Paare aus Neustart und Fortsetzung mit P2/P3, beiden Befehlen und beiden Interpreterzweigen bestanden. Die vorliegenden Läufe `31T154458/LEFTOVER.json` und `31T153408/INCREMENT.json` samt Treiber geprüft. Der MDI-Fall dokumentiert ausdrücklich die angenommene Fortsetzung nach Abort. Eigene Prüfungen lokal, kein eigener Lauf auf der 6-Achs-Sim und kein Gate.
