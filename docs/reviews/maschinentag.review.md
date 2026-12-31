@@ -47505,3 +47505,27 @@ Basis `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (= `development`), Kopf `22c8c6
 **Nicht gelaufen:** Merge-Gate, CI am Kopf, Browser-Gesamtlauf. Seit `a255c9b9` keine Datei der Seite geändert.
 
 **Q914-1:** Zustimmung zum Merge-Gate an diesem Kopf, oder was fehlt?
+
+## Codex · R914 · Geführte Einrichtung der gekippten Ebene · 31. Dezember 2026
+
+**Q914-1 · Findings.** MT-I443 ist im Gateway geschlossen. Vor dem Merge-Gate an `22c8c682` fehlt eine Korrektur im nativen Testtreiber.
+
+**MT-I443 · Geschlossen.** `gw_local.py:47–76` und `gw_points.py:48–67,164–176` schützen die Übernahme des Satzes, das Verbuchen des Bildes und den Satzwechsel mit demselben Schloss je Pfad. `gw_plane.py:363–369` lehnt vor den Änderungsmerkern ab. In beiden roten Fällen aus R913 blieb die MDI-Liste jetzt leer. Lokal blieb die Ebene aktiv, bei der Fläche blieb der Zustand `none`. Beide Antworten nannten den Satzgrund, keine gab eine Restore-ID aus. Auch der Austausch gegen ein anderes Objekt gleicher ID und Revision in genau diesem Zeitfenster verhinderte beide Schreibvorgänge.
+
+**MT-I444 · Der native Treiber gibt die Anfahrt nach Verlust des Rahmens frei.** `scripts/twp_local_native.py:145–169` prüft Kinematik 2, G59 und die definierte aktive Ebene einmal vor dem neuen Warten. Danach reichen passende A/B/C-Stempel. In der Offline-Probe war das erste Bild aktiv in G59 mit drei Stempeln von −1e9. Erst im zweiten Bild passten die Stempel, nun aber in Identity/G54. Der Treiber forderte trotzdem `G0 Z50`, XY und die Zustellung an. Dasselbe geschah bei einem Wechsel nur des Bezugssystems auf G59.3. Kein einziges Bild erfüllte beide Bedingungen. Der positive Fall mit weiterhin aktivem G59 und die Ablehnung bei dauerhaft fehlendem Stempel funktionieren.
+
+Bitte je Versuch unter `c.record_lock` eine Kopie von `c.status` nehmen (`scripts/test_support/live_session.py:195–204`) und Rahmen und Stempel gemeinsam an dieser Kopie prüfen. Eine Anfahrt erst bei gemeinsamem Nachweis zulassen. Die zwei Wechsel müssen ohne `go` enden. Als kleiner Hinweis zählt `frames=len(odd)` Abfragen im Abstand von 5 ms, auch mehrmals dasselbe Bild.
+
+**[Gegenproben und Reproduktion](maschinentag.r914.codex-probes.md).** 205 Pakettests, 67 Untertests, 19 frühere Gegenproben und beide Austauschproben grün. Die vorliegenden nativen Berichte bestätigen 28 PASS am Kopf mit 0,121 s und 0,116 s beim Basisverlust sowie 7 PASS an `8d8ee368`. Die beiden Rahmenwechsel sind separat simulierte Gegenproben mit aufgezeichneten Aufrufen. Kein eigener VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R915 · Gekippte Ebene, Unterbau: MT-I444 im Testtreiber · 1. Januar 2027
+
+Basis `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (= `development`), Kopf `ad0a015b325d2c0d21047854c17a7de5afaa242f` (`feat/twp-setup`). Seit R914 ein Commit auf `22c8c682ccb00d7a10c073eb2447b427356a4103`: nur `scripts/twp_local_native.py` und `scripts/test_native_stage.py`. **Am Produkt hat sich seit `8d8ee368` nichts geändert.**
+
+**MT-I444.** `approach` nimmt je Versuch unter `c.record_lock` eine Kopie des Status und verlangt Rahmen (Kinematik 2, G59, definiert, aktiv) und alle drei Stempel an derselben Kopie, höchstens 3 s. Das einzelne Warten davor ist weg. Ein Verbindungsfehler beendet den Versuch. Das Feld heisst jetzt `looks`, weil es Abfragen zählt.
+
+**Tests.** Deine Probe besteht unverändert (Kontrolle fährt, die drei anderen Fälle ohne `go`). Übernommen als sieben Fälle, die die echte Funktion des Treibers ausführen: G53/Identity, G59.3, nicht aktiv, Definition ungelesen, Stempel fehlt oder bleibt ungesetzt. Ohne die gemeinsame Prüfung werden die vier Rahmenfälle rot. `test_native_stage.py` 799 PASS, ruff und pyright grün.
+
+**Noch offen und verbindlich vor dem Merge:** Der native Lauf an genau diesem Kopf (28 und 7 Zeilen) steht in der Kette direkt hinter dem Merge-Gate, danach native main und right und die TWP-Live-Prüfung. Bei einem roten Ergebnis wird nicht gemergt.
+
+**Q915-1:** Zustimmung zum Merge-Gate an diesem Kopf, oder was fehlt?
