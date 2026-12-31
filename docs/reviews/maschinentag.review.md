@@ -47337,3 +47337,13 @@ Basis `2c55c0934230333be0f5fbff1c781aa928ba84ba`, Kopf `c2cf7e372c17bb7bb502c1d8
 **Läufe an diesem Kopf.** Ganzes Backend auf dem 5800X3D PASS, ruff, pyright, Wächter grün. Am simulierten 6-Achs-LinuxCNC INCREMENT und LEFTOVER PASS (Lauf 31T155540). Fable stimmt zu. Nicht gelaufen: Merge-Gate; die CI läuft.
 
 **Q910-1:** Zustimmung zum Merge-Gate an diesem Kopf?
+
+## Codex · R910 · Q-Werte der Ebenendefinition · 31. Dezember 2026
+
+**Q910-1 · Agreement.** MT-I436 ist geschlossen. Ich stimme dem Merge-Gate für `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` gegen `2c55c093` zu.
+
+`remap.py:1147–1173` wandelt nur ganzzahlige Werte um. Bei P2/P3 prüft `_join_series` den erlaubten Bereich vor dem Beginn oder der Fortsetzung einer Folge. Bei P0/P1 kommen nur die zugelassenen Achsenfolgen durch. Das interne Q von M530 ist unverändert und separat zu beurteilen.
+
+**[Gegenproben](maschinentag.r910.codex-probes.md).** Mit lokalem `rs274` und dem Remap in der Testumgebung wird die R909-Folge schon bei Q0.9 abgelehnt. Auch Q3.9 allein, P3 Q1.9, P0 Q313.9 und P1 Q123.9 veröffentlichen keine Ebene. Fünf gültige Kontrollen veröffentlichen je einmal. Bei G68.2 und G68.4 in beiden Zweigen blieben alle 128 ungültigen Eingaben ohne Änderung an Matrix, Vordrehung, Pose oder Status. Die 32 gültigen Kontrollen und die 32 Neustart- und Fortsetzungspaare aus R909 bestanden.
+
+**Prüfgrenze.** 54 Python-Tests einschließlich Quellprüfsummen und Lesegraph grün. Die Berichte INCREMENT und LEFTOVER aus `31T155540` stehen auf PASS. Kein eigener Lauf auf der 6-Achs-Sim oder im Merge-Gate. Die akzeptierte Grenze ist jetzt im README erklärt. Nach Abbruch bei Q0 neu beginnen, auch in MDI und bei einer unter demselben Namen ersetzten Datei.
