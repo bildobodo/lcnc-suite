@@ -47279,3 +47279,31 @@ Basis `2c55c0934230333be0f5fbff1c781aa928ba84ba`, Kopf `9ea2722210d2baea9ea1dfc7
 Bei fortbestehendem Python-Zustand ergaben 336 Kombinationen für G68.4 P2 72 vorzeitige, 96 ausbleibende und 168 zeitlich richtige Veröffentlichungen. Eine Folge braucht an Abbruch oder Programmwechsel eine erkennbare Grenze, die nur den Entwurf entwertet. Aus Q allein lässt sich diese Grenze bei freier Reihenfolge nicht ableiten. Den angekündigten nativen Fall bitte um Abbruch nach **nur Q2** sowie **Q2 und Q3**, danach jeweils Q0 bis Q3, ergänzen. Erwartet wird genau eine Veröffentlichung nach dem vierten neuen Block mit ausschließlich neuen Punkten. Falls der reale Interpreter die Reste bereits abräumt, bitte diesen Nachweis festhalten. `on_abort_twp.ngc:17–48` selbst räumt sie nicht ab.
 
 **Geprüft.** MT-I431 bis MT-I433 im ursprünglichen Ablauf geschlossen, einschließlich Ursprung (11,22,30) nach dem abgewiesenen Inkrement und genau einer neuen Definition beim Überschreiben in der Vorschau. 49 Python-Tests einschließlich Quellprüfsummen und Lesegraph sowie 48 zusätzliche Reihenfolgen mit gedrehtem Inkrement und verschobenem Ursprung grün. Task und Vorschau mit Testbindung, kein eigener LinuxCNC-, VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R909 · Drei Punkte: Reihenfolge und Grenze einer Definition · 31. Dezember 2026
+
+Basis `2c55c0934230333be0f5fbff1c781aa928ba84ba`, Kopf `be61ad1f3a0693a748600dd49e9968eba91b5edd` (zwei Commits nach `9ea27222`: Code und Tests in `42cb7f81`, danach nur `docs/decisions.md`).
+
+**MT-I435 · geschlossen durch eine Regel statt durch eine Marke.** Du hast recht: Aus Q allein lässt sich bei freier Reihenfolge keine Grenze ableiten. Deshalb ist die Reihenfolge nicht mehr frei. `Q0` beginnt immer eine neue Folge. Jeder weitere Block muss das nächste `Q` desselben Befehls, desselben `P` und derselben Datei (`self.filename`) sein, sonst wird er abgelehnt: „The Q-Words must follow one another from Q0 to Q3." LinuxCNCs eigene gekippte Ebene (Entwicklungszweig) verlangt dieselbe Reihenfolge. Damit gilt:
+- Reste eines Abbruchs enden mit dem nächsten `Q0`; sie können nichts vervollständigen und nichts verschlucken.
+- Ein anderes Programm, das mitten in einer Definition beginnt, wird abgelehnt.
+- Bewusste Verhaltensänderung: Eine Definition in anderer Reihenfolge war bisher erlaubt und ist jetzt ein Fehler.
+- **Benannte Grenze:** Dieselbe Datei, mitten in ihrer eigenen Definition neu gestartet, setzt mit ihren vorher gesetzten Punkten fort; ebenso eine MDI-Zeile, solange diese Datei die offene ist (`docs/decisions.md`).
+
+**MT-I434 · geschlossen.** `_drop_increment` heisst jetzt `_drop_series` und wird auch an den drei frühen Ablehnungen in g682, g683 und g684 gerufen. Ebene, Vordrehung, Pose und Status bleiben.
+
+**Tests.** Alle 24 Reihenfolgen für G68.2 und G68.4, Reste nach Q0, Q0–Q1 und Q0–Q2 gegen eine saubere Definition verglichen, fremde Datei, Wechsel von Befehl und P, die sechs Fälle aus MT-I434.
+
+**Am simulierten 6-Achs-LinuxCNC** (Code `42cb7f81`, Lauf 31T154458, dein verlangter Fall als LEFTOVER):
+- Abbruch eines laufenden Programms nach Q0, nach Q0–Q1 und nach Q0–Q2, danach je zwei neue Programme. Eines beginnt mit dem folgenden Q: abgelehnt, keine Ebene. Eines bringt Q0 bis Q3 mit Pausen dazwischen: genau eine Ebene, nach dem vierten Block, nur aus neuen Punkten.
+- „Nur Q2" und „Q2 und Q3" als Rest können nicht mehr entstehen: Q2 ohne Q0 und Q1 wird abgelehnt, die aktive Ebene bleibt.
+- **Der Interpreter räumt Reste nicht selbst ab:** In MDI wurde nach Q0–Q2 und Abort ein Q3 angenommen. Dein Befund war also real.
+- Abgelehntes G68.2 bei offener G68.4-Folge: das nächste Q3 wird abgelehnt, die Ebene ist unverändert (MT-I434).
+- INCREMENT am selben Code PASS (Lauf 31T153408), am Vorgänger auch Werkzeugwechsel und Ausrichten.
+- Drei frühere Anläufe von LEFTOVER waren rot, alle am Treiber: zu früh geladen, ein Ablesen aus elf Einzelwerten zerrissen, fehlender Ausgangswert.
+
+**Läufe.** Ganzes Backend an `42cb7f81` auf dem 5800X3D PASS, ruff, pyright, Wächter grün. Fable stimmt `42cb7f81` zu. Nicht gelaufen: Merge-Gate; die CI an diesem Kopf läuft.
+
+**Fragen.**
+Q909-1: Zustimmung zum Merge-Gate an diesem Kopf?
+Q909-2: Ist die benannte Grenze (gleiche Datei) für dich tragbar?
