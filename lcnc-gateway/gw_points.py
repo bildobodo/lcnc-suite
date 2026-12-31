@@ -46,6 +46,16 @@ def _points_replace(collection: Optional[PointCollection]) -> None:
     _points = collection
 
 
+def _points_own_change(ongoing: bool) -> None:
+    """From the FIRST begun plane line of our own define until its end.
+
+    The status cycle watches the basis right up to there: a change it saw
+    during the preparation stays seen, though the values came back (R912).
+    """
+    global _points_defining
+    _points_defining = ongoing
+
+
 def _points_context(owner: gw_link.Link) -> Optional[dict]:
     """Possibly waiting reads BEFORE a write's controller poll."""
     return gw_cal._cal_record(gw_facts._ini_of(owner))
@@ -148,6 +158,8 @@ def _points_step(owner: Optional[gw_link.Link], *, tool_geometry: Optional[tuple
                                                                         tool_geometry=tool_geometry)
     except (ValueError, TypeError, KeyError, gw_link.NotConnected):
         now = None
+    if _points_defining:
+        return False  # our own plane line began while this picture was read
     _points.observe(now)
     _points_refresh()
     running = _point_run
@@ -184,6 +196,11 @@ def _points_consume(owner: Optional[gw_link.Link], messages: list) -> list:
 async def _points_before_queue(msg: dict, armed: bool) -> Optional[dict]:
     # Same fresh pre-queue policy read as the other plane commands.
     return await gw_plane._plane_before_queue(msg, armed)
+
+
+class _FaceDefinition(gw_plane._PlaneRun):
+    def plane_began(self) -> None:
+        _points_own_change(True)
 
 
 class _FacePointRun(gw_plane._PlaneRun):
@@ -438,7 +455,6 @@ async def _points_command(cmd: str, msg: dict, armed: bool, routine_facts, stop_
 
 async def _points_define(armed: bool, *, collection_id: str, expected_revision: int,
                          replace_existing: bool, expected_plane: Optional[dict]) -> dict:
-    global _points_defining
     assert _points is not None
     _points_step(gw_link.current_link())
     try:
@@ -449,6 +465,8 @@ async def _points_define(armed: bool, *, collection_id: str, expected_revision: 
         definition = candidate['plane']
         plane = Plane(cast(Vec3, definition['origin']), cast(Mat3, definition['rotation']))
         expected_basis = _points.basis
+        # This very collection, whatever another client selects meanwhile.
+        row, revision = _points, _points.revision
         point_context = {}
 
         def points_before_read():
@@ -457,6 +475,8 @@ async def _points_define(armed: bool, *, collection_id: str, expected_revision: 
 
         def points_admit():
             try:
+                if row.revision != revision or not _points_defining and _points is not row:
+                    return row.invalid_reason or _POINT_BASIS
                 # The define kernel owns the intentional plane-state change.
                 # Everything else must remain the measured basis.
                 now = _points_basis(gw_link.link(), gw_state._reader_fresh_snapshot(), point_context['basis'])
@@ -464,14 +484,13 @@ async def _points_define(armed: bool, *, collection_id: str, expected_revision: 
             except (ValueError, TypeError, KeyError, gw_link.NotConnected):
                 return _POINT_BASIS
 
-        _points_defining = True
         try:
-            result = await gw_plane._PlaneRun('twp_define_angles', armed, definition=plane,
+            result = await _FaceDefinition('twp_define_angles', armed, definition=plane,
                 replace=replace_existing, asked_plane=expected_plane,
                 extra_admit=points_admit, before_read=points_before_read).run_plane()
-            _points.definition_ended(result['ok'] is True)
+            row.definition_ended(result['ok'] is True)
         finally:
-            _points_defining = False
+            _points_own_change(False)
             _points_refresh()
         return {**result, 'collection': _points_wire}
     except (ValueError, TypeError, KeyError, gw_link.NotConnected) as exc:

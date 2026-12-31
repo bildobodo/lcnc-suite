@@ -113,6 +113,8 @@ def _local_step(owner: Optional[gw_link.Link], *, tool_geometry: Optional[tuple]
         fixture = _local_fixture(owner)
     except (ValueError, TypeError, KeyError, gw_link.NotConnected):
         now, fixture = None, None
+    if _local_book.committing:
+        return False  # our own plane line began while this picture was read
     results.observe(now, fixture)
     _local_book.refresh()
     running = _local_book.running
@@ -461,11 +463,12 @@ class _ResultRun(gw_plane._PlaneRun):
         self.recovery = recovery
         self.source_fixture = source_fixture
         self.saved_recovery: Optional[dict] = None
-        self.results = results
+        self.results, self.revision = results, results.revision
 
     def plane_began(self) -> None:
-        if self.saved_recovery is not None:
-            _local_book.commit(True, self.saved_recovery)
+        # Only from here are changes our own: until then the status cycle
+        # keeps watching the measurement basis (R912).
+        _local_book.commit(True, self.saved_recovery)
 
     def admit_plane(self) -> Optional[str]:
         context = _local_context(self.owner)
@@ -476,6 +479,8 @@ class _ResultRun(gw_plane._PlaneRun):
             assert self.g54 is not None
             if _local_book.results is not self.results:
                 return _LOCAL_BASIS
+            if self.results.revision != self.revision:
+                return self.results.invalid_reason or _LOCAL_BASIS
             if (self.source_fixture is not None and self.last_confirmed in ('none', 'result_modal')
                     and getattr(self.owner.stat, 'g5x_index', None) == 6
                     and _local_fixture(self.owner) != self.source_fixture):
@@ -590,7 +595,6 @@ async def _local_commit(armed: bool, ident: str, revision: int, source: str, cho
         results.expect(ident, revision)
         target = results.target(source, choices)
         with gw_state._plane_orient_turn(gw_link.link()):
-            _local_book.commit(True)
             try:
                 answer = await _ResultRun(armed, target=target, measured_basis=results.basis,
                                          asked_plane=expected, results=results, source_fixture=results.fixture).run_result()
@@ -616,7 +620,6 @@ async def _local_restore(armed: bool, ident: str, state: str, expected: Optional
         saved = recovery['old_definition']
         target = Plane(saved['origin'], saved['rotation'])
         with gw_state._plane_orient_turn(gw_link.link()):
-            _local_book.commit(True)
             try:
                 return await _ResultRun(armed, target=target, measured_basis=recovery['basis'],
                                         asked_plane=expected, results=recovery['results'], recovery=recovery).run_result()

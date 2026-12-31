@@ -2857,6 +2857,8 @@ Regression entry points: `test_plane_gateway.py`, `test_face_gateway.py`, `test_
 
 **R911: measured results own their recovery.** Through the first G69, commit requires the ORIGINAL active Plane/G59, fixture and pose stamp as well as the measured geometry. Only the begun own plane change permits intermediate frames; restore starts from a separately admitted current partial state. A fresh saved G54 mismatch irreversibly invalidates the affected collection and advances its revision, including at a measurement's end; a wrong caller expectation alone does not. Recovery is published only when a plane-changing write actually begins, belongs to that exact results object, and is retired on reset/replacement. A late restore cannot apply a new collection.
 
+**R912: the basis is watched until the own change BEGINS.** The status cycle goes on judging the measured basis through a commit's and a define's preparation; only the `began` hook of the first own plane line suspends it (`plane_began`), never the start of the command. Every write of these sequences also asks whether the bound set still has the revision it was accepted with: a change the cycle saw and that was gone again before the write refuses with the set's own reason, and no plane line goes out. An observation that was being computed while the own line began is dropped, not booked.
+
 ## Rotary axes off zero: probing and measuring (operator 2026-12-27)
 
 - **A tool is measured** (`toolMeasure`) with every configured rotary axis at 0 alone; `tool_touch_off.ngc` asks the

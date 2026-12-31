@@ -28,6 +28,7 @@ from test_plane_gateway import FACTS  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
 from feedback_fixture import lagging_feedback  # noqa: E402
 import precision_fixture as precision  # noqa: E402
+from plane_write_fixture import watched_after_change, watched_before_change  # noqa: E402
 
 CONTROLLER_RESTS = True
 POINT = dict(cmd='twp_face_point', slot=1, search_mm=20., lift_mm=2.,
@@ -46,6 +47,42 @@ class FaceGatewayTests(_Base):
         self.assertFalse(answer['ok'], answer)
         self.assertEqual(len(self.moves), 2)
         self.assertEqual(sum(line.startswith('O<plane_face') for line in self._mdi_lines()), 2)
+
+    def test_r912_a_change_seen_while_define_prepares_stays_seen(self):
+        self.three_points()
+        row = gw_points._points
+        self.cmd.calls.clear()
+        with watched_before_change(self, gw_points._points_step, 'twp_table_y', 1.):
+            reply = self._send(dict(cmd='twp_define_points', collection_id=row.ident, expected_revision=row.revision))
+        self.assertFalse(reply['ok'])
+        self.assertEqual(reply['error'], 'Measurement basis changed — start a new collection')
+        self.assertEqual(self._mdi_lines(), [])
+        self.assertFalse(row.applied)
+        self.assertTrue(row.invalid_reason)
+
+    def test_r912_defines_own_frames_are_no_lost_basis(self):
+        self.three_points()
+        row = gw_points._points
+        with watched_before_change(self, gw_points._points_step, 'twp_table_y', 0.):
+            watching, seen = watched_after_change(self, gw_points._points_step)
+            with watching:
+                reply = self._send(dict(cmd='twp_define_points', collection_id=row.ident, expected_revision=row.revision))
+        self.assertTrue(reply['ok'], reply)
+        self.assertTrue(seen)
+        self.assertTrue(row.applied)
+        self.assertFalse(gw_points._points_defining)
+
+    def test_r912_a_collection_replaced_while_define_prepares_writes_nothing(self):
+        self.three_points()
+        row = gw_points._points
+        self.cmd.calls.clear()
+
+        def replaced(_owner, **_kw):
+            gw_points._points_replace(None)
+        with watched_before_change(self, replaced, 'twp_table_y', 0.):
+            reply = self._send(dict(cmd='twp_define_points', collection_id=row.ident, expected_revision=row.revision))
+        self.assertFalse(reply['ok'])
+        self.assertEqual(self._mdi_lines(), [])
 
     def test_r911_pending_stop(self):
         from probe_stop_fixture import blocked_stroke

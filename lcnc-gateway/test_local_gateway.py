@@ -28,6 +28,7 @@ from test_command_dispatch import _payload  # noqa: E402
 import test_face_gateway as face_fixture  # noqa: E402
 from feedback_fixture import lagging_feedback  # noqa: E402
 import precision_fixture as precision  # noqa: E402
+from plane_write_fixture import watched_after_change, watched_before_change  # noqa: E402
 
 CONTROLLER_RESTS = True
 LOCAL = dict(cmd='twp_plane_measure', kind='z', search_mm=20., lift_mm=2.,
@@ -350,6 +351,32 @@ class LocalGatewayTests(_Base):
         if result is not None:
             fields.update(result_id=result.ident, expected_revision=result.revision)
         return fields
+
+    def test_r912_a_change_seen_while_the_commit_prepares_stays_seen(self):
+        for field in ('twp_pose_b', 'twp_table_y'):
+            with self.subTest(field=field):
+                self.assertTrue(self._send(self.message())['ok'])
+                self.cmd.calls.clear()
+                with watched_before_change(self, gw_local._local_step, field, 1.):
+                    reply = self._send(self.commit_message())
+                self.assertFalse(reply['ok'])
+                self.assertEqual(reply['error'], 'Measurement basis changed — start new results')
+                self.assertEqual(self._mdi_lines(), [])
+                self.assertFalse(reply['results']['valid'])
+                self.assertFalse(reply['results']['applied'])
+                self.assertIsNone(reply['restore_id'])
+                gw_local._local_book.select(None)
+
+    def test_r912_the_commits_own_frames_are_no_lost_basis(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        with watched_before_change(self, gw_local._local_step, 'twp_pose_b', 0.):
+            watching, seen = watched_after_change(self, gw_local._local_step)
+            with watching:
+                reply = self._send(self.commit_message())
+        self.assertTrue(reply['ok'], reply)
+        self.assertTrue(seen)
+        self.assertTrue(reply['results']['applied'])
+        self.assertFalse(gw_local._local_book.committing)
 
     def commit_message(self, **extra):
         results = gw_local._local_book.results
