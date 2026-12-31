@@ -43,6 +43,16 @@ LIMITS = cp.MachineLimits(n_axes=3, n_joints=3, max_jog_velocity=50.0, max_spind
 # below derive their wrong forms from. Held against COMMAND_SCHEMA: a command
 # with a required field and no row here fails `test_the_table_covers_the_schema`.
 VALID = {
+    "twp_plane_measure": {"kind": "z", "search_mm": 20, "lift_mm": 2, "fast_mm_min": 200,
+                          "slow_mm_min": 40, "return_mm_min": 300,
+                          "expected_plane": {"origin": [0, 0, 0], "datum": [0, 0, 0],
+                              "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "defined": True, "active": True}},
+    "twp_results_reset": {"result_id": "abc", "expected_revision": 2},
+    "twp_result_commit": {"result_id": "abc", "expected_revision": 2, "source": "z",
+                          "choices": {"x": "KEEP", "y": "KEEP", "z": "measured", "yaw": "KEEP"},
+                          "expected_plane": {"origin": [0, 0, 0], "datum": [0, 0, 0],
+                              "rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "defined": True, "active": True}},
+    "twp_restore_plane": {"restore_id": "abc", "expected_state": "none"},
     "twp_face_point": {"slot": 1, "search_mm": 20, "lift_mm": 2, "fast_mm_min": 200,
                        "slow_mm_min": 40, "return_mm_min": 300},
     "twp_points_reset": {"collection_id": "abc", "expected_revision": 2},

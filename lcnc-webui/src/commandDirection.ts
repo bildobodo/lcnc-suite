@@ -38,6 +38,7 @@ export const COMMAND_DIRECTION: Record<WsCommand["cmd"], Direction> = {
   mdi: "act", go_to_zero: "act", run_macro: "act", twp_capture: "act",
   twp_define_angles: "act", twp_orient: "act",
   twp_face_point: "act", twp_points_reset: "act", twp_define_points: "act",
+  twp_plane_measure: "act", twp_results_reset: "act", twp_result_commit: "act", twp_restore_plane: "act",
   spindle_forward: "act", spindle_reverse: "act", spindle_increase: "act", spindle_decrease: "act",
   set_feed_override: "act", set_spindle_override: "act", set_rapid_override: "act",
   set_optional_stop: "act", set_block_delete: "act",

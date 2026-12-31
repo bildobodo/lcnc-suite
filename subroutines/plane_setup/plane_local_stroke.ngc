@@ -1,0 +1,89 @@
+(One local stroke. No remap, rotary move, offset write or persistent var.)
+(run, step, action 1 probe/2 retreat/3 centre/4 exit, axis 1X/2Y/3Z,)
+(target mm, feed mm/min, tool, search direction, G54 XYZABCUVW/R.)
+o<plane_local_stroke> sub
+  o<preview> if [#<_task> EQ 0]
+    o<plane_local_stroke> return
+  o<preview> endif
+  G21 G90 G94
+  M66 E0 L0
+  #<bad> = [[#1 LT 1] OR [#1 GT 9999999] OR [FIX[#1] NE #1] OR [#2 LT 1] OR [#2 GT 32] OR [FIX[#2] NE #2]]
+  #<bad> = [#<bad> OR [#3 LT 1] OR [#3 GT 4] OR [FIX[#3] NE #3] OR [#4 LT 1] OR [#4 GT 3] OR [FIX[#4] NE #4] OR [#6 LE 0] OR [ABS[#8] NE 1]]
+  o<args> if [#<bad>]
+    (abort, Invalid local stroke arguments)
+  o<args> endif
+  #<bad> = [[#5400 NE #7] OR [#3014 NE #7] OR [#5220 NE 6] OR [#<_hal[motion.switchkins-type]> NE 2] OR [#<_spindle_on> NE 0]]
+  #<bad> = [#<bad> OR [#<_hal[twp-helper-comp.twp-is-defined]> EQ 0] OR [#<_hal[twp-helper-comp.twp-is-active]> EQ 0]]
+  o<basis> if [#<bad>]
+    (abort, Local stroke basis changed)
+  o<basis> endif
+  (The inactive G54 row is not in STAT.g5x_offset while G59 is selected.)
+  (Check its interpreter values immediately before THIS motion as well.)
+  #<index> = 0
+  o<datum> while [#<index> LT 10]
+    o<changed> if [ABS[#[5221+#<index>]-#[9+#<index>]] GT 0.00000001]
+      (abort, G54 changed during local measurement)
+    o<changed> endif
+    #<index> = [#<index>+1]
+  o<datum> endwhile
+  #<start> = #<_x>
+  o<axis_start> if [#4 EQ 2]
+    #<start> = #<_y>
+  o<axis_start> elseif [#4 EQ 3]
+    #<start> = #<_z>
+  o<axis_start> endif
+  #<code> = 0
+  #<contact> = 0
+  #<cx> = 0
+  #<cy> = 0
+  #<cz> = 0
+  o<probe> if [#3 EQ 1]
+    o<free_before> if [#<_hal[motion.probe-input]> NE 0]
+      #<code> = 1
+    o<free_before> elseif [[[[#5-#<start>]*#8] LE 0] OR [[#4 EQ 3] AND [#8 NE -1]]]
+      #<code> = 4
+    o<free_before> else
+      o<probe_axis> if [#4 EQ 1]
+        G38.3 X#5 F#6
+      o<probe_axis> elseif [#4 EQ 2]
+        G38.3 Y#5 F#6
+      o<probe_axis> else
+        G38.3 Z#5 F#6
+      o<probe_axis> endif
+      #<contact> = #5070
+      #<cx> = #5061
+      #<cy> = #5062
+      #<cz> = #5063
+      o<no_hit> if [#<contact> EQ 0]
+        #<code> = 2
+      o<no_hit> endif
+    o<free_before> endif
+  o<probe> else
+    o<direction> if [[[#3 EQ 2] AND [[[#5-#<start>]*#8] GT 0]] OR [[#3 EQ 3] AND [#4 EQ 3]] OR [[#3 EQ 4] AND [[#4 NE 3] OR [#5 LT #<start>]]]]
+      #<code> = 4
+    o<direction> elseif [[#3 GT 2] AND [#<_hal[motion.probe-input]> NE 0]]
+      #<code> = 1
+    o<direction> else
+      o<move_axis> if [#4 EQ 1]
+        G1 X#5 F#6
+      o<move_axis> elseif [#4 EQ 2]
+        G1 Y#5 F#6
+      o<move_axis> else
+        G1 Z#5 F#6
+      o<move_axis> endif
+    o<direction> endif
+  o<probe> endif
+  M66 E0 L0
+  #<end> = #<_x>
+  o<axis_end> if [#4 EQ 2]
+    #<end> = #<_y>
+  o<axis_end> elseif [#4 EQ 3]
+    #<end> = #<_z>
+  o<axis_end> endif
+  #<free> = [#<_hal[motion.probe-input]> EQ 0]
+  o<stuck> if [[#3 NE 1] AND [#<free> EQ 0]]
+    #<code> = 3
+  o<stuck> endif
+  (DEBUG, LCNC_PLANE_LOCAL run=#1 step=#2 action=#3 axis=#4 code=#<code> contact=#<contact> x=#<cx> y=#<cy> z=#<cz> start=#<start> end=#<end> free=#<free>)
+o<plane_local_stroke> endsub
+M2

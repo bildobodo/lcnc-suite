@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1323 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1329 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 50 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -526,6 +526,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
 | **Geführte Ebene: Flächenpunkte messen und definieren (Backend)** `F-PLANE-FACE` | — | 5 | 4 | 4 | 0 |
+| **Geführte Ebene: lokal messen und Ergebnis übernehmen (Backend)** `F-PLANE-LOCAL` | — | 6 | 4 | 4 | 0 |
 | **Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut** `F-PROBE` | Einstellungen › Probing, Tab „Probing“, Tab „Probing“ › Surface | 88 | 9 | 9 | 0 |
 | **Taster kalibrieren** `F-PROBECAL` | Tab „Probing“ | 19 | 10 | 10 | 0 |
 | **Fläche abtasten (Surface-Scan)** `F-SURFACE` | Tab „Probing“, Tab „Probing“ › Surface | 23 | 5 | 5 | 0 |
@@ -542,6 +543,17 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_face_gateway.py` — test_abort_at_each_boundary_sends_no_following_motion; gateway: `test_face_gateway.py` — test_geometry_change_between_strokes_refuses_before_return; gateway: `test_face_gateway.py` — test_missing_stale_duplicate_and_unsettled_results_refuse_next_motion
 - **S4 (Daten):** Define nutzt den gemeinsamen Matrix-Rücklesekern. Der vierte Punkt meldet seinen Abstand, ohne eine gut bestimmte Ebene zu sperren. — gilt für: 6axis_twp_xyzabc
   - Beleg: gateway: `test_face_gateway.py` — test_three_points_define_through_shared_readback_kernel_no_motion; gateway: `test_face_gateway.py` — test_fourth_point_difference_is_information_not_a_define_block
+
+### Geführte Ebene: lokal messen und Ergebnis übernehmen (Backend)
+
+- **S1 (Wirkung):** Lokale Z-, Eck- und Bohrkontakte halten ABC fest; aus der Bohrung geht es zuerst zur gemessenen Mitte und dann entlang der Werkzeugachse heraus. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_local_gateway.py` — test_local_z_holds_abc_keeps_g54_and_writes_no_offset; gateway: `test_local_gateway.py` — test_each_corner_uses_its_two_material_directions; gateway: `test_local_gateway.py` — test_hole_centres_before_tool_axis_exit_and_fits_off_center
+- **S2 (Daten):** Die Übernahme verlangt measured oder KEEP für jeden Anteil, schreibt G69, genau eine P0/Q313-Definition und M530 P0 Q2, ohne G54 oder Gelenke zu ändern. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_local_gateway.py` — test_commit_is_g69_one_definition_q2_and_no_joint_move; gateway: `test_local_gateway.py` — test_commit_missing_choice_or_unmeasured_component_never_clears
+- **S3 (Abbruch):** Abbruch nach G69 meldet keine Ebene, hält die vollständige alte Definition und verlangt ausdrückliches Wiederherstellen. Unklare Kontaktfolgen fahren nicht weiter. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_local_gateway.py` — test_abort_after_confirmed_g69_reports_none_and_keeps_frame_closed; gateway: `test_local_gateway.py` — test_missing_old_or_duplicate_word_cannot_start_retreat
+- **S4 (Ablehnung):** Istwertzittern bei unveränderter Soll-Lage hält Ergebnisse gültig; echte Drehung oder eine fremde Querfahrt verwirft sie. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_local_gateway.py` — test_encoder_steps_keep_run_collection_and_commit_valid; gateway: `test_local_gateway.py` — test_real_rotary_change_invalidates_results_stickily; gateway: `test_local_gateway.py` — test_cross_axis_jog_during_stroke_never_sends_retreat
 
 ### Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut
 
@@ -781,6 +793,7 @@ Je Schalter (Einstellungen › Features) die Funktionen und was mit ihren Atomen
 | macros | Makro starten (Tab, Leiste, Parameter-Dialog) `F-MACRORUN` | geschaltet 6 | — |
 | keiner (Ausnahme) | Antast-Auslösung simulieren (nur Sim) `F-SIMTRIP` | bleibt 3 | Diagnose des Taster-Eingangs, nur in Dev-Builds sichtbar, serverseitig nur Arm — benannte Ausnahme (R336), kein Schalter |
 | probing | Geführte Ebene: Flächenpunkte messen und definieren (Backend) `F-PLANE-FACE` | geschaltet 4, bleibt lesbar 1 | — |
+| probing | Geführte Ebene: lokal messen und Ergebnis übernehmen (Backend) `F-PLANE-LOCAL` | geschaltet 5, bleibt lesbar 1 | — |
 | probing | Antasten: Kanten, Ecken, Bohrung, Zapfen, Winkel, Steg und Nut `F-PROBE` | geschaltet 39, nach Inhalt 1, bleibt lesbar 39, gemeinsam 9 | — |
 | probing | Taster kalibrieren `F-PROBECAL` | geschaltet 19 | — |
 | surfaceMap | Flächenkompensation ein/aus und Interpolation umschalten `F-COMP` | geschaltet 2, nach Inhalt 5, bleibt lesbar 9, bleibt 3 | Kompensation AUS ist immer zugelassen; EIN und die Methode gehören zum Schalter |
@@ -844,5 +857,5 @@ Dieselben Funktionen, geordnet nach dem Ort, an dem man sie bedient.
 | jedes Bedienelement | Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe `SYS-CONTROLS` |
 | „?“-Hilfe | Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe `SYS-CONTROLS` |
 
-**Ohne eigenes Bedienelement** (über Befehle, Tasten, Einstellungen oder das Gateway): Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige `F-COORD`, Geführte Ebene: Winkel definieren und Kopf ausrichten (Backend) `F-PLANE-SETUP`, Geführte Ebene: Flächenpunkte messen und definieren (Backend) `F-PLANE-FACE`, Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung `SYS-CONN`, Statusübertragung (Rahmen und gemeinsame Felder) `SYS-STATUS`, Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile `SYS-CONFIG`
+**Ohne eigenes Bedienelement** (über Befehle, Tasten, Einstellungen oder das Gateway): Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige `F-COORD`, Geführte Ebene: Winkel definieren und Kopf ausrichten (Backend) `F-PLANE-SETUP`, Geführte Ebene: Flächenpunkte messen und definieren (Backend) `F-PLANE-FACE`, Geführte Ebene: lokal messen und Ergebnis übernehmen (Backend) `F-PLANE-LOCAL`, Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung `SYS-CONN`, Statusübertragung (Rahmen und gemeinsame Felder) `SYS-STATUS`, Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile `SYS-CONFIG`
 

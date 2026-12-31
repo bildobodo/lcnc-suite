@@ -133,6 +133,16 @@ export type WsCommand =
   | { cmd: "twp_points_reset"; collection_id: string; expected_revision: number }
   | { cmd: "twp_define_points"; collection_id: string; expected_revision: number;
       replace?: boolean; expected_plane?: PlaneExpectation }
+  | { cmd: "twp_plane_measure"; expected_plane: PlaneExpectation; kind: "z" | "corner_contact" | "hole";
+      result_id?: string; expected_revision?: number; replace?: boolean;
+      search_mm: number; lift_mm: number; fast_mm_min: number; slow_mm_min: number; return_mm_min: number;
+      corner?: "front_left" | "front_right" | "back_left" | "back_right"; edge?: "x" | "y"; slot?: 1 | 2;
+      hole?: 1 | 2; drawing_xy?: [number, number]; diameter_min_mm?: number; diameter_max_mm?: number; exit_z_mm?: number }
+  | { cmd: "twp_results_reset"; result_id: string; expected_revision: number }
+  | { cmd: "twp_result_commit"; result_id: string; expected_revision: number; source: "z" | "corner" | "holes";
+      choices: { x: "measured" | "KEEP"; y: "measured" | "KEEP"; z: "measured" | "KEEP"; yaw: "measured" | "KEEP" };
+      expected_plane: PlaneExpectation }
+  | { cmd: "twp_restore_plane"; restore_id: string; expected_state: "none" | "defined" | "active"; expected_plane?: PlaneExpectation }
   // Jogging (single axis)
   // `lease` (P1b): the input gesture's jog lease (jogLease.ts) — REQUIRED
   // here: every continuous jog the WebUI sends carries one (the gateway takes

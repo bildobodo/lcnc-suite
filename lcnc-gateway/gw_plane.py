@@ -13,7 +13,8 @@ import lcnc_trace as _trace
 import plane_setup
 from plane_head import head_solution
 from command_policy import COMMAND_GATES, MACHINE_BUSY, MachineLimits, validate_payload, mdi_line_refusal
-from gateway_util import CONTROLLER_BUSY, read_var_snapshot
+from gateway_util import CONTROLLER_BUSY, read_var_snapshot, TWP_POSE_EPS_DEG
+from plane_motion import commanded_joints
 import gw_link
 import gw_facts
 import gw_state
@@ -122,7 +123,8 @@ async def _plane_before_queue(msg: dict, armed: bool) -> Optional[dict]:
 
 class _PlaneRun:
     def __init__(self, cmd: str, armed: bool, *, origin=None, angles=None, replace=False, asked_plane=None,
-                 definition: Optional[plane_setup.Plane] = None, extra_admit=None, before_read=None):
+                 definition: Optional[plane_setup.Plane] = None, extra_admit=None, before_read=None,
+                 fixed_joints: Optional[tuple[int, ...]] = None):
         # Only schema-validated fields cross this boundary, never a raw msg.
         self.cmd, self.armed_at_entry = cmd, armed
         self.origin, self.angles, self.replace, self.asked_plane = origin, angles, replace, asked_plane
@@ -143,6 +145,7 @@ class _PlaneRun:
         self.definition = definition
         self.extra_admit = extra_admit
         self.before_read = before_read
+        self.fixed_joints = fixed_joints
 
     def owned(self) -> None:
         if not gw_link._link_is_current(self.owner) or self.reader_generation != gw_state._hal_bridge.reader_connection:
@@ -153,7 +156,8 @@ class _PlaneRun:
 
     def stat_basis(self) -> dict:
         st = self.owner.stat
-        joints = _plane_numbers(list(getattr(st, "joint_actual_position", ()) or ())[:6], 6)
+        joints = (commanded_joints(st) if self.fixed_joints is not None
+                  else _plane_numbers(list(getattr(st, "joint_actual_position", ()) or ())[:6], 6))
         tool = _plane_numbers(list(getattr(st, "tool_offset", ()) or ()), 9)
         g92 = _plane_numbers(list(getattr(st, "g92_offset", ()) or ()), 9)
         units = getattr(st, "program_units", None)
@@ -182,7 +186,7 @@ class _PlaneRun:
                 for key in ("tool", "tool_number", "units", "distance"):
                     if now[key] != self.basis[key]:
                         return _PLANE_BASIS
-                indices = range(6) if self.cmd == "twp_define_angles" else (0, 1, 3)
+                indices = self.fixed_joints if self.fixed_joints is not None else range(6) if self.cmd == "twp_define_angles" else (0, 1, 3)
                 if any(abs(now["joints"][i]-self.basis["joints"][i]) > 2e-6 for i in indices):
                     return _PLANE_BASIS
             if self.expected is not None and not _plane_equal(self.expected, _plane_view(read.hal)):
@@ -367,14 +371,19 @@ class _PlaneRun:
         actual = self.stat_basis()["joints"]
         if max(abs(actual[4]-b), abs(actual[5]-c)) > 2e-5:
             raise ValueError("Head position not confirmed — check and retry")
-        # Q2 adopts this proven pose, so it cannot choose the other branch.
-        ended = await self.mdi("M530 P0 Q2", "activation_sent")
-        wanted = {**self.expected, "active": True}
-        self.expected = await self.snapshot(ended, lambda view, snap: _plane_equal(wanted, view) and snap.get("kins_type") == 2
-                                            and max(abs(float(snap.get("twp_pose_"+axis, math.inf))-angle)
-                                                    for axis, angle in zip("abc", (joints[3], b, c))) < 2e-5)
+        await self.activate_pose((joints[3], b, c))
         self.top_required = False
         self.last_confirmed = "oriented"
+
+    async def activate_pose(self, pose: tuple[float, float, float]) -> None:
+        """Q2 adopts this proven pose, never another solver branch."""
+        assert self.expected is not None
+        ended = await self.mdi("M530 P0 Q2", "activation_sent")
+        wanted = {**self.expected, "active": True}
+        pose_tolerance = TWP_POSE_EPS_DEG if self.fixed_joints is not None else 2e-5
+        self.expected = await self.snapshot(ended, lambda view, snap: _plane_equal(wanted, view) and snap.get("kins_type") == 2
+                                            and max(abs(float(snap.get("twp_pose_"+axis, math.inf))-angle)
+                                                    for axis, angle in zip("abc", pose)) < pose_tolerance)
 
     def reply(self, error: Optional[str] = None) -> dict:
         snap = self.last_snapshot

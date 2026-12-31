@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""24C against the installed contact body. Prepared here, executed by Claude.
+
+Runs 24A/B first in the SAME disposable controller instance, then aligns the
+measured normal and checks local Z, all four corners, two bores and commit.
+No fake probe pulse and no second NML error reader.
+"""
+from __future__ import annotations
+import argparse
+import math
+from pathlib import Path
+import queue
+import subprocess
+import sys
+import time
+import traceback
+
+BASE = '10dd4f92e346f69db0e8bafe703e2c49513ea0e9'
+CASES = ('LOCAL_ALIGN', 'LOCAL_Z', 'CORNER_front_left', 'CORNER_front_right',
+         'CORNER_back_left', 'CORNER_back_right', 'HOLES', 'HOLE_EXIT_ORDER',
+         'COMMIT_HOLES', 'LOCAL_NO_HIT', 'LOCAL_ABORT_Z', 'LOCAL_ABORT_HOLE', 'LOCAL_CLEANUP')
+
+
+def make_step(nr, sv):
+    def step(ctx):
+        import linuxcnc
+        import numpy as np
+        from test_support import twp_contact_oracle as oracle
+        import twp_face_native as face
+        from twp_setup_native import motion, joints
+        _, face_step = face.make_step(nr, sv)
+        face_step(ctx)
+        rows = ctx['rows']
+        states = {r['case']: r['status'] for r in rows}
+        if any(states.get(k) != 'PASS' for k in face.CASES):
+            raise RuntimeError('24A/B failed: no local measurement follows')
+        c, reader, stat = ctx['client'], ctx['servo_reader'], linuxcnc.stat()
+        rtrue, corner, top, _ = oracle.fixture()
+        measured_plane = next(row['reply']['plane'] for row in rows if row['case'] == 'DEFINE_A0')
+        rm = np.asarray(measured_plane['rotation'])
+        # Serialize the actually measured frame as intrinsic XYZ for the
+        # public angle API. The test's expected geometry below remains the
+        # independent physical oracle, not this reconstruction.
+        measured_angles = [math.degrees(math.atan2(-rm[1, 2], rm[2, 2])),
+                           math.degrees(math.asin(float(np.clip(rm[0, 2], -1, 1)))),
+                           math.degrees(math.atan2(-rm[0, 1], rm[0, 0]))]
+        n = rtrue[:, 2]
+        px = np.array([1., 0., 0.])-n*n[0]
+        px /= np.linalg.norm(px)
+        provisional = np.column_stack((px, np.cross(n, px), n))
+        keys = list(range(5221, 5231))
+        g54 = nr._vars(c, keys)
+        datum = np.array([float(g54[k]) for k in (5221, 5222, 5223)])
+        origin = n*np.dot(n, corner-datum)
+        results = None
+        plane = None
+        seq, events = 0, []
+        params = dict(search_mm=12., lift_mm=2., fast_mm_min=120., slow_mm_min=30., return_mm_min=120.)
+
+        def idle():
+            nr._wait(c, lambda s: s.get('interp_state') == 1 and s.get('inpos'), 120, 'idle and in position')
+
+        def go(line):
+            answer = nr._routine(c, line, require_busy=False, deadline=300)
+            idle()
+            if answer['errors']:
+                raise RuntimeError(f'{line}: {answer["errors"]}')
+
+        def pose():
+            stat.poll()
+            return list(stat.joint_actual_position[:6])
+
+        def raw(cmd, abort_phase=None, **fields):
+            nonlocal seq, results, plane
+            seq += 1
+            rid = f'local24-{seq}'
+            c.send(dict(cmd=cmd, req_id=rid, **fields))
+            deadline, aborted, began = time.monotonic()+300, False, None
+            while time.monotonic() < deadline:
+                if c.error:
+                    raise RuntimeError(c.error)
+                shown = (c.probe_state.get('plane_results') or {}).get('measuring') or {}
+                if abort_phase and shown.get('phase') == abort_phase and not aborted:
+                    now = pose()
+                    if began is None:
+                        began = now
+                    elif max(abs(a-b) for a, b in zip(now, began)) > .01:
+                        c.send({'cmd': 'abort', 'req_id': rid+'-abort'})
+                        aborted = True
+                try:
+                    reply = c.replies.get(timeout=.005)
+                except queue.Empty:
+                    continue
+                if reply.get('req_id') != rid:
+                    continue
+                if abort_phase and not aborted:
+                    raise RuntimeError('Abort did not meet physical motion in '+abort_phase)
+                if 'results' in reply:
+                    results = reply['results']
+                if reply.get('plane') is not None:
+                    plane = reply['plane']
+                events.append({'cmd': cmd, 'fields': fields, 'reply': reply, 'pose': pose()})
+                nr.write_json(ctx['run']/'local-events.json', events)
+                return reply
+            raise RuntimeError('No reply for '+rid)
+
+        def record(name, ok, **detail):
+            row = dict(case=name, status='PASS' if ok else 'FAIL', **detail)
+            rows.append(row)
+            nr.write_json(ctx['run']/(name+'.json'), row)
+            if not ok:
+                raise RuntimeError(name+' failed; later cases withheld')
+
+        def measured(name, action):
+            bad = reader.malformed
+            with nr._section(ctx, name) as box:
+                reply = action()
+                idle()
+                time.sleep(.15)
+            section = box.get('section', {})
+            if box.get('error') or section.get('problems') or bad != reader.malformed or not section.get('samples'):
+                raise RuntimeError('Incomplete servo proof: '+str(box))
+            return reply, section['samples']
+
+        def reset():
+            nonlocal results
+            time.sleep(.3)
+            shown = c.probe_state.get('plane_results') or results
+            if shown is not None:
+                answer = raw('twp_results_reset', result_id=shown['result_id'], expected_revision=shown['revision'])
+                if not answer.get('ok'):
+                    raise RuntimeError(str(answer))
+
+        def local(point):
+            # Independent oracle coordinate conversion, no tested fit code.
+            return provisional.T@(corner+rtrue@np.asarray(point)-datum-origin)
+
+        def approach(point):
+            # Abort can revoke the frame. Never interpret the next Z/XY
+            # in identity merely because a previous reply was active.
+            nr._wait(c, lambda s: s.get('kins_type') == 2 and s.get('g5x_index') == 6
+                     and s.get('twp_defined') and s.get('twp_active'), 3, 'known active G59 before approach')
+            stat.poll()
+            status = c.status
+            stamped = [status.get('twp_pose_'+axis) for axis in 'abc']
+            if any(v is None or abs(float(v)-stat.joint_position[i+3]) > .05 for i, v in enumerate(stamped)):
+                raise RuntimeError('Head alignment unconfirmed; no test recovery move')
+            target = local(point)
+            go('G21 G90 G94 F100')
+            go('G0 Z50')
+            go(f'G0 X{target[0]:.9f} Y{target[1]:.9f}')
+            go(f'G0 Z{target[2]:.9f}')
+
+        def initialize():
+            nonlocal plane
+            if plane and plane.get('active'):
+                go('G21 G90 G0 Z50')
+            for line in ('M428', 'G21 G90 G94 F100', 'G53 G0 Z0', 'G69'):
+                go(line)
+            reset()
+            # Reuse the three real contacts from 24A/B, still without a
+            # measured drawing yaw. Do not silently substitute an ideal fit.
+            defined = raw('twp_define_angles', origin=measured_plane['origin'], angles=measured_angles, convention='rotated')
+            if not defined.get('ok'):
+                raise RuntimeError(str(defined))
+            oriented = raw('twp_orient', expected_plane=defined['plane'])
+            if not oriented.get('ok'):
+                raise RuntimeError(str(oriented))
+            plane = oriented['plane']
+
+        def measure(kind, abort_phase=None, **extra):
+            fields = dict(params, kind=kind, expected_plane=plane, **extra)
+            if results is not None:
+                fields.update(result_id=results['result_id'], expected_revision=results['revision'])
+            return raw('twp_plane_measure', abort_phase=abort_phase, **fields)
+
+        def z_measure():
+            approach((-35., 40., 8.))
+            return measured('LOCAL_Z_TOUCH', lambda: measure('z'))
+
+        def commit(source):
+            return raw('twp_result_commit', result_id=results['result_id'], expected_revision=results['revision'],
+                source=source, choices=dict(x='measured', y='measured', z='measured', yaw='measured'), expected_plane=plane)
+
+        def correct_plane(reply, want_origin, want_rotation):
+            got = reply.get('plane') or {}
+            return (reply.get('ok') is True and reply.get('plane_state') == 'active'
+                and np.max(np.abs(np.asarray(got.get('origin') or [math.inf]*3)-want_origin)) < .03
+                and np.max(np.abs(np.asarray(got.get('rotation') or np.full((3, 3), math.inf))-want_rotation)) < .001
+                and nr._vars(c, keys) == g54)
+
+        try:
+            initialize()
+            record('LOCAL_ALIGN', plane['active'] is True and nr._vars(c, keys) == g54, plane=plane, pose=pose())
+            reply, samples = z_measure()
+            record('LOCAL_Z', reply.get('ok') is True and abs(reply['value']['z_mm']) < .02
+                and motion(samples, (3, 4, 5)) <= .00002, reply=reply)
+            xmin, xmax, ymin, ymax = min(top[:, 0]), max(top[:, 0]), min(top[:, 1]), max(top[:, 1])
+            for name in ('front_left', 'front_right', 'back_left', 'back_right'):
+                initialize()
+                zreply, _ = z_measure()
+                if not zreply.get('ok'):
+                    raise RuntimeError(str(zreply))
+                xwall = xmax if name.endswith('right') else xmin
+                ywall = ymin if name.startswith('front') else ymax
+                xout = 1 if name.endswith('right') else -1
+                yout = -1 if name.startswith('front') else 1
+                contacts = []
+                for edge, positions in (('x', [(-55., ywall+7*yout, -8.), (-15., ywall+7*yout, -8.)]),
+                                        ('y', [(xwall+7*xout, 10., -8.), (xwall+7*xout, 40., -8.)])):
+                    for slot, position in enumerate(positions, 1):
+                        approach(position)
+                        reply, samples = measured(name+edge+str(slot), lambda: measure('corner_contact', corner=name, edge=edge, slot=slot))
+                        contacts.append({'reply': reply, 'abc_motion': motion(samples, (3, 4, 5))})
+                        if not reply.get('ok'):
+                            raise RuntimeError(str(reply))
+                # Leave the side wall in the still valid local frame first.
+                go('G0 Z50')
+                reply, samples = measured(name+'_COMMIT', lambda: commit('corner'))
+                want = corner+rtrue@np.array([xwall, ywall, 0.])-datum
+                record('CORNER_'+name, correct_plane(reply, want, rtrue) and motion(samples, range(6)) <= .00002
+                       and all(r['abc_motion'] <= .00002 for r in contacts), contacts=contacts, commit=reply, expected_origin=want.tolist())
+            initialize()
+            zreply, _ = z_measure()
+            if not zreply.get('ok'):
+                raise RuntimeError(str(zreply))
+            holes, exit_order = [], []
+            for index, drawing in enumerate(((-50., 12.), (-10., 12.)), 1):
+                # Deliberately off-centre, still inside the radius-4 free
+                # ball-centre disk. All four contacts are needed.
+                approach((drawing[0]+.7, drawing[1]-.4, -8.))
+                reply, samples = measured('HOLE_'+str(index), lambda: measure('hole', hole=index, drawing_xy=list(drawing),
+                    diameter_min_mm=11.9, diameter_max_mm=12.1, exit_z_mm=15.))
+                want = local((*drawing, -6.))
+                got = (reply.get('value') or {}).get('center') or [math.inf]*3
+                holes.append({'reply': reply, 'center_error': float(np.max(np.abs(np.asarray(got)-want))),
+                              'abc_motion': motion(samples, (3, 4, 5))})
+                physical = [oracle.to_local(oracle.ball_center(joints(row)), joints(row)[3]) for row in samples]
+                # During the exit above the measuring depth, XY must already
+                # be at the centre; a diagonal or wall-side exit fails here.
+                exiting = [p for p in physical if p[2] > -5.95]
+                exit_order.append(bool(exiting) and all(np.linalg.norm(p[:2]-drawing) < .03 for p in exiting))
+                if not reply.get('ok'):
+                    raise RuntimeError(str(reply))
+            record('HOLES', all(h['center_error'] < .02 and h['abc_motion'] <= .00002 for h in holes), holes=holes)
+            record('HOLE_EXIT_ORDER', all(exit_order), per_hole=exit_order)
+            reply, samples = measured('COMMIT_HOLES', lambda: commit('holes'))
+            record('COMMIT_HOLES', correct_plane(reply, corner-datum, rtrue) and motion(samples, range(6)) <= .00002, reply=reply)
+            initialize()
+            approach((-120., -30., 8.))
+            reply, samples = measured('LOCAL_NO_HIT', lambda: measure('z'))
+            record('LOCAL_NO_HIT', not reply.get('ok') and reply.get('value') is None and motion(samples, (3, 4, 5)) <= .00002, reply=reply)
+            reset()
+            approach((-35., 40., 8.))
+            reply, _ = measured('LOCAL_ABORT_Z', lambda: measure('z', abort_phase='z_fast'))
+            held = pose()
+            time.sleep(.5)
+            record('LOCAL_ABORT_Z', not reply.get('ok') and reply.get('value') is None
+                and max(abs(a-b) for a, b in zip(held, pose())) <= .00002, reply=reply)
+            # Explicit recovery in the test's disposable instance, not a
+            # product cleanup: stop ended, the same aligned pose is read.
+            c.request('set_mode', mode=1)
+            reset()
+            approach((-49.3, 11.6, -8.))
+            reply, _ = measured('LOCAL_ABORT_HOLE', lambda: measure('hole', abort_phase='hole_x_minus_slow', hole=1,
+                drawing_xy=[-50., 12.], diameter_min_mm=11.9, diameter_max_mm=12.1, exit_z_mm=15.))
+            held = pose()
+            time.sleep(.5)
+            record('LOCAL_ABORT_HOLE', not reply.get('ok') and reply.get('value') is None
+                and max(abs(a-b) for a, b in zip(held, pose())) <= .00002, reply=reply)
+        except Exception:
+            rows.append({'case': 'LOCAL_ERROR', 'status': 'ERROR', 'detail': traceback.format_exc()})
+        finally:
+            try:
+                c.request('abort')
+                idle()
+                # Restore_lan owns the independent process cleanup. Do not
+                # automatically translate a stranded probe out of a bore.
+                record('LOCAL_CLEANUP', nr._vars(c, keys) == g54, pose=pose())
+            except Exception:
+                rows.append({'case': 'LOCAL_CLEANUP', 'status': 'ERROR', 'detail': traceback.format_exc()})
+        return rows
+    return 'twp-local-24C', step
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--scripts', type=Path, required=True)
+    ap.add_argument('--run-dir', type=Path, required=True)
+    ap.add_argument('--commit', required=True)
+    args = ap.parse_args()
+    root = args.scripts.resolve()
+    if subprocess.run(['git', '-C', str(root), 'merge-base', '--is-ancestor', BASE, args.commit]).returncode:
+        ap.error('the requested commit must descend from '+BASE)
+    sys.path.insert(0, str(root/'scripts'))
+    import native_run as nr
+    from test_support import live_session, restore_lan as rl, servo as sv
+    from test_support.heavy_lock import heavy_lock
+    from test_support.system_host import SystemHost
+    from twp_setup_native import sampler
+    if not nr.in_restore_unit():
+        print('24C refused: native-run with restore_lan ExecStopPost required')
+        return 2
+    sampler(sv)
+    live_session.PROBE_STATE += ('plane_points', 'plane_results')
+    profile = '6axis_twp_xyzabc'
+    nr.PROFILES[profile] = ('lcnc_suite_sim_6axis_twp_xyzabc.ini', 6)
+    steps = [nr.make_tree(args.commit, profile), nr.make_copy(profile), nr.start_copy(), nr.connect_client(),
+             nr.servo_device(), make_step(nr, sv)]
+    with heavy_lock('twp-local-24C', wait=None):
+        try:
+            report = nr.run(SystemHost(), steps, args.run_dir)
+        except rl.TakeOverRefused as exc:
+            print(f'24C refused: {exc}')
+            return 2
+    nr.write_json(args.run_dir/'report.json', report)
+    statuses = {row['case']: row['status'] for row in report.get('rows', [])}
+    return int(bool(report.get('error')) or any(statuses.get(case) != 'PASS' for case in CASES))
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

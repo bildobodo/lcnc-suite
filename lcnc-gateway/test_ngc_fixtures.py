@@ -142,7 +142,7 @@ _NAME_LOG = re.compile(r"\(\s*LOG\s*,([^)]*)\)", re.I)       # a file is made of
 _NAME_EXISTS = re.compile(r"EXISTS\s*\[\s*#<([^>]+)>", re.I)
 # What the interpreter defines itself (interp_namedparams.cc) and these routines use.
 _BUILT_IN = {"_abs_a", "_abs_b", "_abs_c", "_abs_z", "_current_tool", "_metric", "_metric_machine", "_selected_tool", "_spindle_on",
-             "_task", "_value", "_value_returned", "_z"}
+             "_task", "_value", "_value_returned", "_x", "_y", "_z"}
 # Upstream's own gaps, none of them on a way the web UI takes in a good run.
 _KNOWN_UNSET = {
     "toolsetter_wco.ngc": {"dust_boot_x_coords", "dust_boot_y_coords", "max_z_distance", "probe_fast_fr", "probe_slow_fr",

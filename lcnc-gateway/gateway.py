@@ -623,6 +623,7 @@ import gw_scan
 import gw_cal
 import gw_plane
 import gw_points
+import gw_local
 from hal_chain import HalChain
 
 # How long the HAL heartbeat outlives the last sign of life of any screen
@@ -1952,6 +1953,7 @@ async def _status_poller():
                 _coord_instance_step()
             raw_errs = _coord_consume(polled_link, raw_errs)
             raw_errs = gw_points._points_consume(polled_link, raw_errs)
+            raw_errs = gw_local._local_consume(polled_link, raw_errs)
             try:
                 _coord_wire_now["v"] = _coord_basis_status()
             except Exception as e:  # noqa: BLE001 - never stops the status loop: the entry says unknown
@@ -1983,6 +1985,8 @@ async def _status_poller():
                 gw_scan._scan_run_step(t0, polled_link)
                 gw_scan._scan_step(st.interp_state == linuxcnc.INTERP_IDLE, st.homed)
                 if gw_points._points_step(polled_link):
+                    gw_state.register_bg_task(asyncio.create_task(_point_basis_stop(polled_link)))
+                if gw_local._local_step(polled_link):
                     gw_state.register_bg_task(asyncio.create_task(_point_basis_stop(polled_link)))
                 _surface_step()
             with _PARTS.part("compensation data"):
@@ -7739,7 +7743,7 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
         refused = await gw_plane._plane_before_queue(msg, armed)
         if refused is not None:
             return refused
-    if msg.get("cmd") in ("twp_face_point", "twp_define_points"):
+    if msg.get("cmd") in ("twp_face_point", "twp_define_points", "twp_plane_measure", "twp_result_commit", "twp_restore_plane"):
         refused = await gw_points._points_before_queue(msg, armed)
         if refused is not None:
             return refused
@@ -9556,6 +9560,8 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         return await gw_plane._plane_command(cmd, msg, armed)
     if cmd == "twp_face_point" or cmd == "twp_points_reset" or cmd == "twp_define_points":
         return await gw_points._points_command(cmd, msg, armed, _routine_facts, _point_basis_stop)
+    if cmd == "twp_plane_measure" or cmd == "twp_results_reset" or cmd == "twp_result_commit" or cmd == "twp_restore_plane":
+        return await gw_local._local_command(cmd, msg, armed, _routine_facts, _point_basis_stop)
     if cmd == "clear_wcs":
         require_armed(armed)
         blocked = gw_params.reject_if_auto_running()
@@ -13663,6 +13669,7 @@ async def ws_endpoint(ws: WebSocket):
                         ),
                         probe_results=client.probe_results,
                         plane_points=gw_points._points_wire,
+                        plane_results=gw_local._local_book.wire,
                         rfl_status=gw_start._rfl_status,
                         rfl_spindle_open=gw_lane._rfl_spindles.shown(),
                         vis_epoch=(_vis_epoch_sel if _vis_now else None),

@@ -914,6 +914,10 @@
      "unread": true
     },
     {
+     "id": "status:plane_results",
+     "unread": true
+    },
+    {
      "id": "status:preview_failed"
     },
     {
@@ -997,6 +1001,12 @@
     },
     {
      "id": "routine:plane_face_z",
+     "via": [
+      "gateway.py"
+     ]
+    },
+    {
+     "id": "routine:plane_local_stroke",
      "via": [
       "gateway.py"
      ]

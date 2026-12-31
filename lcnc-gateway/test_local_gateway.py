@@ -1,0 +1,450 @@
+"""Real policy, dispatcher and writer; independent local contact geometry."""
+import asyncio
+import copy
+import json
+import math
+import re
+import threading
+import time
+from types import SimpleNamespace
+from unittest import mock
+
+import fake_linuxcnc
+linuxcnc = fake_linuxcnc.install()
+import gateway  # noqa: E402
+import gw_link  # noqa: E402
+import gw_state  # noqa: E402
+import gw_plane  # noqa: E402
+import gw_points  # noqa: E402
+import gw_local  # noqa: E402
+import gw_cal  # noqa: E402
+from link_fixture import current  # noqa: E402
+from test_admission_fields import _Base  # noqa: E402
+from reader_fixture import COMP_OFF  # noqa: E402
+from test_plane_gateway import FACTS  # noqa: E402
+import test_face_gateway as face_fixture  # noqa: E402
+
+CONTROLLER_RESTS = True
+LOCAL = dict(cmd='twp_plane_measure', kind='z', search_mm=20., lift_mm=2.,
+             fast_mm_min=200., slow_mm_min=40., return_mm_min=300.)
+
+
+class LocalGatewayTests(_Base):
+    def setUp(self):
+        super().setUp()
+        self._switchable(twp=True, identity_first=True, cmds={0: 'M428', 1: 'M429', 2: 'M430'})
+        st = current().stat
+        st.axis_mask, st.joints, st.homed = 63, 6, (1,)*6
+        st.task_state, st.task_mode = linuxcnc.STATE_ON, linuxcnc.MODE_MDI
+        st.joint_position = st.joint_actual_position = (10., 20., -10., 17., 29., -40.)
+        st.position = st.actual_position = (13., 18., 90., 17., 29., -40., 0., 0., 0.)
+        st.tool_offset = (0., 0., 80., 0., 0., 0., 0., 0., 0.)
+        st.g92_offset = st.g5x_offset = (0.,)*9
+        st.rotation_xy, st.g5x_index = 0., 6
+        st.program_units, st.gcodes, st.tool_in_spindle = 2, (900, 940, 430, 400), 99
+        st.settings, st.spindle = (0., 100., 0.), ({'enabled': 0, 'speed': 0.},)
+        st.tool_table = (SimpleNamespace(id=99, zoffset=80., diameter=4.),)
+        a = math.radians(20)
+        self.pins = {**COMP_OFF, 'kins_type': 2, 'twp_defined': 1, 'twp_active': 1,
+                     'twp_nutation': 45., 'twp_table_y': 35., 'twp_table_z': 125., 'probe_input': False,
+                     'twp_head_y': 140., 'twp_head_z': 480., 'twp_head_x_offset': 0., 'twp_head_y_offset': 0.,
+                     'twp_pox': 2., 'twp_poy': 3., 'twp_poz': 4., 'twp_ox': 0., 'twp_oy': 0., 'twp_oz': 0.,
+                     'twp_xx': 1., 'twp_xy': 0., 'twp_xz': 0., 'twp_zx': 0., 'twp_zy': -math.sin(a), 'twp_zz': math.cos(a),
+                     'twp_pose_a': 17., 'twp_pose_b': 29., 'twp_pose_c': -40.}
+        self.messages, self.moves = [], []
+        self.thread, self.run_number, self.probe_tool = threading.get_ident(), 500, 99.
+        self.pending_plane, self.cancel_step, self.after_step = None, None, None
+        self.missing, self.wrong, self.duplicate, self.code = set(), set(), set(), {}
+        self.fail_line = None
+        self.g54_values = (0.,)*10
+        self.enterContext(mock.patch.object(gw_local, '_local_book', gw_local._LocalBook()))
+        self.enterContext(mock.patch.object(gw_points, '_points', None))
+        self.enterContext(mock.patch.object(gw_plane, '_plane_facts', lambda: copy.deepcopy(FACTS)))
+        self.enterContext(mock.patch.object(gw_plane._PlaneRun, 'read_g54', self.g54))
+        self.enterContext(mock.patch.object(gw_plane._PlaneRun, 'read_parameters', self.params))
+        self.enterContext(mock.patch.object(gateway, '_routine_facts', lambda *_: (frozenset(), False)))
+        self.enterContext(mock.patch.object(gw_cal, '_cal_record', lambda *_: {'state': 'active', 'unit': 'mm', 'rev': 1, 'value': 0.}))
+        self.enterContext(mock.patch.object(gw_cal, '_cal_drain_proof', self.drain))
+        self.enterContext(mock.patch.object(gw_local, 'reserve_run', self.reserve))
+        self.enterContext(mock.patch.object(gw_state, '_reader_request', self.rpc))
+        self.cmd.wait_complete = lambda *_: linuxcnc.RCS_DONE
+        self.cmd.mdi = self.mdi
+        self.publish()
+
+    def _send(self, msg, **state):
+        return super()._send(json.loads(json.dumps(msg)), kins_type=self.pins['kins_type'], g5x_index=current().stat.g5x_index,
+            twp_defined=bool(self.pins['twp_defined']), twp_active=bool(self.pins['twp_active']),
+            twp_pose_a=self.pins['twp_pose_a'], twp_pose_b=self.pins['twp_pose_b'], twp_pose_c=self.pins['twp_pose_c'],
+            rotary_abc=list(current().stat.actual_position[3:6]), g92_offset=(0.,)*9,
+            inpos=True, current_vel=0., **state)
+
+    def reserve(self, *_):
+        self.run_number += 1
+        return self.run_number, False
+
+    async def g54(self):
+        return self.g54_values
+
+    async def params(self, keys):
+        self.assertEqual(keys, [3014, *range(5221, 5231)])
+        return {'3014': self.probe_tool, **dict(zip(map(str, range(5221, 5231)), self.g54_values))}
+
+    def publish(self):
+        now = time.monotonic()
+        self.pins.update(read_started=now, read_finished=now)
+        self.reader.snapshot(**self.pins)
+
+    async def rpc(self, request, **_):
+        self.assertEqual(request, 'snapshot')
+        self.publish()
+        reply = dict(self.pins)
+        if self.pending_plane is not None:
+            self.pins.update(self.pending_plane)
+            self.pending_plane = None
+        return reply
+
+    async def drain(self, owner):
+        self.assertIs(owner, gw_link.link())
+        self.assertEqual(gw_local._local_consume(owner, self.messages), [])
+        self.messages.clear()
+        step = gw_local._local_book.running.step if gw_local._local_book.running else 0
+        if step == self.cancel_step:
+            raise asyncio.CancelledError()
+        if self.after_step:
+            self.after_step(step)
+        return None
+
+    def mdi(self, line):
+        self.assertNotEqual(threading.get_ident(), self.thread)
+        st = current().stat
+        if self.fail_line and self.fail_line(line):
+            self.publish()
+            raise ValueError('Injected controller failure')
+        if line == 'G69':
+            self.pins['kins_type'], st.g5x_index = 0, 1
+        if line == 'M530 P0 Q2':
+            self.cmd.calls.append(('mdi', (line,), {}))
+            self.pins.update(twp_active=1, kins_type=2)
+            st.g5x_index = 6
+            self.publish()
+            return 0
+        if not line.startswith('O<plane_local_stroke>'):
+            return face_fixture.FaceGatewayTests.mdi(self, line)
+        self.cmd.calls.append(('mdi', (line,), {}))
+        args = [float(x) for x in re.findall(r'\[([^]]+)\]', line)]
+        run, step, action, axis, target, feed, tool, direction = args[:8]
+        self.assertEqual(tuple(args[8:]), self.g54_values)
+        step, action, axis = int(step), int(action), int(axis)
+        point = [st.position[i]-st.g5x_offset[i]-st.tool_offset[i] for i in range(3)]
+        before = point[axis-1]
+        code = self.code.get(step, 0)
+        hit = action == 1 and code == 0
+        end = target
+        if hit:
+            if axis == 3:
+                end = 2.
+            elif gw_local._local_book.running.kind == 'hole':
+                # Circle of ball-centre radius 8 around (10,20).
+                cross = point[1] - 20 if axis == 1 else point[0]-10
+                end = (10 if axis == 1 else 20)+direction*math.sqrt(64-cross*cross)
+            else:
+                # Independent +3-degree corner around (7,9), r=2.
+                angle = math.radians(3)
+                c, s = math.cos(angle), math.sin(angle)
+                end = ((point[0]-7)*s+9*c-direction*2)/c if axis == 2 else (7*c+(9-point[1])*s-direction*2)/c
+        point[axis-1] = end
+        self.moves.append((step, action, axis, before, end))
+        # A tilted frame: a local Z stroke moves physical XYZ but no ABC.
+        delta = end-before
+        physical = list(st.joint_position)
+        physical[0] += delta*.2
+        physical[1] += delta*.3
+        physical[2] += delta*.9
+        st.joint_position = st.joint_actual_position = tuple(physical)
+        st.actual_position = st.position = tuple(point[i]+st.tool_offset[i]+st.g5x_offset[i] for i in range(3))+st.actual_position[3:]
+        self.pins['probe_input'] = bool(hit or code == 3)
+        if step not in self.missing:
+            token = run-1 if step in self.wrong else run
+            word = (f'LCNC_PLANE_LOCAL run={token:.0f} step={step} action={action} axis={axis} code={code} contact={int(hit)} '
+                    f'x={point[0]} y={point[1]} z={point[2]} start={before} end={end} free={int(not self.pins["probe_input"])}')
+            self.messages.append((0, word))
+            if step in self.duplicate:
+                self.messages.append((0, word))
+        self.publish()
+        return 0
+
+    def message(self, **extra):
+        fields = {**LOCAL, 'expected_plane': gw_plane._plane_view(self.pins), **extra}
+        result = gw_local._local_book.results
+        if result is not None:
+            fields.update(result_id=result.ident, expected_revision=result.revision)
+        return fields
+
+    def commit_message(self, **extra):
+        results = gw_local._local_book.results
+        return {'cmd': 'twp_result_commit', 'result_id': results.ident, 'expected_revision': results.revision,
+                'source': 'z', 'choices': {'x': 'KEEP', 'y': 'KEEP', 'z': 'measured', 'yaw': 'KEEP'},
+                'expected_plane': gw_plane._plane_view(self.pins), **extra}
+
+    def test_local_z_holds_abc_keeps_g54_and_writes_no_offset(self):
+        before = current().stat.joint_actual_position
+        reply = self._send(self.message())
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual(reply['value']['z_mm'], 2.)
+        self.assertTrue(reply['retracted'])
+        self.assertEqual([m[2] for m in self.moves], [3]*4)
+        for a, b in zip(before, current().stat.joint_actual_position):
+            self.assertAlmostEqual(a, b)
+        self.assertFalse(any(s.startswith(('G10', 'G69', 'G68', 'M530')) for s in self._mdi_lines()))
+
+    def test_hole_centres_before_tool_axis_exit_and_fits_off_center(self):
+        st = current().stat
+        st.actual_position = st.position = (13., 18., 72., *st.actual_position[3:])
+        reply = self._send(self.message(kind='hole', hole=1, drawing_xy=[-50., 12.],
+            diameter_min_mm=19.9, diameter_max_mm=20.1, exit_z_mm=10.))
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual(reply['value']['center'], (10., 20., -6.))
+        self.assertAlmostEqual(reply['value']['diameter_mm'], 20.)
+        self.assertEqual([(m[1], m[2]) for m in self.moves[-3:]], [(3, 1), (3, 2), (4, 3)])
+        self.assertEqual([m[1] for m in self.moves], [1, 2, 1, 2]*4+[3, 3, 4])
+        self.assertEqual(self.moves[-3][4], 10.)
+        self.assertEqual(self.moves[-2][4], 20.)
+        self.assertEqual(st.joint_actual_position[3:], (17., 29., -40.))
+
+    def test_abort_at_each_z_phase_never_sends_a_following_stroke(self):
+        for step in (1, 2, 3, 4):
+            with self.subTest(step=step):
+                gw_local._local_book.select(None)
+                self.pins['probe_input'] = False
+                current().stat.position = current().stat.actual_position = (13., 18., 90., 17., 29., -40., 0., 0., 0.)
+                self.publish()
+                self.cancel_step = step
+                self.moves.clear()
+                reply = self._send(self.message())
+                self.assertFalse(reply['ok'], reply)
+                self.assertEqual([m[0] for m in self.moves], list(range(1, step+1)))
+
+    def test_missing_old_or_duplicate_word_cannot_start_retreat(self):
+        for name in ('missing', 'wrong', 'duplicate'):
+            with self.subTest(name=name):
+                gw_local._local_book.select(None)
+                self.pins['probe_input'] = False
+                current().stat.position = current().stat.actual_position = (13., 18., 90., 17., 29., -40., 0., 0., 0.)
+                self.publish()
+                self.moves.clear()
+                self.missing, self.wrong, self.duplicate = set(), set(), set()
+                setattr(self, name, {1})
+                reply = self._send(self.message())
+                self.assertFalse(reply['ok'], reply)
+                self.assertEqual(len(self.moves), 1)
+
+    def test_basis_change_during_contact_never_retracts(self):
+        def change(step):
+            if step == 1:
+                self.pins['twp_head_x_offset'] += 1.
+                self.publish()
+        self.after_step = change
+        reply = self._send(self.message())
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(len(self.moves), 1)
+
+    def test_each_corner_uses_its_two_material_directions(self):
+        st = current().stat
+        for corner in ('front_left', 'front_right', 'back_left', 'back_right'):
+            with self.subTest(corner=corner):
+                gw_local._local_book.select(None)
+                for edge in ('x', 'y'):
+                    direction = (1 if corner.startswith('front') else -1) if edge == 'x' else (-1 if corner.endswith('right') else 1)
+                    x, y = (15., 9.-direction*8) if edge == 'x' else (7.-direction*8, 25.)
+                    st.actual_position = st.position = (x, y, 72., *st.actual_position[3:])
+                    self.pins['probe_input'] = False
+                    self.publish()
+                    self.moves.clear()
+                    reply = self._send(self.message(kind='corner_contact', corner=corner, edge=edge, slot=1))
+                    self.assertTrue(reply['ok'], reply)
+                    self.assertEqual([m[2] for m in self.moves], [2 if edge == 'x' else 1]*4)
+                    self.assertGreater((self.moves[0][4]-self.moves[0][3])*direction, 0.)
+                    self.assertLess((self.moves[-1][4]-self.moves[-1][3])*direction, 0.)
+
+    def test_hole_failure_does_not_exit_from_an_unknown_center(self):
+        st = current().stat
+        st.actual_position = st.position = (13., 18., 72., *st.actual_position[3:])
+        self.code = {1: 2}
+        reply = self._send(self.message(kind='hole', hole=1, drawing_xy=[-50., 12.],
+            diameter_min_mm=19.9, diameter_max_mm=20.1, exit_z_mm=10.))
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual([(m[1], m[2]) for m in self.moves], [(1, 1), (2, 1)])
+        self.assertFalse(reply['retracted'])
+
+    def test_commit_is_g69_one_definition_q2_and_no_joint_move(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        before = current().stat.joint_actual_position
+        self.cmd.calls.clear()
+        reply = self._send(self.commit_message())
+        self.assertTrue(reply['ok'], reply)
+        lines = self._mdi_lines()
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[0], 'G69')
+        self.assertTrue(lines[1].startswith('G68.2 P0 Q313 R0 '))
+        self.assertEqual(lines[2], 'M530 P0 Q2')
+        self.assertEqual(current().stat.joint_actual_position, before)
+        angle = math.radians(20)
+        for got, want in zip(reply['plane']['origin'], (2., 3-2*math.sin(angle), 4+2*math.cos(angle))):
+            self.assertAlmostEqual(got, want, delta=2e-6)
+        self.assertTrue(reply['g54_unchanged'])
+        self.assertEqual(reply['plane_state'], 'active')
+
+    def test_failure_after_clear_keeps_full_old_definition_for_one_restore(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        old = gw_plane._plane_view(self.pins)
+        before = current().stat.joint_actual_position
+        self.fail_line = lambda line: line.startswith('G68.2')
+        reply = self._send(self.commit_message())
+        self.assertFalse(reply['ok'], reply)
+        # A binding failure did not prove the line's end: unknown is honest;
+        # the real new reader frame and status still show the cleared plane.
+        self.assertIn(reply['plane_state'], ('none', 'unknown'))
+        self.assertFalse(self.pins['twp_defined'])
+        self.assertEqual(reply['old_definition']['rotation'], old['rotation'])
+        self.assertEqual(reply['old_definition']['g54'], (0.,)*10)
+        self.assertTrue(reply['old_definition']['command'].startswith('G68.2 P0 Q313 R0'))
+        self.fail_line = None
+        self.cmd.calls.clear()
+        restored = self._send({'cmd': 'twp_restore_plane', 'restore_id': reply['restore_id'], 'expected_state': 'none'})
+        self.assertTrue(restored['ok'], restored)
+        self.assertTrue(gw_plane._plane_equal(old, restored['plane']))
+        self.assertEqual(len(self._mdi_lines()), 2)
+        self.assertEqual(current().stat.joint_actual_position, before)
+
+    def test_commit_missing_choice_or_unmeasured_component_never_clears(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        self.cmd.calls.clear()
+        for choices in ({'x': 'KEEP', 'y': 'KEEP', 'z': 'measured'},
+                        {'x': 'measured', 'y': 'KEEP', 'z': 'measured', 'yaw': 'KEEP'}):
+            self.assertFalse(self._send(self.commit_message(choices=choices))['ok'])
+            self.assertEqual(self._mdi_lines(), [])
+
+    def test_abort_after_confirmed_g69_reports_none_and_keeps_frame_closed(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        old = gw_plane._plane_view(self.pins)
+        real = gw_plane._PlaneRun.snapshot
+        owner = self
+        async def abort_after_clear(run, after, accept=None):
+            view = await real(run, after, accept)
+            if not view['defined']:
+                owner.assertTrue(gw_state._plane_orienting())
+                raise asyncio.CancelledError()
+            return view
+        self.cmd.calls.clear()
+        with mock.patch.object(gw_plane._PlaneRun, 'snapshot', abort_after_clear):
+            reply = self._send(self.commit_message())
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(reply['plane_state'], 'none')
+        self.assertEqual(reply['frame'], 'identity')
+        self.assertEqual(self._mdi_lines(), ['G69'])
+        self.assertEqual(reply['old_definition']['rotation'], old['rotation'])
+        self.assertFalse(gw_state._plane_orienting())
+        restored = self._send({'cmd': 'twp_restore_plane', 'restore_id': reply['restore_id'], 'expected_state': 'none'})
+        self.assertTrue(restored['ok'], restored)
+
+    def test_failed_activation_reports_new_defined_plane_not_old_active(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        self.fail_line = lambda line: line == 'M530 P0 Q2'
+        reply = self._send(self.commit_message())
+        self.assertFalse(reply['ok'], reply)
+        self.assertFalse(self.pins['twp_active'])
+        self.assertTrue(self.pins['twp_defined'])
+        self.assertIn(reply['plane_state'], ('defined', 'unknown'))
+        self.assertIsNotNone(reply['old_definition'])
+        self.fail_line = None
+        restored = self._send({'cmd': 'twp_restore_plane', 'restore_id': reply['restore_id'],
+            'expected_state': 'defined', 'expected_plane': gw_plane._plane_view(self.pins)})
+        self.assertTrue(restored['ok'], restored)
+
+    def test_g59_without_alignment_does_not_open_the_new_class(self):
+        self.pins['twp_pose_b'] += 1.
+        self.publish()
+        reply = self._send(self.message())
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_active_g59_rotary_offset_refuses_before_any_stroke(self):
+        st = current().stat
+        st.g5x_offset = (0., 0., 0., 1., 0., 0., 0., 0., 0.)
+        reply = self._send(self.message())
+        self.assertFalse(reply['ok'], reply)
+        self.assertIn('Offset active', reply['error'])
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_encoder_steps_keep_run_collection_and_commit_valid(self):
+        st = current().stat
+        def jitter(step):
+            sign = 1 if step % 2 else -1
+            st.joint_actual_position = tuple(v+sign*(.002 if i < 3 else .0005) for i, v in enumerate(st.joint_position))
+            st.actual_position = tuple(v+sign*(.002 if i < 3 else .0005 if i < 6 else 0.) for i, v in enumerate(st.position))
+        self.after_step = jitter
+        reply = self._send(self.message())
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual(reply['value']['z_mm'], 2.)
+        for step in range(8):
+            jitter(step)
+            self.assertFalse(gw_local._local_step(gw_link.link()))
+            self.assertIsNone(gw_local._local_book.results.invalid_reason)
+        reply = self._send(self.commit_message())
+        self.assertTrue(reply['ok'], reply)
+
+    def test_real_rotary_change_invalidates_results_stickily(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        st = current().stat
+        old = st.joint_position
+        st.joint_position = st.joint_actual_position = (*old[:4], old[4]+.1, old[5])
+        gw_local._local_step(gw_link.link())
+        self.assertIsNotNone(gw_local._local_book.results.invalid_reason)
+        st.joint_position = st.joint_actual_position = old
+        self.cmd.calls.clear()
+        self.assertFalse(self._send(self.commit_message())['ok'])
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_status_observer_does_not_treat_moving_xyz_following_error_as_basis(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        st = current().stat
+        st.inpos, st.current_vel = False, .3
+        st.joint_actual_position = tuple(v+.5 if i < 3 else v for i, v in enumerate(st.joint_position))
+        gw_local._local_step(gw_link.link())
+        self.assertIsNone(gw_local._local_book.results.invalid_reason)
+        st.joint_actual_position = (*st.joint_actual_position[:4], st.joint_position[4]+.1, st.joint_position[5])
+        gw_local._local_step(gw_link.link())
+        self.assertIsNotNone(gw_local._local_book.results.invalid_reason)
+
+    def test_cross_axis_jog_during_stroke_never_sends_retreat(self):
+        def jog(step):
+            if step == 0:
+                return
+            st = current().stat
+            st.position = st.actual_position = (st.position[0]+.1, *st.position[1:])
+        self.after_step = jog
+        self.assertFalse(self._send(self.message())['ok'])
+        self.assertEqual(len(self.moves), 1)
+
+    def test_changed_pose_stamp_during_stroke_never_sends_retreat(self):
+        def realign(step):
+            if step == 0:
+                return
+            self.pins['twp_pose_c'] += .1
+            self.publish()
+        self.after_step = realign
+        self.assertFalse(self._send(self.message())['ok'])
+        self.assertEqual(len(self.moves), 1)
+
+    def test_g59_change_at_commit_write_refuses_before_g69(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        real = gw_plane._PlaneRun.mdi
+        async def changed(run, line, *args, **kwargs):
+            if line == 'G69':
+                current().stat.g5x_offset = (1., 0., 0., 0., 0., 0., 0., 0., 0.)
+            return await real(run, line, *args, **kwargs)
+        self.cmd.calls.clear()
+        with mock.patch.object(gw_plane._PlaneRun, 'mdi', changed):
+            reply = self._send(self.commit_message())
+        self.assertFalse(reply['ok'], reply)
+        self.assertNotIn('G69', self._mdi_lines())

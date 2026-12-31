@@ -580,6 +580,7 @@ def build_status_envelope(
     drift_decision: Optional[dict] = None,
     vis_epoch: Optional[int] = None,
     plane_points: Any = _ABSENT_PLANE_STATE,
+    plane_results: Any = _ABSENT_PLANE_STATE,
 ) -> dict:
     """Assemble the per-tick status envelope.
 
@@ -627,6 +628,8 @@ def build_status_envelope(
     if plane_points is not _ABSENT_PLANE_STATE:
         # Explicit null clears a discarded collection on the next frame.
         msg["plane_points"] = plane_points
+    if plane_results is not _ABSENT_PLANE_STATE:
+        msg["plane_results"] = plane_results
     if rfl_status is not None:
         # RFL guard progress (measuring / safe_z / starting / failures)
         # — top-level sibling of `data`, same pattern as safety_trip.

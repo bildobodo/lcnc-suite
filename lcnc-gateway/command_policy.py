@@ -751,6 +751,9 @@ _G30_SYNCH: Requirements = (_R_TASK_MODE_KNOWN, _R_SYNCH_POSSIBLE)
 # Capture forbids an existing plane; planeFrame requires the finished solve.
 # These two sequences need neither of those assumptions at their entry.
 _R_PLANE_DEFINED: Requirement = (lambda s: s.twp_defined, "No plane defined — define it first")
+_R_LOCAL_FRAME: Requirement = (lambda s: s.kins_type == 2 and s.g5x_index == 6, "Local probing needs Plane and G59")
+_R_RESULT_FRAME: Requirement = (lambda s: (s.kins_type, s.g5x_index) in ((0, 1), (2, 6)),
+                                "Result commit needs a known Plane or Machine frame")
 _PLANE_SETUP: Requirements = (
     (lambda s: s.twp_capable, "Plane unavailable — check machine setup"),
     (lambda s: s.kins_type is not None, _KINS_UNKNOWN),
@@ -833,6 +836,12 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     "twpCapture": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + _TWP_CAPTURE_RULES,
     "twpDefine": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + _PLANE_SETUP,
     "twpOrient": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + _PLANE_SETUP + (_R_PLANE_DEFINED,),
+    "planeProbeCycle": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + _PLANE_FRAME_RULES
+        + (_R_G92_CLEAN, _R_MOTION_KNOWN, _R_STILL, _R_LOCAL_FRAME),
+    # A bound, motionless definition replacement also owns the intermediate
+    # identity/G54 and undefined states. Its handler proves each transition.
+    "planeResultCommit": _BASE + _IDLE + (_R_HOMED,) + _NO_EOFFSET + _PLANE_SETUP
+        + (_R_RESULT_FRAME,),
     # May the operator START surface-map work — probe a new map, or switch
     # compensation ON? `probe` on a machine that cannot tilt. Deliberately NOT
     # the gate on set_compensation itself: that command must stay usable in
@@ -1041,6 +1050,8 @@ COMMAND_GATES: Dict[str, str] = {
     "twp_orient": "twpOrient",
     "twp_face_point": "probeCycle",
     "twp_define_points": "twpDefine",
+    "twp_plane_measure": "planeProbeCycle", "twp_result_commit": "planeResultCommit",
+    "twp_restore_plane": "planeResultCommit", "twp_results_reset": "armed",
     "twp_points_reset": "armed",
     # A form's confirmed values into the interpreter, named by their purpose
     # (settings split package 3, R336: probe / surface / toolsetter — each
@@ -1154,6 +1165,8 @@ COMMAND_EFFECTS: Dict[str, str] = {
     "twp_capture": "input_action", "set_params": "input_action",
     "twp_define_angles": "input_action", "twp_orient": "input_action",
     "twp_face_point": "input_action", "twp_define_points": "input_action", "twp_points_reset": "none",
+    "twp_plane_measure": "input_action", "twp_result_commit": "input_action",
+    "twp_restore_plane": "input_action", "twp_results_reset": "none",
     "probe_run": "input_action", "surface_scan_run": "input_action",
     "tool_measure": "input_action", "tool_unload_measure": "input_action",
     # the confirming read synchs the parameters into the file (task_plan_synch)
@@ -1199,7 +1212,7 @@ CALIBRATION_GATE = "toolMeasure"
 #: the classes whose commands send MDI, a parameter synch or a mode switch
 #: from an idle controller: they wait for it at rest (gateway._rest_refusal)
 REST_GATES = frozenset({"run", "step", "ready", "probe", "machineFrame", "probeCycle", "toolMeasure", "goZero", "touchoff", "twpCapture",
-                        "twpDefine", "twpOrient",
+                        "twpDefine", "twpOrient", "planeProbeCycle", "planeResultCommit",
                         "surfaceComp", "surfaceScan", "parameterRead", "g30Capture", "g30Write"})
 
 
@@ -1677,6 +1690,26 @@ _PLANE_EXPECT = {"origin": _PLANE_VECTOR, "datum": _PLANE_VECTOR,
                  "defined": Flag(required=True), "active": Flag(required=True)}
 
 COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
+    "twp_plane_measure": {"expected_plane": Entry(_PLANE_EXPECT, required=True),
+        "kind": Choice(frozenset({"z", "corner_contact", "hole"}), required=True),
+        "result_id": Text(max_len=32), "expected_revision": Num(lo=0, hi=SAFE_INT_MAX, integer=True), "replace": Flag(),
+        "search_mm": Num(lo=.001, hi=1000, required=True), "lift_mm": Num(lo=.001, hi=1000, required=True),
+        "fast_mm_min": Num(lo=.001, hi=10000, required=True), "slow_mm_min": Num(lo=.001, hi=10000, required=True),
+        "return_mm_min": Num(lo=.001, hi=10000, required=True),
+        "corner": Choice(frozenset({"front_left", "front_right", "back_left", "back_right"})),
+        "edge": Choice(frozenset({"x", "y"})), "slot": Num(lo=1, hi=2, integer=True),
+        "hole": Num(lo=1, hi=2, integer=True), "drawing_xy": Seq(min_len=2, max_len=2, item=Num(lo=-1e6, hi=1e6)),
+        "diameter_min_mm": Num(lo=.001, hi=1000), "diameter_max_mm": Num(lo=.001, hi=1000),
+        "exit_z_mm": Num(lo=-1e6, hi=1e6)},
+    "twp_results_reset": {"result_id": Text(max_len=32, required=True),
+        "expected_revision": Num(lo=0, hi=SAFE_INT_MAX, integer=True, required=True)},
+    "twp_result_commit": {"result_id": Text(max_len=32, required=True),
+        "expected_revision": Num(lo=0, hi=SAFE_INT_MAX, integer=True, required=True),
+        "source": Choice(frozenset({"z", "corner", "holes"}), required=True),
+        "choices": Entry({k: Choice(frozenset({"measured", "KEEP"}), required=True) for k in ("x", "y", "z", "yaw")}, required=True),
+        "expected_plane": Entry(_PLANE_EXPECT, required=True)},
+    "twp_restore_plane": {"restore_id": Text(max_len=32, required=True),
+        "expected_state": Choice(frozenset({"none", "defined", "active"}), required=True), "expected_plane": Entry(_PLANE_EXPECT)},
     "twp_define_angles": {"origin": _PLANE_VECTOR, "angles": _PLANE_VECTOR,
                           "convention": Choice(frozenset({"rotated"}), required=True),
                           "replace": Flag(), "expected_plane": Entry(_PLANE_EXPECT)},
@@ -2083,7 +2116,8 @@ def validate_payload(cmd: str, msg: Mapping[str, JsonValue], limits: MachineLimi
         raise ValueError(f"{cmd}: unknown command")
     if cmd == "twp_define_angles" and msg.get("convention") != "rotated":
         raise ValueError(f"{cmd}: Invalid convention — use rotated")
-    if cmd in ("twp_define_angles", "twp_orient", "twp_face_point", "twp_define_points", "twp_points_reset"):
+    if cmd in ("twp_define_angles", "twp_orient", "twp_face_point", "twp_define_points", "twp_points_reset",
+               "twp_plane_measure", "twp_results_reset", "twp_result_commit", "twp_restore_plane"):
         try:
             return _check_object(cmd, "", msg, schema, limits)
         except ValueError as exc:

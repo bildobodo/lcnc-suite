@@ -1,0 +1,571 @@
+"""Bounded measurements in an already aligned plane, with a separate commit."""
+import asyncio
+from dataclasses import asdict, replace
+import os
+from typing import Optional, cast
+import uuid
+
+import linuxcnc
+from cal_runs import reserve_run
+from command_policy import MachineLimits, validate_payload
+from plane_setup import Plane, Vec3, definition_command
+from plane_points import PointBasis, finite_vector
+from plane_results import LocalResults, hole_from_centers, local_message
+from plane_motion import commanded_xyz
+import gw_link
+import gw_state
+import gw_facts
+import gw_lane
+import gw_settings
+import gw_cal
+import gw_plane
+import gw_points
+
+_LOCAL_ROUTINE = 'plane_local_stroke'
+_LOCAL_BASIS = 'Measurement basis changed — start new results'
+_LOCAL_CODES = {1: 'Probe already triggered — check clearance', 2: 'No contact — check search distance',
+                3: 'Probe still triggered — check clearance', 4: 'Stroke direction changed — check position'}
+
+
+class _LocalKnownRefusal(ValueError):
+    """An ended and proven stroke; restoring modals still needs admission."""
+
+
+class _LocalBook:
+    def __init__(self):
+        self.results: Optional[LocalResults] = None
+        self.running: Optional['_LocalRun'] = None
+        self.committing = False
+        self.recovery: Optional[dict] = None
+        self.last_reserved = 0
+        self.wire: Optional[dict] = None
+
+    def select(self, value: Optional[LocalResults]) -> None:
+        self.results = value
+        self.refresh()
+
+    def run(self, owner: Optional['_LocalRun']) -> None:
+        self.running = owner
+        self.refresh()
+
+    def refresh(self) -> None:
+        self.wire = None if self.results is None else self.results.wire()
+        if self.wire is not None:
+            self.wire['measuring'] = None if self.running is None else {
+                'run_id': self.running.run_id, 'step': self.running.step, 'phase': self.running.phase}
+
+    def reserved(self, number: int) -> None:
+        self.last_reserved = number
+
+    def commit(self, ongoing: bool, recovery: Optional[dict] = None) -> None:
+        self.committing = ongoing
+        if recovery is not None:
+            self.recovery = recovery
+        self.refresh()
+
+    def restored(self) -> None:
+        self.recovery = None
+
+
+_local_book = _LocalBook()
+
+
+def _local_fixture(owner: gw_link.Link) -> tuple[float, ...]:
+    return (*finite_vector(tuple(getattr(owner.stat, 'g5x_offset', ()) or ()), 9),
+            *finite_vector((getattr(owner.stat, 'rotation_xy', None),), 1))
+
+
+def _local_context(owner: gw_link.Link) -> dict:
+    return {'feature': gw_settings._feature_refusal('probing'), 'calibration': gw_points._points_context(owner)}
+
+
+def _local_current(owner: gw_link.Link, datum: tuple[float, ...], context: dict, *, commit=False) -> PointBasis:
+    if context['feature']:
+        raise ValueError(context['feature'])
+    return gw_points._points_basis(owner, gw_state._reader_fresh_snapshot(), context['calibration'],
+                                    local_plane=True, datum=datum, commit_frame=commit)
+
+
+def _local_step(owner: Optional[gw_link.Link]) -> bool:
+    results = _local_book.results
+    if results is None or results.applied or _local_book.committing:
+        return False
+    try:
+        if owner is None or results.basis.measurement.datum is None:
+            raise ValueError(_LOCAL_BASIS)
+        now = _local_current(owner, results.basis.measurement.datum, _local_context(owner))
+        fixture = _local_fixture(owner)
+    except (ValueError, TypeError, KeyError, gw_link.NotConnected):
+        now, fixture = None, None
+    results.observe(now, fixture)
+    _local_book.refresh()
+    running = _local_book.running
+    if running is not None and results.invalid_reason and not running.stop_requested:
+        running.request_stop()
+        return True
+    return False
+
+
+def _local_consume(owner: Optional[gw_link.Link], messages: list) -> list:
+    remaining = []
+    try:
+        for kind, text in messages:
+            word = local_message(text)
+            if word is None:
+                remaining.append((kind, text))
+                continue
+            running = _local_book.running
+            if running is not None and owner is running.owner and word['run'] == running.run_id:
+                running.accept_word(word)
+    except (ValueError, TypeError, KeyError) as exc:
+        if _local_book.running is not None:
+            _local_book.running.reject_word()
+        gw_cal._err_consumer_failed('local probe', 'plane.local_consumer_failed', exc)
+        return messages
+    return remaining
+
+
+class _LocalRun(gw_plane._PlaneRun):
+    def __init__(self, armed: bool, *, expected_plane: dict, kind: str, search_mm: float, lift_mm: float,
+                 fast_mm_min: float, slow_mm_min: float, return_mm_min: float, result_id: Optional[str] = None,
+                 expected_revision: Optional[int] = None, replace_point: bool = False,
+                 corner: Optional[str] = None, edge: Optional[str] = None, slot: Optional[int] = None,
+                 hole: Optional[int] = None, drawing_xy: Optional[list] = None,
+                 diameter_min: Optional[float] = None, diameter_max: Optional[float] = None,
+                 exit_z_mm: Optional[float] = None):
+        super().__init__('twp_plane_measure', armed, asked_plane=expected_plane, fixed_joints=(3, 4, 5))
+        self.kind, self.search, self.lift = kind, search_mm, lift_mm
+        self.fast, self.slow, self.return_feed = fast_mm_min, slow_mm_min, return_mm_min
+        self.result_id, self.revision, self.replace_point = result_id, expected_revision, replace_point
+        self.corner, self.edge, self.slot = corner, edge, slot
+        self.hole, self.drawing = hole, drawing_xy
+        self.diameter_min, self.diameter_max, self.exit_z = diameter_min, diameter_max, exit_z_mm
+        self.measured_basis: Optional[PointBasis] = None
+        self.fixture: Optional[tuple[float, ...]] = None
+        self.probe_tool: Optional[int] = None
+        self.stop_requested, self.stroke_unconfirmed, self.allow_triggered = False, False, False
+        self.run_id, self.step, self.action, self.axis = 0, 0, 0, 0
+        self.phase = 'preparing'
+        self.word: Optional[dict] = None
+        self.word_error: Optional[str] = None
+        self.retracted = False
+        self.modal_feed: Optional[tuple[int, float]] = None
+
+    def request_stop(self) -> None:
+        self.stop_requested = True
+
+    def reject_word(self) -> None:
+        self.word_error = 'Local probe result malformed — repeat measurement'
+
+    def accept_word(self, word: dict) -> None:
+        if (word['step'], word['action'], word['axis']) != (self.step, self.action, self.axis) or self.word is not None:
+            self.word_error = 'Local probe result out of order — repeat measurement'
+        else:
+            self.word = word
+
+    def admit_plane(self) -> Optional[str]:
+        context = _local_context(self.owner)
+        why = super().admit_plane()
+        if why:
+            return why
+        try:
+            hal, st = gw_state._reader_fresh_snapshot(), self.owner.stat
+            if self.stop_requested:
+                return _LOCAL_BASIS
+            # rotary_offsets_clean in the generic policy is the CAPTURE
+            # rule: G54 only, deliberately closed in G59. Judge this active
+            # G59 row directly, not by reinterpreting that older flag.
+            fixture = _local_fixture(self.owner)
+            g92 = finite_vector(tuple(getattr(st, 'g92_offset', ()) or ()), 9)
+            if any(abs(fixture[i]) > 1e-9 for i in (3, 4, 5, 9)) or any(abs(v) > 1e-9 for v in g92):
+                return 'Offset active — clear rotary offsets and G92'
+            if self.g54 is not None:
+                now = _local_current(self.owner, self.g54, context)
+                if self.measured_basis is not None and now != self.measured_basis:
+                    return _LOCAL_BASIS
+                if self.probe_tool is not None and now.measurement.tool != self.probe_tool:
+                    return 'Wrong tool — load the configured probe'
+            if self.fixture is not None and _local_fixture(self.owner) != self.fixture:
+                return _LOCAL_BASIS
+            spindle = tuple(getattr(st, 'spindle', ()) or ())
+            if not spindle or spindle[0].get('enabled') != 0 or spindle[0].get('speed') != 0:
+                return 'Spindle not stopped — stop it before probing'
+            if hal is None or hal.get('probe_input') not in (True, False, 0, 1):
+                return 'Probe input unread — check probe setup'
+            if not self.allow_triggered and bool(hal['probe_input']):
+                return 'Probe already triggered — check clearance'
+            if context['feature']:
+                return context['feature']
+            if self.measured_basis is not None and _local_book.results is not None and _local_book.results.invalid_reason:
+                return _local_book.results.invalid_reason
+        except (ValueError, TypeError, KeyError, gw_link.NotConnected) as exc:
+            return str(exc)
+        return None
+
+    def position(self) -> Vec3:
+        st = self.owner.stat
+        command = commanded_xyz(st)
+        fixture = _local_fixture(self.owner)
+        tool = finite_vector(tuple(getattr(st, 'tool_offset', ()) or ()), 9)
+        return cast(Vec3, tuple(command[i]-fixture[i]-tool[i] for i in range(3)))
+
+    async def stroke(self, action: int, axis: int, target: float, feed: float, direction: int, phase: str) -> dict:
+        self.step += 1
+        self.action, self.axis, self.phase, self.word, self.word_error = action, axis, phase, None, None
+        self.allow_triggered = action == 2
+        began_at = self.position()
+        before = began_at[axis-1]
+        if action == 2 and (target-before)*direction > 2e-6 or action == 4 and (axis != 3 or target < before):
+            raise ValueError('Retreat direction changed — check position')
+        assert self.g54 is not None
+        assert self.probe_tool is not None
+        args = (self.run_id, self.step, action, axis, target, feed, self.probe_tool, direction, *self.g54)
+        line = 'O<plane_local_stroke> CALL '+' '.join('['+format(v, '.9f').rstrip('0').rstrip('.')+']' for v in args)
+        _local_book.refresh()
+        errors = gw_state._err_notes.total
+        def began():
+            self.stroke_unconfirmed = True
+        await self.mdi(line, phase, probe_effect=frozenset(), began=began,
+                       wait_timeout=max(120., abs(target-before)/feed*120.+30.))
+        self.stroke_unconfirmed = False
+        why = await gw_cal._cal_drain_proof(self.owner)
+        self.owned()
+        if why or gw_state._err_notes.total != errors or self.word_error:
+            raise ValueError(self.word_error or 'Probe result not confirmed — check messages')
+        word = self.word
+        ended_at = self.position()
+        if (word is None or abs(word['start']-before) > 2e-5 or abs(word['end']-ended_at[axis-1]) > 2e-5
+                or any(abs(ended_at[i]-began_at[i]) > 2e-5 for i in range(3) if i != axis-1)):
+            raise ValueError('Local probe result missing or stale — repeat it')
+        if word['code'] == 0 and not word['ok']:
+            raise ValueError('Probe result inconsistent — check and repeat')
+        return word
+
+    async def contact(self, axis: int, direction: int, name: str) -> Vec3:
+        start = self.position()[axis-1]
+        limit = start+direction*self.search
+        fast = await self.stroke(1, axis, limit, self.fast, direction, name+'_fast')
+        reason = _LOCAL_CODES.get(fast['code'])
+        slow = None
+        if reason is None:
+            lifted = fast['point'][axis-1]-direction*self.lift
+            lifted = max(start, lifted) if direction > 0 else min(start, lifted)
+            word = await self.stroke(2, axis, lifted, self.return_feed, direction, name+'_lift')
+            reason = _LOCAL_CODES.get(word['code'])
+            if reason is None:
+                target = fast['point'][axis-1]+direction*self.lift
+                target = min(limit, target) if direction > 0 else max(limit, target)
+                slow = await self.stroke(1, axis, target, self.slow, direction, name+'_slow')
+                reason = _LOCAL_CODES.get(slow['code'])
+        # Only an ended, understood stroke reaches this known retreat.
+        returned = await self.stroke(2, axis, start, self.return_feed, direction, name+'_return')
+        reason = reason or _LOCAL_CODES.get(returned['code'])
+        if reason:
+            raise _LocalKnownRefusal(reason)
+        if abs(self.position()[axis-1]-start) > 2e-5:
+            raise ValueError('Return position unconfirmed — check position')
+        assert slow is not None and self.measured_basis is not None
+        radius = self.measured_basis.measurement.ball_radius
+        assert radius is not None
+        # #506x names the axial lower reference; local +Z is the aligned
+        # room tool axis, so this is the ball centre, including on a wall.
+        point = slow['point']
+        return (point[0], point[1], point[2]+radius)
+
+    async def finish_modals(self) -> None:
+        assert self.original_modal is not None and self.modal_feed is not None
+        units, distance = self.original_modal
+        feed_mode, feed_before = self.modal_feed
+        await self.mdi(f'G{20 if units == 1 else 21} G{distance} G{feed_mode} F{feed_before:.9f}',
+                       'local_modal_restored', modal=(units, distance))
+        self.g54_unchanged = await self.read_g54() == self.g54
+        if not self.g54_unchanged:
+            raise ValueError(_LOCAL_BASIS)
+        why = self.admit_plane()
+        if why:
+            raise ValueError(why)
+
+    async def measure(self, routine_facts, stop_point) -> dict:
+        reason, value, key, claimed = None, None, '', False
+        try:
+            if self.kind == 'corner_contact':
+                if self.corner is None or self.edge is None or self.slot is None:
+                    raise ValueError('Corner, edge and slot required — choose a contact')
+                key = f'corner_{self.edge}_{self.slot}'
+            elif self.kind == 'hole':
+                if (self.hole is None or self.drawing is None or self.exit_z is None or self.diameter_min is None
+                        or self.diameter_max is None or self.diameter_min > self.diameter_max):
+                    raise ValueError('Hole fields incomplete — check dimensions')
+                key = f'hole_{self.hole}'
+            else:
+                key = 'z'
+            why = self.admit_plane()
+            if why:
+                raise ValueError(why)
+            facts = await gw_state._beside(gw_plane._plane_facts)
+            if facts['unit'] != 'mm' or facts['declaration']['module'] != 'xyzacb_trsrn':
+                raise ValueError('Local probing needs the supported metric head')
+            effects, _ = await gw_state._beside(routine_facts, _LOCAL_ROUTINE)
+            if effects != frozenset():
+                raise ValueError('Local routine not verified — check installation')
+            self.basis = self.stat_basis()
+            self.original_modal = (self.basis['units'], self.basis['distance'])
+            settings = tuple(getattr(self.owner.stat, 'settings', ()) or ())
+            feed_before = finite_vector((settings[1] if len(settings) > 1 else None,), 1)[0]
+            feed_mode = next((g//10 for g in (930, 940, 950) if g in tuple(self.owner.stat.gcodes)), None)
+            if feed_mode is None or feed_before <= 0:
+                raise ValueError('Feed mode unknown — set a valid feed first')
+            self.modal_feed = (feed_mode, feed_before)
+            self.expected = await self.snapshot(await self.idle_plane())
+            if not self.expected['active'] or not gw_plane._plane_equal(self.asked_plane or {}, self.expected):
+                raise ValueError('Plane changed — review it and try again')
+            await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=self.admit_plane)
+            params = await self.read_parameters([3014, *range(5221, 5231)])
+            self.g54 = finite_vector(tuple(params[str(k)] for k in range(5221, 5231)), 10)
+            if params['3014'] < 1 or int(params['3014']) != params['3014']:
+                raise ValueError('Probe tool not configured — check probe settings')
+            self.probe_tool = int(params['3014'])
+            why = self.admit_plane()
+            if why:
+                raise ValueError(why)
+            self.measured_basis = _local_current(self.owner, self.g54, _local_context(self.owner))
+            self.fixture = _local_fixture(self.owner)
+            results = _local_book.results
+            if results is None:
+                if self.result_id is not None or self.revision is not None:
+                    raise ValueError('Plane results missing — start the first measurement')
+                results = LocalResults(uuid.uuid4().hex, self.measured_basis, self.fixture)
+                _local_book.select(results)
+            else:
+                results.observe(self.measured_basis, self.fixture)
+                results.expect(self.result_id or '', self.revision if self.revision is not None else -1)
+            results.begin(key, self.replace_point)
+            claimed = True
+            why = await gw_cal._cal_drain_proof(self.owner)
+            if why:
+                raise ValueError('Controller messages unsettled — check and retry')
+            ini = gw_facts._ini_of(self.owner)
+            path = await gw_state._beside(lambda: os.path.join(os.path.dirname(os.path.realpath(ini)), '.plane-local-runs.json'))
+            self.run_id, _ = await gw_state._beside(reserve_run, path, os.path.basename(ini), _local_book.last_reserved)
+            _local_book.reserved(self.run_id)
+            _local_book.run(self)
+            await self.mdi('G21 G90 G94', 'local_modal', modal=(2, 90))
+            if self.kind == 'hole' and (self.exit_z is None or self.exit_z <= self.position()[2]):
+                raise ValueError('Exit Z must be above the start — check clearance')
+            if self.kind == 'z':
+                center = await self.contact(3, -1, 'z')
+                assert self.measured_basis.measurement.ball_radius is not None
+                value = {'z_mm': center[2]-self.measured_basis.measurement.ball_radius}
+            elif self.kind == 'corner_contact':
+                assert self.corner is not None
+                axis = 2 if self.edge == 'x' else 1
+                direction = (1 if self.corner.startswith('front') else -1) if axis == 2 else (-1 if self.corner.endswith('right') else 1)
+                center = await self.contact(axis, direction, key)
+                value = {'center': center, 'corner': self.corner, 'edge': self.edge, 'slot': self.slot}
+            else:
+                points = [await self.contact(axis, direction, name) for axis, direction, name in
+                          ((1, -1, 'hole_x_minus'), (1, 1, 'hole_x_plus'), (2, -1, 'hole_y_minus'), (2, 1, 'hole_y_plus'))]
+                radius = self.measured_basis.measurement.ball_radius
+                assert radius is not None and self.diameter_min is not None and self.diameter_max is not None and self.exit_z is not None
+                try:
+                    value = hole_from_centers(points, radius, self.diameter_min, self.diameter_max)
+                except ValueError as exc:
+                    raise _LocalKnownRefusal(str(exc)) from exc
+                for axis in (1, 2):
+                    word = await self.stroke(3, axis, value['center'][axis-1], self.return_feed, 1, 'hole_center_'+str(axis))
+                    if not word['ok']:
+                        raise ValueError(_LOCAL_CODES.get(word['code'], 'Hole centre unconfirmed — check position'))
+                if max(abs(self.position()[i]-value['center'][i]) for i in (0, 1)) > 2e-5:
+                    raise ValueError('Hole centre unconfirmed — check position')
+                exited = await self.stroke(4, 3, self.exit_z, self.return_feed, 1, 'hole_exit')
+                if not exited['ok']:
+                    raise ValueError(_LOCAL_CODES.get(exited['code'], 'Hole exit unconfirmed — check position'))
+                value.update(drawing_xy=self.drawing, contacts=points, exit_z_mm=self.exit_z)
+            self.retracted = True
+            await self.finish_modals()
+        except _LocalKnownRefusal as exc:
+            reason = str(exc)
+            try:
+                await self.finish_modals()
+            except asyncio.CancelledError:
+                reason = 'Local probing stopped — check position and retry'
+            except (ValueError, TypeError, KeyError, OSError, RuntimeError, gw_link.NotConnected) as fault:
+                reason = str(fault)
+        except asyncio.CancelledError:
+            reason = 'Local probing stopped — check position and retry'
+        except (ValueError, TypeError, KeyError, OSError, RuntimeError, gw_link.NotConnected) as exc:
+            reason = str(exc)
+        finally:
+            if self.stroke_unconfirmed and not self.stop_requested:
+                self.request_stop()
+                gw_state.register_bg_task(asyncio.create_task(stop_point(self.owner)))
+            _local_book.run(None)
+        if claimed and _local_book.results is not None:
+            _local_step(gw_link.current_link())
+            _local_book.results.end(key, value, self.run_id, reason)
+        _local_book.refresh()
+        return {**self.reply(reason), 'valid': reason is None and value is not None, 'value': value if reason is None else None,
+                'run_id': self.run_id, 'step': self.step, 'phase': self.phase, 'retracted': self.retracted,
+                'stop_requested': self.stop_requested, 'point_frame': 'local_plane', 'results': _local_book.wire}
+
+
+class _ResultRun(gw_plane._PlaneRun):
+    def __init__(self, armed: bool, *, target: Plane, measured_basis: PointBasis, asked_plane: dict,
+                 recovery: Optional[dict] = None, source_fixture: Optional[tuple[float, ...]] = None):
+        super().__init__('twp_result_commit', armed, definition=target, asked_plane=asked_plane,
+                         fixed_joints=tuple(range(6)))
+        self.measured_basis = measured_basis
+        self.g54 = measured_basis.measurement.datum
+        self.expected = asked_plane
+        self.recovery = recovery
+        self.source_fixture = source_fixture
+        self.saved_recovery: Optional[dict] = None
+
+    def admit_plane(self) -> Optional[str]:
+        context = _local_context(self.owner)
+        why = super().admit_plane()
+        if why:
+            return why
+        try:
+            assert self.g54 is not None
+            if (self.source_fixture is not None and self.last_confirmed in ('none', 'result_modal')
+                    and getattr(self.owner.stat, 'g5x_index', None) == 6
+                    and _local_fixture(self.owner) != self.source_fixture):
+                return _LOCAL_BASIS
+            now = _local_current(self.owner, self.g54, context, commit=True)
+            # Only the definition/frame change owned by this exact turn is
+            # permitted. _PlaneRun compares the complete expected snapshot.
+            normalized = replace(now, measurement=replace(now.measurement,
+                plane=self.measured_basis.measurement.plane, frame=self.measured_basis.measurement.frame),
+                plane_signature=self.measured_basis.plane_signature)
+            if normalized != self.measured_basis:
+                return _LOCAL_BASIS
+            if self.recovery is not None:
+                actual = self.stat_basis()['joints']
+                if max(abs(a-b) for a, b in zip(actual, self.recovery['joints'])) > 2e-6:
+                    return 'Position changed — review before restoring the plane'
+        except (ValueError, TypeError, KeyError, gw_link.NotConnected) as exc:
+            return str(exc)
+        return None
+
+    async def run_result(self) -> dict:
+        reason = None
+        try:
+            why = self.admit_plane()
+            if why:
+                raise ValueError(why)
+            self.basis = self.stat_basis()
+            self.original_modal = (self.basis['units'], self.basis['distance'])
+            view = await self.snapshot(await self.idle_plane())
+            if not gw_plane._plane_equal(self.asked_plane or {}, view):
+                raise ValueError('Plane changed — review it and try again')
+            self.expected = view
+            await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=self.admit_plane)
+            if await self.read_g54() != self.g54:
+                raise ValueError(_LOCAL_BASIS)
+            assert self.g54 is not None
+            if self.recovery is None:
+                if not view['active']:
+                    raise ValueError('Plane not active — orient before result commit')
+                old = Plane(view['origin'], view['rotation'])
+                self.saved_recovery = {'restore_id': uuid.uuid4().hex, 'basis': self.measured_basis,
+                    'joints': self.basis['joints'], 'old_definition': {**view, 'g54': self.g54,
+                    'command': definition_command(old), 'convention': 'euler313'}}
+                _local_book.commit(True, self.saved_recovery)
+            else:
+                self.saved_recovery = self.recovery
+            if self.original_modal != (2, 90):
+                await self.mdi('G21 G90', 'result_modal', modal=(2, 90))
+            # The SAME definition/readback kernel used for angles and face
+            # points. It performs G69 only when a plane is currently there.
+            await self.define()
+            await self.activate_pose(cast(tuple[float, float, float], self.basis['joints'][3:6]))
+            self.last_confirmed = 'restored' if self.recovery else 'committed'
+            if self.original_modal != (2, 90):
+                units, distance = self.original_modal
+                await self.mdi(f'G{20 if units == 1 else 21} G{distance}', 'result_modal_restored', modal=(units, distance))
+            self.g54_unchanged = await self.read_g54() == self.g54
+            if not self.g54_unchanged:
+                raise ValueError('G54 changed — check the work offset')
+            why = self.admit_plane()
+            if why:
+                raise ValueError(why)
+        except asyncio.CancelledError:
+            reason = 'Result commit stopped — review the remaining plane'
+        except (ValueError, TypeError, KeyError, OSError, RuntimeError, gw_link.NotConnected) as exc:
+            reason = str(exc)
+        if _local_book.results is not None:
+            _local_book.results.used(reason is None)
+        if reason is None:
+            _local_book.restored()
+        _local_book.refresh()
+        saved = self.saved_recovery
+        return {**self.reply(reason), 'old_definition': saved['old_definition'] if saved else None,
+                'restore_id': saved['restore_id'] if saved and reason is not None else None,
+                'measurement_basis': asdict(self.measured_basis), 'results': _local_book.wire}
+
+
+async def _local_command(cmd: str, msg: dict, armed: bool, routine_facts, stop_point) -> dict:
+    validate_payload(cmd, msg, MachineLimits())
+    if cmd == 'twp_plane_measure':
+        return await _LocalRun(armed, expected_plane=msg['expected_plane'], kind=msg['kind'],
+            search_mm=msg['search_mm'], lift_mm=msg['lift_mm'], fast_mm_min=msg['fast_mm_min'],
+            slow_mm_min=msg['slow_mm_min'], return_mm_min=msg['return_mm_min'], result_id=msg.get('result_id'),
+            expected_revision=msg.get('expected_revision'), replace_point=msg.get('replace', False),
+            corner=msg.get('corner'), edge=msg.get('edge'), slot=msg.get('slot'), hole=msg.get('hole'),
+            drawing_xy=msg.get('drawing_xy'), diameter_min=msg.get('diameter_min_mm'),
+            diameter_max=msg.get('diameter_max_mm'), exit_z_mm=msg.get('exit_z_mm')).measure(routine_facts, stop_point)
+    if cmd == 'twp_results_reset':
+        results = _local_book.results
+        if results is None or msg['result_id'] != results.ident or msg['expected_revision'] != results.revision:
+            return gw_plane._plane_error('Plane results changed — read them again')
+        _local_book.select(None)
+        return {'ok': True, 'results': None}
+    if cmd == 'twp_result_commit':
+        return await _local_commit(armed, msg['result_id'], msg['expected_revision'], msg['source'], msg['choices'], msg['expected_plane'])
+    if cmd == 'twp_restore_plane':
+        return await _local_restore(armed, msg['restore_id'], msg['expected_state'], msg.get('expected_plane'))
+    return gw_plane._plane_error('Unknown result command — reload and retry')
+
+
+async def _local_commit(armed: bool, ident: str, revision: int, source: str, choices: dict, expected: dict) -> dict:
+    _local_step(gw_link.current_link())
+    results = _local_book.results
+    try:
+        if results is None:
+            raise ValueError('Plane results missing — measure first')
+        results.expect(ident, revision)
+        target = results.target(source, choices)
+        with gw_state._plane_orient_turn(gw_link.link()):
+            _local_book.commit(True)
+            try:
+                return await _ResultRun(armed, target=target, measured_basis=results.basis,
+                                        asked_plane=expected, source_fixture=results.fixture).run_result()
+            finally:
+                _local_book.commit(False)
+    except (ValueError, TypeError, KeyError, gw_link.NotConnected) as exc:
+        return {**gw_plane._plane_error(str(exc)), 'results': _local_book.wire}
+
+
+async def _local_restore(armed: bool, ident: str, state: str, expected: Optional[dict]) -> dict:
+    recovery = _local_book.recovery
+    try:
+        if recovery is None or ident != recovery['restore_id']:
+            raise ValueError('Restore definition missing — review the saved result')
+        if state == 'none':
+            if expected is not None:
+                raise ValueError('Restore expectation changed — read the plane again')
+            expected = {'defined': False, 'active': False}
+        elif expected is None or expected.get('active') is not (state == 'active') or not expected.get('defined'):
+            raise ValueError('Restore needs the current plane — read it again')
+        saved = recovery['old_definition']
+        target = Plane(saved['origin'], saved['rotation'])
+        with gw_state._plane_orient_turn(gw_link.link()):
+            _local_book.commit(True)
+            try:
+                return await _ResultRun(armed, target=target, measured_basis=recovery['basis'],
+                                        asked_plane=expected, recovery=recovery).run_result()
+            finally:
+                _local_book.commit(False)
+    except (ValueError, TypeError, KeyError, gw_link.NotConnected) as exc:
+        return gw_plane._plane_error(str(exc))

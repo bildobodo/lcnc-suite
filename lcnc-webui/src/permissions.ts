@@ -133,6 +133,8 @@ export type Permissions = {
   /** Guided plane definition and separate, verified head orientation. */
   twpDefine: boolean;
   twpOrient: boolean;
+  planeProbeCycle: boolean;
+  planeResultCommit: boolean;
   /** surfaceComp: probe + a machine that cannot tilt — may START surface-map
    *  work (scan a new map, switch compensation ON). The map moves machine Z
    *  alone: no rotary axis, no kinematics that switch (operator 2026-12-27).
@@ -165,7 +167,7 @@ export type Permissions = {
 export const GATE_NAMES = [
   "idle", "jog", "override", "ready", "run", "machineFrame", "probeCycle", "toolMeasure", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame",
   "pause", "resume", "step",
-  "abort", "spindleStop", "toolChangeConfirm", "compAnswer", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture", "twpDefine", "twpOrient",
+  "abort", "spindleStop", "toolChangeConfirm", "compAnswer", "probe", "zero", "touchoff", "touchoffRotary", "twpCapture", "twpDefine", "twpOrient", "planeProbeCycle", "planeResultCommit",
   "surfaceComp", "surfaceScan", "programLoad", "modeManual", "modeCoord", "spindleManual", "armEnable", "estopReset",
   "safety", "setup", "sourceWrite", "toolTableWrite", "armed", "always",
 ] as const;
@@ -179,7 +181,7 @@ export const GATE_NAMES = [
  */
 const BUSY_GATES: ReadonlySet<keyof Permissions> = new Set([
   "idle", "override", "ready", "run", "machineFrame", "probeCycle", "toolMeasure", "g30Capture", "g30Write", "parameterRead", "goZero", "planeFrame", "probe",
-  "zero", "touchoff", "touchoffRotary", "twpCapture", "twpDefine", "twpOrient", "surfaceComp", "surfaceScan", "setup", "sourceWrite", "toolTableWrite",
+  "zero", "touchoff", "touchoffRotary", "twpCapture", "twpDefine", "twpOrient", "planeProbeCycle", "planeResultCommit", "surfaceComp", "surfaceScan", "setup", "sourceWrite", "toolTableWrite",
   "programLoad", "modeManual", "modeCoord", "spindleManual",
 ]);
 

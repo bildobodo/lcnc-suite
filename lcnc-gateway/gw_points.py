@@ -15,6 +15,8 @@ from cal_runs import reserve_run
 from command_policy import MachineLimits, validate_payload
 from plane_setup import Plane, MeasurementBasis, Vec3, Mat3
 from plane_points import PointBasis, PointCollection, finite_vector, center_in_table, point_message
+from plane_motion import commanded_joints
+from gateway_util import TWP_POSE_EPS_DEG
 import gw_link
 import gw_facts
 import gw_state
@@ -48,7 +50,9 @@ def _points_context(owner: gw_link.Link) -> Optional[dict]:
     return gw_cal._cal_record(gw_facts._ini_of(owner))
 
 
-def _points_basis(owner: gw_link.Link, hal: Any, context: Optional[dict]) -> PointBasis:
+def _points_basis(owner: gw_link.Link, hal: Any, context: Optional[dict], *,
+                  local_plane: bool = False, datum: Optional[tuple[float, ...]] = None,
+                  commit_frame: bool = False) -> PointBasis:
     """Only fields of the current poll and ONE fresh reader frame.
 
     The tool table is read live, like a tool reload's comparison. No cached
@@ -57,21 +61,26 @@ def _points_basis(owner: gw_link.Link, hal: Any, context: Optional[dict]) -> Poi
     if not gw_link._link_is_current(owner) or not isinstance(hal, dict):
         raise ValueError(_POINT_BASIS)
     st = owner.stat
-    if (getattr(st, 'g5x_index', None) != 1 or hal.get('kins_type') != 0
+    in_plane = local_plane and hal.get('kins_type') == 2
+    if (getattr(st, 'g5x_index', None) != (6 if in_plane else 1)
+            or hal.get('kins_type') not in ((0, 2) if commit_frame else (2,) if local_plane else (0,))
             or getattr(st, 'joints', None) != 6 or getattr(st, 'axis_mask', None) != 63
             or getattr(st, 'task_state', None) != linuxcnc.STATE_ON
             or tuple(getattr(st, 'homed', ()) or ())[:6] != (1,)*6
             or hal.get('z_eoffset_enable') not in (False, 0)
             or finite_vector((hal.get('z_eoffset'),), 1)[0] != 0.):
         raise ValueError(_POINT_BASIS)
-    joints = finite_vector(tuple(getattr(st, 'joint_actual_position', ()) or ())[:6], 6)
+    # During a contact XYZ is intentionally moving. Only fixed ABC belong
+    # to this status observer's feedback proof; write admission separately
+    # checks all joints after confirmed standstill.
+    joints = commanded_joints(st, feedback_indices=(3, 4, 5)) if local_plane else finite_vector(tuple(getattr(st, 'joint_actual_position', ()) or ())[:6], 6)
     tool = getattr(st, 'tool_in_spindle', None)
     offset = finite_vector(tuple(getattr(st, 'tool_offset', ()) or ()), 9)
     zero = (*finite_vector(tuple(getattr(st, 'g5x_offset', ()) or ()), 9),
             *finite_vector((getattr(st, 'rotation_xy', None),), 1))
     g92 = finite_vector(tuple(getattr(st, 'g92_offset', ()) or ()), 9)
     codes = tuple(getattr(st, 'gcodes', ()) or ())
-    if (abs(joints[4]) > 2e-6 or abs(joints[5]) > 2e-6 or any(abs(g92[i]) > 1e-9 for i in range(9))
+    if ((not local_plane and (abs(joints[4]) > 2e-6 or abs(joints[5]) > 2e-6)) or any(abs(g92[i]) > 1e-9 for i in range(9))
             or any(abs(zero[i]) > 1e-9 for i in (3, 4, 5, 9))
             or 430 not in codes or any(v in codes for v in (431, 432, 410, 420))
             or any(abs(offset[i]) > 1e-9 for i in range(9) if i != 2)):
@@ -84,12 +93,26 @@ def _points_basis(owner: gw_link.Link, hal: Any, context: Optional[dict]) -> Poi
     if rec is None or rec.get('state') != 'active' or rec.get('unit') != 'mm':
         raise ValueError('Probe calibration unknown — calibrate or Reset')
     view = gw_plane._plane_view(hal)
-    signature = (view['defined'], view['active'], view.get('origin'), view.get('rotation'), view.get('datum'))
-    if view['active']:
+    signature: tuple = (view['defined'], view['active'], view.get('origin'), view.get('rotation'), view.get('datum'))
+    if local_plane and ((not view['active'] and not commit_frame) or datum is None):
+        raise ValueError('Plane not active — orient before local probing')
+    if not local_plane and view['active']:
         raise ValueError('Plane still active — clear it before face probing')
+    if local_plane and datum is not None:
+        if any(abs(datum[i]) > 1e-9 for i in (3, 4, 5, 9)):
+            raise ValueError('G54 is rotated — clear rotary offsets and R')
+        if view['defined'] and max(abs(a-b) for a, b in zip(datum[:3], view['datum'])) > 2e-6:
+            raise ValueError('G54 changed since Define — define the plane again')
+    if local_plane and not commit_frame:
+        pose = finite_vector(tuple(hal.get('twp_pose_'+a) for a in 'abc'), 3)
+        if max(abs(a-b) for a, b in zip(pose, joints[3:6])) > TWP_POSE_EPS_DEG:
+            raise ValueError('Head no longer aligned — orient before probing')
+        signature = (*signature, pose)
+    frame = 'plane/G59' if in_plane else 'identity/G54'
+    plane = Plane(view['origin'], view['rotation']) if local_plane and view['defined'] else Plane((0., 0., 0.), _POINT_IDENTITY)
     return PointBasis(MeasurementBasis(tool=tool, length=length, ball_radius=diameter/2,
-        table_pose=cast(Vec3, joints[3:6]), datum=zero, reference_epoch=gw_scan._map_session(),
-        connection_epoch=str(owner.seq), frame='identity/G54', plane=Plane((0., 0., 0.), _POINT_IDENTITY)),
+        table_pose=cast(Vec3, joints[3:6]), datum=datum if local_plane else zero, reference_epoch=gw_scan._map_session(),
+        connection_epoch=str(owner.seq), frame=frame, plane=plane),
         offset, rec['rev'], rec['value'], cast(tuple[float, float], finite_vector(
             (hal.get('twp_table_y'), hal.get('twp_table_z')), 2)),
         finite_vector((hal.get('twp_nutation'),), 1)[0], str(gw_state._hal_bridge.reader_connection), signature,

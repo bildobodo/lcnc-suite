@@ -105,6 +105,7 @@ const TOOL_METADATA = ["description", "type", "flutes", "oal", "flute_length", "
 for (const c of ["save_tool", "add_tool", "renumber_tool"]) for (const f of TOOL_METADATA) UNBOUNDED[`${c}.${f}`] = "tool metadata, written as given";
 /** Maps: a path, its keys and values — the contract the replay checks. */
 const DATA_MAPS: Record<string, string> = {
+  "twp_result_commit.choices": "exactly x/y/z/yaw, each required measured|KEEP (Entry); an unmeasured chosen component is refused by LocalResults.target",
   "mdi.vars": "keys ^\\d+$, finite numbers, each declared in the var file (VarNumbers) — the generic parameter path",
   "set_params.sets": "purpose (features.PURPOSE_VARS) → VarNumbers; each set its purpose's own, a shared number one value — or refused whole (PurposeSets)",
   "probe_run.vars": "VarNumbers, and every key of the probe purpose or refused whole",

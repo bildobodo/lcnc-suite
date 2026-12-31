@@ -3435,10 +3435,58 @@
      ]
     },
     {
+     "id": "cmd:twp_plane_measure",
+     "members": [
+      "corner",
+      "diameter_max_mm",
+      "diameter_min_mm",
+      "drawing_xy",
+      "edge",
+      "exit_z_mm",
+      "expected_plane",
+      "expected_revision",
+      "fast_mm_min",
+      "hole",
+      "kind",
+      "lift_mm",
+      "replace",
+      "result_id",
+      "return_mm_min",
+      "search_mm",
+      "slot",
+      "slow_mm_min"
+     ]
+    },
+    {
      "id": "cmd:twp_points_reset",
      "members": [
       "collection_id",
       "expected_revision"
+     ]
+    },
+    {
+     "id": "cmd:twp_restore_plane",
+     "members": [
+      "expected_plane",
+      "expected_state",
+      "restore_id"
+     ]
+    },
+    {
+     "id": "cmd:twp_result_commit",
+     "members": [
+      "choices",
+      "expected_plane",
+      "expected_revision",
+      "result_id",
+      "source"
+     ]
+    },
+    {
+     "id": "cmd:twp_results_reset",
+     "members": [
+      "expected_revision",
+      "result_id"
      ]
     },
     {

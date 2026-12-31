@@ -64,6 +64,7 @@ COMMAND_FEATURES = {
     "twp_face_point": "probing",
     "twp_define_points": "probing",
     "twp_points_reset": "probing",
+    "twp_plane_measure": "probing", "twp_results_reset": "probing", "twp_result_commit": "probing", "twp_restore_plane": "probing",
     # P5: the calibration candidate is probing's (plan v6: the switch at the commit)
     "cal_apply": "probing",
     "cal_discard": "probing",
