@@ -232,6 +232,8 @@ TIER 5 — Full ready (requires everything)
   planeResultCommit ──── the same, in G54/Machine or G59/Plane (taking a measured zero over; restore)
 ```
 
+**Guided plane setup:** Face and Local share one measurement owner; only it releases the claim, and another client's measurement/reset is refused. A stop belongs to its stroke and last command number; after a confirmed end there is no delayed Abort. A plane-changing write without accepted readback reports `unknown`. G54 file/live comparisons use `plane_motion.PARAMETER_FILE_TOL` for the six-place file; geometry keeps live precision. An early result-commit refusal preserves measurements while their basis holds. Details and regression entry points: [Setting a tilted plane up](docs/architecture/safety-and-permissions.md#setting-a-tilted-plane-up-the-gateways-commands-operator-2026-12-31).
+
 **State transition map — when gates open:**
 ```
 Disconnected      → always

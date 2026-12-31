@@ -1,6 +1,6 @@
 (One local stroke. No remap, rotary move, offset write or persistent var.)
 (run, step, action 1 probe/2 retreat/3 centre/4 exit, axis 1X/2Y/3Z,)
-(target mm, feed mm/min, tool, search direction, G54 XYZABCUVW/R.)
+(target mm, feed mm/min, tool, search direction, G54 XYZABCUVW/R, file tolerance.)
 o<plane_local_stroke> sub
   o<preview> if [#<_task> EQ 0]
     o<plane_local_stroke> return
@@ -8,7 +8,7 @@ o<plane_local_stroke> sub
   G21 G90 G94
   M66 E0 L0
   #<bad> = [[#1 LT 1] OR [#1 GT 9999999] OR [FIX[#1] NE #1] OR [#2 LT 1] OR [#2 GT 32] OR [FIX[#2] NE #2]]
-  #<bad> = [#<bad> OR [#3 LT 1] OR [#3 GT 4] OR [FIX[#3] NE #3] OR [#4 LT 1] OR [#4 GT 3] OR [FIX[#4] NE #4] OR [#6 LE 0] OR [ABS[#8] NE 1]]
+  #<bad> = [#<bad> OR [#3 LT 1] OR [#3 GT 4] OR [FIX[#3] NE #3] OR [#4 LT 1] OR [#4 GT 3] OR [FIX[#4] NE #4] OR [#6 LE 0] OR [ABS[#8] NE 1] OR [#19 LE 0]]
   o<args> if [#<bad>]
     (abort, Invalid local stroke arguments)
   o<args> endif
@@ -19,9 +19,11 @@ o<plane_local_stroke> sub
   o<basis> endif
   (The inactive G54 row is not in STAT.g5x_offset while G59 is selected.)
   (Check its interpreter values immediately before THIS motion as well.)
+  (PARAMETER_FILE_TOL is supplied by the gateway, from the file quantum.)
+  #<parameter_file_tol> = #19
   #<index> = 0
   o<datum> while [#<index> LT 10]
-    o<changed> if [ABS[#[5221+#<index>]-#[9+#<index>]] GT 0.00000001]
+    o<changed> if [ABS[#[5221+#<index>]-#[9+#<index>]] GT #<parameter_file_tol>]
       (abort, G54 changed during local measurement)
     o<changed> endif
     #<index> = [#<index>+1]

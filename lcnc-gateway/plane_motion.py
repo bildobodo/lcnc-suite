@@ -12,6 +12,10 @@ from plane_points import finite_vector
 # at rest. This is stricter than surface_map.PLACE_TOL_MM (0.05 mm).
 # Contact coordinates themselves remain the latched #506x feedback.
 LINEAR_FOLLOW_TOL_MM = 0.01
+# LinuxCNC 2.9.4 save_parameters writes %f: half of its 1e-6 quantum,
+# plus 1e-9 for binary arithmetic and the routine's decimal arguments.
+# Only file-to-live comparisons use this bound, never two live bases.
+PARAMETER_FILE_TOL = 0.000000501
 
 
 class FeedbackNotSettled(ValueError):

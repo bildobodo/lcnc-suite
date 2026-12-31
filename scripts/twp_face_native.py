@@ -25,7 +25,7 @@ def make_step(nr, sv):
         import linuxcnc
         import numpy as np
         from test_support import twp_contact_oracle as oracle
-        from twp_setup_native import motion, joints
+        from twp_setup_native import motion, joints, set_fractional_g54, g54_matches, FRACTIONAL_G54
         c, reader = ctx['client'], ctx['servo_reader']
         stat, rows, events = linuxcnc.stat(), ctx.setdefault('rows', []), []
         rotation, corner, _, _ = oracle.fixture()
@@ -137,6 +137,7 @@ def make_step(nr, sv):
         idle()
         park()
         go('G53 G0 A0')
+        set_fractional_g54(go)
         # The shipped tool table deliberately differs from the physical
         # fixture (T99 Z40 D3). Configure this DISPOSABLE copy's known probe.
         go('G10 L1 P99 Z50 R2')
@@ -146,9 +147,9 @@ def make_step(nr, sv):
         if not c.request('cal_reset').get('ok'):
             raise RuntimeError('Probe calibration reset not confirmed')
         nr._wait(c, lambda _: (c.probe_state.get('probe_calibration') or {}).get('state') == 'active', 10, 'calibration record')
-        keys = list(range(5221, 5231))
-        g54 = nr._vars(c, keys)
-        datum = np.array([float(g54[k]) for k in (5221, 5222, 5223)])
+        if not g54_matches(nr, c, stat):
+            raise RuntimeError('Fractional G54 not confirmed')
+        datum = np.array(FRACTIONAL_G54[:3])
         expected_origin = np.dot(normal, corner-datum)*normal
         # These are physical constants of the installed fixture, not inputs
         # silently adapted to whatever the tested code reports.
@@ -158,7 +159,7 @@ def make_step(nr, sv):
             raise RuntimeError('Unexpected physical contact body: '+str(actual_geometry))
         ctx['report']['face_oracle'] = {'rotation': rotation.tolist(), 'corner': corner.tolist(),
             'normal': normal.tolist(), 'projected_origin': expected_origin.tolist(), 'geometry': actual_geometry,
-            'g54': g54, 'point_tol_mm': .01, 'normal_tol': .0002, 'standstill_tol': .00002}
+            'g54_expected': FRACTIONAL_G54, 'point_tol_mm': .01, 'normal_tol': .0002, 'standstill_tol': .00002}
         try:
             for a in (0, 17):
                 reset()
@@ -182,7 +183,7 @@ def make_step(nr, sv):
                 got_n = np.asarray(plane.get('rotation') or np.full((3, 3), math.inf))[:, 2]
                 record(f'DEFINE_A{a}', reply.get('ok') is True and np.max(np.abs(got_n-normal)) <= .0002
                        and np.max(np.abs(np.asarray(plane.get('origin') or [math.inf]*3)-expected_origin)) <= .02
-                       and motion(samples, range(6)) <= .00002 and nr._vars(c, keys) == g54, reply=reply)
+                       and motion(samples, range(6)) <= .00002 and g54_matches(nr, c, stat), reply=reply)
             reset()
             park()
             go('G53 G0 A0')
@@ -217,7 +218,7 @@ def make_step(nr, sv):
                 c.request('set_mode', mode=1)
                 park()
                 go('G53 G0 A0')
-                record('CLEANUP', nr._vars(c, keys) == g54, pose=pose())
+                record('CLEANUP', g54_matches(nr, c, stat), pose=pose())
             except Exception:
                 rows.append({'case': 'CLEANUP', 'status': 'ERROR', 'detail': traceback.format_exc()})
         return rows

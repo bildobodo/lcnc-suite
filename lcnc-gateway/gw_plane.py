@@ -14,7 +14,7 @@ import plane_setup
 from plane_head import head_solution
 from command_policy import COMMAND_GATES, MACHINE_BUSY, MachineLimits, validate_payload, mdi_line_refusal
 from gateway_util import CONTROLLER_BUSY, read_var_snapshot, TWP_POSE_EPS_DEG
-from plane_motion import commanded_joints, commanded_xyz, FeedbackNotSettled, LINEAR_FOLLOW_TOL_MM
+from plane_motion import commanded_joints, commanded_xyz, FeedbackNotSettled, LINEAR_FOLLOW_TOL_MM, PARAMETER_FILE_TOL
 import gw_link
 import gw_facts
 import gw_state
@@ -32,6 +32,59 @@ _PLANE_LINK = "Connection changed — reconnect and review the plane"
 # 0.5 s leaves 0.3 s beyond the 0.2 s settling regression. No minimum delay;
 # abort is checked on each poll, separated by 10 ms cooperative sleeps.
 FEEDBACK_SETTLE_SECONDS = 0.5
+
+
+class _PlaneMeasurementClaim:
+    """One measurement across Face and Local, owned before the first await."""
+    def __init__(self):
+        self.owner: Any = None
+
+    def take(self, owner) -> None:
+        if self.owner is not None:
+            raise ValueError('A plane measurement is running — stop it or wait')
+        self.owner = owner
+
+    def release(self, owner) -> None:
+        if self.owner is owner:
+            self.owner = None
+
+    def owns(self, owner) -> bool:
+        return self.owner is owner
+
+
+_plane_measurement_claim = _PlaneMeasurementClaim()
+
+
+class _PlaneProbeFlight:
+    """The one stroke, not merely its reusable Link, owns any late stop."""
+    def __init__(self, run):
+        self.run = run
+        self.owner = run.owner
+        self.pending = False
+        self.serial: Optional[int] = None
+        self.stopping = False
+        self.stop_done = asyncio.Event()
+        self.stop_state = 'not_needed'
+
+    def began(self) -> None:
+        self.pending = self.run.stroke_unconfirmed = True
+        self.stop_state = 'not_requested'
+
+    def written(self, serial: Optional[int]) -> None:
+        self.serial = serial
+
+    def completed(self) -> None:
+        self.pending = self.run.stroke_unconfirmed = False
+        self.stop_state = 'not_needed'
+
+    def refusal(self) -> Optional[str]:
+        if not self.pending or self.run.flight is not self or not _plane_measurement_claim.owns(self.run):
+            return 'Probe stroke ended — no late stop'
+        if not gw_link._link_is_current(self.owner):
+            return 'Probe connection changed — stop not confirmed'
+        if self.serial is not None and gw_link._cmd_serial(self.owner.cmd) != self.serial:
+            return 'Another command was written — no late stop'
+        return None
 
 
 def _plane_error(reason: str) -> dict[str, Any]:
@@ -138,6 +191,8 @@ class _PlaneRun:
         self.last_confirmed = "none"
         self.last_snapshot: Optional[dict] = None
         self.reply_after = 0.0
+        self.plane_change_unconfirmed = False
+        self.plane_change_started = False
         self.expected: Optional[dict] = None
         self.basis: Optional[dict] = None
         self.g54: Optional[tuple[float, ...]] = None
@@ -150,6 +205,8 @@ class _PlaneRun:
         self.extra_admit = extra_admit
         self.before_read = before_read
         self.fixed_joints = fixed_joints
+        self.flight: Optional[_PlaneProbeFlight] = None
+        self.stroke_unconfirmed = False
 
     def owned(self) -> None:
         if not gw_link._link_is_current(self.owner) or self.reader_generation != gw_state._hal_bridge.reader_connection:
@@ -199,7 +256,7 @@ class _PlaneRun:
             if self.g54 is not None and getattr(self.owner.stat, "g5x_index", None) == 1:
                 row = (*_plane_numbers(list(getattr(self.owner.stat, "g5x_offset", ()) or ()), 9),
                        float(getattr(self.owner.stat, "rotation_xy", math.nan)))
-                if any(not math.isfinite(v) for v in row) or max(abs(x-y) for x, y in zip(row, self.g54)) > 1e-9:
+                if any(not math.isfinite(v) for v in row) or max(abs(x-y) for x, y in zip(row, self.g54)) > PARAMETER_FILE_TOL:
                     return _PLANE_G54
             if self.top_required or self.retract:
                 place = (read.hal or {}).get("z_place", {})
@@ -245,6 +302,8 @@ class _PlaneRun:
                 view = _plane_view(snap)
                 if accept is None or accept(view, snap):
                     self.last_snapshot = snap
+                    if snap['read_started'] > self.reply_after:
+                        self.plane_change_unconfirmed = False
                     return view
             except (ValueError, TypeError):
                 pass
@@ -252,19 +311,26 @@ class _PlaneRun:
         raise ValueError(_PLANE_UNREAD)
 
     async def mdi(self, line: str, stage: str, *, modal: Optional[tuple[int, int]] = None,
-                  probe_effect=gw_lane._BY_TEXT, began=None, wait_timeout: float = 120.) -> float:
+                  probe_effect=gw_lane._BY_TEXT, began=None, written=None, completed=None,
+                  wait_timeout: float = 120.) -> float:
         why = mdi_line_refusal(line) or self.admit_plane()
         if why:
             raise ValueError(why)
         changes_plane = stage in ("cleared", "definition_sent", "identity", "plane_inactive", "activation_sent")
-        if changes_plane:
-            self.reply_after = math.inf  # a pre-completion frame proves no outcome
+        def started():
+            if changes_plane:
+                self.reply_after = math.inf  # no accepted readback of THIS line yet
+                self.plane_change_started = self.plane_change_unconfirmed = True
+            if began is not None:
+                began()
         errors = gw_state._err_notes.total
         rc = await gw_lane._cmd_blocking(self.owner, gw_link.op(linuxcnc.command.mdi, line), wait=wait_timeout,
-                                        admit=self.admit_plane, probe_effect=probe_effect, began=began)
+                                        admit=self.admit_plane, probe_effect=probe_effect, began=started, written=written)
         if rc != getattr(linuxcnc, "RCS_DONE", 1):
             raise ValueError("Plane command failed — check controller messages")
         ended = await self.idle_plane()
+        if completed is not None:
+            completed()
         if changes_plane:
             self.reply_after = ended
         if gw_state._err_notes.total != errors:
@@ -441,7 +507,7 @@ class _PlaneRun:
                 snap = dict(current)
         else:
             snap = None
-        if snap is not None and snap.get("read_started", 0) <= self.reply_after:
+        if self.plane_change_unconfirmed or snap is not None and snap.get("read_started", 0) <= self.reply_after:
             snap = None
         try:
             view = _plane_view(snap)

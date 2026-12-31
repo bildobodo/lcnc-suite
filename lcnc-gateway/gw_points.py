@@ -258,12 +258,12 @@ class _FacePointRun(gw_plane._PlaneRun):
             raise ValueError('Return would lower Z — check position')
         errors = gw_state._err_notes.total
         line = f'O<plane_face_z> CALL [{self.run_id}] [{phase}] [{target:.9f}] [{feed:.6f}] [{self.probe_tool}]'
-        def stroke_began():
-            self.stroke_unconfirmed = True
+        self.flight = gw_plane._PlaneProbeFlight(self)
         # A deliberately slow, bounded search may take more than the plane
         # definition's fixed wait. Still stoppable throughout, with the
         # basis observer alive until this exact stroke has ended.
-        await self.mdi(line, f'point_phase_{phase}', probe_effect=frozenset(), began=stroke_began,
+        await self.mdi(line, f'point_phase_{phase}', probe_effect=frozenset(), began=self.flight.began,
+                       written=self.flight.written, completed=self.flight.completed,
                        wait_timeout=max(120., abs(target-before)/feed*120.+30.))
         await self.settle_feedback(cartesian=True)
         self.stroke_unconfirmed = False
@@ -287,6 +287,7 @@ class _FacePointRun(gw_plane._PlaneRun):
         reason: Optional[str] = None
         center = None
         try:
+            gw_plane._plane_measurement_claim.take(self)
             why = self.admit_plane()
             if why:
                 raise ValueError(why)
@@ -378,23 +379,33 @@ class _FacePointRun(gw_plane._PlaneRun):
         except (ValueError, TypeError, KeyError, OSError, RuntimeError, gw_link.NotConnected) as exc:
             reason = str(exc)
         finally:
-            if self.stroke_unconfirmed and not self.stop_requested:
-                self.stop_requested = True
-                gw_state.register_bg_task(asyncio.create_task(stop_point(self.owner)))
-            if _point_run is self:
-                _point_run = None
+            try:
+                if gw_plane._plane_measurement_claim.owns(self):
+                    try:
+                        if self.flight is not None and self.flight.pending:
+                            self.stop_requested = True
+                            await stop_point(self.flight)
+                    finally:
+                        gw_plane._plane_measurement_claim.release(self)
+            finally:
+                if _point_run is self:
+                    _point_run = None
         if claimed and _points is not None:
             _points_step(gw_link.current_link())
+            reason = reason or _points.invalid_reason
             _points.end(slot, center, self.run_id, reason)
         _points_refresh()
         return {**self.reply(reason), 'run_id': self.run_id, 'phase': self.phase, 'valid': reason is None and center is not None,
                 'point': center if reason is None else None, 'point_reference': 'ball_center',
                 'point_frame': 'table_relative_G54', 'retracted': self.retracted, 'stop_requested': self.stop_requested,
-                'basis': asdict(self.measured_basis) if self.measured_basis is not None else None, 'collection': _points_wire}
+                'basis': asdict(self.measured_basis) if self.measured_basis is not None else None, 'collection': _points_wire,
+                'motion_stop': self.flight.stop_state if self.flight is not None else 'not_needed'}
 
 
 async def _points_command(cmd: str, msg: dict, armed: bool, routine_facts, stop_point) -> dict:
     validate_payload(cmd, msg, MachineLimits())
+    if gw_plane._plane_measurement_claim.owner is not None:
+        return gw_plane._plane_error('A plane measurement is running — stop it or wait')
     if cmd == 'twp_face_point':
         return await _FacePointRun(armed, slot=msg['slot'], search_mm=msg['search_mm'], lift_mm=msg['lift_mm'],
             fast_mm_min=msg['fast_mm_min'], slow_mm_min=msg['slow_mm_min'], return_mm_min=msg['return_mm_min'],

@@ -1985,9 +1985,13 @@ async def _status_poller():
                 gw_scan._scan_run_step(t0, polled_link)
                 gw_scan._scan_step(st.interp_state == linuxcnc.INTERP_IDLE, st.homed)
                 if gw_points._points_step(polled_link, tool_geometry=(st.tool_number, st.tool_table_z, st.tool_diameter)):
-                    gw_state.register_bg_task(asyncio.create_task(_point_basis_stop(polled_link)))
+                    point_run = gw_points._point_run
+                    if point_run is not None and point_run.flight is not None:
+                        gw_state.register_bg_task(asyncio.create_task(_point_basis_stop(point_run.flight)))
                 if gw_local._local_step(polled_link, tool_geometry=(st.tool_number, st.tool_table_z, st.tool_diameter)):
-                    gw_state.register_bg_task(asyncio.create_task(_point_basis_stop(polled_link)))
+                    local_run = gw_local._local_book.running
+                    if local_run is not None and local_run.flight is not None:
+                        gw_state.register_bg_task(asyncio.create_task(_point_basis_stop(local_run.flight)))
                 _surface_step()
             with _PARTS.part("compensation data"):
                 _surface_map_now["v"] = _surface_map_status()
@@ -7739,6 +7743,9 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
     asks everything again — what another command did meanwhile refuses it.
     `program_changing` holds from the first to the end: no other load, unload
     or program write comes between."""
+    if msg.get('cmd') in ('twp_face_point', 'twp_plane_measure', 'twp_points_reset', 'twp_results_reset',
+                          'twp_define_points', 'twp_result_commit', 'twp_restore_plane') and gw_plane._plane_measurement_claim.owner is not None:
+        return gw_plane._plane_error('A plane measurement is running — stop it or wait')
     if msg.get("cmd") in ("twp_define_angles", "twp_orient"):
         refused = await gw_plane._plane_before_queue(msg, armed)
         if refused is not None:
@@ -7881,22 +7888,68 @@ async def _reselect_manual(mode: int, admit: Callable[[], Optional[str]]) -> Dic
     return {"ok": True}
 
 
-async def _point_basis_stop(owner: Optional[gw_link.Link]) -> None:
-    """A point lost its measurement basis: the existing Abort, on its Link.
-    The status observer never starts a return or any other recovery move.
+async def _point_basis_stop(flight: gw_plane._PlaneProbeFlight) -> None:
+    """Stop this unconfirmed stroke only; join its already pending stop.
+
+    A revoked Link is never redirected to a new channel. That leaves the
+    physical stop unconfirmed and is stated in the measurement's answer.
     """
-    async with _stop_turn():
-        if owner is None or not gw_link._link_is_current(owner):
+    # The run's finally still owns the ordinary turn. Lend it while joining
+    # the stop, just as the writer does while awaiting a controller reply.
+    async with gw_link._get_cmd_lock().aside():
+        await _point_stop_in_turn(flight)
+
+
+async def _point_stop_in_turn(flight: gw_plane._PlaneProbeFlight) -> None:
+    if flight.stopping:
+        # A repeated user Abort may cancel the original measurement while
+        # it joins the status observer's stop. Keep its claim until that
+        # stop has ended; cancellation must not detach a late Abort.
+        while not flight.stop_done.is_set():
+            try:
+                await flight.stop_done.wait()
+            except asyncio.CancelledError:
+                pass
+        return
+    if not flight.pending:
+        return
+    flight.stopping = True
+    try:
+        if flight.refusal():
+            flight.stop_state = 'unavailable' if not gw_link._link_is_current(flight.owner) else 'superseded'
             return
-        token = gw_state._stop_write.set(True)
-        try:
-            await _cmds_machine_state("abort", {"cmd": "abort"}, False, None)
-        finally:
-            gw_state._stop_write.reset(token)
+        async with _stop_turn():
+            if flight.refusal():
+                flight.stop_state = 'unavailable' if not gw_link._link_is_current(flight.owner) else 'superseded'
+                return
+            # End proof needs only this channel's echo and motion fields.
+            # A stop must not fetch declaration facts from an INI file.
+            try:
+                flight.owner.stat.poll()
+                ended = gw_lane._due_refusal(flight.owner, still=True) is None
+            except Exception as exc:  # noqa: BLE001 - unread is no proof of an ended stroke
+                _trace.emit_exc('plane.probe_stop_unread', exc)
+                ended = False
+            if ended:
+                flight.completed()
+                return
+            token = gw_state._stop_write.set(True)
+            try:
+                await _cmds_machine_state("abort", {"cmd": "abort"}, False, None, point_stop=flight)
+                flight.stop_state = 'written'
+            finally:
+                gw_state._stop_write.reset(token)
+    except Exception as exc:  # noqa: BLE001 - a failed stop stays explicitly unconfirmed
+        _trace.emit_exc('plane.probe_stop_unconfirmed', exc)
+        flight.stop_state = 'unconfirmed'
+    except asyncio.CancelledError:
+        flight.stop_state = 'unconfirmed'
+    finally:
+        flight.stop_done.set()
 
 
 async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
-                              conn_key: Optional[str]) -> Any:
+                              conn_key: Optional[str], *, point_stop: Optional[gw_plane._PlaneProbeFlight] = None) -> Any:
     """_handle_command_impl's commands: arm, E-Stop, power, the task mode, shutdown, abort. The reply, or _UNHANDLED
     for a command that is not one of these (split for the type check: the
     one 1600-line function was too complex for pyright to analyze)."""
@@ -8060,7 +8113,8 @@ async def _cmds_machine_state(cmd: str, msg: Dict[str, Any], armed: bool,
             sl_began()
         try:
             await gw_lane._cmd_blocking(ab_lk, gw_link.op(linuxcnc.command.abort), wait=None,
-                                began=ab_began, written=sl_written)
+                                began=ab_began, written=sl_written,
+                                admit=None if point_stop is None else point_stop.refusal)
         except BaseException:
             sl_raised()
             raise

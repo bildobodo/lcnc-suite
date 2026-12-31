@@ -23,8 +23,10 @@ from link_fixture import current  # noqa: E402
 from test_admission_fields import _Base  # noqa: E402
 from reader_fixture import COMP_OFF  # noqa: E402
 from test_plane_gateway import FACTS  # noqa: E402
+from test_command_dispatch import _payload  # noqa: E402
 import test_face_gateway as face_fixture  # noqa: E402
 from feedback_fixture import lagging_feedback  # noqa: E402
+import precision_fixture as precision  # noqa: E402
 
 CONTROLLER_RESTS = True
 LOCAL = dict(cmd='twp_plane_measure', kind='z', search_mm=20., lift_mm=2.,
@@ -41,7 +43,10 @@ class LocalGatewayTests(_Base):
         st.joint_position = st.joint_actual_position = (10., 20., -10., 17., 29., -40.)
         st.position = st.actual_position = (13., 18., 90., 17., 29., -40., 0., 0., 0.)
         st.tool_offset = (0., 0., 80., 0., 0., 0., 0., 0., 0.)
-        st.g92_offset = st.g5x_offset = (0.,)*9
+        st.g92_offset = (0.,)*9
+        self.live_g54, self.live_g59 = precision.G54, precision.G59
+        st.g5x_offset = self.live_g59[:9]
+        st.position = st.actual_position = tuple(st.position[i]+st.g5x_offset[i] for i in range(9))
         st.rotation_xy, st.g5x_index = 0., 6
         st.program_units, st.gcodes, st.tool_in_spindle = 2, (900, 940, 430, 400), 99
         st.settings, st.spindle = (0., 100., 0.), ({'enabled': 0, 'speed': 0.},)
@@ -58,7 +63,8 @@ class LocalGatewayTests(_Base):
         self.pending_plane, self.cancel_step, self.after_step = None, None, None
         self.missing, self.wrong, self.duplicate, self.code = set(), set(), set(), {}
         self.fail_line = None
-        self.g54_values = (0.,)*10
+        self.g54_values = precision.saved(self.live_g54)
+        self.pins.update(dict(zip(('twp_ox', 'twp_oy', 'twp_oz'), self.live_g54[:3])))
         self.enterContext(mock.patch.object(gw_local, '_local_book', gw_local._LocalBook()))
         self.enterContext(mock.patch.object(gw_points, '_points', None))
         self.enterContext(mock.patch.object(gw_plane, '_plane_facts', lambda: copy.deepcopy(FACTS)))
@@ -159,10 +165,12 @@ class LocalGatewayTests(_Base):
             raise ValueError('Injected controller failure')
         if line == 'G69':
             self.pins['kins_type'], st.g5x_index = 0, 1
+            st.g5x_offset = self.live_g54[:9]
         if line == 'M530 P0 Q2':
             self.cmd.calls.append(('mdi', (line,), {}))
             self.pins.update(twp_active=1, kins_type=2)
             st.g5x_index = 6
+            st.g5x_offset = self.live_g59[:9]
             self.publish()
             return 0
         if not line.startswith('O<plane_local_stroke>'):
@@ -170,7 +178,8 @@ class LocalGatewayTests(_Base):
         self.cmd.calls.append(('mdi', (line,), {}))
         args = [float(x) for x in re.findall(r'\[([^]]+)\]', line)]
         run, step, action, axis, target, feed, tool, direction = args[:8]
-        self.assertEqual(tuple(args[8:]), self.g54_values)
+        self.assertEqual(tuple(args[8:18]), self.g54_values)
+        self.assertEqual(args[18], .000000501)
         step, action, axis = int(step), int(action), int(axis)
         point = [st.position[i]-st.g5x_offset[i]-st.tool_offset[i] for i in range(3)]
         before = point[axis-1]
@@ -234,13 +243,97 @@ class LocalGatewayTests(_Base):
             self.assertAlmostEqual(a, b)
         self.assertFalse(any(s.startswith(('G10', 'G69', 'G68', 'M530')) for s in self._mdi_lines()))
 
+    def test_two_armed_clients_cannot_measure_or_reset_during_local_run(self):
+        async def scenario():
+            entered, release = asyncio.Event(), asyncio.Event()
+            async def paused(owner):
+                answer = await self.drain(owner)
+                if gw_local._local_book.running and gw_local._local_book.running.step == 1:
+                    entered.set()
+                    await release.wait()
+                return answer
+            gw_state._shared_status = _payload(kins_type=2, g5x_index=6, twp_defined=True, twp_active=True,
+                twp_pose_a=17., twp_pose_b=29., twp_pose_c=-40., rotary_abc=[17., 29., -40.], inpos=True, current_vel=0.)
+            with mock.patch.object(gw_cal, '_cal_drain_proof', paused):
+                first = asyncio.create_task(gateway.handle_command(json.loads(json.dumps(self.message())), True, 'first'))
+                try:
+                    try:
+                        await asyncio.wait_for(entered.wait(), 2.)
+                    except TimeoutError:
+                        self.fail(f'First measurement did not reach its stroke: {first.result() if first.done() else "pending"}')
+                    owner, results = gw_local._local_book.running, gw_local._local_book.results
+                    for msg in (self.message(), face_fixture.POINT,
+                                dict(cmd='twp_results_reset', result_id=results.ident, expected_revision=results.revision),
+                                dict(cmd='twp_points_reset', collection_id='other', expected_revision=1)):
+                        reply = await asyncio.wait_for(gateway.handle_command(msg, True, 'second'), .5)
+                        self.assertFalse(reply['ok'], reply)
+                        self.assertIn('measurement is running', reply['error'])
+                        self.assertIs(gw_local._local_book.running, owner)
+                        self.assertIs(gw_local._local_book.results, results)
+                        self.assertIs(gw_plane._plane_measurement_claim.owner, owner)
+                    # Also exercise the run's own finally, below dispatch.
+                    intruder = gw_local._LocalRun(True, **{k: v for k, v in self.message().items()
+                        if k not in ('cmd', 'result_id', 'expected_revision')})
+                    reply = await intruder.measure(gateway._routine_facts, gateway._point_basis_stop)
+                    self.assertFalse(reply['ok'], reply)
+                    self.assertIs(gw_local._local_book.running, owner)
+                    self.assertIs(gw_plane._plane_measurement_claim.owner, owner)
+                finally:
+                    release.set()
+                    reply = await first
+                self.assertTrue(reply['ok'], reply)
+                self.assertTrue(reply['valid'])
+                self.assertTrue(reply['results']['valid'])
+                self.assertIsNone(gw_plane._plane_measurement_claim.owner)
+        asyncio.run(scenario())
+
+    def test_discarded_results_never_return_a_valid_contact(self):
+        real_step = gw_local._local_step
+        def discard_at_last_observation(owner, **kw):
+            if gw_local._local_book.running is None and gw_local._local_book.results is not None:
+                gw_local._local_book.results.observe(None, None)
+            return real_step(owner, **kw)
+        with mock.patch.object(gw_local, '_local_step', discard_at_last_observation):
+            reply = self._send(self.message())
+        self.assertFalse(reply['ok'], reply)
+        self.assertFalse(reply['valid'])
+        self.assertFalse(reply['results']['valid'])
+        self.assertEqual(len(self.moves), 4)
+
+    def test_prewrite_commit_refusal_preserves_measurements_and_revision(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        before = copy.deepcopy(gw_local._local_book.results.wire())
+        stale = copy.deepcopy(gw_plane._plane_view(self.pins))
+        stale['origin'] = (99., 98., 97.)
+        self.cmd.calls.clear()
+        reply = self._send(self.commit_message(expected_plane=stale))
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(self.cmd.calls, [])
+        self.assertEqual(gw_local._local_book.results.wire(), before)
+        self.assertTrue(reply['results']['valid'])
+        self.assertTrue(self._send(self.commit_message())['ok'])
+
+    def test_cancelled_stop_exit_clears_only_its_local_run(self):
+        def unconfirmed(*_):
+            if self.moves:
+                raise RuntimeError('Injected missing completion')
+            return linuxcnc.RCS_DONE
+        async def cancelled_exit(_flight):
+            raise asyncio.CancelledError()
+        self.cmd.wait_complete = unconfirmed
+        with mock.patch.object(gateway, '_point_basis_stop', cancelled_exit), self.assertRaises(asyncio.CancelledError):
+            self._send(self.message())
+        self.assertIsNone(gw_local._local_book.running)
+        self.assertIsNone(gw_plane._plane_measurement_claim.owner)
+
     def test_hole_centres_before_tool_axis_exit_and_fits_off_center(self):
         st = current().stat
-        st.actual_position = st.position = (13., 18., 72., *st.actual_position[3:])
+        st.actual_position = st.position = (*tuple(v+st.g5x_offset[i] for i, v in enumerate((13., 18., 72.))), *st.actual_position[3:])
         reply = self._send(self.message(kind='hole', hole=1, drawing_xy=[-50., 12.],
             diameter_min_mm=19.9, diameter_max_mm=20.1, exit_z_mm=10.))
         self.assertTrue(reply['ok'], reply)
-        self.assertEqual(reply['value']['center'], (10., 20., -6.))
+        for got, expected in zip(reply['value']['center'], (10., 20., -6.)):
+            self.assertAlmostEqual(got, expected, delta=1e-10)
         self.assertAlmostEqual(reply['value']['diameter_mm'], 20.)
         self.assertEqual([(m[1], m[2]) for m in self.moves[-3:]], [(3, 1), (3, 2), (4, 3)])
         self.assertEqual([m[1] for m in self.moves], [1, 2, 1, 2]*4+[3, 3, 4])
@@ -293,7 +386,7 @@ class LocalGatewayTests(_Base):
                 for edge in ('x', 'y'):
                     direction = (1 if corner.startswith('front') else -1) if edge == 'x' else (-1 if corner.endswith('right') else 1)
                     x, y = (15., 9.-direction*8) if edge == 'x' else (7.-direction*8, 25.)
-                    st.actual_position = st.position = (x, y, 72., *st.actual_position[3:])
+                    st.actual_position = st.position = (*tuple(v+st.g5x_offset[i] for i, v in enumerate((x, y, 72.))), *st.actual_position[3:])
                     self.pins['probe_input'] = False
                     self.publish()
                     self.moves.clear()
@@ -305,7 +398,7 @@ class LocalGatewayTests(_Base):
 
     def test_hole_failure_does_not_exit_from_an_unknown_center(self):
         st = current().stat
-        st.actual_position = st.position = (13., 18., 72., *st.actual_position[3:])
+        st.actual_position = st.position = (*tuple(v+st.g5x_offset[i] for i, v in enumerate((13., 18., 72.))), *st.actual_position[3:])
         self.code = {1: 2}
         reply = self._send(self.message(kind='hole', hole=1, drawing_xy=[-50., 12.],
             diameter_min_mm=19.9, diameter_max_mm=20.1, exit_z_mm=10.))
@@ -493,3 +586,4 @@ class LocalGatewayTests(_Base):
             reply = self._send(self.commit_message())
         self.assertFalse(reply['ok'], reply)
         self.assertNotIn('G69', self._mdi_lines())
+        self.assertFalse(reply['results']['valid'])

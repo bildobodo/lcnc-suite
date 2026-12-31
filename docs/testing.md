@@ -1441,7 +1441,11 @@ they are not a substitute for the full acceptance record.
 
 Without a machine: `test_plane_setup.py`, `test_plane_head.py`, `test_plane_gateway.py`, `test_plane_points.py`, `test_face_gateway.py`, `test_plane_results.py`, `test_local_gateway.py`, and `test_sim_twp_contact.py`, which compares the contact body's C arithmetic with a second one in Python (`scripts/test_support/twp_contact_oracle.py`).
 
+Repeat the three gateway modules with `TWP_FINE_FIXTURE=1`: live G54/G59 retain more than six fractional places, the parameter-file fixture saves only six. The same matrix covers define/orient, Face/Local, commit/restore and their failures. The added contracts cover two armed clients sharing one measurement claim, reset refusal during measurement, stroke/command ownership of delayed Abort, feedback failure after a confirmed end, Link replacement, unknown plane after an unconfirmed change, and preservation of measurements on a prewrite commit refusal. `test_plane_results.py` also holds the shared tolerance's passage to the local routine.
+
 On the simulated six-axis LinuxCNC, against a slanted body with two holes that a realtime component (`sim_twp_contact.comp`) puts under the probe: `scripts/twp_setup_native.py` (define, replace, orient, abort while turning), `scripts/twp_face_native.py` (three points and the plane from them with the table at 0 and at 17 degrees, no contact, wrong tool, an abort in each of the four strokes), `scripts/twp_local_native.py` (runs the face cases first, then Z, four corners, two holes, the results taken over, two aborts). They need the native stage's restore unit and give the LAN sim back.
+
+Each driver uses the same fixed, unrounded G54 input `(-100.12345678, 140.23456789, -725.0123456)` in that disposable copy (Local runs Face first). Checks compare the six-place file to this input within half a file quantum plus arithmetic allowance; with G54 selected they also compare live STAT tightly to the original input. The geometry oracle uses the original full-precision datum, never the rounded file as its expected origin.
 
 ## No stop waits for a file (3b-3)
 

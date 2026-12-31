@@ -27,7 +27,7 @@ def make_step(nr, sv):
         import numpy as np
         from test_support import twp_contact_oracle as oracle
         import twp_face_native as face
-        from twp_setup_native import motion, joints
+        from twp_setup_native import motion, joints, g54_matches, FRACTIONAL_G54
         _, face_step = face.make_step(nr, sv)
         face_step(ctx)
         rows = ctx['rows']
@@ -48,9 +48,10 @@ def make_step(nr, sv):
         px = np.array([1., 0., 0.])-n*n[0]
         px /= np.linalg.norm(px)
         provisional = np.column_stack((px, np.cross(n, px), n))
-        keys = list(range(5221, 5231))
-        g54 = nr._vars(c, keys)
-        datum = np.array([float(g54[k]) for k in (5221, 5222, 5223)])
+        # face_step above sets this exact fractional G54 in our same copy.
+        if not g54_matches(nr, c, stat):
+            raise RuntimeError('Fractional G54 not confirmed after face proof')
+        datum = np.array(FRACTIONAL_G54[:3])
         origin = n*np.dot(n, corner-datum)
         results = None
         plane = None
@@ -187,11 +188,11 @@ def make_step(nr, sv):
             return (reply.get('ok') is True and reply.get('plane_state') == 'active'
                 and np.max(np.abs(np.asarray(got.get('origin') or [math.inf]*3)-want_origin)) < .03
                 and np.max(np.abs(np.asarray(got.get('rotation') or np.full((3, 3), math.inf))-want_rotation)) < .001
-                and nr._vars(c, keys) == g54)
+                and g54_matches(nr, c, stat))
 
         try:
             initialize()
-            record('LOCAL_ALIGN', plane['active'] is True and nr._vars(c, keys) == g54, plane=plane, pose=pose())
+            record('LOCAL_ALIGN', plane['active'] is True and g54_matches(nr, c, stat), plane=plane, pose=pose())
             reply, samples = z_measure()
             record('LOCAL_Z', reply.get('ok') is True and abs(reply['value']['z_mm']) < .02
                 and motion(samples, (3, 4, 5)) <= .00002, reply=reply)
@@ -279,7 +280,7 @@ def make_step(nr, sv):
                 c.request('set_mode', mode=1)
                 # Restore_lan owns the independent process cleanup. Do not
                 # automatically translate a stranded probe out of a bore.
-                record('LOCAL_CLEANUP', nr._vars(c, keys) == g54, pose=pose())
+                record('LOCAL_CLEANUP', g54_matches(nr, c, stat), pose=pose())
             except Exception:
                 rows.append({'case': 'LOCAL_CLEANUP', 'status': 'ERROR', 'detail': traceback.format_exc()})
         return rows

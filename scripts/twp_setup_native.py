@@ -19,6 +19,25 @@ BASE = 'c2cf7e372c17bb7bb502c1d88cf6d60df0a03661'
 CASES = ('DEFINE', 'REPLACE', 'ORIENT', 'ORIENT_FROM_TOP', 'ABORT_DURING_BC', 'RETRY_AFTER_ABORT')
 COLUMNS = (0, 1, 2, 14, 15, 16)
 SAME = 2e-5
+FRACTIONAL_G54 = (-100.12345678, 140.23456789, -725.0123456)+(0.,)*7
+G54_KEYS = tuple(range(5221, 5231))
+# Independent native oracle: six-place save_parameters plus arithmetic.
+SAVED_G54_TOL = .000000501
+
+
+def set_fractional_g54(go):
+    """Only the native harness's disposable copy; never the operator's INI."""
+    go('G21 G90')
+    go('G10 L2 P1 '+' '.join(f'{axis}{v:.8f}' for axis, v in zip('XYZABCUVWR', FRACTIONAL_G54)))
+
+
+def g54_matches(nr, client, stat):
+    """Compare to the unrounded input, not two copies of the rounded file."""
+    saved = nr._vars(client, G54_KEYS)
+    if error(tuple(float(saved[k]) for k in G54_KEYS), FRACTIONAL_G54) > SAVED_G54_TOL:
+        return False
+    stat.poll()
+    return stat.g5x_index != 1 or error((*stat.g5x_offset, stat.rotation_xy), FRACTIONAL_G54) < 1e-10
 
 
 def mm(a, b):
@@ -146,27 +165,28 @@ def make_step(nr, sv):
         idle()
         for line in ('G21', 'G90', 'G94', 'G92.1', 'M428', 'G69', 'G53 G0 Z0', 'G53 G0 B0 C0 A0'):
             go(line)
+        set_fractional_g54(go)
         go('T99 M6', declared=(99,))
         go('G43 H99')
-        keys = list(range(5221, 5231))
-        g54 = nr._vars(c, keys)
+        if not g54_matches(nr, c, stat):
+            raise RuntimeError('Fractional G54 not confirmed')
         ctx['report']['plane_setup_schema'] = {'base': BASE, 'joint_columns': COLUMNS,
             'columns': [*sv.CHANNELS, sv.MARK_SIGNAL, *sv.EXTRA], 'angles': angles, 'origin': origin,
-            'rotation_oracle': r, 'g54_before': g54, 'nutation': nu,
+            'rotation_oracle': r, 'g54_expected': FRACTIONAL_G54, 'nutation': nu,
             'tolerances': {'standstill': SAME, 'matrix': 2e-8}}
         try:
             go('G20 G91')  # the API's origin stays mm; the caller's modes return
             reply, samples = measured('DEFINE', lambda: raw('twp_define_angles', **definition))
             record('DEFINE', reply.get('ok') is True and same_plane(reply.get('plane'), False)
                    and reply.get('modal', {}).get('units') == 1 and reply.get('modal', {}).get('distance') == 91
-                   and motion(samples, range(6)) < SAME and nr._vars(c, keys) == g54,
+                   and motion(samples, range(6)) < SAME and g54_matches(nr, c, stat),
                    reply=reply, max_joint_motion=motion(samples, range(6)))
             go('G21 G90')
             expected = reply['plane']
             refused = raw('twp_define_angles', **definition)
             reply, samples = measured('REPLACE', lambda: raw('twp_define_angles', **definition, replace=True, expected_plane=expected))
             record('REPLACE', refused.get('ok') is False and reply.get('ok') is True and same_plane(reply.get('plane'), False)
-                   and motion(samples, range(6)) < SAME and nr._vars(c, keys) == g54, reply=reply, refusal=refused)
+                   and motion(samples, range(6)) < SAME and g54_matches(nr, c, stat), reply=reply, refusal=refused)
             expected = reply['plane']
             go('G53 G0 Z-30')
             reply, samples = measured('ORIENT', lambda: raw('twp_orient', expected_plane=expected))
@@ -175,7 +195,7 @@ def make_step(nr, sv):
             first_bc = next((joints(s) for s in samples if max(abs(joints(s)[i]-joints(samples[0])[i]) for i in (4, 5)) > SAME), None)
             record('ORIENT', reply.get('ok') is True and same_plane(reply.get('plane'), True) and reply.get('frame') == 'plane'
                    and motion(samples, (0, 1, 3)) < SAME and first_bc is not None and first_bc[2] >= -SAME
-                   and error([row[2] for row in head], [row[2] for row in r]) < 2e-7 and nr._vars(c, keys) == g54,
+                   and error([row[2] for row in head], [row[2] for row in r]) < 2e-7 and g54_matches(nr, c, stat),
                    reply=reply, first_bc=first_bc, xya_motion=motion(samples, (0, 1, 3)))
             reply, samples = measured('ORIENT_FROM_TOP', lambda: raw('twp_orient', expected_plane=reply['plane']))
             record('ORIENT_FROM_TOP', reply.get('ok') is True and motion(samples, range(6)) < SAME,
@@ -188,13 +208,13 @@ def make_step(nr, sv):
                      and (s.get('permissions') or {}).get('planeFrame') is False, 5, 'inactive plane in identity, frame closed')
             record('ABORT_DURING_BC', aborted.get('ok') is False and aborted.get('frame') == 'identity'
                    and same_plane(aborted.get('plane'), False) and motion(samples, (0, 1, 3)) < SAME
-                   and nr._vars(c, keys) == g54, reply=aborted, state_after=snapshot(),
+                   and g54_matches(nr, c, stat), reply=aborted, state_after=snapshot(),
                    xya_motion=motion(samples, (0, 1, 3)))
             c.request('set_mode', mode=1)  # clear a possible abort state; no motion
             reply, samples = measured('RETRY_AFTER_ABORT', lambda: raw('twp_orient', expected_plane=aborted['plane']))
             record('RETRY_AFTER_ABORT', reply.get('ok') is True and same_plane(reply.get('plane'), True)
                    and reply.get('frame') == 'plane' and motion(samples, (0, 1, 3)) < SAME
-                   and nr._vars(c, keys) == g54, reply=reply, state_after=snapshot())
+                   and g54_matches(nr, c, stat), reply=reply, state_after=snapshot())
         except Exception:
             rows.append({'case': 'ERROR', 'status': 'ERROR', 'detail': traceback.format_exc()})
         finally:
@@ -206,7 +226,7 @@ def make_step(nr, sv):
                 c.request('set_mode', mode=1)
                 for line in ('G90', 'M428', 'G53 G0 Z0', 'G53 G0 B0 C0', 'G69'):
                     go(line)
-                record('CLEANUP', nr._vars(c, keys) == g54, state=snapshot())
+                record('CLEANUP', g54_matches(nr, c, stat), state=snapshot())
             except Exception:
                 rows.append({'case': 'CLEANUP', 'status': 'ERROR', 'detail': traceback.format_exc()})
         return rows

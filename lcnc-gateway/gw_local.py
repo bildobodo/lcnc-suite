@@ -11,7 +11,7 @@ from command_policy import MachineLimits, validate_payload
 from plane_setup import Plane, Vec3, definition_command
 from plane_points import PointBasis, finite_vector
 from plane_results import LocalResults, hole_from_centers, local_message
-from plane_motion import commanded_xyz
+from plane_motion import commanded_xyz, PARAMETER_FILE_TOL
 import gw_link
 import gw_state
 import gw_facts
@@ -220,13 +220,13 @@ class _LocalRun(gw_plane._PlaneRun):
             raise ValueError('Retreat direction changed — check position')
         assert self.g54 is not None
         assert self.probe_tool is not None
-        args = (self.run_id, self.step, action, axis, target, feed, self.probe_tool, direction, *self.g54)
+        args = (self.run_id, self.step, action, axis, target, feed, self.probe_tool, direction, *self.g54, PARAMETER_FILE_TOL)
         line = 'O<plane_local_stroke> CALL '+' '.join('['+format(v, '.9f').rstrip('0').rstrip('.')+']' for v in args)
         _local_book.refresh()
         errors = gw_state._err_notes.total
-        def began():
-            self.stroke_unconfirmed = True
-        await self.mdi(line, phase, probe_effect=frozenset(), began=began,
+        self.flight = gw_plane._PlaneProbeFlight(self)
+        await self.mdi(line, phase, probe_effect=frozenset(), began=self.flight.began,
+                       written=self.flight.written, completed=self.flight.completed,
                        wait_timeout=max(120., abs(target-before)/feed*120.+30.))
         await self.settle_feedback(cartesian=True)
         self.stroke_unconfirmed = False
@@ -290,6 +290,7 @@ class _LocalRun(gw_plane._PlaneRun):
     async def measure(self, routine_facts, stop_point) -> dict:
         reason, value, key, claimed = None, None, '', False
         try:
+            gw_plane._plane_measurement_claim.take(self)
             if self.kind == 'corner_contact':
                 if self.corner is None or self.edge is None or self.slot is None:
                     raise ValueError('Corner, edge and slot required — choose a contact')
@@ -398,17 +399,26 @@ class _LocalRun(gw_plane._PlaneRun):
         except (ValueError, TypeError, KeyError, OSError, RuntimeError, gw_link.NotConnected) as exc:
             reason = str(exc)
         finally:
-            if self.stroke_unconfirmed and not self.stop_requested:
-                self.request_stop()
-                gw_state.register_bg_task(asyncio.create_task(stop_point(self.owner)))
-            _local_book.run(None)
+            try:
+                if gw_plane._plane_measurement_claim.owns(self):
+                    try:
+                        if self.flight is not None and self.flight.pending:
+                            self.request_stop()
+                            await stop_point(self.flight)
+                    finally:
+                        gw_plane._plane_measurement_claim.release(self)
+            finally:
+                if _local_book.running is self:
+                    _local_book.run(None)
         if claimed and _local_book.results is not None:
             _local_step(gw_link.current_link())
+            reason = reason or _local_book.results.invalid_reason
             _local_book.results.end(key, value, self.run_id, reason)
         _local_book.refresh()
         return {**self.reply(reason), 'valid': reason is None and value is not None, 'value': value if reason is None else None,
                 'run_id': self.run_id, 'step': self.step, 'phase': self.phase, 'retracted': self.retracted,
-                'stop_requested': self.stop_requested, 'point_frame': 'local_plane', 'results': _local_book.wire}
+                'stop_requested': self.stop_requested, 'point_frame': 'local_plane', 'results': _local_book.wire,
+                'motion_stop': self.flight.stop_state if self.flight is not None else 'not_needed'}
 
 
 class _ResultRun(gw_plane._PlaneRun):
@@ -496,7 +506,7 @@ class _ResultRun(gw_plane._PlaneRun):
             reason = 'Result commit stopped — review the remaining plane'
         except (ValueError, TypeError, KeyError, OSError, RuntimeError, gw_link.NotConnected) as exc:
             reason = str(exc)
-        if _local_book.results is not None:
+        if _local_book.results is not None and (reason is None or self.plane_change_started):
             _local_book.results.used(reason is None)
         if reason is None:
             _local_book.restored()
@@ -509,6 +519,8 @@ class _ResultRun(gw_plane._PlaneRun):
 
 async def _local_command(cmd: str, msg: dict, armed: bool, routine_facts, stop_point) -> dict:
     validate_payload(cmd, msg, MachineLimits())
+    if gw_plane._plane_measurement_claim.owner is not None:
+        return gw_plane._plane_error('A plane measurement is running — stop it or wait')
     if cmd == 'twp_plane_measure':
         return await _LocalRun(armed, expected_plane=msg['expected_plane'], kind=msg['kind'],
             search_mm=msg['search_mm'], lift_mm=msg['lift_mm'], fast_mm_min=msg['fast_mm_min'],
@@ -541,10 +553,12 @@ async def _local_commit(armed: bool, ident: str, revision: int, source: str, cho
         with gw_state._plane_orient_turn(gw_link.link()):
             _local_book.commit(True)
             try:
-                return await _ResultRun(armed, target=target, measured_basis=results.basis,
-                                        asked_plane=expected, source_fixture=results.fixture).run_result()
+                answer = await _ResultRun(armed, target=target, measured_basis=results.basis,
+                                         asked_plane=expected, source_fixture=results.fixture).run_result()
             finally:
                 _local_book.commit(False)
+                _local_step(gw_link.current_link())
+            return {**answer, 'results': _local_book.wire}
     except (ValueError, TypeError, KeyError, gw_link.NotConnected) as exc:
         return {**gw_plane._plane_error(str(exc)), 'results': _local_book.wire}
 

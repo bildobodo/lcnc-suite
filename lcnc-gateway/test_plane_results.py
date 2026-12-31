@@ -19,6 +19,10 @@ class LocalResultTests(unittest.TestCase):
         self.assertIsNone(re.search(r'\b[ABC]\s*#', code))
         self.assertIsNone(re.search(r'#(?:\d+|\[).*=', code))
         self.assertIn('#[5221+#<INDEX>]', code)
+        # The gateway supplies the file's precision, the routine checks all
+        # ten live interpreter fields against the corresponding arguments.
+        self.assertIn('#<PARAMETER_FILE_TOL> = #19', code)
+        self.assertIn('ABS[#[5221+#<INDEX>]-#[9+#<INDEX>]] GT #<PARAMETER_FILE_TOL>', code)
         self.assertTrue(all(len(line.encode()) < 255 for line in source.splitlines()))
 
     def test_off_center_chords_are_not_diameters(self):

@@ -25,6 +25,7 @@ from link_fixture import current  # noqa: E402
 from reader_fixture import COMP_OFF  # noqa: E402
 from test_admission_fields import _Base  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
+import precision_fixture as precision  # noqa: E402
 
 CONTROLLER_RESTS = True
 REAL_G54_READ = gw_plane._PlaneRun.read_g54
@@ -47,13 +48,13 @@ class TestPlaneGateway(_Base):
         st.axis_mask, st.joints, st.homed = 63, 6, (1,)*6
         st.joint_position = st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
         st.tool_offset, st.g92_offset = (0.,)*9, (0.,)*9
-        st.g5x_offset, st.rotation_xy = (0.,)*9, 0.
+        st.g5x_offset, st.rotation_xy = precision.G54[:9], precision.G54[9]
         st.program_units, st.gcodes, st.tool_in_spindle = 2, (900,), 5
         st.task_mode = linuxcnc.MODE_MDI
         st.position = (10., 20., -10., 0., 0., 0., 0., 0., 0.)
         self.pins = {**COMP_OFF, "kins_type": 0, "twp_defined": 0, "twp_active": 0, "twp_nutation": 45.}
         self.events, self.pending, self.on_line = [], None, None
-        self.g54 = (0.,)*10
+        self.g54 = precision.G54
         self.g54_reads = 0
         self.main_thread = threading.get_ident()
         self.fail_line = None
@@ -66,7 +67,7 @@ class TestPlaneGateway(_Base):
 
     async def g54_read(self):
         self.g54_reads += 1
-        return self.g54
+        return precision.saved(self.g54)
 
     def publish(self):
         now = time.monotonic()
@@ -140,6 +141,24 @@ class TestPlaneGateway(_Base):
             self.assertLessEqual(len(answer["error"]), 60)
             self.assertEqual(self._mdi_lines(), [])
 
+    def test_g54_live_precision_survives_its_six_place_file(self):
+        self.g54 = (12.3456789, -14.7654321, -27.12345678)+(0.,)*7
+        current().stat.g5x_offset = self.g54[:9]
+        reply = self._send(DEFINE)
+        self.assertTrue(reply['ok'], reply)
+        self.assertTrue(reply['g54_unchanged'])
+
+    def test_g54_one_micron_change_at_write_still_refuses(self):
+        real = gw_plane._PlaneRun.mdi
+        async def changed(run, *args, **kwargs):
+            st = current().stat
+            st.g5x_offset = (st.g5x_offset[0]+.001, *st.g5x_offset[1:])
+            return await real(run, *args, **kwargs)
+        with mock.patch.object(gw_plane._PlaneRun, 'mdi', changed):
+            reply = self._send(DEFINE)
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(self._mdi_lines(), [])
+
     def test_define_waits_for_whole_new_matrix_no_motion_g54_untouched(self):
         # A cleared plane can leave a VALID but unrelated matrix in the
         # pins. Seeing defined=1 alone must not confirm that old matrix.
@@ -170,7 +189,7 @@ class TestPlaneGateway(_Base):
         self.assertTrue(answer["ok"], answer)
         self.assertEqual(self._mdi_lines()[0], "G69")
 
-    def test_failed_replacement_reports_none_after_confirmed_clear(self):
+    def test_failed_replacement_reports_unknown_after_unconfirmed_definition(self):
         expected = self.plane()
         real = self.cmd.mdi
         def fail(line):
@@ -182,7 +201,7 @@ class TestPlaneGateway(_Base):
         self.cmd.mdi = fail
         answer = self._send({**DEFINE, "replace": True, "expected_plane": expected})
         self.assertFalse(answer["ok"])
-        self.assertEqual((answer["plane_state"], answer["frame"]), ("none", "identity"))
+        self.assertEqual((answer["plane_state"], answer["frame"]), ("unknown", "unknown"))
         self.assertIsNone(answer["g54_unchanged"])
 
     def test_orient_orders_retract_bc_then_activation_and_keeps_xya(self):
@@ -360,6 +379,33 @@ class TestPlaneGateway(_Base):
             answer = self._send({**DEFINE, 'replace': True, 'expected_plane': expected})
         self.assertFalse(answer['ok'], answer)
         self.assertEqual(answer['plane_state'], 'unknown')
+        self.assertEqual(self._mdi_lines(), ['G69'])
+
+    def test_fresh_old_helper_bits_cannot_confirm_a_plane_changing_line(self):
+        expected = self.plane(active=True)
+        old = copy.deepcopy(self.pins)
+        real = self.cmd.mdi
+        def delayed_helper(line):
+            if line == 'G69':
+                self.cmd.calls.append(('mdi', (line,), {}))
+                self.pins = copy.deepcopy(old)
+                self.pins['kins_type'] = 0
+                self.publish()
+                return 0
+            return real(line)
+        self.cmd.mdi = delayed_helper
+        real_mdi = gw_plane._PlaneRun.mdi
+        async def abort_after_line(run, line, stage, **kw):
+            ended = await real_mdi(run, line, stage, **kw)
+            if line == 'G69':
+                self.publish()  # AFTER the confirmed end, helper bits still OLD
+                raise asyncio.CancelledError()
+            return ended
+        with mock.patch.object(gw_plane._PlaneRun, 'mdi', abort_after_line):
+            answer = self._send({**DEFINE, 'replace': True, 'expected_plane': expected})
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(answer['plane_state'], 'unknown')
+        self.assertIsNone(answer['plane'])
         self.assertEqual(self._mdi_lines(), ['G69'])
 
     def test_interruption_after_each_orient_stage_has_no_followup(self):

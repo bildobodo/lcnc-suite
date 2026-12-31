@@ -14,16 +14,20 @@ import fake_linuxcnc
 linuxcnc = fake_linuxcnc.install()
 import gateway  # noqa: E402
 import gw_link  # noqa: E402
+import gw_facts  # noqa: E402
 import gw_state  # noqa: E402
 import gw_plane  # noqa: E402
 import gw_points  # noqa: E402
+import gw_local  # noqa: E402
 import gw_cal  # noqa: E402
 import gw_tools  # noqa: E402
 from link_fixture import current  # noqa: E402
 from test_admission_fields import _Base  # noqa: E402
 from reader_fixture import COMP_OFF  # noqa: E402
 from test_plane_gateway import FACTS  # noqa: E402
+from test_command_dispatch import _payload  # noqa: E402
 from feedback_fixture import lagging_feedback  # noqa: E402
+import precision_fixture as precision  # noqa: E402
 
 CONTROLLER_RESTS = True
 POINT = dict(cmd='twp_face_point', slot=1, search_mm=20., lift_mm=2.,
@@ -40,7 +44,8 @@ class FaceGatewayTests(_Base):
         st.joint_position = st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
         st.position = st.actual_position = (*st.joint_actual_position, 0., 0., 0.)
         st.tool_offset = (0., 0., 80., 0., 0., 0., 0., 0., 0.)
-        st.g92_offset = st.g5x_offset = (0.,)*9
+        st.g92_offset = (0.,)*9
+        st.g5x_offset = precision.G54[:9]
         st.rotation_xy, st.g5x_index = 0., 1
         st.program_units, st.gcodes, st.tool_in_spindle = 2, (900, 940, 430, 400), 99
         st.settings, st.spindle = (0., 100., 0.), ({'enabled': 0, 'speed': 0.},)
@@ -77,7 +82,7 @@ class FaceGatewayTests(_Base):
         return self.run_number, False
 
     async def g54(self):
-        return (*current().stat.g5x_offset, current().stat.rotation_xy)
+        return precision.saved((*current().stat.g5x_offset, current().stat.rotation_xy))
 
     async def params(self, keys):
         self.assertEqual(keys, [3014, *range(5221, 5231)])
@@ -127,7 +132,7 @@ class FaceGatewayTests(_Base):
             z = (sa*sb, -ca*sb, cb)
             self.pending_plane = {'twp_defined': 1, 'twp_active': 0}
             for i, axis in enumerate('xyz'):
-                self.pending_plane.update({'twp_po'+axis: fields[axis.upper()], 'twp_o'+axis: 0.,
+                self.pending_plane.update({'twp_po'+axis: fields[axis.upper()], 'twp_o'+axis: st.g5x_offset[i],
                                            'twp_x'+axis: x[i], 'twp_z'+axis: z[i]})
             # Status is defined BEFORE the real matrix: the common kernel
             # must wait through this first (well-formed but wrong) frame.
@@ -139,14 +144,15 @@ class FaceGatewayTests(_Base):
             phase, run = int(phase), int(run)
             self.strokes.append(phase)
             self.assertEqual(tool, 99.)
-            x, y, z = st.position[:3]
+            x, y, z = tuple(st.position[i]-st.g5x_offset[i] for i in range(3))
             before = z-80.
             code = self.code.get(phase, 0)
             contact = phase in (1, 3) and code == 0
             end = .2*y-100. if contact else target if code == 2 or phase in (2, 4) else before
             self.moves.append((phase, before, end))
-            st.position = st.actual_position = (x, y, end+80., *st.position[3:])
-            st.joint_position = st.joint_actual_position = (x, y, end+80., *st.joint_position[3:])
+            absolute = tuple(v+st.g5x_offset[i] for i, v in enumerate((x, y, end+80.)))
+            st.position = st.actual_position = (*absolute, *st.position[3:])
+            st.joint_position = st.joint_actual_position = (*absolute, *st.joint_position[3:])
             self.pins['probe_input'] = bool(contact or code == 3)
             if phase not in self.missing:
                 token = run-1 if phase in self.wrong_token else run
@@ -169,9 +175,13 @@ class FaceGatewayTests(_Base):
         self.assertTrue(answer['valid'])
         self.assertTrue(answer['retracted'])
         self.assertEqual(self.strokes, [1, 2, 3, 4])
-        self.assertEqual(current().stat.joint_actual_position, before)
-        self.assertEqual(answer['point'], (10., 20., -94.))
+        for got, expected in zip(current().stat.joint_actual_position, before):
+            self.assertAlmostEqual(got, expected, delta=1e-10)
+        x, y = 10.-precision.G54[0], 20.-precision.G54[1]
+        for got, expected in zip(answer['point'], (x, y, .2*y-98.)):
+            self.assertAlmostEqual(got, expected, delta=1e-10)
         self.assertEqual(answer['collection']['points']['1']['state'], 'complete')
+        self.assertEqual(answer['basis']['measurement']['datum'], (*current().stat.g5x_offset, current().stat.rotation_xy))
 
     def test_encoder_jitter_does_not_change_face_basis_or_stop_strokes(self):
         st = current().stat
@@ -380,15 +390,165 @@ class FaceGatewayTests(_Base):
         self.assertFalse(answer['ok'], answer)
         self.assertTrue(answer['stop_requested'])
         self.assertEqual(self.strokes, [1])
-        self.assertEqual(stopped, [gw_link.link()])
+        self.assertEqual([flight.owner for flight in stopped], [gw_link.link()])
+        self.assertTrue(stopped[0].pending)
 
     def test_internal_abort_is_bound_to_the_old_link(self):
         from link_fixture import use
-        owner = gw_link.link()
+        run = SimpleNamespace(owner=gw_link.link(), flight=None, stroke_unconfirmed=False)
+        self.enterContext(mock.patch.object(gw_plane, '_plane_measurement_claim', gw_plane._PlaneMeasurementClaim()))
+        gw_plane._plane_measurement_claim.take(run)
+        flight = run.flight = gw_plane._PlaneProbeFlight(run)
+        flight.began()
         use(self, cmd=self.cmd)
         before = len(self.cmd.calls)
-        asyncio.run(gateway._point_basis_stop(owner))
+        asyncio.run(gateway._point_basis_stop(flight))
         self.assertEqual(len(self.cmd.calls), before)
+        self.assertEqual(flight.stop_state, 'unavailable')
+
+    def test_unconfirmed_busy_stroke_stops_before_releasing_its_claim(self):
+        original = self.cmd.wait_complete
+        def unconfirmed(*args):
+            if self.strokes:
+                current().stat.interp_state = linuxcnc.INTERP_READING
+                current().stat.inpos = False
+                raise RuntimeError('Injected missing completion')
+            return original(*args)
+        owners = []
+        def abort():
+            owners.append(gw_plane._plane_measurement_claim.owner)
+            self.cmd.calls.append(('abort', (), {}))
+        self.cmd.wait_complete, self.cmd.abort = unconfirmed, abort
+        real_stop = gateway._point_basis_stop
+        async def stop_without_files(flight):
+            with mock.patch.object(gw_facts, '_decl_facts', side_effect=AssertionError('a stop must not ask for an INI')) as forbidden:
+                await real_stop(flight)
+                forbidden.assert_not_called()
+        with mock.patch.object(gateway, '_point_basis_stop', stop_without_files):
+            answer = self._send(POINT)
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(answer['motion_stop'], 'written')
+        self.assertEqual(self.strokes, [1])
+        self.assertEqual(len(owners), 1)
+        self.assertIsNotNone(owners[0])
+        self.assertIsNone(gw_plane._plane_measurement_claim.owner)
+
+    def test_ended_stroke_never_schedules_abort_for_feedback_failure(self):
+        async def stop(_flight):
+            self.fail('A confirmed ended stroke needs no Abort')
+        with lagging_feedback(self, lambda line: 2 if line.startswith('O<plane_face_z>') else None, stuck=True), \
+                mock.patch.object(gateway, '_point_basis_stop', stop):
+            reply = self._send(POINT)
+        self.assertFalse(reply['ok'], reply)
+        self.assertFalse(reply['stop_requested'])
+        self.assertEqual(reply['motion_stop'], 'not_needed')
+
+    def test_late_probe_abort_never_hits_a_new_command(self):
+        run = SimpleNamespace(owner=gw_link.link(), flight=None, stroke_unconfirmed=False)
+        self.enterContext(mock.patch.object(gw_plane, '_plane_measurement_claim', gw_plane._PlaneMeasurementClaim()))
+        gw_plane._plane_measurement_claim.take(run)
+        flight = run.flight = gw_plane._PlaneProbeFlight(run)
+        flight.began()
+        flight.written(gw_link._cmd_serial(run.owner.cmd))
+        gw_plane._plane_measurement_claim.release(run)
+        # Another client has reached the machine before the old task runs.
+        with mock.patch.object(gateway, '_cmds_machine_state', side_effect=AssertionError('late Abort')):
+            asyncio.run(gateway._point_basis_stop(flight))
+        self.assertEqual(flight.stop_state, 'superseded')
+
+    def test_late_probe_abort_checks_the_last_written_command(self):
+        run = SimpleNamespace(owner=gw_link.link(), flight=None, stroke_unconfirmed=False)
+        self.enterContext(mock.patch.object(gw_plane, '_plane_measurement_claim', gw_plane._PlaneMeasurementClaim()))
+        gw_plane._plane_measurement_claim.take(run)
+        flight = run.flight = gw_plane._PlaneProbeFlight(run)
+        flight.began()
+        flight.written(41)
+        with mock.patch.object(gw_link, '_cmd_serial', return_value=42), \
+                mock.patch.object(gateway, '_cmds_machine_state', side_effect=AssertionError('late Abort')):
+            asyncio.run(gateway._point_basis_stop(flight))
+        self.assertEqual(flight.stop_state, 'superseded')
+
+    def test_joining_a_pending_stop_survives_repeated_abort(self):
+        async def scenario():
+            run = SimpleNamespace(owner=gw_link.link(), flight=None, stroke_unconfirmed=False)
+            flight = run.flight = gw_plane._PlaneProbeFlight(run)
+            flight.began()
+            flight.stopping = True  # the observer already owns this stop
+            joining = asyncio.create_task(gateway._point_basis_stop(flight))
+            try:
+                for _ in range(2):
+                    await asyncio.sleep(0)
+                    joining.cancel()
+                    await asyncio.sleep(0)
+                    self.assertFalse(joining.done(), 'A cancelled join must not release the measurement before its stop')
+            finally:
+                flight.stop_state = 'written'
+                flight.stop_done.set()
+                await joining
+            self.assertEqual(flight.stop_state, 'written')
+        asyncio.run(scenario())
+
+    def test_cancelled_stop_exit_clears_only_its_face_run(self):
+        def unconfirmed(*_):
+            if self.strokes:
+                raise RuntimeError('Injected missing completion')
+            return linuxcnc.RCS_DONE
+        async def cancelled_exit(_flight):
+            raise asyncio.CancelledError()
+        self.cmd.wait_complete = unconfirmed
+        with mock.patch.object(gateway, '_point_basis_stop', cancelled_exit), self.assertRaises(asyncio.CancelledError):
+            self._send(POINT)
+        self.assertIsNone(gw_points._point_run)
+        self.assertIsNone(gw_plane._plane_measurement_claim.owner)
+
+    def test_two_armed_clients_cannot_reset_or_start_local_during_face(self):
+        async def scenario():
+            entered, release = asyncio.Event(), asyncio.Event()
+            async def paused(owner):
+                answer = await self.drain(owner)
+                if self.strokes == [1]:
+                    entered.set()
+                    await release.wait()
+                return answer
+            gw_state._shared_status = _payload(kins_type=0, g5x_index=1, twp_defined=False, twp_active=False)
+            with mock.patch.object(gw_cal, '_cal_drain_proof', paused):
+                first = asyncio.create_task(gateway.handle_command(POINT, True, 'first'))
+                try:
+                    await asyncio.wait_for(entered.wait(), 2.)
+                    owner, collection = gw_points._point_run, gw_points._points
+                    for msg in (POINT, dict(cmd='twp_plane_measure', kind='z'),
+                                dict(cmd='twp_points_reset', collection_id=collection.ident, expected_revision=collection.revision)):
+                        reply = await asyncio.wait_for(gateway.handle_command(msg, True, 'second'), .5)
+                        self.assertFalse(reply['ok'], reply)
+                        self.assertIn('measurement is running', reply['error'])
+                        self.assertIs(gw_points._point_run, owner)
+                        self.assertIs(gw_points._points, collection)
+                        self.assertIs(gw_plane._plane_measurement_claim.owner, owner)
+                    # A Local run's own admission shares the same owner.
+                    intruder = gw_local._LocalRun(True, expected_plane={}, kind='z',
+                        **{k: v for k, v in POINT.items() if k not in ('cmd', 'slot')})
+                    self.assertFalse((await intruder.measure(gateway._routine_facts, gateway._point_basis_stop))['ok'])
+                    self.assertIs(gw_plane._plane_measurement_claim.owner, owner)
+                finally:
+                    release.set()
+                    reply = await first
+                self.assertTrue(reply['ok'], reply)
+                self.assertTrue(reply['valid'])
+                self.assertTrue(reply['collection']['valid'])
+        asyncio.run(scenario())
+
+    def test_discarded_collection_never_returns_a_valid_point(self):
+        real_step = gw_points._points_step
+        def discard_at_last_observation(owner, **kw):
+            if gw_points._point_run is None and gw_points._points is not None:
+                gw_points._points.observe(None)
+            return real_step(owner, **kw)
+        with mock.patch.object(gw_points, '_points_step', discard_at_last_observation):
+            reply = self._send(POINT)
+        self.assertFalse(reply['ok'], reply)
+        self.assertFalse(reply['valid'])
+        self.assertFalse(reply['collection']['valid'])
+        self.assertEqual(self.strokes, [1, 2, 3, 4])
 
     def test_collection_invalidates_even_when_basis_is_restored(self):
         self.assertTrue(self._send(POINT)['ok'])
