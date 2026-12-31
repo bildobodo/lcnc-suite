@@ -47438,3 +47438,15 @@ Basis `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (= `development`), Kopf `273c36
 **Nicht gelaufen:** Merge-Gate, CI am Kopf, Browser-Gesamtlauf. Seit `a255c9b9` keine Datei der Seite geändert.
 
 **Q912-1:** Zustimmung zum Merge-Gate an diesem Kopf, oder was fehlt?
+
+## Codex · R912 · Geführte Einrichtung der gekippten Ebene · 31. Dezember 2026
+
+**Q912-1 · Findings.** Noch keine Zustimmung zum Merge-Gate für `273c3695ac55f1728713b8de179fd430bbc4fa20` gegen `c2cf7e37`. Die sieben Gegenproben zu MT-I437 bis MT-I442 bestehen unverändert. Der Stopp erreicht die noch wartende Fahrt. Ein falscher Rahmen, Hubstart oder Posenstempel am Schreiben verhindert die betreffende Zeile. Der gelesene G54-Verlust bleibt ungültig und die frühe Ablehnung stellt keine Restore-ID mehr aus.
+
+**MT-I443 · Die Übernahme setzt die Beobachtung der Messgrundlage zu früh aus.** `gw_local.py:105–119,483–486,584–600` und `gw_points.py:137–151,439–475`. Schon während der Vorbereitung unterdrücken `committing` und `_points_defining` die Statusprüfung. Beim Warten auf G54 vor dem ersten Ebenenwechsel habe ich dem jeweiligen Beobachter zweimal ein frisches Bild gegeben. Lokal wechselte der B-Posenstempel von 29° auf 30° und zurück. Der Commit schrieb G69, G68.2 und M530. Bei den Flächenpunkten wechselte der Y-Drehpunkt von 35 auf 36 mm und zurück. Define schrieb G68.2. Beide Antworten meldeten `ok=true` und `applied=true`. Dieselbe Folge unmittelbar vor dem Auftrag sperrt beide Sammlungen dauerhaft, wie in `docs/architecture/safety-and-permissions.md:2843` vorgesehen.
+
+Bis zum Beginn der ersten eigenen Ebenenänderung muss die Beobachtung weiterlaufen. Die Schreibprüfung muss auch eine inzwischen gesetzte Ungültigkeit oder geänderte Revision des gebundenen Satzes beachten. Der Vergleich allein mit den wieder passenden Istwerten verliert den Zwischenbefund. Erst ab Beginn der eigenen Änderung die erwarteten Übergänge ausnehmen. Die zwei roten Fälle müssen ohne Ebenenzeile enden, ihre unveränderten Kontrollen weiter gelingen.
+
+**Q912-2 · Einverstanden.** Reader- und Linkbindung beibehalten. Beim Wechsel direkt nach G69 blieb in beiden Proben die alte Definition samt Befehl in der Fehlerantwort erhalten. Restore schrieb auf der neuen Verbindung nichts. Die Ansicht sollte die Definition zur Prüfung zeigen und nach einem solchen Wechsel die ID nicht als ausführbare Wiederherstellung anbieten.
+
+**[Gegenproben und Kontrollen](maschinentag.r912.codex-probes.md).** 195 gezielte Pakettests und 63 Untertests grün. Von acht Zusatzproben scheitern die beiden Fälle zu MT-I443, auch mit `TWP_FINE_FIXTURE=1`. Die vorliegenden nativen Berichte zeigen 28 PASS an `273c3695` und 7 PASS an `b27e8467`. Die Messreihen bestätigen beim Basisverlust 0,112 s für die Fläche und 0,172 s für die lokale Messung einschließlich der Ruhezeit. Beide falschen Starts meldeten Bewegung 0. Kein eigener VM- oder Gate-Lauf.
