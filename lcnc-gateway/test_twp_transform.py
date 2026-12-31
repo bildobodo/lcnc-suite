@@ -7,6 +7,8 @@ TCP forward and is additionally live-falsified by the phase-L2 parity probe —
 these tests pin the geometry (pivot line, orthonormality, additivity), not
 the physical sign.
 """
+import ast
+import logging
 import math
 import os
 import sys
@@ -24,7 +26,10 @@ from twp_transform import (  # noqa: E402
     rotary_within, rotary_delta_deg, ROTARY_READBACK_TOL_DEG,
     calc_rotary_move_with_joint_limits,
     compose_table_a, to_table_frame, from_table_frame,
-    to_table_frame_vector, from_table_frame_vector, calc_shortest_distance)
+    to_table_frame_vector, from_table_frame_vector, calc_shortest_distance,
+    plane_axes_from_points)
+
+from twp_transform import __file__ as twp_file  # noqa: E402
 
 Y_RA = -1000.0
 Z_RA = -2000.0
@@ -189,6 +194,154 @@ class TestVectorTransform(unittest.TestCase):
         self.assertAlmostEqual(err, want, places=6)
         self.assertGreater(err, 700.0)
         self.assertLess(err, 850.0)
+
+
+class TestPlaneAxesFromPoints(unittest.TestCase):
+    """G68.2 P2: upstream's Z had the length of the sine of the angle at P1."""
+
+    def _is_frame(self, axes):
+        x, y, z = axes
+        for v in axes:
+            self.assertAlmostEqual(_norm(v), 1.0, places=12)
+        for a, b in ((x, y), (y, z), (z, x)):
+            self.assertAlmostEqual(_dot(a, b), 0.0, places=12)
+        cross = (x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2],
+                 x[0] * y[1] - x[1] * y[0])
+        for got, want in zip(cross, z):
+            self.assertAlmostEqual(got, want, places=12)
+
+    def test_any_triangle_gives_a_rotation(self):
+        for angle in (3, 30, 60, 90, 120, 177):
+            th = math.radians(angle)
+            axes = plane_axes_from_points(
+                (5, 6, 7), (45, 6, 7),
+                (5 + 20 * math.cos(th), 6 + 20 * math.sin(th), 7))
+            self._is_frame(axes)
+            for got, want in zip(axes, ((1, 0, 0), (0, 1, 0), (0, 0, 1))):
+                for g, w in zip(got, want):
+                    self.assertAlmostEqual(g, w, places=12)
+
+    def test_a_tilted_face(self):
+        # z = 0.2 x - 0.1 y: the normal is (-0.2, 0.1, 1), normalised.
+        def on(x, y):
+            return (x, y, 0.2 * x - 0.1 * y)
+        axes = plane_axes_from_points(on(10, 5), on(70, 12), on(30, 60))
+        self._is_frame(axes)
+        length = math.sqrt(0.2 ** 2 + 0.1 ** 2 + 1)
+        for g, w in zip(axes[2], (-0.2 / length, 0.1 / length, 1 / length)):
+            self.assertAlmostEqual(g, w, places=12)
+
+    def test_p3_on_the_right_turns_z_down(self):
+        axes = plane_axes_from_points((0, 0, 0), (10, 0, 0), (3, -8, 0))
+        self.assertAlmostEqual(axes[2][2], -1.0, places=12)
+
+    def test_points_without_a_plane(self):
+        nan = float("nan")
+        for pts in (((0, 0, 0), (10, 0, 0), (20, 0, 0)),
+                    ((0, 0, 0), (10, 10, 10), (-3, -3, -3)),
+                    ((1, 2, 3), (1, 2, 3), (4, 5, 6)),
+                    ((1, 2, 3), (4, 5, 6), (1, 2, 3)),
+                    ((0, 0, 0), (1, nan, 0), (0, 1, 0)),
+                    ((0, 0, 0), (1, 0, 0), (float("inf"), 1, 0))):
+            self.assertIsNone(plane_axes_from_points(*pts), pts)
+
+
+class TestTheRemapsThreePoints(unittest.TestCase):
+    """g682 / g684 themselves, taken out of remap.py: the module needs hal and
+    an ini to import, these functions only what is given here."""
+
+    def _commands(self):
+        import numpy as np
+        path = os.path.join(os.path.dirname(os.path.abspath(twp_file)),
+                            "remap.py")
+        with open(path) as f:
+            tree = ast.parse(f.read())
+        wanted = {"g682", "g684", "twp_calc_euler_rot_matrix", "Rx", "Ry", "Rz"}
+        tree.body = [
+            n for n in tree.body
+            if (isinstance(n, ast.FunctionDef) and n.name in wanted)
+            or (isinstance(n, ast.ImportFrom)
+                and n.module in ("math", "twp_transform"))]
+        self.errors = []
+        env = {
+            "np": np, "sys": sys, "log": logging.getLogger("twp-test"),
+            "INTERP_OK": "ok", "INTERP_ERROR": "error",
+            "INTERP_EXIT": "exit", "INTERP_EXECUTE_FINISH": "finish",
+            "_canon_error": lambda _self, msg: self.errors.append(msg),
+            "gui_update_twp": lambda _self: None,
+            "_clear_pose_stamp": lambda: None,
+            "rotary_offsets_nonzero": lambda _self: False,
+            "to_storage_frame": lambda _self, offsets, n: (offsets, 0.0, "none"),
+            "TwpTouchoffKinsError": RuntimeError,
+            "get_current_work_offset": lambda _self: (1, None),
+            "twp_flag": [], "twp_build_params": {},
+            "twp_matrix": np.asmatrix(np.identity(4)),
+            "_preview_twp_state": 0,
+        }
+
+        def reset(_self):
+            env.update(twp_flag=[], twp_build_params={},
+                       twp_matrix=np.asmatrix(np.identity(4)))
+        env["reset_twp_params"] = reset
+        exec(compile(tree, path, "exec"), env)
+        return env
+
+    def _define(self, env, name, points):
+        """The four calls of one P2 definition; the last call's result."""
+        class Block:
+            def __getattr__(self, attr):
+                return 0
+        class Self:
+            task = 0
+            remap_level = 0
+            def execute(self, _line):
+                pass
+        result = None
+        for q, xyz in enumerate(((1, 2, 3),) + tuple(points)):
+            block = Block()
+            block.p_flag, block.p_number = True, 2
+            block.q_flag, block.q_number = True, q
+            for letter, v in zip("xyz", xyz):
+                setattr(block, letter + "_flag", True)
+                setattr(block, letter + "_number", v)
+            me = Self()
+            me.blocks = [block]
+            run = env[name](me)
+            result = None
+            while result is None:
+                try:
+                    if next(run) == "exit":
+                        result = "exit"
+                except StopIteration as end:
+                    result = end.value
+        return result
+
+    def test_both_commands_build_a_rotation_or_refuse(self):
+        import numpy as np
+        for name in ("g682", "g684"):
+            with self.subTest(command=name):
+                env = self._commands()
+                if name == "g684":
+                    env["_preview_twp_state"] = 2
+                # 60 degrees at P1: upstream's determinant here was 0.75
+                th = math.radians(60)
+                self.assertEqual(self._define(env, name, (
+                    (0, 0, 0), (10, 0, 0),
+                    (10 * math.cos(th), 10 * math.sin(th), 0))), "ok")
+                rot = np.asarray(env["twp_matrix"])[:3, :3]
+                np.testing.assert_allclose(rot @ rot.T, np.identity(3),
+                                           atol=1e-12)
+                self.assertAlmostEqual(np.linalg.det(rot), 1.0, places=12)
+                self.assertEqual(self.errors, [])
+
+                env = self._commands()
+                if name == "g684":
+                    env["_preview_twp_state"] = 2
+                self.assertEqual(self._define(env, name, (
+                    (0, 0, 0), (10, 0, 0), (25, 0, 0))), "exit")
+                self.assertEqual(len(self.errors), 1)
+                self.assertIn("do not span a plane", self.errors[0])
+                self.assertEqual(env["twp_flag"], [])
 
 
 class TestCalcShortestDistance(unittest.TestCase):

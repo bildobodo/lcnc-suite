@@ -123,6 +123,52 @@ def from_table_frame_vector(v, a_now_deg):
     return to_table_frame_vector(v, -float(a_now_deg))
 
 
+# Below this sine of the angle P1->P2 / P1->P3 the three points are one line to
+# working precision: they span no plane, and its normal would be rounding noise.
+_COLLINEAR_SIN = 1e-6
+
+
+def plane_axes_from_points(p1, p2, p3):
+    """The plane frame through three points (G68.2 P2 / G68.4 P2).
+
+    X runs P1 -> P2, Z is normal to the plane (up when P3 lies left of
+    P1 -> P2), Y completes the right-handed frame. Returns (x, y, z) as unit
+    3-tuples, or None when the points span no plane: two of them coincide,
+    all three lie on one line, or a value is not finite.
+
+    Moved here from remap.py (pure, linuxcnc-free) so it is unit-testable
+    off-machine. Upstream normalised P1->P2 and P1->P3 but not their cross
+    product, whose length is the sine of the angle between them: any triangle
+    without a right angle at P1 gave Z and Y shorter than 1, a matrix that is
+    no rotation (a 60 degree triangle: determinant 0.75), and three points on
+    a line gave a zero normal that was still reported as defined.
+    """
+    vx = tuple(float(b) - float(a) for a, b in zip(p1, p2))
+    v2 = tuple(float(b) - float(a) for a, b in zip(p1, p3))
+    x = _unit(vx)
+    u2 = _unit(v2)
+    if x is None or u2 is None:
+        return None
+    n = _cross(x, u2)
+    if not math.sqrt(sum(c * c for c in n)) > _COLLINEAR_SIN:
+        return None
+    z = _unit(n)
+    return x, _cross(z, x), z
+
+
+def _unit(v):
+    length = math.sqrt(sum(c * c for c in v))
+    if not math.isfinite(length) or length == 0.0:
+        return None
+    return tuple(c / length for c in v)
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+
+
 def calc_shortest_distance(pos, trgt, mode):
     """Signed rotary move pos -> trgt (degrees) for the operator's P-word.
 

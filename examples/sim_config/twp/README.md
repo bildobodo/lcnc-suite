@@ -66,6 +66,11 @@ Preview mechanics (all edits tagged `LCNC-SUITE` in `python/remap.py`):
     program coordinates; `rotary_offsets_nonzero` covers A/B/C;
   - `M535` / `o<twp_touchoff>` (lcnc-suite original): Plane-mode touch-off
     that writes the WORKPIECE datum G54 through the plane — the one datum;
+  - `G68.2 P2` / `G68.4 P2` (three points): the frame is orthonormal for any
+    triangle and three points that span no plane are refused
+    (`twp_transform.plane_axes_from_points`). Upstream left the normal at the
+    length of the sine of the angle at P1: any angle but 90 degrees gave a
+    matrix that is no rotation, points on one line a zero normal;
   - `o<twp_goto_zero>` (lcnc-suite original): Plane-mode "→ Zero" — retract
     along the tool axis to a clearance, then plane X0 Y0, under M73 modal
     save/restore with explicit G90 + G20/G21 (TWP-01: bare MDI lines

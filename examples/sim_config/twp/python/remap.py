@@ -49,6 +49,7 @@ from util import lineno, call_pydevd
 from twp_transform import (to_table_frame, from_table_frame,
                            to_table_frame_vector, calc_shortest_distance,
                            calc_rotary_move_with_joint_limits,
+                           plane_axes_from_points,
                            rotary_within, ROTARY_READBACK_TOL_DEG)
 import hal
 
@@ -1976,22 +1977,19 @@ def g682(self, **words):
             log.debug("G68.2 P2: Point 1: %s",p1)
             log.debug("G68.2 P2: Point 2: %s",p2)
             log.debug("G68.2 P2: Point 3: %s",p3)
-            # build vectors x:P1->P2 and v2:P1->P3
-            twp_vect_x = [p2[0]-p1[0], p2[1]-p1[1], p2[2]-p1[2]]
-            log.debug("G68.2 P2: Twp_vect_x: \n%s",twp_vect_x)
-            v2 = [p3[0]-p1[0], p3[1]-p1[1], p3[2]-p1[2]]
-            log.debug("G68.2 P2 (v2): %s",v2)
-            # normalize the two vectors
-            twp_vect_x = twp_vect_x / np.linalg.norm(twp_vect_x)
-            v2 = v2 / np.linalg.norm(v2)
-            # we can use the cross product to calculate the tool-z vector
-            # note: if P3 is on the right side of the vector P1->P2
-            # then the tool-z will be below the twp (ie tool-z will be downwards)
-            twp_vect_z = np.cross(twp_vect_x , v2)
-            log.debug("G68.2 P2: Twp_vect_z %s",twp_vect_z)
-            # we can use the cross product to calculate the tool-y vector
-            twp_vect_y = np.cross(twp_vect_z, twp_vect_x)
-            log.debug("G68.2 P2: Twp_vect_y %s",twp_vect_y)
+            # LCNC-SUITE: the frame through the points, orthonormal for any
+            # triangle, refused when they span no plane (twp_transform). If P3
+            # is on the right side of P1->P2 the tool-z points downwards.
+            axes = plane_axes_from_points(p1, p2, p3)
+            if axes is None:
+                reset_twp_params(self)
+                msg = ("G68.2 P2: The three points do not span a plane.")
+                log.debug(msg)
+                _canon_error(self, msg)
+                yield INTERP_EXECUTE_FINISH # w/o this the error message is not displayed
+                yield INTERP_EXIT # w/o this the error does not abort a running gcode program
+                return INTERP_ERROR
+            twp_vect_x, twp_vect_y, twp_vect_z = axes
             # build the rotation matrix of the twp_matrix from the calculated tool-vectors
             # first stack the vectors (lists) and then flip diagonally (transpose)
             # so the vectors are now vertical
@@ -2333,22 +2331,19 @@ def g684(self, **words):
             log.debug("G68.4 P2: Point 1: %s",p1)
             log.debug("G68.4 P2: Point 2: %s",p2)
             log.debug("G68.4 P2: Point 3: %s",p3)
-            # build vectors x:P1->P2 and v2:P1->P3
-            twp_vect_x = [p2[0]-p1[0], p2[1]-p1[1], p2[2]-p1[2]]
-            log.debug("G68.4 P2: Twp_vect_x: \n%s",twp_vect_x)
-            v2 = [p3[0]-p1[0], p3[1]-p1[1], p3[2]-p1[2]]
-            log.debug("G68.4 P2: (v2) %s", v2)
-            # normalize the two vectors
-            twp_vect_x = twp_vect_x / np.linalg.norm(twp_vect_x)
-            v2 = v2 / np.linalg.norm(v2)
-            # we can use the cross product to calculate the tool-z vector
-            # note: if P3 is on the right side of the vector P1->P2
-            # then the tool-z will be below the twp (ie tool-z will be downwards)
-            twp_vect_z = np.cross(twp_vect_x , v2)
-            log.debug("G68.4 P2: Twp_vect_z %s",twp_vect_z)
-            # we can use the cross product to calculate the tool-y vector
-            twp_vect_y = np.cross(twp_vect_z, twp_vect_x)
-            log.debug("G68.4 P2: Twp_vect_y %s",twp_vect_y)
+            # LCNC-SUITE: the frame through the points, orthonormal for any
+            # triangle, refused when they span no plane (twp_transform). If P3
+            # is on the right side of P1->P2 the tool-z points downwards.
+            axes = plane_axes_from_points(p1, p2, p3)
+            if axes is None:
+                reset_twp_params(self)
+                msg = ("G68.4 P2: The three points do not span a plane.")
+                log.debug(msg)
+                _canon_error(self, msg)
+                yield INTERP_EXECUTE_FINISH # w/o this the error message is not displayed
+                yield INTERP_EXIT # w/o this the error does not abort a running gcode program
+                return INTERP_ERROR
+            twp_vect_x, twp_vect_y, twp_vect_z = axes
             # build the rotation matrix of the twp_matrix from the calculated tool-vectors
             # first stack the vectors (lists) and then flip diagonally (transpose)
             # so the vectors are now vertical

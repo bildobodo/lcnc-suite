@@ -13811,3 +13811,13 @@ On the milling machine's PC (N100, one check worker) the trace showed 5.3 to 5.6
 Our comments and the entry on the tilted surface map said the external offset is applied after the kinematics. It is not: motion adds it to the axis position first and runs the inverse kinematics on the sum (2.9.4 `control.c`: `axis_update_coord_with_bound` before `kinematicsInverse`; `axis.c` `axis_apply_ext_offsets_to_carte_pos`). So `axis.z.eoffset` is Z in the input space of the ACTIVE kinematics.
 
 **Nothing changes in what is refused.** The map is looked up at the machine's X/Y and follows no rotary axis, and nothing in LinuxCNC keeps a running program from turning one or switching the kinematics while it is on. It matters for a later map on machines with rotary axes (research report 16): under the plane kinematics the correction can already point along the plane's normal.
+
+## 2026-12-31 — Three points define a rotation (`G68.2 P2`, `G68.4 P2`)
+
+The TWP fork took over upstream's three-point form, which normalised P1→P2 and P1→P3 but not their cross product. The plane's normal had the length of the sine of the angle at P1, and Y with it: a 60° triangle gave a matrix with determinant 0.75, three points on one line a zero normal that was still reported as a defined plane. Only a right angle at P1 was correct.
+
+**Now** `twp_transform.plane_axes_from_points` builds the frame for both commands: orthonormal for any triangle, and refused ("The three points do not span a plane.") when two points coincide, all lie on one line (sine below 1e-6) or a value is not finite. A right-angled triangle gives the frame it always gave.
+
+**Not changed here:** the origin (the `Q0` block), the meaning of `R`, and the `P1` and `P3` forms. LinuxCNC's development branch has since got a tilted work plane of its own (not in 2.9.10 nor 2.10.0-pre2) whose `P1` turns about fixed axes where the fork turns about the axes as rotated so far; one angle alone means the same in both, and so does `P0`. Whether the fork follows is its own question.
+
+**Tests.** `test_twp_transform.py`: the function, and `g682` / `g684` themselves taken out of `remap.py` (red on the old text for both commands).
