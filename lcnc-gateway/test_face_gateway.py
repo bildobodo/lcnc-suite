@@ -28,7 +28,7 @@ from test_plane_gateway import FACTS  # noqa: E402
 from test_command_dispatch import _payload  # noqa: E402
 from feedback_fixture import lagging_feedback  # noqa: E402
 import precision_fixture as precision  # noqa: E402
-from plane_write_fixture import watched_after_change, watched_before_change  # noqa: E402
+from plane_write_fixture import seen_after_admission, watched_after_change, watched_before_change  # noqa: E402
 
 CONTROLLER_RESTS = True
 POINT = dict(cmd='twp_face_point', slot=1, search_mm=20., lift_mm=2.,
@@ -59,6 +59,45 @@ class FaceGatewayTests(_Base):
         self.assertEqual(self._mdi_lines(), [])
         self.assertFalse(row.applied)
         self.assertTrue(row.invalid_reason)
+
+    def test_r913_a_loss_booked_after_the_admission_writes_no_plane_line(self):
+        self.three_points()
+        row = gw_points._points
+        revision = row.revision
+        gap, seen = seen_after_admission(self, gw_points._points_step, 'twp_table_y', 1., row)
+        self.cmd.calls.clear()
+        with gap:
+            reply = self._send(dict(cmd='twp_define_points', collection_id=row.ident, expected_revision=revision))
+        self.assertEqual([s['started'] for s in seen], [False])
+        self.assertGreater(seen[0]['revision'], revision)
+        self.assertFalse(reply['ok'])
+        self.assertEqual(reply['error'], 'Measurement basis changed — start a new collection')
+        self.assertEqual(reply['plane_state'], 'none')
+        self.assertEqual(self._mdi_lines(), [])
+        self.assertFalse(gw_points._points_defining)
+
+    def test_r913_an_unchanged_picture_after_the_admission_lets_define_go(self):
+        self.three_points()
+        row = gw_points._points
+        gap, seen = seen_after_admission(self, gw_points._points_step, 'twp_table_y', 0., row)
+        with gap:
+            reply = self._send(dict(cmd='twp_define_points', collection_id=row.ident, expected_revision=row.revision))
+        self.assertEqual(len(seen), 1)
+        self.assertTrue(reply['ok'], reply)
+
+    def test_r913_a_picture_computed_while_the_change_begins_lapses(self):
+        self.three_points()
+        row, revision = gw_points._points, gw_points._points.revision
+        began = []
+
+        def slow(*_a, **_kw):
+            began.append(gw_points._points_own_change(row, revision))
+            raise ValueError('read during our own change')
+        with mock.patch.object(gw_points, '_points_basis', slow):
+            self.assertFalse(gw_points._points_step(gw_link.link(), tool_geometry=(99, 80., 4.)))
+        self.assertEqual(began, [None])
+        self.assertEqual((row.revision, row.invalid_reason), (revision, None))
+        gw_points._points_own_change(None)
 
     def test_r912_defines_own_frames_are_no_lost_basis(self):
         self.three_points()

@@ -28,7 +28,7 @@ from test_command_dispatch import _payload  # noqa: E402
 import test_face_gateway as face_fixture  # noqa: E402
 from feedback_fixture import lagging_feedback  # noqa: E402
 import precision_fixture as precision  # noqa: E402
-from plane_write_fixture import watched_after_change, watched_before_change  # noqa: E402
+from plane_write_fixture import seen_after_admission, watched_after_change, watched_before_change  # noqa: E402
 
 CONTROLLER_RESTS = True
 LOCAL = dict(cmd='twp_plane_measure', kind='z', search_mm=20., lift_mm=2.,
@@ -366,6 +366,44 @@ class LocalGatewayTests(_Base):
                 self.assertFalse(reply['results']['applied'])
                 self.assertIsNone(reply['restore_id'])
                 gw_local._local_book.select(None)
+
+    def test_r913_a_loss_booked_after_the_admission_writes_no_plane_line(self):
+        for delta in (1., 0.):
+            with self.subTest(delta=delta):
+                self.assertTrue(self._send(self.message())['ok'])
+                row = gw_local._local_book.results
+                revision = row.revision
+                gap, seen = seen_after_admission(self, gw_local._local_step, 'twp_pose_b', delta, row)
+                self.cmd.calls.clear()
+                with gap:
+                    reply = self._send(self.commit_message())
+                self.assertEqual([s['started'] for s in seen], [False])
+                self.assertEqual(seen[0]['revision'] > revision, bool(delta))
+                self.assertFalse(gw_local._local_book.committing)
+                self.assertEqual(reply['ok'], not delta, reply)
+                if delta:
+                    self.assertEqual(reply['error'], 'Measurement basis changed — start new results')
+                    self.assertEqual(self._mdi_lines(), [])
+                    self.assertIsNone(reply['restore_id'])
+                    self.assertIsNone(gw_local._local_book.recovery)
+                    self.assertEqual(reply['plane_state'], 'active')
+                    self.assertFalse(reply['results']['valid'])
+                    gw_local._local_book.select(None)
+
+    def test_r913_a_picture_computed_while_the_change_begins_lapses(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        row = gw_local._local_book.results
+        read, began = gw_local._local_fixture, []
+
+        def slow(owner):
+            began.append(gw_local._local_book.begin_change(row, row.revision, None))
+            return (*read(owner)[:-1], 1.)
+        revision = row.revision
+        with mock.patch.object(gw_local, '_local_fixture', slow):
+            self.assertFalse(gw_local._local_step(gw_link.link(), tool_geometry=(99, 80., 4.)))
+        self.assertEqual(began, [None])
+        self.assertEqual((row.revision, row.invalid_reason), (revision, None))
+        gw_local._local_book.end_change()
 
     def test_r912_the_commits_own_frames_are_no_lost_basis(self):
         self.assertTrue(self._send(self.message())['ok'])

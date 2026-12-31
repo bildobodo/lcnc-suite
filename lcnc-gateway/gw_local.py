@@ -2,6 +2,7 @@
 import asyncio
 from dataclasses import asdict, replace
 import os
+import threading
 from typing import Optional, cast
 import uuid
 
@@ -39,12 +40,39 @@ class _LocalBook:
         self.recovery: Optional[dict] = None
         self.last_reserved = 0
         self.wire: Optional[dict] = None
+        #: Booking a status picture, replacing the results and beginning our
+        #: own plane change exclude one another; never held across a read or
+        #: a write.
+        self.lock = threading.Lock()
 
     def select(self, value: Optional[LocalResults]) -> None:
-        if value is not self.results:
-            self.recovery = None
-        self.results = value
+        with self.lock:
+            if value is not self.results:
+                self.recovery = None
+            self.results = value
         self.refresh()
+
+    def observed(self, results: LocalResults, basis: Optional[PointBasis], fixture: Optional[tuple[float, ...]]) -> bool:
+        """Book one status picture; False when it has lapsed (R913)."""
+        with self.lock:
+            if self.committing or self.results is not results:
+                return False
+            results.observe(basis, fixture)
+        self.refresh()
+        return True
+
+    def begin_change(self, results: LocalResults, revision: int, recovery: Optional[dict]) -> Optional[str]:
+        """Our own plane line begins: ask for the accepted set, end the
+        watch and publish the way back in ONE step. A loss booked first
+        refuses with the set's reason, and publishes nothing (R913)."""
+        with self.lock:
+            if self.results is not results or results.revision != revision:
+                return results.invalid_reason or _LOCAL_BASIS
+            self.committing = True
+            if recovery is not None:
+                self.recovery = recovery
+        self.refresh()
+        return None
 
     def run(self, owner: Optional['_LocalRun']) -> None:
         self.running = owner
@@ -59,10 +87,8 @@ class _LocalBook:
     def reserved(self, number: int) -> None:
         self.last_reserved = number
 
-    def commit(self, ongoing: bool, recovery: Optional[dict] = None) -> None:
-        self.committing = ongoing
-        if recovery is not None:
-            self.recovery = recovery
+    def end_change(self) -> None:
+        self.committing = False
         self.refresh()
 
     def restored(self) -> None:
@@ -113,10 +139,8 @@ def _local_step(owner: Optional[gw_link.Link], *, tool_geometry: Optional[tuple]
         fixture = _local_fixture(owner)
     except (ValueError, TypeError, KeyError, gw_link.NotConnected):
         now, fixture = None, None
-    if _local_book.committing:
-        return False  # our own plane line began while this picture was read
-    results.observe(now, fixture)
-    _local_book.refresh()
+    if not _local_book.observed(results, now, fixture):
+        return False  # our own plane line began, or another set was taken, while this picture was read
     running = _local_book.running
     if running is not None and results.invalid_reason and not running.stop_requested:
         running.request_stop()
@@ -465,10 +489,10 @@ class _ResultRun(gw_plane._PlaneRun):
         self.saved_recovery: Optional[dict] = None
         self.results, self.revision = results, results.revision
 
-    def plane_began(self) -> None:
+    def plane_began(self) -> Optional[str]:
         # Only from here are changes our own: until then the status cycle
         # keeps watching the measurement basis (R912).
-        _local_book.commit(True, self.saved_recovery)
+        return _local_book.begin_change(self.results, self.revision, self.saved_recovery)
 
     def admit_plane(self) -> Optional[str]:
         context = _local_context(self.owner)
@@ -599,7 +623,7 @@ async def _local_commit(armed: bool, ident: str, revision: int, source: str, cho
                 answer = await _ResultRun(armed, target=target, measured_basis=results.basis,
                                          asked_plane=expected, results=results, source_fixture=results.fixture).run_result()
             finally:
-                _local_book.commit(False)
+                _local_book.end_change()
                 _local_step(gw_link.current_link())
             return {**answer, 'results': _local_book.wire}
     except (ValueError, TypeError, KeyError, gw_link.NotConnected) as exc:
@@ -624,6 +648,6 @@ async def _local_restore(armed: bool, ident: str, state: str, expected: Optional
                 return await _ResultRun(armed, target=target, measured_basis=recovery['basis'],
                                         asked_plane=expected, results=recovery['results'], recovery=recovery).run_result()
             finally:
-                _local_book.commit(False)
+                _local_book.end_change()
     except (ValueError, TypeError, KeyError, gw_link.NotConnected) as exc:
         return gw_plane._plane_error(str(exc))

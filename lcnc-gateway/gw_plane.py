@@ -234,8 +234,13 @@ class _PlaneRun:
         self.stroke_joints = commanded_joints(self.owner.stat)
         self.stroke_xyz = commanded_xyz(self.owner.stat)
 
-    def plane_began(self) -> None:
-        """A subclass may book recovery at the first plane-changing write."""
+    def plane_began(self) -> Optional[str]:
+        """The last word before a plane line goes out, in its write's thread.
+
+        A subclass takes its measured set over here, in one step against the
+        status cycle's booking (R913); a reason refuses the line unwritten.
+        """
+        return None
 
     def owned(self) -> None:
         if not gw_link._link_is_current(self.owner) or self.reader_generation != gw_state._hal_bridge.reader_connection:
@@ -357,9 +362,11 @@ class _PlaneRun:
         changes_plane = stage in ("cleared", "definition_sent", "identity", "plane_inactive", "activation_sent")
         def started():
             if changes_plane:
+                lost = self.plane_began()
+                if lost:
+                    raise gw_state._WriteRefused(lost)
                 self.reply_after = math.inf  # no accepted readback of THIS line yet
                 self.plane_change_started = self.plane_change_unconfirmed = True
-                self.plane_began()
             if began is not None:
                 began()
         errors = gw_state._err_notes.total

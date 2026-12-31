@@ -6,6 +6,7 @@ second NML reader, implicit collection replacement or cleanup after Abort.
 import asyncio
 from dataclasses import asdict, replace
 import os
+import threading
 from typing import Any, Optional, cast
 import uuid
 
@@ -33,6 +34,9 @@ _point_run: Optional['_FacePointRun'] = None
 _points_last_reserved = 0
 _points_wire: Optional[dict] = None
 _points_defining = False
+#: Booking a status picture, replacing the collection and beginning our own
+#: plane change exclude one another; never held across a read or a write.
+_points_lock = threading.Lock()
 _POINT_ROUTINE = 'plane_face_z'
 _POINT_BASIS = 'Measurement basis changed — start a new collection'
 _POINT_STOP = 'Face probing stopped — check position and retry'
@@ -43,17 +47,24 @@ _POINT_IDENTITY = ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.))
 
 def _points_replace(collection: Optional[PointCollection]) -> None:
     global _points
-    _points = collection
+    with _points_lock:
+        _points = collection
 
 
-def _points_own_change(ongoing: bool) -> None:
-    """From the FIRST begun plane line of our own define until its end.
+def _points_own_change(row: Optional[PointCollection], revision: int = 0) -> Optional[str]:
+    """From the FIRST begun plane line of our own define until its end (None).
 
     The status cycle watches the basis right up to there: a change it saw
     during the preparation stays seen, though the values came back (R912).
+    Asking for the accepted collection and ending the watch is ONE step: a
+    loss booked first refuses, one still being computed is dropped (R913).
     """
     global _points_defining
-    _points_defining = ongoing
+    with _points_lock:
+        if row is not None and (row.revision != revision or not _points_defining and _points is not row):
+            return row.invalid_reason or _POINT_BASIS
+        _points_defining = row is not None
+    return None
 
 
 def _points_context(owner: gw_link.Link) -> Optional[dict]:
@@ -150,7 +161,8 @@ def _points_step(owner: Optional[gw_link.Link], *, tool_geometry: Optional[tuple
     True asks the root's existing independent abort lane to stop this run.
     That stop is sent only to this run's Link, never its replacement.
     """
-    if _points is None or _points.applied or _points_defining:
+    row = _points
+    if row is None or row.applied or _points_defining:
         return False
     try:
         context = None if owner is None else _points_context(owner)
@@ -158,12 +170,13 @@ def _points_step(owner: Optional[gw_link.Link], *, tool_geometry: Optional[tuple
                                                                         tool_geometry=tool_geometry)
     except (ValueError, TypeError, KeyError, gw_link.NotConnected):
         now = None
-    if _points_defining:
-        return False  # our own plane line began while this picture was read
-    _points.observe(now)
+    with _points_lock:
+        if _points_defining or _points is not row:
+            return False  # our own plane line began, or another set was taken, while this picture was read
+        row.observe(now)
     _points_refresh()
     running = _point_run
-    if running is not None and _points.invalid_reason and not running.stop_requested:
+    if running is not None and row.invalid_reason and not running.stop_requested:
         running.stop_requested = True
         return True
     return False
@@ -199,8 +212,12 @@ async def _points_before_queue(msg: dict, armed: bool) -> Optional[dict]:
 
 
 class _FaceDefinition(gw_plane._PlaneRun):
-    def plane_began(self) -> None:
-        _points_own_change(True)
+    def __init__(self, armed: bool, row: PointCollection, **kw):
+        super().__init__('twp_define_angles', armed, **kw)
+        self.row, self.revision = row, row.revision
+
+    def plane_began(self) -> Optional[str]:
+        return _points_own_change(self.row, self.revision)
 
 
 class _FacePointRun(gw_plane._PlaneRun):
@@ -485,12 +502,12 @@ async def _points_define(armed: bool, *, collection_id: str, expected_revision: 
                 return _POINT_BASIS
 
         try:
-            result = await _FaceDefinition('twp_define_angles', armed, definition=plane,
+            result = await _FaceDefinition(armed, row, definition=plane,
                 replace=replace_existing, asked_plane=expected_plane,
                 extra_admit=points_admit, before_read=points_before_read).run_plane()
             row.definition_ended(result['ok'] is True)
         finally:
-            _points_own_change(False)
+            _points_own_change(None)
             _points_refresh()
         return {**result, 'collection': _points_wire}
     except (ValueError, TypeError, KeyError, gw_link.NotConnected) as exc:
