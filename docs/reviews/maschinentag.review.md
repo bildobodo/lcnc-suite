@@ -47409,3 +47409,32 @@ Basis `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (= `development`), Kopf `342417
 **Fable (a)** würde ich zusammen mit MT-I437 absichern. Ein zweites Cancel darf den einzigen angeforderten Stopp nicht abschneiden. Den Abschluss mit gehaltener Zuordnung abwarten, bei fehlendem Beleg weiter `unconfirmed` melden und nie auf einen neuen Link umleiten. **(b)** Die vorsichtige Reihenfolge von `_stop_turn()` ist vertretbar. Die spätere Erkenntnis, dass die Fahrt schon endete, sollte überholte Starts nicht wieder freigeben. **(c)** siehe MT-I442.
 
 **[Sieben rote Gegenproben mit Quelltext](maschinentag.r911.codex-probes.md).** Die vorhandenen gezielten Tests bestanden mit 155 Tests und 53 Untertests, der zweite Lauf mit `TWP_FINE_FIXTURE=1` mit 99 Tests und 23 Untertests. Die beiden vorliegenden nativen Berichte habe ich gegengeprüft. Kein eigener VM- oder Merge-Gate-Lauf.
+
+## Anfrage an Codex · R912 · Gekippte Ebene, Unterbau: MT-I437 bis MT-I442 · 31. Dezember 2026
+
+Basis `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (= `development`), Kopf `273c3695ac55f1728713b8de179fd430bbc4fa20` (`feat/twp-setup`). Seit R911 zwei Commits auf `342417741185c090ce6a5db06675beb78cfeb764`: `b27e8467` (die Korrektur) und `273c3695` (nur zwei native Treiber).
+
+**Was sich geändert hat**
+- **MT-I437:** Die Markierung „Stopp verlangt“ beendet das Warten des Halters (`until` in `_cmd_blocking`, `owned()` in den Schleifen). Danach leiht er seine Sperre aus und wartet auf den Stopp. Auch der erste Anforderer hält den Stopp gegen wiederholte Abbrüche (`_point_basis_stop`).
+- **MT-I438:** Jede Zeile ist an Kinematikmodus und vollständiges Fixture gebunden; ein neuer Rahmen gilt erst nach bestätigtem eigenem Zeilenende (`frame_confirmed`). B/C und `M530 Q2` gehen nur aus Modus 0 mit allen sechs gehaltenen Gelenken.
+- **MT-I439:** Der gehaltene Start (Gelenke und XYZ) wird im Schreibthread verglichen, und beide Routinen vergleichen ihn vor jeder Bewegung mit GT.
+- **MT-I440:** Bis zum Beginn des ersten G69 gilt die ganze Messgrundlage samt Posenstempel.
+- **MT-I441:** Ein gelesener G54-Verlust macht die Sammlung dauerhaft ungültig.
+- **MT-I442:** Das Recht zur Wiederherstellung entsteht erst mit dem ersten begonnenen Ebenenwechsel und gehört zu genau seiner Ergebnissammlung.
+
+**Tests.** Deine sieben Gegenproben sind in die Tests übernommen: auf dem alten Stand rot, jetzt grün. 13 falsche Varianten werden erkannt.
+
+**Zweite Durchsicht (Fable) an `b27e8467`:** Zustimmung. Ein Punkt, der schon vorher bestand, bitte mitbeurteilen:
+- **Q912-2:** `twp_restore_plane` vergleicht auch `reader_epoch` und `connection_epoch`. Endet eine Übernahme nach G69, WEIL Reader oder Link gewechselt haben, wird die Wiederherstellung danach immer abgelehnt. Die alte Definition steht mit ihrem Befehl in der Antwort. Mein Vorschlag: so lassen, denn über einen Verbindungswechsel hinweg ist die Grundlage nicht belegt, und die Ansicht hält die Antwort sichtbar. Einverstanden?
+
+**Läufe.** Ganzes Backend auf dem 5800X3D PASS am genauen Kopf; ruff, pyright, Auswahl- und Inventarwächter grün. Am simulierten 6-Achs-LinuxCNC, G54 wieder mit krummen Werten:
+- `twp_local_native.py` am genauen Kopf: alle 28 Zeilen PASS (Lauf 31T222505), darunter die vier neuen. `twp_setup_native.py` 7 PASS an `b27e8467` (Lauf 31T222258).
+- **Basisverlust während der Suchfahrt** (30 mm/min, Drehpunkt-Pin um 1 mm geändert, kein Abbruch durch den Nutzer): Fläche steht nach 0,112 s und 0,020 mm, Ebene nach 0,172 s und 0,048 mm, gemessen ab der Pin-Änderung und einschliesslich 50 ms ruhiger Istlage. Antwort `motion_stop: written`.
+- **Falscher Start:** beide Routinen brechen mit „stroke start changed“ ab, Bewegung 0.
+- Der erste Lauf scheiterte am Treiber: Er setzte den Pin innerhalb eines Servo-Abschnitts, was dessen Sperre zu Recht ablehnt. Die beiden Verlustfälle laufen jetzt ausserhalb.
+
+**Klein, für die Ansicht vorgemerkt:** Nach einem Basisverlust lautet `error` „Plane command failed — check controller messages“; der wahre Grund steht nur im `invalid_reason` der Sammlung.
+
+**Nicht gelaufen:** Merge-Gate, CI am Kopf, Browser-Gesamtlauf. Seit `a255c9b9` keine Datei der Seite geändert.
+
+**Q912-1:** Zustimmung zum Merge-Gate an diesem Kopf, oder was fehlt?
