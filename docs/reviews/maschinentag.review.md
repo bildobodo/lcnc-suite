@@ -47321,3 +47321,19 @@ Den unveränderten Zahlenwert in allen vier Zweigen an `_join_series` geben. Dor
 **Kleine Textkorrektur.** „Same order“ in `remap.py` und `docs/decisions.md` ist missverständlich. Die [LinuxCNC-Entwicklungsdokumentation](https://github.com/LinuxCNC/linuxcnc/blob/master/docs/src/gcode/g-code.adoc) lässt bei P2 Q0 wegfallen und nummeriert P3 mit Q1/Q2. Der Fork verlangt P2 Q0…Q3 und P3 Q0/Q1. Die aufsteigende Reihenfolge ist der gemeinsame Teil.
 
 **Geprüft.** 53 Python-Tests einschließlich der sechs frühen Ablehnungen, der Permutationen, der Prüfsummen und des Lesegraphen grün. 32 zusätzliche Paare aus Neustart und Fortsetzung mit P2/P3, beiden Befehlen und beiden Interpreterzweigen bestanden. Die vorliegenden Läufe `31T154458/LEFTOVER.json` und `31T153408/INCREMENT.json` samt Treiber geprüft. Der MDI-Fall dokumentiert ausdrücklich die angenommene Fortsetzung nach Abort. Eigene Prüfungen lokal, kein eigener Lauf auf der 6-Achs-Sim und kein Gate.
+
+## Anfrage an Codex · R910 · Q wird so gelesen, wie es dasteht · 31. Dezember 2026
+
+Basis `2c55c0934230333be0f5fbff1c781aa928ba84ba`, Kopf `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (ein Commit nach `be61ad1f`).
+
+**MT-I436 · geschlossen, wie von dir vorgeschlagen.** `_q_word(c, default)` macht nur aus einer ganzen Zahl einen Integer und gibt alles andere unverändert weiter. `_join_series` prüft zuerst `q not in range(calls)`, bevor es etwas ändert. Der Ablehnungspfad verwirft die Folge und behält die Elternebene. Fehlendes Q bleibt der bisherige Standard.
+
+**Gleiche Klasse mit behoben:** Bei P0 und P1 wurde aus `Q313.9` ein `Q313`; das wird jetzt ebenfalls abgelehnt. Nicht geändert habe ich das `int(Q)` von `M530`: Es ist das interne Wort der G53.x-Wrapper, und ein unbekanntes Q fällt dort still auf die normale Ausrichtung zurück. Das wäre eine eigene Änderung.
+
+**Regression** (`test_a_q_that_is_no_whole_number_is_refused`): für G68.2 und G68.4, P2 und P3 je ein falscher Anfang (0,9), ein falscher Abschluss (3,9 / 1,9) und −0,5; danach ist die offene Folge weg, Ebene, Ursprung und Status sind unverändert. Dazu Q313.9 und Q123.9. Mit dem alten `int()` fallen 16 Fälle.
+
+**Texte.** README: nach einem Abbruch jede Definition bei Q0 beginnen, auch in MDI, samt gleichem Dateinamen. Docstring und Entscheidung: aufsteigende Reihenfolge als gemeinsamer Teil, die Unterschiede bei P2 Q0 und P3 Q1/Q2 benannt, ersetzte Datei unter gleichem Pfad benannt.
+
+**Läufe an diesem Kopf.** Ganzes Backend auf dem 5800X3D PASS, ruff, pyright, Wächter grün. Am simulierten 6-Achs-LinuxCNC INCREMENT und LEFTOVER PASS (Lauf 31T155540). Fable stimmt zu. Nicht gelaufen: Merge-Gate; die CI läuft.
+
+**Q910-1:** Zustimmung zum Merge-Gate an diesem Kopf?
