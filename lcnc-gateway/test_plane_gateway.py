@@ -266,7 +266,7 @@ class TestPlaneGateway(_Base):
                 self.assertEqual((answer["frame"], answer["plane_state"]), ("identity", "defined"))
                 self.assertFalse(answer["plane"]["active"])
                 state = SimpleNamespace(twp_capable=True, kins_type=0, twp_defined=True, twp_active=False,
-                                        twp_aligned=True)
+                                        twp_aligned=True, plane_orienting=False)
                 self.assertIsNotNone(cp.plane_frame_check(state))
                 self.assertNotIn("M530 P0 Q2", self._mdi_lines())
             finally:
@@ -463,3 +463,88 @@ class TestPlaneGateway(_Base):
                 self.assertIsNotNone(reason, (gate, change))
                 self.assertLessEqual(len(reason), 60)
         self.assertIsNotNone(cp.gate_refusal('twpOrient', state(**{**baseline, 'twp_defined': False})))
+
+    def test_identity_still_active_gap_closes_published_and_current_frame_gate(self):
+        from status_runtime import StatusRuntime
+        msg = self.orient_msg(active=True)
+        self.pins.update(twp_pose_a=0., twp_pose_b=0., twp_pose_c=0.)
+        self.publish()
+        runtime = StatusRuntime(get_stat=lambda: current().stat, get_err=lambda: None,
+                                reader_get=self.pins.get, get_tool_tbl_path=lambda: None,
+                                load_tool_library=dict, get_fb_scale=lambda: 60,
+                                get_reader_fresh=lambda: True, get_kins_read=lambda: True,
+                                get_trip_unacked=lambda: False, get_kins_switchable=lambda: True,
+                                get_twp_capable=lambda: True,
+                                get_plane_orienting=gw_state._status_runtime._get_plane_orienting)
+        # This same identity/active/aligned state is a legal selection
+        # outside the running Orient sequence (ordinary M428 round-trip).
+        self.assertTrue(runtime.poll_status().permissions['planeFrame'])
+        real = gw_plane._PlaneRun.mdi
+        seen = []
+        async def at_gap(run, line, stage, **kw):
+            ended = await real(run, line, stage, **kw)
+            if stage == 'identity':
+                self.assertEqual((self.pins['kins_type'], self.pins['twp_active']), (0, 1))
+                reason = 'Plane setup running — wait for its result'
+                self.assertEqual(cp.plane_frame_check(gw_state._controller_read(True).state), reason)
+                self.assertEqual(cp.plane_frame_check(gw_state._live_policy_state(True)), reason)
+                shown = runtime.poll_status()
+                self.assertFalse(shown.permissions['planeFrame'])
+                self.assertEqual(shown.permission_reasons['planeFrame'], reason)
+                seen.append(stage)
+            return ended
+        with mock.patch.object(gw_plane._PlaneRun, 'mdi', at_gap):
+            answer = self._send(msg)
+        self.assertTrue(answer['ok'], answer)
+        self.assertEqual(seen, ['identity'])
+        self.assertFalse(gw_state._plane_orienting())
+
+    def test_delayed_helper_demotion_is_read_before_any_motion(self):
+        msg = self.orient_msg(active=True)
+        mdi, rpc = self.cmd.mdi, self.rpc
+        lag = []
+        def delayed(line):
+            result = mdi(line)
+            if line == 'M68 E2 Q1':
+                self.pins['twp_active'] = 1  # M68 is done, the helper is not
+                self.publish()
+            return result
+        async def reader(req, **kw):
+            if 'M68 E2 Q1' in self._mdi_lines() and len(lag) < 4:
+                self.assertFalse(any(line.startswith('G53 G0') for line in self._mdi_lines()))
+                lag.append(self.pins['twp_active'])
+                if len(lag) == 4:
+                    self.pins['twp_active'] = 0
+            return await rpc(req, **kw)
+        self.cmd.mdi = delayed
+        with mock.patch.object(gw_state, '_reader_request', reader):
+            answer = self._send(msg)
+        self.assertTrue(answer['ok'], answer)
+        self.assertEqual(lag, [1, 1, 1, 1])
+
+    def test_unconfirmed_demotion_refuses_without_any_motion(self):
+        msg = self.orient_msg(active=True)
+        original = self.cmd.mdi
+        def stuck(line):
+            result = original(line)
+            if line == 'M68 E2 Q1':
+                self.pins['twp_active'] = 1
+                self.publish()
+            return result
+        self.cmd.mdi = stuck
+        answer = self._send(msg)
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(self._mdi_lines(), ['M428', 'M68 E2 Q1'])
+        self.assertFalse(gw_state._plane_orienting())
+
+    def test_orient_guard_belongs_to_its_link_and_cleans_up_on_cancel(self):
+        from link_fixture import use
+        owner = gw_link.link()
+        with self.assertRaises(asyncio.CancelledError):
+            with gw_state._plane_orient_turn(owner):
+                self.assertTrue(gw_state._plane_orienting())
+                use(self, cmd=self.cmd)
+                self.assertIsNot(gw_link.link(), owner)
+                self.assertFalse(gw_state._plane_orienting())
+                raise asyncio.CancelledError()
+        self.assertIsNone(gw_state._plane_orient_owner)

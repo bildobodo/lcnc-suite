@@ -2463,6 +2463,7 @@ gw_state._the_runtime_is(_status_runtime_mod.StatusRuntime(
     get_trip_unacked=lambda: gw_state._unacked_trip is not None,
     get_comp_ask=lambda: gw_state._comp_ask_kind(),
     get_comp_coming=lambda: gw_state._comp_coming(),
+    get_plane_orienting=lambda: gw_state._plane_orienting(),
     get_coord_without_homing=lambda: gw_facts._coord_without_homing(),
     get_spindle_before_homing=lambda: gw_facts._spindle_before_homing(),
     get_joint_jog_before_homing=lambda: gw_facts._joint_jog_facts()["enabled"],

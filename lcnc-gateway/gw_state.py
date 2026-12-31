@@ -647,6 +647,30 @@ def _order(conn: gw_link.Link, call: Tuple[Any, ...], job: Optional[_cb.ReadJob]
 _STATUS_NOT_READ = "Machine status not read — try again"
 
 
+_plane_orient_owner: Optional[gw_link.Link] = None
+
+
+@contextlib.contextmanager
+def _plane_orient_turn(owner: gw_link.Link):
+    """Close frame selection for this connection until the sequence ends.
+
+    Set before its first await, visible to both the poller and write thread.
+    The command lock serializes these turns; an old Link never bars a new one.
+    """
+    global _plane_orient_owner
+    previous = _plane_orient_owner
+    _plane_orient_owner = owner
+    try:
+        yield
+    finally:
+        if _plane_orient_owner is owner:
+            _plane_orient_owner = previous
+
+
+def _plane_orienting() -> bool:
+    return _plane_orient_owner is not None and gw_link._link_is_current(_plane_orient_owner)
+
+
 @dataclass(frozen=True)
 class _ControllerRead:
     """ONE current controller read (admission package stage 1, Codex
@@ -739,7 +763,8 @@ def _controller_read(armed: bool, facts: Optional[Dict[str, Any]] = None, stop: 
         # payload-shaped, not the wire struct: exactly the fields the rule
         # reads (test_admission_fields holds the two together)
         cast("StatusPayload", now), armed, trip_unacked=_unacked_trip is not None,
-        comp_ask=_comp_ask_kind(), comp_coming=_comp_coming(), per_mm=gw_link.safe_get("linear_units", None), **facts)
+        comp_ask=_comp_ask_kind(), comp_coming=_comp_coming(), plane_orienting=_plane_orienting(),
+        per_mm=gw_link.safe_get("linear_units", None), **facts)
     if base is not None:
         state = _dc_replace(state, is_estop=base.is_estop or state.is_estop,
                             is_enabled=base.is_enabled and state.is_enabled)
@@ -871,6 +896,7 @@ def _live_policy_state(armed: bool, facts: Optional[Dict[str, Any]] = None):
         raise PermissionError(STATE_UNKNOWN)
     return _policy_state_from_payload(status, armed, trip_unacked=_unacked_trip is not None,
                                       comp_ask=_comp_ask_kind(), comp_coming=_comp_coming(),
+                                      plane_orienting=_plane_orienting(),
                                       per_mm=gw_link.safe_get("linear_units"),
                                       **(gw_facts._decl_facts() if facts is None else facts))
 

@@ -747,7 +747,8 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
                               comp_coming: bool = False,
                               kins_read: bool = False,
                               per_mm: Optional[float] = None,
-                              table_axes: FrozenSet[str] = frozenset()) -> _PolicyMachineState:
+                              table_axes: FrozenSet[str] = frozenset(),
+                              plane_orienting: bool = False) -> _PolicyMachineState:
     """Build the command-policy MachineState from a status snapshot.
 
     `kins_switchable` is the machine's kins DECLARATION (gateway
@@ -847,6 +848,7 @@ def policy_state_from_payload(p: "StatusPayload", armed: bool,
         joint_jog_before_homing=bool(joint_jog_before_homing),
         comp_ask=comp_ask,
         comp_coming=bool(comp_coming),
+        plane_orienting=bool(plane_orienting),
     )
 
 
@@ -888,6 +890,7 @@ class StatusRuntime:
         get_trip_unacked: Callable[[], bool] = lambda: True,
         get_comp_ask: Callable[[], Optional[str]] = lambda: None,
         get_comp_coming: Callable[[], bool] = lambda: False,
+        get_plane_orienting: Callable[[], bool] = lambda: False,
         get_coord_without_homing: Callable[[], bool] = lambda: False,
         get_spindle_before_homing: Callable[[], bool] = lambda: False,
         get_joint_jog_before_homing: Callable[[], bool] = lambda: False,
@@ -938,6 +941,7 @@ class StatusRuntime:
         self._get_trip_unacked = get_trip_unacked
         self._get_comp_ask = get_comp_ask
         self._get_comp_coming = get_comp_coming
+        self._get_plane_orienting = get_plane_orienting
         self._get_coord_without_homing = get_coord_without_homing
         self._get_spindle_before_homing = get_spindle_before_homing
         self._get_joint_jog_before_homing = get_joint_jog_before_homing
@@ -1918,6 +1922,7 @@ class StatusRuntime:
             trip_unacked=self._get_trip_unacked(),
             comp_ask=self._get_comp_ask(),
             comp_coming=self._get_comp_coming(), per_mm=safe_get("linear_units", None),
+            plane_orienting=self._get_plane_orienting(),
             coord_without_homing=self._get_coord_without_homing(),
             spindle_before_homing=self._get_spindle_before_homing(),
             joint_jog_before_homing=self._get_joint_jog_before_homing(), table_axes=tables)

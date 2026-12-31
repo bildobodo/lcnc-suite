@@ -116,6 +116,9 @@ class MachineState:
     #: Plane jog frame and Plane → Zero — both promise motion along the tool
     #: axis, which a frozen frame no longer is once a rotary moved (TWP-04).
     twp_aligned: bool = False
+    #: Gateway-owned Orient sequence: even a still-active old frame cannot
+    #: be selected between the identity switch and the helper's demotion.
+    plane_orienting: bool = False
     #: The machine STANDS: STAT.inpos AND |current_vel| <= STILL_VEL
     #: (motion_still_of). None = not readable — the G30 capture refuses
     #: (Codex R25 OP-I02: an idle interpreter is no standstill, a manual jog
@@ -660,6 +663,7 @@ _PLANE_FRAME_RULES: Requirements = (
     (lambda s: s.twp_capable,
      "No Plane frame on this machine"),
     (lambda s: s.kins_type is not None, _KINS_UNKNOWN),
+    (lambda s: not s.plane_orienting, "Plane setup running — wait for its result"),
     (lambda s: s.twp_defined,
      "No plane defined — Capture one or run G68.2"),
     (lambda s: s.twp_active, "Plane not active — Orient first"),

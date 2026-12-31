@@ -326,6 +326,9 @@ class _PlaneRun:
         previous = self.expected
         self.expected = await self.snapshot(ended, lambda view, snap: snap.get("kins_type") == 0 and _plane_equal(previous, view))
         # Keep the matrix, revoke the permission to enter its old frame.
+        # twp-is-active follows M68 via the helper, not synchronously. The
+        # new common snapshot must really prove defined AND inactive before
+        # any following motion. The turn guard also covers the gap above.
         inactive = {**self.expected, "active": False}
         ended = await self.mdi("M68 E2 Q1", "plane_inactive")
         self.expected = await self.snapshot(ended, lambda view, snap: _plane_equal(inactive, view) and snap.get("kins_type") == 0)
@@ -443,4 +446,5 @@ async def _plane_command(cmd: str, msg: dict, armed: bool) -> dict:
     if cmd == "twp_define_angles":
         return await _PlaneRun(cmd, armed, origin=msg["origin"], angles=msg["angles"],
                                replace=msg.get("replace", False), asked_plane=msg.get("expected_plane")).run_plane()
-    return await _PlaneRun(cmd, armed, asked_plane=msg["expected_plane"]).run_plane()
+    with gw_state._plane_orient_turn(gw_link.link()):
+        return await _PlaneRun(cmd, armed, asked_plane=msg["expected_plane"]).run_plane()
