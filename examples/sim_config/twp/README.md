@@ -77,6 +77,10 @@ Preview mechanics (all edits tagged `LCNC-SUITE` in `python/remap.py`):
     inherited the caller's G91/G20);
   - `M428/M429` leave a reserved fixture for G54, `M430` selects G59 (the
     fixture rides the kins mode);
+  - a refused `G68.4`, and a `G68.2` / `G68.3` on a plane already defined,
+    leave the plane, its pose and its status as they were (upstream wiped the
+    matrix and kept the status); `G68.4 P2` / `P3` start from an active plane
+    (upstream: IndexError), and a repeated `Q` begins a new series of blocks;
   - the "TWP already active" / "not reachable" refusals preserve the plane
     instead of wiping it; `M530 Q1` is the re-orient;
   - `M530 Q2` (lcnc-suite original, 2026-08-31): ADOPT the current head

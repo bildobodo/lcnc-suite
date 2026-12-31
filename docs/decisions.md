@@ -13818,8 +13818,12 @@ The TWP fork took over upstream's three-point form, which normalised P1→P2 and
 
 **Now** `twp_transform.plane_axes_from_points` builds the frame for both commands: orthonormal for any triangle, and refused ("The three points do not span a plane.") when two points coincide, all lie on one line (sine below 1e-6) or a value is not finite. A right-angled triangle gives the frame it always gave.
 
+**The way there and back** (Codex R907, both older than the fork's change). `G68.4 P2` and `P3` could not start at all from the plane `G53.x` had activated: the flag read `[0, 'active']`, not empty, and the first block raised an IndexError. A series of blocks now has its own start (`_join_series`): a block joins the open series of the same command and `P` word unless its `Q` is there already; then it begins a new one. So the preview no longer mixes a second `G68.2 P2` with the first one's points, and the blocks an aborted program left behind do not complete the next program's. One gap stays: if the new program's first block carries exactly the `Q` the abort left out, it does complete the old series; blocks do not name their program.
+
+**A refusal keeps the plane.** Every refused `G68.4`, and a `G68.2` / `G68.3` on a plane already defined, used to wipe the matrix while `twp-status` stayed as it was: the plane counted as active on an identity matrix, and the next increment or re-orient built on that. They now drop only the unfinished increment (`_drop_increment`), as the refusals of `G53.x` have done since 2026-08-30. `G69` stays the one way to clear a plane.
+
 **Not changed here:** the origin (the `Q0` block), the meaning of `R`, and the `P1` and `P3` forms. LinuxCNC's development branch has since got a tilted work plane of its own (not in 2.9.10 nor 2.10.0-pre2) whose `P1` turns about fixed axes where the fork turns about the axes as rotated so far; one angle alone means the same in both, and so does `P0`. Whether the fork follows is its own question.
 
 **The pinned sources.** `gateway_util.SUITE_PY_SHA256` names both changed files anew; what their graph reads of the position is as before (`test_the_table_is_the_graph`). An installed copy of the old files no longer matches: its remaps then count as reading every axis at a program start — more is left unchecked, nothing wrongly — until the example is installed again.
 
-**Tests.** `test_twp_transform.py`: the function, and `g682` / `g684` themselves taken out of `remap.py` (red on the old text for both commands).
+**Tests.** `test_twp_transform.py`: the function, and `g682` / `g684` themselves taken out of `remap.py` (red on the old text for both commands), with a controller that keeps the status it is told, so an increment starts where `G53.x` really leaves it.

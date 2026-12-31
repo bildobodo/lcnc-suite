@@ -12,6 +12,7 @@ import logging
 import math
 import os
 import sys
+import types
 import unittest
 
 sys.path.insert(
@@ -256,7 +257,10 @@ class TestTheRemapsThreePoints(unittest.TestCase):
                             "remap.py")
         with open(path) as f:
             tree = ast.parse(f.read())
-        wanted = {"g682", "g684", "twp_calc_euler_rot_matrix", "Rx", "Ry", "Rz"}
+        wanted = {"g682", "g683", "g684", "g53x_core", "g69_core",
+                  "reset_twp_params", "_join_series", "_drop_increment",
+                  "_clear_pose_stamp", "point_to_matrix", "matrix_to_point",
+                  "twp_calc_euler_rot_matrix", "Rx", "Ry", "Rz"}
         tree.body = [
             n for n in tree.body
             if (isinstance(n, ast.FunctionDef) and n.name in wanted)
@@ -269,79 +273,254 @@ class TestTheRemapsThreePoints(unittest.TestCase):
             "INTERP_EXIT": "exit", "INTERP_EXECUTE_FINISH": "finish",
             "_canon_error": lambda _self, msg: self.errors.append(msg),
             "gui_update_twp": lambda _self: None,
-            "_clear_pose_stamp": lambda: None,
             "rotary_offsets_nonzero": lambda _self: False,
             "to_storage_frame": lambda _self, offsets, n: (offsets, 0.0, "none"),
             "TwpTouchoffKinsError": RuntimeError,
-            "get_current_work_offset": lambda _self: (1, None),
-            "twp_flag": [], "twp_build_params": {},
+            "get_current_work_offset": lambda _self: (1, [0, 0, 0]),
+            "twp_flag": [], "twp_build_params": {}, "pre_rot": 0,
             "twp_matrix": np.asmatrix(np.identity(4)),
-            "_preview_twp_state": 0,
+            "_preview_twp_state": 0, "_preview_pre_rot": 0.0,
+            # the orient: a head that stands right for any plane
+            "twp_is_defined": "defined", "twp_is_active": "active",
+            "kins_pre_rotation": "pre", "kins_primary_rotation": "prim",
+            "kins_secondary_rotation": "sec",
+            "joint_letter_primary": "C", "joint_letter_secondary": "B",
+            "lineno": lambda: 0, "get_machine_a": lambda _self: 0.0,
+            "get_current_rotary_positions": lambda _self: (0.0, 0.0),
+            "_g92_rotary_nonzero": lambda _self: False,
+            "reserved_rows_dirty": lambda _self: {},
+            "kins_calc_jnt_angles": lambda *_a: [(0.0, 0.0)],
+            "calc_optimal_joint_move": lambda *_a: (0.0, 0.0),
+            "kins_calc_pre_rot": lambda *_a: 0.0,
+            "kins_calc_tool_transformation": lambda _self, m, *_a: m,
         }
-
-        def reset(_self):
-            env.update(twp_flag=[], twp_build_params={},
-                       twp_matrix=np.asmatrix(np.identity(4)))
-        env["reset_twp_params"] = reset
         exec(compile(tree, path, "exec"), env)
         return env
 
-    def _define(self, env, name, points):
-        """The four calls of one P2 definition; the last call's result."""
-        class Block:
-            def __getattr__(self, attr):
-                return 0
-        class Self:
-            task = 0
-            remap_level = 0
-            def execute(self, _line):
-                pass
-        result = None
-        for q, xyz in enumerate(((1, 2, 3),) + tuple(points)):
-            block = Block()
-            block.p_flag, block.p_number = True, 2
-            block.q_flag, block.q_number = True, q
-            for letter, v in zip("xyz", xyz):
-                setattr(block, letter + "_flag", True)
-                setattr(block, letter + "_number", v)
-            me = Self()
-            me.blocks = [block]
-            run = env[name](me)
-            result = None
-            while result is None:
-                try:
-                    if next(run) == "exit":
-                        result = "exit"
-                except StopIteration as end:
-                    result = end.value
-        return result
+    def _machine(self, task):
+        """remap.py's functions on a controller that keeps the status it is
+        told (M68 E2) and answers the two pins from it."""
+        env = self._commands()
+        case = self
 
-    def test_both_commands_build_a_rotation_or_refuse(self):
+        class Machine:
+            remap_level = 0
+            status = 0
+            defined = 0     # how often a plane was published
+
+            def execute(self, line, *_a):
+                if line.startswith("M68 E2 Q"):
+                    self.status = int(line[-1])
+                    self.defined += self.status == 1
+
+            def get_value(self, pin):
+                return self.status == 2 if pin == "active" else self.status >= 1
+
+            def set_p(self, *_a):
+                pass
+
+            def call(self, name, **words):
+                self.blocks = [types.SimpleNamespace(**{
+                    letter + end: (letter in words if end == "_flag"
+                                   else words.get(letter, 0))
+                    for letter in "pqxyzijkr" for end in ("_flag", "_number")})]
+                run = env[name](self)
+                while True:
+                    try:
+                        if next(run) == "exit":
+                            return "exit"
+                    except StopIteration as end:
+                        return end.value
+
+            def points(self, name, points, order=(0, 1, 2, 3)):
+                """One P2 definition; the answer of its last block."""
+                got = None
+                for q in order:
+                    got = self.call(name, p=2, q=q,
+                                    **dict(zip("xyz", points[q])))
+                    if got != "ok":
+                        break
+                return got
+
+            def origin(self):
+                return [float(env["twp_matrix"][k, 3]) for k in range(3)]
+
+            def rotation(self):
+                import numpy as np
+                return np.asarray(env["twp_matrix"])[:3, :3].copy()
+
+            def orient(self):
+                """A plane at 10/20/30, tilted, and active through G53.x."""
+                case.assertEqual(self.call("g682", p=0, x=10, y=20, z=30,
+                                           i=30, j=40), "ok")
+                case.assertEqual(self.call("g53x_core"), "ok")
+                case.assertEqual(self.status, 2)
+        me = Machine()
+        me.task, me.env = task, env
+        env["hal"] = me
+        return me
+
+    # P1, P2, P3 with 60 degrees at P1; the plane is XY, its origin 1/2/0
+    GOOD = ((1, 2, 0), (0, 0, 0), (10, 0, 0),
+            (10 * math.cos(math.radians(60)), 10 * math.sin(math.radians(60)), 0))
+    LINE = ((1, 2, 0), (0, 0, 0), (10, 0, 0), (25, 0, 0))
+
+    def _refused(self, needle):
+        self.assertEqual(len(self.errors), 1, self.errors)
+        self.assertIn(needle, self.errors.pop())
+
+    def _same(self, got, want):
         import numpy as np
-        for name in ("g682", "g684"):
-            with self.subTest(command=name):
-                env = self._commands()
-                if name == "g684":
-                    env["_preview_twp_state"] = 2
-                # 60 degrees at P1: upstream's determinant here was 0.75
-                th = math.radians(60)
-                self.assertEqual(self._define(env, name, (
-                    (0, 0, 0), (10, 0, 0),
-                    (10 * math.cos(th), 10 * math.sin(th), 0))), "ok")
-                rot = np.asarray(env["twp_matrix"])[:3, :3]
-                np.testing.assert_allclose(rot @ rot.T, np.identity(3),
-                                           atol=1e-12)
-                self.assertAlmostEqual(np.linalg.det(rot), 1.0, places=12)
+        np.testing.assert_allclose(got, want, atol=1e-9)
+
+    def test_g682_builds_a_rotation_or_refuses(self):
+        import numpy as np
+        for task in (0, 1):
+            with self.subTest(task=task):
+                me = self._machine(task)
+                self.assertEqual(me.points("g682", self.GOOD), "ok")
+                self._same(me.rotation(), np.identity(3))
+                self.assertEqual((me.status, me.defined), (1, 1))
                 self.assertEqual(self.errors, [])
 
-                env = self._commands()
-                if name == "g684":
-                    env["_preview_twp_state"] = 2
-                self.assertEqual(self._define(env, name, (
-                    (0, 0, 0), (10, 0, 0), (25, 0, 0))), "exit")
-                self.assertEqual(len(self.errors), 1)
-                self.assertIn("do not span a plane", self.errors[0])
-                self.assertEqual(env["twp_flag"], [])
+                me = self._machine(task)
+                self.assertEqual(me.points("g682", self.LINE), "exit")
+                self._refused("do not span a plane")
+                self.assertEqual(me.status, 0)
+
+    def test_an_increment_from_the_active_plane(self):
+        """The regular way in: G68.2, G53.x, then G68.4 — which leaves the
+        flag at [0, 'active'], not empty (R907 MT-I431)."""
+        for task in (0, 1):
+            for order in ((0, 1, 2, 3), (3, 1, 0, 2)):
+                with self.subTest(task=task, order=order):
+                    me = self._machine(task)
+                    me.orient()
+                    parent, at = me.rotation(), me.origin()
+                    self.assertEqual(me.points("g684", self.GOOD, order[:3]), "ok")
+                    # not complete yet: the plane is the one before
+                    self._same(me.rotation(), parent)
+                    self._same(me.origin(), at)
+                    self.assertEqual(me.status, 2)
+                    self.assertEqual(me.points("g684", self.GOOD, order[3:]), "ok")
+                    self._same(me.rotation(), parent)
+                    self._same(me.origin(), [a + b for a, b in
+                                             zip(at, parent @ (1, 2, 0))])
+                    self.assertEqual(me.status, 1)
+
+    def test_two_vectors_from_the_active_plane(self):
+        me = self._machine(1)
+        me.orient()
+        parent, at = me.rotation(), me.origin()
+        self.assertEqual(me.call("g684", p=3, q=0, i=1), "ok")
+        self._same(me.origin(), at)
+        self.assertEqual(me.call("g684", p=3, q=1, k=1), "ok")
+        self._same(me.rotation(), parent)
+        self.assertEqual(me.status, 1)
+
+    def test_a_refused_increment_keeps_the_active_plane(self):
+        """R907 MT-I432: the status stays active through the abort, so the
+        matrix, the pre-rotation and the pose must stay with it."""
+        refusals = (
+            ("points on a line", "span a plane",
+             lambda me: me.points("g684", self.LINE)),
+            ("P2 with Q7", "Q-Word", lambda me: me.call("g684", p=2, q=7)),
+            ("P3 with Q7", "Q-Word", lambda me: me.call("g684", p=3, q=7)),
+            ("P0 with Q7", "Q-Word", lambda me: me.call("g684", p=0, q=7)),
+            ("P1 with Q7", "Q-Word", lambda me: me.call("g684", p=1, q=7)),
+            ("P9", "P-Word", lambda me: me.call("g684", p=9)),
+            ("vectors not square", "orthogonal", lambda me: (
+                me.call("g684", p=3, q=0, i=1),
+                me.call("g684", p=3, q=1, i=1, k=1))[1]),
+        )
+        for task in (0, 1):
+            for what, needle, wrong in refusals:
+                with self.subTest(task=task, what=what):
+                    me = self._machine(task)
+                    me.orient()
+                    parent, at = me.rotation(), me.origin()
+                    me.env["pre_rot"] = 0.25
+                    pose = [me.env["twp_pose_" + k] for k in "abc"]
+                    self.assertEqual(wrong(me), "exit")
+                    self._refused(needle)
+                    self.assertEqual(me.status, 2)
+                    self._same(me.rotation(), parent)
+                    self._same(me.origin(), at)
+                    self.assertEqual(me.env["pre_rot"], 0.25)
+                    self.assertEqual([me.env["twp_pose_" + k] for k in "abc"], pose)
+                    # and the next, right one builds on it
+                    self.assertEqual(me.points("g684", self.GOOD), "ok")
+                    self._same(me.origin(), [a + b for a, b in
+                                             zip(at, parent @ (1, 2, 0))])
+
+    def test_a_second_definition_keeps_the_plane(self):
+        """G68.2 and G68.3 on a defined plane are refused by the task: the
+        plane they refuse to replace is still the one its status names."""
+        for name in ("g682", "g683"):
+            for active in (False, True):
+                with self.subTest(command=name, active=active):
+                    me = self._machine(1)
+                    if active:
+                        me.orient()
+                    else:
+                        self.assertEqual(me.call("g682", p=0, x=10, i=30, j=40), "ok")
+                    parent, at, was = me.rotation(), me.origin(), me.status
+                    self.assertEqual(me.call(name, x=5), "exit")
+                    self._refused("already defined")
+                    self.assertEqual(me.status, was)
+                    self._same(me.rotation(), parent)
+                    self._same(me.origin(), at)
+
+    def test_an_increment_before_the_orient_keeps_the_plane(self):
+        me = self._machine(1)
+        self.assertEqual(me.call("g682", p=0, x=10, i=30, j=40), "ok")
+        parent, at = me.rotation(), me.origin()
+        self.assertEqual(me.call("g684", p=0, x=1), "exit")
+        self._refused("No TWP active")
+        self.assertEqual(me.status, 1)
+        self._same(me.rotation(), parent)
+        self._same(me.origin(), at)
+
+    def test_the_preview_does_not_mix_two_definitions(self):
+        """R907 MT-I433: the preview lets a G68.2 replace the last one. The
+        new Q1 falls on the old Q2, which made the old and new points a line."""
+        me = self._machine(0)
+        self.assertEqual(me.points("g682", self.GOOD), "ok")
+        second = ((5, 6, 7), (10, 0, 0), (20, 0, 0), (10, 5, 0))
+        for order in ((0, 1, 2, 3), (3, 2, 1, 0)):
+            with self.subTest(order=order):
+                was = me.defined
+                self.assertEqual(me.points("g682", second, order[:3]), "ok")
+                self.assertEqual(me.defined, was)
+                self.assertEqual(me.points("g682", second, order[3:]), "ok")
+                self.assertEqual(me.defined, was + 1)
+                self._same(me.origin(), (5, 6, 7))
+                self.assertEqual(self.errors, [])
+
+    def test_what_an_abort_left_is_not_mixed_in(self):
+        """Three of four blocks, then the program starts again with its blocks
+        in another order: the old third point must not complete the new ones."""
+        me = self._machine(1)
+        old = ((9, 9, 9), (0, 0, 0), (0, 10, 0), (5, 5, 5))
+        self.assertEqual(me.points("g682", old, (0, 1, 2)), "ok")
+        self.assertEqual(me.points("g682", self.GOOD, (0, 1, 3)), "ok")
+        self.assertEqual(me.status, 0)
+        self.assertEqual(me.points("g682", self.GOOD, (2,)), "ok")
+        self.assertEqual(me.status, 1)
+        self._same(me.origin(), (1, 2, 0))
+        # an increment's points are not a definition's (the preview allows it)
+        me = self._machine(0)
+        me.orient()
+        self.assertEqual(me.points("g684", old, (0, 1, 2)), "ok")
+        was = me.defined
+        self.assertEqual(me.points("g682", self.GOOD, (3,)), "ok")
+        self.assertEqual(me.defined, was)
+        # another way to define a plane is another series
+        me = self._machine(1)
+        self.assertEqual(me.points("g682", old, (1, 2, 3)), "ok")
+        self.assertEqual(me.call("g682", p=3, q=0, i=1), "ok")
+        self.assertEqual(me.points("g682", self.GOOD, (0,)), "ok")
+        self.assertEqual(me.status, 0)
 
 
 class TestCalcShortestDistance(unittest.TestCase):
