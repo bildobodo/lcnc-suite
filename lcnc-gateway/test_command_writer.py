@@ -640,6 +640,15 @@ class TestLost(_Writer):
                 msg = real(*a)
                 return {k: v for k, v in {**msg, **(wrong if msg["w"] == "hello" else {})}.items() if v != "gone"}
             return unittest.mock.patch("command_writer.hear", hear)
+
+        def open_files():
+            """What each descriptor is, not how many: garbage of an earlier
+            test may close one of its own in between (gate of 2026-12-31)."""
+            out = set()
+            for fd in os.listdir("/proc/self/fd"):
+                with contextlib.suppress(FileNotFoundError):    # the listing's own
+                    out.add((fd, os.readlink("/proc/self/fd/" + fd)))
+            return out
         fails = unittest.mock.Mock(side_effect=RuntimeError("can't start new thread"))
         for name, patch in {"no number": says(serial="gone"), "no pid": says(pid=None), "another's pid": says(pid=1), "no file": says(nmlfile=None),
                             "half an instance": says(instance=[4242]), "instance unsaid": says(instance="gone"),
@@ -647,11 +656,11 @@ class TestLost(_Writer):
                             "no pipe": unittest.mock.patch("command_writer.os.pipe", side_effect=OSError("too many")),
                             "no process": unittest.mock.patch("command_writer.subprocess.Popen", side_effect=OSError("no memory"))}.items():
             with self.subTest(name):
-                w, before = CommandWriter(1, [sys.executable, "-B", CHILD, self.log, ""]), os.listdir("/proc/self/fd")
+                w, before = CommandWriter(1, [sys.executable, "-B", CHILD, self.log, ""]), open_files()
                 with patch, self.assertRaises(Lost):
                     w.start()
                 self.assertEqual((w._pipe, w._proc is None or w._proc.poll() is not None), ((-1, -1), True))
-                self.assertEqual(len(os.listdir("/proc/self/fd")), len(before))
+                self.assertEqual(open_files() - before, set())
 
     def test_high_descriptors(self):
         """More than 1023 files are open: both ends hear all the same."""
