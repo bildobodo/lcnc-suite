@@ -28,7 +28,8 @@ SAVED_G54_TOL = .000000501
 def set_fractional_g54(go):
     """Only the native harness's disposable copy; never the operator's INI."""
     go('G21 G90')
-    go('G10 L2 P1 '+' '.join(f'{axis}{v:.8f}' for axis, v in zip('XYZABCUVWR', FRACTIONAL_G54)))
+    # The interpreter refuses a word of an axis the machine has not got.
+    go('G10 L2 P1 '+' '.join(f'{axis}{v:.8f}' for axis, v in zip('XYZABCUVWR', FRACTIONAL_G54) if axis not in 'UVW'))
 
 
 def g54_matches(nr, client, stat):

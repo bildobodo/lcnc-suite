@@ -30,4 +30,4 @@ class NativePrecisionTests(unittest.TestCase):
         lines = []
         native.set_fractional_g54(lines.append)
         self.assertEqual(lines, ['G21 G90', 'G10 L2 P1 X-100.12345678 Y140.23456789 Z-725.01234560 '
-            'A0.00000000 B0.00000000 C0.00000000 U0.00000000 V0.00000000 W0.00000000 R0.00000000'])
+            'A0.00000000 B0.00000000 C0.00000000 R0.00000000'])
