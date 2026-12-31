@@ -190,7 +190,7 @@ class _FacePointRun(gw_plane._PlaneRun):
     def __init__(self, armed: bool, *, slot: int, search_mm: float, lift_mm: float, fast_mm_min: float,
                  slow_mm_min: float, return_mm_min: float, collection_id: Optional[str] = None,
                  expected_revision: Optional[int] = None, replace: bool = False):
-        super().__init__('twp_face_point', armed)
+        super().__init__('twp_face_point', armed, fixed_joints=(0, 1, 3, 4, 5))
         # A closed set of validated scalar fields; no raw payload crosses
         # into this long-running owner or escapes the payload contract scan.
         self.slot, self.search_mm, self.lift_mm = slot, search_mm, lift_mm
@@ -258,6 +258,9 @@ class _FacePointRun(gw_plane._PlaneRun):
             raise ValueError('Return would lower Z — check position')
         errors = gw_state._err_notes.total
         line = f'O<plane_face_z> CALL [{self.run_id}] [{phase}] [{target:.9f}] [{feed:.6f}] [{self.probe_tool}]'
+        xyz = commanded_xyz(self.owner.stat)
+        zero, tool = self.owner.stat.g5x_offset, self.owner.stat.tool_offset
+        line += ''.join(f'[{xyz[i]-zero[i]-tool[i]:.9f}]' for i in range(3))
         self.flight = gw_plane._PlaneProbeFlight(self)
         # A deliberately slow, bounded search may take more than the plane
         # definition's fixed wait. Still stoppable throughout, with the
@@ -278,6 +281,11 @@ class _FacePointRun(gw_plane._PlaneRun):
             raise ValueError('Probe result inconsistent — check and repeat')
         if abs(result['end_z']-self.position_z()) > 2e-5:
             raise ValueError('Probe end position unknown — check position')
+        assert self.stroke_xyz is not None
+        after = commanded_xyz(self.owner.stat)
+        if any(abs(after[i]-self.stroke_xyz[i]) > 2e-6 for i in (0, 1)):
+            raise ValueError(_POINT_BASIS)
+        self.hold_stroke_start()
         return result
 
     async def measure(self, routine_facts, stop_point) -> dict:
@@ -301,6 +309,7 @@ class _FacePointRun(gw_plane._PlaneRun):
             if effects != frozenset():
                 raise ValueError('Face routine not verified — check installation')
             self.basis = self.stat_basis()
+            self.hold_stroke_start()
             st = self.owner.stat
             feed_mode = next((v//10 for v in (930, 940, 950) if v in tuple(st.gcodes)), None)
             settings = tuple(getattr(st, 'settings', ()) or ())

@@ -11,6 +11,24 @@ from test_plane_points import basis
 
 
 class LocalResultTests(unittest.TestCase):
+    def test_both_routines_guard_full_start_before_first_motion(self):
+        # Interpreter boundary: all three work coordinates are supplied,
+        # including transverse axes. GT retains its exact 2e-6 threshold;
+        # the interpreter's approximate EQ/NE/LE/GE must not replace it.
+        root = Path(__file__).resolve().parents[1]/'subroutines/plane_setup'
+        for name, first in (('plane_face_z', 6), ('plane_local_stroke', 20)):
+            with self.subTest(name=name):
+                source = (root/(name+'.ngc')).read_text()
+                start = source.index('o<start_pose> if')
+                end = source.index('o<start_pose> endif')
+                guard = source[start:end]
+                for axis, arg in zip('xyz', range(first, first+3)):
+                    self.assertIn(f'ABS[#<_{axis}>-#{arg}] GT 0.000002', guard)
+                self.assertIn('(abort,', guard)
+                self.assertLess(end, source.index('G38.3 '))
+                self.assertLess(end, source.index('G1 '))
+                self.assertTrue(all(len(line.encode()) <= 254 for line in source.splitlines()))
+
     def test_local_routine_has_no_frame_or_rotary_write(self):
         path = Path(__file__).resolve().parents[1]/'subroutines/plane_setup/plane_local_stroke.ngc'
         source = path.read_text()

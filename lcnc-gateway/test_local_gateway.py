@@ -35,6 +35,128 @@ LOCAL = dict(cmd='twp_plane_measure', kind='z', search_mm=20., lift_mm=2.,
 
 
 class LocalGatewayTests(_Base):
+    def test_long_stroke_call_preserves_arguments_inside_mdi_limit(self):
+        from command_policy import mdi_line_refusal
+        run = gw_local._LocalRun(True, expected_plane=gw_plane._plane_view(self.pins), kind='z',
+            search_mm=20., lift_mm=2., fast_mm_min=200., slow_mm_min=40., return_mm_min=300.)
+        run.run_id, run.step, run.probe_tool = 9999999, 31, 9999999
+        run.g54 = (-999999.999999,)*3+(0.,)*3+(-999999.999999,)*3+(0.,)
+        st = current().stat
+        st.position = st.actual_position = (-999999.123456789,)*3+st.position[3:]
+        st.g5x_offset = (0.,)*9
+        st.tool_offset = (0.,)*9
+        lines = []
+        async def capture(line, *_args, **_kwargs):
+            lines.append(line)
+            raise ValueError('captured before write')
+        with mock.patch.object(run, 'mdi', capture), self.assertRaisesRegex(ValueError, 'captured'):
+            asyncio.run(run.stroke(1, 3, -999999.123456789, 9999.999999, -1, 'z_fast'))
+        self.assertEqual(len(lines), 1)
+        self.assertIsNone(mdi_line_refusal(lines[0]))
+        args = [float(v) for v in re.findall(r'\[([^]]+)\]', lines[0])]
+        self.assertEqual(len(args), 22)
+        self.assertEqual(tuple(args[8:18]), run.g54)
+        self.assertEqual(args[18], .000000501)
+        self.assertLess(max(abs(a-b) for a, b in zip(args[19:], st.position[:3])), .000000501)
+
+    def test_r911_xy(self):
+        from plane_write_fixture import before_write, change_place
+        def move(line):
+            if line.startswith('O<plane_local') and len(self.moves) == 2:
+                change_place(0, 5.)
+                self.publish()
+        with before_write(move):
+            answer = self._send(self.message())
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(len(self.moves), 2)
+        self.assertEqual(sum(line.startswith('O<plane_local') for line in self._mdi_lines()), 2)
+
+    def test_r911_g54(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        original = self.g54_values
+        message = self.commit_message()
+        self.g54_values = (original[0]+1., *original[1:])
+        refused = self._send(message)
+        self.g54_values = original
+        self.cmd.calls.clear()
+        retried = self._send(message)
+        self.assertFalse(refused['results']['valid'], refused)
+        self.assertGreater(refused['results']['revision'], message['expected_revision'])
+        self.assertFalse(retried['ok'], retried)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_r911_stamp(self):
+        from plane_write_fixture import before_write
+        self.assertTrue(self._send(self.message())['ok'])
+        def alter(line):
+            if line == 'G69':
+                self.pins['twp_pose_b'] += 1.
+                self.publish()
+        self.cmd.calls.clear()
+        with before_write(alter):
+            answer = self._send(self.commit_message())
+        self.assertFalse(answer['ok'], answer)
+        self.assertNotIn('G69', self._mdi_lines())
+
+    def test_r911_restore(self):
+        from plane_write_fixture import before_write
+        self.assertTrue(self._send(self.message())['ok'])
+        def refuse(line):
+            if line == 'G69':
+                raise ValueError('refusal before begin')
+        self.cmd.calls.clear()
+        with before_write(refuse):
+            answer = self._send(self.commit_message())
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(self._mdi_lines(), [])
+        self.assertIsNone(answer['restore_id'])
+        self.assertIsNone(gw_local._local_book.recovery)
+
+    def test_reset_retires_a_real_partial_commit_recovery(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        self.fail_line = lambda line: line == 'M530 P0 Q2'
+        failed = self._send(self.commit_message())
+        self.assertTrue(failed['restore_id'], failed)
+        row = failed['results']
+        self.assertTrue(self._send(dict(cmd='twp_results_reset', result_id=row['result_id'],
+                                       expected_revision=row['revision']))['ok'])
+        self.assertIsNone(gw_local._local_book.recovery)
+        self.fail_line = None
+        # Establish a new active collection independently, like an operator
+        # who reviewed and re-oriented the remaining definition.
+        self.pins.update(twp_active=1, kins_type=2)
+        current().stat.g5x_index, current().stat.g5x_offset = 6, self.live_g59[:9]
+        self.publish()
+        new = self._send(self.message())
+        self.assertTrue(new['ok'], new)
+        self.cmd.calls.clear()
+        refused = self._send(dict(cmd='twp_restore_plane', restore_id=failed['restore_id'],
+                                 expected_state='active', expected_plane=self.message()['expected_plane']))
+        self.assertFalse(refused['ok'], refused)
+        self.assertEqual(self._mdi_lines(), [])
+        self.assertFalse(gw_local._local_book.results.applied)
+        self.assertEqual(gw_local._local_book.results.ident, new['results']['result_id'])
+
+    def test_g54_loss_at_measurement_end_is_sticky(self):
+        original = self.g54_values
+        def change(step):
+            if step == 4:
+                self.g54_values = (original[0]+1., *original[1:])
+        self.after_step = change
+        answer = self._send(self.message())
+        self.assertFalse(answer['ok'], answer)
+        self.assertFalse(answer['results']['valid'])
+        self.g54_values, self.after_step = original, None
+        self.assertFalse(self._send(self.commit_message())['ok'])
+
+    def test_basis_loss_interrupts_uncompleted_local_wait(self):
+        from probe_stop_fixture import blocked_stroke
+        blocked_stroke(self, self.message(), local=True)
+
+    def test_local_idle_loss_and_repeated_abort_keep_first_stop(self):
+        from probe_stop_fixture import blocked_stroke
+        blocked_stroke(self, self.message(), local=True, at='idle', cancel_twice=True)
+
     def setUp(self):
         super().setUp()
         self._switchable(twp=True, identity_first=True, cmds={0: 'M428', 1: 'M429', 2: 'M430'})
@@ -183,6 +305,8 @@ class LocalGatewayTests(_Base):
         self.assertEqual(args[18], .000000501)
         step, action, axis = int(step), int(action), int(axis)
         point = [st.position[i]-st.g5x_offset[i]-st.tool_offset[i] for i in range(3)]
+        self.assertEqual(len(args), 22)
+        self.assertLess(max(abs(a-b) for a, b in zip(args[19:22], point)), 2e-6)
         before = point[axis-1]
         code = self.code.get(step, 0)
         hit = action == 1 and code == 0

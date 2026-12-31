@@ -17,7 +17,7 @@ import traceback
 
 BASE = '10dd4f92e346f69db0e8bafe703e2c49513ea0e9'
 CASES = ('FACE_A0', 'DEFINE_A0', 'FACE_A17', 'DEFINE_A17', 'NO_HIT', 'WRONG_TOOL',
-         'ABORT_FAST', 'ABORT_LIFT', 'ABORT_SLOW', 'ABORT_RETURN', 'CLEANUP')
+         'ABORT_FAST', 'ABORT_LIFT', 'ABORT_SLOW', 'ABORT_RETURN', 'FACE_BASIS_LOSS', 'FACE_START_CHANGED', 'CLEANUP')
 
 
 def make_step(nr, sv):
@@ -25,6 +25,7 @@ def make_step(nr, sv):
         import linuxcnc
         import numpy as np
         from test_support import twp_contact_oracle as oracle
+        from test_support.plane_basis_loss import BasisLoss
         from twp_setup_native import motion, joints, set_fractional_g54, g54_matches, FRACTIONAL_G54
         c, reader = ctx['client'], ctx['servo_reader']
         stat, rows, events = linuxcnc.stat(), ctx.setdefault('rows', []), []
@@ -49,7 +50,7 @@ def make_step(nr, sv):
             stat.poll()
             return list(stat.joint_actual_position[:6])
 
-        def raw(cmd, abort_phase=None, **fields):
+        def raw(cmd, abort_phase=None, basis_loss=None, **fields):
             nonlocal sequence, collection
             sequence += 1
             rid = f'face24-{sequence}'
@@ -59,6 +60,8 @@ def make_step(nr, sv):
                 if c.error:
                     raise RuntimeError(c.error)
                 shown = (c.probe_state.get('plane_points') or {}).get('measuring') or {}
+                if basis_loss is not None:
+                    basis_loss.poll(shown.get('phase') == 1)
                 if abort_phase is not None and shown.get('phase') == abort_phase and not aborted:
                     now = pose()[2]
                     if first_z is None:
@@ -75,6 +78,8 @@ def make_step(nr, sv):
                     continue
                 if abort_phase is not None and not aborted:
                     raise RuntimeError(f'No measured motion in phase {abort_phase}: abort case unproven')
+                if basis_loss is not None:
+                    basis_loss.finish()
                 if 'collection' in reply:
                     collection = reply['collection']
                 events.append({'cmd': cmd, 'fields': fields, 'reply': reply, 'pose': pose()})
@@ -125,11 +130,11 @@ def make_step(nr, sv):
             go(f'G53 G0 Z{machine_center[2]-radius+length+8:.9f}')
             return table_center
 
-        def point(slot, abort_phase=None):
+        def point(slot, abort_phase=None, basis_loss=None):
             fields = dict(parameters, slot=slot)
             if collection is not None:
                 fields.update(collection_id=collection['id'], expected_revision=collection['revision'])
-            return raw('twp_face_point', abort_phase=abort_phase, **fields)
+            return raw('twp_face_point', abort_phase=abort_phase, basis_loss=basis_loss, **fields)
 
         c.prepare(6)
         c.request('home_all')
@@ -209,6 +214,27 @@ def make_step(nr, sv):
                        and max(abs(x-y) for x, y in zip(stopped, later)) <= .00002,
                        reply=reply, stopped=stopped, later=later)
                 c.request('set_mode', mode=1)
+            reset()
+            park()
+            approach((-60., 35.), 0)
+            parameters['fast_mm_min'] = 30.
+            with BasisLoss(ctx, stat, 'FACE_BASIS_LOSS') as loss:
+                reply, _ = measured('FACE_BASIS_LOSS', lambda: point(1, basis_loss=loss))
+                record('FACE_BASIS_LOSS', not reply.get('ok') and not reply.get('valid')
+                    and reply.get('motion_stop') == 'written' and loss.seconds is not None and loss.seconds < 1.,
+                    reply=reply, stop_seconds=loss.seconds)
+            c.request('set_mode', mode=1)
+            reset()
+            park()
+            approach((-60., 35.), 0)
+            stat.poll()
+            start = [stat.position[i]-stat.g5x_offset[i]-stat.tool_offset[i] for i in range(3)]
+            # Safe upward move if the old routine misses its new guard.
+            args = [9999999, 4, start[2]+1., 120., 99, start[0]+1., start[1], start[2]]
+            line = 'O<plane_face_z> CALL '+''.join(f'[{v:.9f}]' for v in args)
+            answer, samples = measured('FACE_START_CHANGED', lambda: nr._routine(c, line, require_busy=False, deadline=20))
+            record('FACE_START_CHANGED', bool(answer['errors']) and motion(samples, range(6)) <= .00002,
+                   answer=answer, call=line, motion=motion(samples, range(6)))
         except Exception:
             rows.append({'case': 'ERROR', 'status': 'ERROR', 'detail': traceback.format_exc()})
         finally:

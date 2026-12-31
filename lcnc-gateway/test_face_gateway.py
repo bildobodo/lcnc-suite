@@ -35,6 +35,40 @@ POINT = dict(cmd='twp_face_point', slot=1, search_mm=20., lift_mm=2.,
 
 
 class FaceGatewayTests(_Base):
+    def test_r911_z(self):
+        from plane_write_fixture import before_write, change_place
+        def move(line):
+            if line.startswith('O<plane_face') and len(self.moves) == 2:
+                change_place(2, 10.)
+                self.publish()
+        with before_write(move):
+            answer = self._send(POINT)
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(len(self.moves), 2)
+        self.assertEqual(sum(line.startswith('O<plane_face') for line in self._mdi_lines()), 2)
+
+    def test_r911_pending_stop(self):
+        from probe_stop_fixture import blocked_stroke
+        # Same R911 held-completion counterexample, strengthened: the real
+        # Abort releases it; the test never completes the stroke on success.
+        blocked_stroke(self, POINT)
+
+    def test_basis_loss_interrupts_uncompleted_face_wait(self):
+        from probe_stop_fixture import blocked_stroke
+        blocked_stroke(self, POINT)
+
+    def test_basis_loss_interrupts_idle_proof(self):
+        from probe_stop_fixture import blocked_stroke
+        blocked_stroke(self, POINT, at='idle')
+
+    def test_two_cancels_during_write_keep_first_stop_and_claim(self):
+        from probe_stop_fixture import blocked_stroke
+        blocked_stroke(self, POINT, at='write', cancel_twice=True)
+
+    def test_disconnect_during_probe_never_aborts_new_link(self):
+        from probe_stop_fixture import blocked_stroke
+        blocked_stroke(self, POINT, at='write', disconnect=True)
+
     def setUp(self):
         super().setUp()
         self._switchable(twp=True, identity_first=True, cmds={0: 'M428', 1: 'M429', 2: 'M430'})
@@ -140,12 +174,14 @@ class FaceGatewayTests(_Base):
                 twp_pox=0., twp_poy=0., twp_poz=0., twp_ox=0., twp_oy=0., twp_oz=0.,
                 twp_xx=1., twp_xy=0., twp_xz=0., twp_zx=0., twp_zy=0., twp_zz=1.)
         elif line.startswith('O<plane_face_z>'):
-            run, phase, target, feed, tool = [float(x) for x in re.findall(r'\[([^]]+)\]', line)]
+            run, phase, target, feed, tool, *expected_start = [float(x) for x in re.findall(r'\[([^]]+)\]', line)]
             phase, run = int(phase), int(run)
             self.strokes.append(phase)
             self.assertEqual(tool, 99.)
             x, y, z = tuple(st.position[i]-st.g5x_offset[i] for i in range(3))
             before = z-80.
+            self.assertEqual(len(expected_start), 3)
+            self.assertLess(max(abs(a-b) for a, b in zip(expected_start, (x, y, before))), 2e-6)
             code = self.code.get(phase, 0)
             contact = phase in (1, 3) and code == 0
             end = .2*y-100. if contact else target if code == 2 or phase in (2, 4) else before

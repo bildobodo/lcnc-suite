@@ -157,9 +157,9 @@ ROUTINES: Dict[str, Tuple[str, Tuple[int, ...], Tuple[str, ...], bool]] = {
         "f0bd6242c00673948031547293089b9c6791f68509627fbf8c374f9458f30def",
         (), (), False),
     "plane_face_z": (
-        "be473e56b5feb4e3d3b9a1a7b105b12ef1b1e6caeaa4902ec339f71383a5335b",
+        "81ce36aa6967e8329b685d3cea18abd0d84077bf43af3d22b24313a5c2246246",
         (), (), False),
     "plane_local_stroke": (
-        "3a4b26d19df4d9187fcf0afa0275792ce77c53bff1112bd1cef7a5b16354c08f",
+        "3e3a6025ae4169df1a265652bf9fcef8304c682389300e6e212ab989568257d6",
         (), (), False),
 }

@@ -1,6 +1,6 @@
 (One local stroke. No remap, rotary move, offset write or persistent var.)
 (run, step, action 1 probe/2 retreat/3 centre/4 exit, axis 1X/2Y/3Z,)
-(target mm, feed mm/min, tool, search direction, G54 XYZABCUVW/R, file tolerance.)
+(target, feed, tool, direction, G54 XYZABCUVW/R, file tolerance, start XYZ.)
 o<plane_local_stroke> sub
   o<preview> if [#<_task> EQ 0]
     o<plane_local_stroke> return
@@ -30,6 +30,10 @@ o<plane_local_stroke> sub
     o<changed> endif
     #<index> = [#<index>+1]
   o<datum> endwhile
+  (The whole commanded start, including transverse axes, precedes every move.)
+  o<start_pose> if [[ABS[#<_x>-#20] GT 0.000002] OR [ABS[#<_y>-#21] GT 0.000002] OR [ABS[#<_z>-#22] GT 0.000002]]
+    (abort, Local stroke start changed)
+  o<start_pose> endif
   #<start> = #<_x>
   o<axis_start> if [#4 EQ 2]
     #<start> = #<_y>

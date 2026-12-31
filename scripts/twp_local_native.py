@@ -18,7 +18,8 @@ import traceback
 BASE = '10dd4f92e346f69db0e8bafe703e2c49513ea0e9'
 CASES = ('LOCAL_ALIGN', 'LOCAL_Z', 'CORNER_front_left', 'CORNER_front_right',
          'CORNER_back_left', 'CORNER_back_right', 'HOLES', 'HOLE_EXIT_ORDER',
-         'COMMIT_HOLES', 'LOCAL_NO_HIT', 'LOCAL_ABORT_Z', 'LOCAL_ABORT_HOLE', 'LOCAL_CLEANUP')
+         'COMMIT_HOLES', 'LOCAL_NO_HIT', 'LOCAL_ABORT_Z', 'LOCAL_ABORT_HOLE', 'LOCAL_BASIS_LOSS',
+         'LOCAL_START_CHANGED', 'LOCAL_CLEANUP')
 
 
 def make_step(nr, sv):
@@ -26,6 +27,7 @@ def make_step(nr, sv):
         import linuxcnc
         import numpy as np
         from test_support import twp_contact_oracle as oracle
+        from test_support.plane_basis_loss import BasisLoss
         import twp_face_native as face
         from twp_setup_native import motion, joints, g54_matches, FRACTIONAL_G54
         _, face_step = face.make_step(nr, sv)
@@ -71,7 +73,7 @@ def make_step(nr, sv):
             stat.poll()
             return list(stat.joint_actual_position[:6])
 
-        def raw(cmd, abort_phase=None, **fields):
+        def raw(cmd, abort_phase=None, basis_loss=None, **fields):
             nonlocal seq, results, plane
             seq += 1
             rid = f'local24-{seq}'
@@ -81,6 +83,8 @@ def make_step(nr, sv):
                 if c.error:
                     raise RuntimeError(c.error)
                 shown = (c.probe_state.get('plane_results') or {}).get('measuring') or {}
+                if basis_loss is not None:
+                    basis_loss.poll(shown.get('phase') == 'z_fast')
                 if abort_phase and shown.get('phase') == abort_phase and not aborted:
                     now = pose()
                     if began is None:
@@ -96,6 +100,8 @@ def make_step(nr, sv):
                     continue
                 if abort_phase and not aborted:
                     raise RuntimeError('Abort did not meet physical motion in '+abort_phase)
+                if basis_loss is not None:
+                    basis_loss.finish()
                 if 'results' in reply:
                     results = reply['results']
                 if reply.get('plane') is not None:
@@ -169,11 +175,11 @@ def make_step(nr, sv):
                 raise RuntimeError(str(oriented))
             plane = oriented['plane']
 
-        def measure(kind, abort_phase=None, **extra):
+        def measure(kind, abort_phase=None, basis_loss=None, **extra):
             fields = dict(params, kind=kind, expected_plane=plane, **extra)
             if results is not None:
                 fields.update(result_id=results['result_id'], expected_revision=results['revision'])
-            return raw('twp_plane_measure', abort_phase=abort_phase, **fields)
+            return raw('twp_plane_measure', abort_phase=abort_phase, basis_loss=basis_loss, **fields)
 
         def z_measure():
             approach((-35., 40., 8.))
@@ -269,6 +275,28 @@ def make_step(nr, sv):
             time.sleep(.5)
             record('LOCAL_ABORT_HOLE', not reply.get('ok') and reply.get('value') is None
                 and max(abs(a-b) for a, b in zip(held, pose())) <= .00002, reply=reply)
+            c.request('set_mode', mode=1)
+            reset()
+            approach((-35., 40., 8.))
+            params['fast_mm_min'] = 30.
+            with BasisLoss(ctx, stat, 'LOCAL_BASIS_LOSS') as loss:
+                reply, _ = measured('LOCAL_BASIS_LOSS', lambda: measure('z', basis_loss=loss))
+                record('LOCAL_BASIS_LOSS', not reply.get('ok') and not reply.get('valid')
+                    and reply.get('motion_stop') == 'written' and loss.seconds is not None and loss.seconds < 1.,
+                    reply=reply, stop_seconds=loss.seconds)
+            c.request('set_mode', mode=1)
+            reset()
+            approach((-35., 40., 8.))
+            stat.poll()
+            start = [stat.position[i]-stat.g5x_offset[i]-stat.tool_offset[i] for i in range(3)]
+            args = [9999999, 1, 4, 3, start[2]+1., 120., 99, 1,
+                    *(round(v, 6) for v in FRACTIONAL_G54), .000000501, start[0], start[1]+1., start[2]]
+            line = 'O<plane_local_stroke>CALL'+''.join(
+                '['+(format(v, '.9f' if i == 18 else '.6f').rstrip('0').rstrip('.').lstrip('0') or '0')+']'
+                for i, v in enumerate(args))
+            answer, samples = measured('LOCAL_START_CHANGED', lambda: nr._routine(c, line, require_busy=False, deadline=20))
+            record('LOCAL_START_CHANGED', bool(answer['errors']) and motion(samples, range(6)) <= .00002,
+                   answer=answer, call=line, motion=motion(samples, range(6)))
         except Exception:
             rows.append({'case': 'LOCAL_ERROR', 'status': 'ERROR', 'detail': traceback.format_exc()})
         finally:

@@ -37,6 +37,52 @@ FACTS = {"declaration": {"module": "xyzacb_trsrn", "identity_first": False}, "id
 
 
 class TestPlaneGateway(_Base):
+    def test_r911_kin(self):
+        from plane_write_fixture import before_write
+        def switch(line):
+            if line.startswith('G53 G0 B'):
+                self.pins['kins_type'] = 1
+                self.publish()
+        written = []
+        self.on_line = lambda line: written.append((line, self.pins['kins_type']))
+        with before_write(switch):
+            answer = self._send(self.orient_msg())
+        self.assertFalse(answer['ok'], answer)
+        self.assertFalse(any(line.startswith('G53 G0 B') for line, _ in written))
+
+    def test_orient_rechecks_identity_at_retract_and_activation(self):
+        from plane_write_fixture import before_write
+        for target in ('G53 G0 Z0', 'M530 P0 Q2'):
+            with self.subTest(target=target):
+                self.pins['kins_type'] = 0
+                current().stat.g5x_index = 1
+                self.cmd.calls.clear()
+                def switch(line):
+                    if line == target:
+                        self.pins['kins_type'] = 1
+                        self.publish()
+                with before_write(switch):
+                    answer = self._send(self.orient_msg())
+                self.assertFalse(answer['ok'], answer)
+                self.assertNotIn(target, self._mdi_lines())
+
+    def test_orient_rechecks_all_reached_joints_before_activation(self):
+        from plane_write_fixture import before_write, change_place
+        for axis in range(6):
+            with self.subTest(axis=axis):
+                st = current().stat
+                st.joint_position = st.joint_actual_position = (10., 20., -10., 0., 0., 0.)
+                st.g5x_index, self.pins['kins_type'] = 1, 0
+                self.cmd.calls.clear()
+                def move(line):
+                    if line == 'M530 P0 Q2':
+                        change_place(axis, .1)
+                        self.publish()
+                with before_write(move):
+                    answer = self._send(self.orient_msg())
+                self.assertFalse(answer['ok'], answer)
+                self.assertNotIn('M530 P0 Q2', self._mdi_lines())
+
     def _send(self, msg, **state):
         return super()._send(json.loads(json.dumps(msg)), kins_type=0, twp_defined=bool(self.pins["twp_defined"]),
                              twp_active=bool(self.pins["twp_active"]), inpos=True, current_vel=0., **state)
@@ -111,6 +157,7 @@ class TestPlaneGateway(_Base):
             self.pins = {**old, "twp_defined": 1, "twp_active": 0}
         elif line == "M428":
             self.pins["kins_type"] = 0
+            st.g5x_index, st.g5x_offset = 1, self.g54[:9]
         elif line == "M68 E2 Q1":
             self.pins["twp_active"] = 0
         elif line == "G53 G0 Z0":
@@ -120,6 +167,7 @@ class TestPlaneGateway(_Base):
             st.joint_position = st.joint_actual_position = (*st.joint_position[:4], b, c)
         elif line == "M530 P0 Q2":
             self.pins.update(twp_active=1, kins_type=2)
+            st.g5x_index = 6
             self.pins.update({"twp_pose_"+a: v for a, v in zip("abc", st.joint_actual_position[3:6])})
         elif line.startswith(("G20", "G21")):
             st.program_units = 1 if line.startswith("G20") else 2

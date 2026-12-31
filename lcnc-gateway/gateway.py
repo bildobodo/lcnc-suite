@@ -7897,7 +7897,18 @@ async def _point_basis_stop(flight: gw_plane._PlaneProbeFlight) -> None:
     # The run's finally still owns the ordinary turn. Lend it while joining
     # the stop, just as the writer does while awaiting a controller reply.
     async with gw_link._get_cmd_lock().aside():
-        await _point_stop_in_turn(flight)
+        # Own the stop to its end, including its first lock acquisition.
+        # Repeated Abort/disconnect cancellation must not detach the only
+        # requested stop or release the measurement claim ahead of it.
+        task = asyncio.create_task(_point_stop_in_turn(flight))
+        while True:
+            try:
+                await asyncio.shield(task)
+                return
+            except asyncio.CancelledError:
+                if task.done():
+                    task.result()
+                    return
 
 
 async def _point_stop_in_turn(flight: gw_plane._PlaneProbeFlight) -> None:

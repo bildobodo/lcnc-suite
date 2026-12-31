@@ -1,6 +1,6 @@
 (One upright Z stroke. The gateway owns all four phases and their basis.)
 (No remap, work-offset write, G92 edit, XY move or persistent parameter.)
-(Arguments: run, phase 1..4, absolute Z target mm, feed mm/min, probe tool.)
+(Arguments: run, phase 1..4, target Z, feed, tool, expected start XYZ mm.)
 (1 fast G38.3; 2 lift; 3 slow G38.3; 4 return to the captured start.)
 o<plane_face_z> sub
   o<preview> if [#<_task> EQ 0]
@@ -20,6 +20,11 @@ o<plane_face_z> sub
   o<basis> if [[#5400 NE #5] OR [#3014 NE #5] OR [#5220 NE 1] OR [#<_hal[motion.switchkins-type]> NE 0] OR [#<_spindle_on> NE 0]]
     (abort, Face stroke basis changed)
   o<basis> endif
+  (Compare commanded work coordinates after the queue buster, before motion.)
+  (GT is exact; EQ/NE/LE/GE use the interpreter's 1e-6 equality tolerance.)
+  o<start_pose> if [[ABS[#<_x>-#6] GT 0.000002] OR [ABS[#<_y>-#7] GT 0.000002] OR [ABS[#<_z>-#8] GT 0.000002]]
+    (abort, Face stroke start changed)
+  o<start_pose> endif
   o<probe> if [[#2 EQ 1] OR [#2 EQ 3]]
     o<free_before> if [#<_hal[motion.probe-input]> NE 0]
       #<code> = 1

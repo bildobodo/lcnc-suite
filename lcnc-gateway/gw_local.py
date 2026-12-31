@@ -41,6 +41,8 @@ class _LocalBook:
         self.wire: Optional[dict] = None
 
     def select(self, value: Optional[LocalResults]) -> None:
+        if value is not self.results:
+            self.recovery = None
         self.results = value
         self.refresh()
 
@@ -77,6 +79,19 @@ def _local_fixture(owner: gw_link.Link) -> tuple[float, ...]:
 
 def _local_context(owner: gw_link.Link) -> dict:
     return {'feature': gw_settings._feature_refusal('probing'), 'calibration': gw_points._points_context(owner)}
+
+
+def _local_check_g54(values: tuple[float, ...], expected: tuple[float, ...], results: Optional[LocalResults]) -> None:
+    """An observed file-basis loss is sticky, including under active G59.
+
+    Both rows are interpreter saves (six decimals), not caller expectations.
+    Restoring an old value cannot reopen measurements made across that loss.
+    """
+    if values != expected:
+        if results is not None:
+            results.observe(None, None)
+            _local_book.refresh()
+        raise ValueError(_LOCAL_BASIS)
 
 
 def _local_current(owner: gw_link.Link, datum: tuple[float, ...], context: dict, *, commit=False,
@@ -220,8 +235,15 @@ class _LocalRun(gw_plane._PlaneRun):
             raise ValueError('Retreat direction changed — check position')
         assert self.g54 is not None
         assert self.probe_tool is not None
-        args = (self.run_id, self.step, action, axis, target, feed, self.probe_tool, direction, *self.g54, PARAMETER_FILE_TOL)
-        line = 'O<plane_local_stroke> CALL '+' '.join('['+format(v, '.9f').rstrip('0').rstrip('.')+']' for v in args)
+        args = (self.run_id, self.step, action, axis, target, feed, self.probe_tool, direction,
+                *self.g54, PARAMETER_FILE_TOL, *began_at)
+        # Six decimals cost at most 0.5e-6 mm in the live start/target,
+        # inside the exact 2e-6 start guard and 2e-5 end check. G54 already
+        # comes from a six-decimal save; its half-quantum tolerance needs
+        # nine. RS274 ignores spaces, including before CALL and arguments.
+        line = 'O<plane_local_stroke>CALL'+''.join(
+            '['+(format(v, '.9f' if i == 18 else '.6f').rstrip('0').rstrip('.').lstrip('0') or '0')+']'
+            for i, v in enumerate(args))
         _local_book.refresh()
         errors = gw_state._err_notes.total
         self.flight = gw_plane._PlaneProbeFlight(self)
@@ -241,6 +263,7 @@ class _LocalRun(gw_plane._PlaneRun):
             raise ValueError('Local probe result missing or stale — repeat it')
         if word['code'] == 0 and not word['ok']:
             raise ValueError('Probe result inconsistent — check and repeat')
+        self.hold_stroke_start()
         return word
 
     async def contact(self, axis: int, direction: int, name: str) -> Vec3:
@@ -282,6 +305,8 @@ class _LocalRun(gw_plane._PlaneRun):
                        'local_modal_restored', modal=(units, distance))
         self.g54_unchanged = await self.read_g54() == self.g54
         if not self.g54_unchanged:
+            if _local_book.results is not None:
+                _local_book.results.observe(None, None)
             raise ValueError(_LOCAL_BASIS)
         why = self.admit_plane()
         if why:
@@ -312,6 +337,7 @@ class _LocalRun(gw_plane._PlaneRun):
             if effects != frozenset():
                 raise ValueError('Local routine not verified — check installation')
             self.basis = self.stat_basis()
+            self.hold_stroke_start()
             self.original_modal = (self.basis['units'], self.basis['distance'])
             settings = tuple(getattr(self.owner.stat, 'settings', ()) or ())
             feed_before = finite_vector((settings[1] if len(settings) > 1 else None,), 1)[0]
@@ -325,6 +351,9 @@ class _LocalRun(gw_plane._PlaneRun):
             await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=self.admit_plane)
             params = await self.read_parameters([3014, *range(5221, 5231)])
             self.g54 = finite_vector(tuple(params[str(k)] for k in range(5221, 5231)), 10)
+            previous = _local_book.results
+            if previous is not None and previous.basis.measurement.datum is not None:
+                _local_check_g54(self.g54, previous.basis.measurement.datum, previous)
             if params['3014'] < 1 or int(params['3014']) != params['3014']:
                 raise ValueError('Probe tool not configured — check probe settings')
             self.probe_tool = int(params['3014'])
@@ -423,7 +452,7 @@ class _LocalRun(gw_plane._PlaneRun):
 
 class _ResultRun(gw_plane._PlaneRun):
     def __init__(self, armed: bool, *, target: Plane, measured_basis: PointBasis, asked_plane: dict,
-                 recovery: Optional[dict] = None, source_fixture: Optional[tuple[float, ...]] = None):
+                 results: LocalResults, recovery: Optional[dict] = None, source_fixture: Optional[tuple[float, ...]] = None):
         super().__init__('twp_result_commit', armed, definition=target, asked_plane=asked_plane,
                          fixed_joints=tuple(range(6)))
         self.measured_basis = measured_basis
@@ -432,6 +461,11 @@ class _ResultRun(gw_plane._PlaneRun):
         self.recovery = recovery
         self.source_fixture = source_fixture
         self.saved_recovery: Optional[dict] = None
+        self.results = results
+
+    def plane_began(self) -> None:
+        if self.saved_recovery is not None:
+            _local_book.commit(True, self.saved_recovery)
 
     def admit_plane(self) -> Optional[str]:
         context = _local_context(self.owner)
@@ -440,11 +474,16 @@ class _ResultRun(gw_plane._PlaneRun):
             return why
         try:
             assert self.g54 is not None
+            if _local_book.results is not self.results:
+                return _LOCAL_BASIS
             if (self.source_fixture is not None and self.last_confirmed in ('none', 'result_modal')
                     and getattr(self.owner.stat, 'g5x_index', None) == 6
                     and _local_fixture(self.owner) != self.source_fixture):
                 return _LOCAL_BASIS
-            now = _local_current(self.owner, self.g54, context, commit=True)
+            changing_frame = self.plane_change_started or self.recovery is not None
+            now = _local_current(self.owner, self.g54, context, commit=changing_frame)
+            if not changing_frame and now != self.measured_basis:
+                return _LOCAL_BASIS
             # Only the definition/frame change owned by this exact turn is
             # permitted. _PlaneRun compares the complete expected snapshot.
             normalized = replace(now, measurement=replace(now.measurement,
@@ -473,17 +512,16 @@ class _ResultRun(gw_plane._PlaneRun):
                 raise ValueError('Plane changed — review it and try again')
             self.expected = view
             await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=self.admit_plane)
-            if await self.read_g54() != self.g54:
-                raise ValueError(_LOCAL_BASIS)
             assert self.g54 is not None
+            _local_check_g54(await self.read_g54(), self.g54, self.results)
             if self.recovery is None:
                 if not view['active']:
                     raise ValueError('Plane not active — orient before result commit')
                 old = Plane(view['origin'], view['rotation'])
                 self.saved_recovery = {'restore_id': uuid.uuid4().hex, 'basis': self.measured_basis,
+                    'results': self.results,
                     'joints': self.basis['joints'], 'old_definition': {**view, 'g54': self.g54,
                     'command': definition_command(old), 'convention': 'euler313'}}
-                _local_book.commit(True, self.saved_recovery)
             else:
                 self.saved_recovery = self.recovery
             if self.original_modal != (2, 90):
@@ -498,6 +536,7 @@ class _ResultRun(gw_plane._PlaneRun):
                 await self.mdi(f'G{20 if units == 1 else 21} G{distance}', 'result_modal_restored', modal=(units, distance))
             self.g54_unchanged = await self.read_g54() == self.g54
             if not self.g54_unchanged:
+                self.results.observe(None, None)
                 raise ValueError('G54 changed — check the work offset')
             why = self.admit_plane()
             if why:
@@ -506,12 +545,12 @@ class _ResultRun(gw_plane._PlaneRun):
             reason = 'Result commit stopped — review the remaining plane'
         except (ValueError, TypeError, KeyError, OSError, RuntimeError, gw_link.NotConnected) as exc:
             reason = str(exc)
-        if _local_book.results is not None and (reason is None or self.plane_change_started):
-            _local_book.results.used(reason is None)
+        if _local_book.results is self.results and (reason is None or self.plane_change_started):
+            self.results.used(reason is None)
         if reason is None:
             _local_book.restored()
         _local_book.refresh()
-        saved = self.saved_recovery
+        saved = self.saved_recovery if self.plane_change_started or self.recovery is not None else None
         return {**self.reply(reason), 'old_definition': saved['old_definition'] if saved else None,
                 'restore_id': saved['restore_id'] if saved and reason is not None else None,
                 'measurement_basis': asdict(self.measured_basis), 'results': _local_book.wire}
@@ -554,7 +593,7 @@ async def _local_commit(armed: bool, ident: str, revision: int, source: str, cho
             _local_book.commit(True)
             try:
                 answer = await _ResultRun(armed, target=target, measured_basis=results.basis,
-                                         asked_plane=expected, source_fixture=results.fixture).run_result()
+                                         asked_plane=expected, results=results, source_fixture=results.fixture).run_result()
             finally:
                 _local_book.commit(False)
                 _local_step(gw_link.current_link())
@@ -566,7 +605,7 @@ async def _local_commit(armed: bool, ident: str, revision: int, source: str, cho
 async def _local_restore(armed: bool, ident: str, state: str, expected: Optional[dict]) -> dict:
     recovery = _local_book.recovery
     try:
-        if recovery is None or ident != recovery['restore_id']:
+        if recovery is None or ident != recovery['restore_id'] or recovery['results'] is not _local_book.results:
             raise ValueError('Restore definition missing — review the saved result')
         if state == 'none':
             if expected is not None:
@@ -580,7 +619,7 @@ async def _local_restore(armed: bool, ident: str, state: str, expected: Optional
             _local_book.commit(True)
             try:
                 return await _ResultRun(armed, target=target, measured_basis=recovery['basis'],
-                                        asked_plane=expected, recovery=recovery).run_result()
+                                        asked_plane=expected, results=recovery['results'], recovery=recovery).run_result()
             finally:
                 _local_book.commit(False)
     except (ValueError, TypeError, KeyError, gw_link.NotConnected) as exc:

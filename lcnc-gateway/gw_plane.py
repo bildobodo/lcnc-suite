@@ -207,12 +207,41 @@ class _PlaneRun:
         self.fixed_joints = fixed_joints
         self.flight: Optional[_PlaneProbeFlight] = None
         self.stroke_unconfirmed = False
+        self.stop_requested = False
+        self.frame_mode: Optional[int] = None
+        self.frame_fixture: Optional[tuple] = None
+        self.stroke_joints: Optional[tuple[float, ...]] = None
+        self.stroke_xyz: Optional[tuple[float, ...]] = None
+
+    def fixture_basis(self) -> tuple:
+        st = self.owner.stat
+        return (getattr(st, 'g5x_index', None),
+                *_plane_numbers(list(getattr(st, 'g5x_offset', ()) or ()), 9),
+                *_plane_numbers([getattr(st, 'rotation_xy', None)], 1))
+
+    def frame_confirmed(self, mode: int, fixture: int) -> None:
+        """Adopt ONLY the frame our completed, read-back line selected."""
+        self.owned()
+        self.owner.stat.poll()
+        row = self.fixture_basis()
+        if self.last_snapshot is None or self.last_snapshot.get('kins_type') != mode or row[0] != fixture:
+            raise ValueError(_PLANE_BASIS)
+        if fixture == 1 and self.g54 is not None and max(abs(a-b) for a, b in zip(row[1:], self.g54)) > PARAMETER_FILE_TOL:
+            raise ValueError(_PLANE_G54)
+        self.frame_mode, self.frame_fixture = mode, row
+
+    def hold_stroke_start(self) -> None:
+        self.stroke_joints = commanded_joints(self.owner.stat)
+        self.stroke_xyz = commanded_xyz(self.owner.stat)
+
+    def plane_began(self) -> None:
+        """A subclass may book recovery at the first plane-changing write."""
 
     def owned(self) -> None:
         if not gw_link._link_is_current(self.owner) or self.reader_generation != gw_state._hal_bridge.reader_connection:
             raise ValueError(_PLANE_LINK)
         sign = gw_state._cmd_abort_sign.get()
-        if sign is not None and sign.is_set():
+        if self.stop_requested or sign is not None and sign.is_set():
             raise ValueError(_PLANE_STOP)
 
     def stat_basis(self) -> dict:
@@ -242,11 +271,20 @@ class _PlaneRun:
                 if why:
                     return why
             now = self.stat_basis()
+            mode, fixture = (read.hal or {}).get('kins_type'), self.fixture_basis()
+            if self.frame_mode is None:
+                self.frame_mode, self.frame_fixture = mode, fixture
+            if mode != self.frame_mode or fixture != self.frame_fixture:
+                return _PLANE_BASIS
+            if self.stroke_joints is not None and max(abs(a-b) for a, b in zip(now['joints'], self.stroke_joints)) > 2e-6:
+                return _PLANE_BASIS
+            if self.stroke_xyz is not None and max(abs(a-b) for a, b in zip(commanded_xyz(self.owner.stat), self.stroke_xyz)) > 2e-6:
+                return _PLANE_BASIS
             if self.basis is not None:
                 for key in ("tool", "tool_number", "units", "distance"):
                     if now[key] != self.basis[key]:
                         return _PLANE_BASIS
-                indices = self.fixed_joints if self.fixed_joints is not None else range(6) if self.cmd == "twp_define_angles" else (0, 1, 3)
+                indices = self.fixed_joints if self.fixed_joints is not None else range(6)
                 if any(abs(now["joints"][i]-self.basis["joints"][i]) > 2e-6 for i in indices):
                     return _PLANE_BASIS
             if self.expected is not None and not _plane_equal(self.expected, _plane_view(read.hal)):
@@ -321,11 +359,13 @@ class _PlaneRun:
             if changes_plane:
                 self.reply_after = math.inf  # no accepted readback of THIS line yet
                 self.plane_change_started = self.plane_change_unconfirmed = True
+                self.plane_began()
             if began is not None:
                 began()
         errors = gw_state._err_notes.total
         rc = await gw_lane._cmd_blocking(self.owner, gw_link.op(linuxcnc.command.mdi, line), wait=wait_timeout,
-                                        admit=self.admit_plane, probe_effect=probe_effect, began=started, written=written)
+                                        admit=self.admit_plane, probe_effect=probe_effect, began=started, written=written,
+                                        until=lambda: self.stop_requested or not gw_link._link_is_current(self.owner))
         if rc != getattr(linuxcnc, "RCS_DONE", 1):
             raise ValueError("Plane command failed — check controller messages")
         ended = await self.idle_plane()
@@ -383,7 +423,8 @@ class _PlaneRun:
             raise ValueError(_PLANE_G54)
         async with gw_lane._file_turn(gw_params._get_var_file_lock()):
             before, _ = await gw_params._var_file_thread(read_var_snapshot, path, keys)
-            rc = await gw_lane._cmd_blocking(self.owner, gw_link.op(linuxcnc.command.task_plan_synch), wait=5, admit=self.admit_plane)
+            rc = await gw_lane._cmd_blocking(self.owner, gw_link.op(linuxcnc.command.task_plan_synch), wait=5, admit=self.admit_plane,
+                                            until=lambda: self.stop_requested or not gw_link._link_is_current(self.owner))
             if rc != getattr(linuxcnc, "RCS_DONE", 1):
                 raise ValueError(_PLANE_G54)
             await self.idle_plane()
@@ -418,6 +459,7 @@ class _PlaneRun:
         if self.expected["defined"]:
             ended = await self.mdi("G69", "cleared")
             self.expected = await self.snapshot(ended, lambda view, snap: not view["defined"] and snap.get("kins_type") == 0)
+            self.frame_confirmed(0, 1)
         plane = self.definition
         if plane is None:
             assert self.angles is not None
@@ -458,6 +500,7 @@ class _PlaneRun:
         ended = await self.mdi(facts["identity"], "identity")
         previous = self.expected
         self.expected = await self.snapshot(ended, lambda view, snap: snap.get("kins_type") == 0 and _plane_equal(previous, view))
+        self.frame_confirmed(0, 1)
         # Keep the matrix, revoke the permission to enter its old frame.
         # twp-is-active follows M68 via the helper, not synchronously. The
         # new common snapshot must really prove defined AND inactive before
@@ -471,6 +514,10 @@ class _PlaneRun:
             try:
                 await self.mdi("G53 G0 Z0", "retracted")
                 await self.settle_feedback()
+                target_joints = (*joints[:2], 0., *joints[3:])
+                if max(abs(a-b) for a, b in zip(self.stat_basis()['joints'], target_joints)) > 2e-6:
+                    raise ValueError(_PLANE_BASIS)
+                self.basis['joints'] = target_joints
             finally:
                 self.retract = False
         # Also required when the move was skipped: a second, fresh proof.
@@ -481,8 +528,10 @@ class _PlaneRun:
         await self.mdi(f"G53 G0 B{b:.9f} C{c:.9f}", "bc_reached")
         await self.settle_feedback()
         actual = self.stat_basis()["joints"]
-        if max(abs(actual[4]-b), abs(actual[5]-c)) > 2e-5:
+        target_joints = (*self.basis['joints'][:4], b, c)
+        if max(abs(a-b) for a, b in zip(actual, target_joints)) > 2e-6:
             raise ValueError("Head position not confirmed — check and retry")
+        self.basis['joints'] = target_joints
         await self.activate_pose((joints[3], b, c))
         self.top_required = False
         self.last_confirmed = "oriented"
@@ -496,6 +545,7 @@ class _PlaneRun:
         self.expected = await self.snapshot(ended, lambda view, snap: _plane_equal(wanted, view) and snap.get("kins_type") == 2
                                             and max(abs(float(snap.get("twp_pose_"+axis, math.inf))-angle)
                                                     for axis, angle in zip("abc", pose)) < pose_tolerance)
+        self.frame_confirmed(2, 6)
 
     def reply(self, error: Optional[str] = None) -> dict:
         snap = self.last_snapshot
