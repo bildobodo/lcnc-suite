@@ -547,8 +547,10 @@ class TestTheCycleReadsNoFile(unittest.TestCase):
             self.assertTrue(ws_worker._until(lambda: gw_files._macro_seen == (
                 gw_files._macros_version, gw_files._macro_folder_sig())))
             at = gw_files._macros_version
-            with open(os.path.join(d, "macros", "two.ngc"), "w") as f:
+            # one change: a file made in place is seen empty and then full
+            with open(os.path.join(d, "two.tmp"), "w") as f:
                 f.write("o<two> sub\no<two> endsub\nM2\n")
+            os.replace(os.path.join(d, "two.tmp"), os.path.join(d, "macros", "two.ngc"))
             self.assertTrue(ws_worker._until(lambda: gw_files._macros_version == at + 1))
             time.sleep(0.3)
             self.assertEqual(gw_files._macros_version, at + 1, "one change, one version")

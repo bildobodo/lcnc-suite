@@ -13820,4 +13820,6 @@ The TWP fork took over upstream's three-point form, which normalised P1→P2 and
 
 **Not changed here:** the origin (the `Q0` block), the meaning of `R`, and the `P1` and `P3` forms. LinuxCNC's development branch has since got a tilted work plane of its own (not in 2.9.10 nor 2.10.0-pre2) whose `P1` turns about fixed axes where the fork turns about the axes as rotated so far; one angle alone means the same in both, and so does `P0`. Whether the fork follows is its own question.
 
+**The pinned sources.** `gateway_util.SUITE_PY_SHA256` names both changed files anew; what their graph reads of the position is as before (`test_the_table_is_the_graph`). An installed copy of the old files no longer matches: its remaps then count as reading every axis at a program start — more is left unchecked, nothing wrongly — until the example is installed again.
+
 **Tests.** `test_twp_transform.py`: the function, and `g682` / `g684` themselves taken out of `remap.py` (red on the old text for both commands).

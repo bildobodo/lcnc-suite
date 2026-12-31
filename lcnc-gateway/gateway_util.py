@@ -5168,10 +5168,10 @@ MARKED_POS_ROUTINES = frozenset({"38cedf45d16ece234d4149f551675cb062ca4dcf95f044
 #: graph and the hashes from the repository.
 SUITE_PY_MODULES = ("remap", "twp_params", "twp_prov", "twp_transform", "util")
 SUITE_PY_SHA256 = {
-    "remap": "2f2cef8cc86daeef2ea1ac0b2fd0df3b0f1e51ee12abf30cb5f407d034031576",
+    "remap": "96934afca20749964f04dac5eb38a07de64ab7755b33724bca42f57f2a431237",
     "twp_params": "013e4de636cab748b7178e48ae018e38cba5026a55c35806c2e810b02d7bf190",
     "twp_prov": "7326056c9485345f115e6fe84c20f68f6e0f2048d99e679efe86f2a9d3e72ed3",
-    "twp_transform": "3ccb18847ac8f25c546884d65d5478d7f6080335e1889d58c5badc9ae95aaa71",
+    "twp_transform": "fcb77cda067790e21a558fd922152d90137a5a4f6fbc8371c568e018da2876cf",
     "util": "aee8b6917d7a2a504b835112b03e03e5c598138729c0e2e985ca2e8f8c79fcd5",
 }
 SUITE_PY_READS = {
