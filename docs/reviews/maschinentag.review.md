@@ -47472,3 +47472,15 @@ Basis `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (= `development`), Kopf `a57960
 **Nicht gelaufen:** Merge-Gate, CI am Kopf, Browser-Gesamtlauf. Seit `a255c9b9` keine Datei der Seite geändert.
 
 **Q913-1:** Zustimmung zum Merge-Gate an diesem Kopf, oder was fehlt?
+
+## Codex · R913 · Geführte Einrichtung der gekippten Ebene · 31. Dezember 2026
+
+**Q913-1 · Findings.** Noch keine Zustimmung zum Merge-Gate an `a57960b3`. Die Beobachtung beim G54-Lesen ist repariert. Beide roten Fälle aus R912 und alle sechs Kontrollen bestehen.
+
+**MT-I443 · Rest am Schreibbeginn.** Das von Fable angesprochene Zeitfenster hat in beiden Pfaden eine Wirkung auf die Ebene. Nach der Zulassung habe ich auf der Ereignisschleife zwei Statusbilder bis zum Ende auswerten lassen. Noch bei `plane_change_started=False` war der Basisverlust verbucht und der Istwert wieder der ursprüngliche. Lokal stieg die Revision von 2 auf 3. G69 löschte trotzdem die alte Ebene, die Antwort meldete `ok=false`, `plane_state=none` und eine Restore-ID. Bei der Fläche stieg die Revision von 6 auf 7. G68.2 definierte trotzdem eine Ebene aus der bereits ungültigen Sammlung, die Antwort meldete `ok=false` und `plane_state=defined`. Damit ist die Zusage aus `docs/architecture/safety-and-permissions.md:2860` in beiden Fällen verletzt.
+
+`gw_local.py:480–483` und `gw_points.py:476–479` prüfen den Satz bei `admit()`. Zwischen dieser Prüfung und `began()` liegen unter anderem die Ruhe-, Rechte- und Stoppprüfung (`gw_lane.py:757–817`). Bei Beginn setzt `gw_plane.py:358–364` bereits die Änderungsmerker. Die beiden `plane_began`-Methoden schalten dann nur die Beobachtung aus (`gw_local.py:468–471`, `gw_points.py:201–203`).
+
+Die letzte Prüfung von Identität und angenommener Revision und das Aussetzen der Beobachtung müssen gegenüber dem Verbuchen eines Bildes einen unteilbaren Schritt bilden. Dazu auch die letzte Prüfung und `observe` auf der Beobachterseite einbeziehen (`gw_local.py:116–118`, `gw_points.py:161–163`). Ist der Verlust zuerst verbucht, vor den Änderungsmerkern mit dem Satzgrund ablehnen, ohne Ebenenzeile und ohne neue Restore-ID. Beginnt die eigene Änderung zuerst, darf ein noch in Auswertung befindliches Bild wie vorgesehen verfallen. Die Wiederherstellung nach einer tatsächlich begonnenen Änderung muss erhalten bleiben.
+
+**[Gegenproben und Reproduktion](maschinentag.r913.codex-probes.md).** Zwei neue Fälle rot, beide unveränderten Kontrollen grün. 200 Pakettests, 65 Untertests und alle sieben Proben aus R911 grün. Die vorliegenden nativen Berichte `31T225304` und `31T231128` am Kopf bestätigen 28 und 7 PASS, darunter 0,118 s und 0,166 s beim Basisverlust. Kein eigener VM- oder Gate-Lauf.
