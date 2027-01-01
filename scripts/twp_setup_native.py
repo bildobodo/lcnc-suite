@@ -307,11 +307,15 @@ def make_step(nr, sv, missing_records=None, after_program=False):
 
             guide_case = 'GUIDE_AFTER_PROGRAM' if after_program else 'GUIDE_CHAIN'
             if after_program:
-                nr._load_program(ctx, c, 'guide-ledger-only.ngc', 'G21 G90\nG4 P0.1\nM2\n')
-                started, samples = measured('PROGRAM_LEDGER_ONLY', lambda: c.start_program('cycle_start', check={'calc': 'none'}))
+                nr._load_program(ctx, c, 'guide-after-program.ngc', 'G21 G90\nG4 P0.1\nM2\n')
+                started, samples = measured('PROGRAM_RUN', lambda: c.start_program('cycle_start', check={'calc': 'none'}))
                 picture = snapshot()
                 basis, published = picture['coord_basis'] or {}, picture['published']
-                record('PROGRAM_LEDGER_ONLY', basis.get('state') == 'confirmed' and 1 not in basis.get('open_rows', [1])
+                # The start reads and confirms every row; the program it starts
+                # may change any of them, so that they are open behind it.
+                last = basis.get('last') or {}
+                record('PROGRAM_RUN', last.get('ok') is True and last.get('full') is True
+                       and basis.get('state') == 'unconfirmed' and 1 in basis.get('open_rows', [])
                        and published.get('wcs_prov_open', [None])[0] is True
                        and published.get('permissions', {}).get('parameterRead') is False
                        and motion(samples, range(6)) < SAME,
@@ -476,7 +480,7 @@ def main():
     ap.add_argument('--commit', required=True, help='commit containing the 23B patch, descended from BASE')
     separate = ap.add_mutually_exclusive_group()
     separate.add_argument('--missing-records', choices=('none', 'partial'), help='separate fresh native copy with missing G54 record rows')
-    separate.add_argument('--after-program', action='store_true', help='fresh start: program proves the ledger, then Keep Zero reads provenance')
+    separate.add_argument('--after-program', action='store_true', help='fresh start: a program ran first, its rows are open and the record unread; Keep Zero reads both')
     args = ap.parse_args()
     root = args.scripts.resolve()
     if subprocess.run(['git', '-C', str(root), 'merge-base', '--is-ancestor', BASE, args.commit]).returncode:
@@ -505,7 +509,7 @@ def main():
             return 2
     nr.write_json(args.run_dir/'report.json', report)
     statuses = {row['case']: row['status'] for row in report.get('rows', [])}
-    cases = ('MISSING_RECORD_ROWS',) if args.missing_records else ('PROGRAM_LEDGER_ONLY', 'GUIDE_AFTER_PROGRAM') if args.after_program else CASES
+    cases = ('MISSING_RECORD_ROWS',) if args.missing_records else ('PROGRAM_RUN', 'GUIDE_AFTER_PROGRAM') if args.after_program else CASES
     return int(bool(report.get('error')) or any(statuses.get(case) != 'PASS' for case in (*cases, 'CLEANUP')))
 
 
