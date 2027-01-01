@@ -9494,3 +9494,113 @@ def test_local_approach_goes_once_frame_and_stamps_are_one_picture():
 def test_local_approach_moves_nothing_when_the_frame_is_lost_while_waiting(later):
     lines, _, why = _local_approach(later)
     assert lines == [] and "Head alignment unconfirmed" in (why or "")
+
+
+# -- K206: free head preview and published recovery -------------------------
+
+def test_native_plan_proof_rejects_a_write_or_motion_even_when_the_reply_says_ok():
+    import copy
+    from twp_setup_native import unchanged_plan_state
+    before = dict(task_mode=1, interp_state=1, echo_serial_number=41, inpos=True,
+                  commanded=[1., 2., -30., 0., 0., 0.], joints=[1., 2., -30., 0., 0., 0.])
+    assert unchanged_plan_state(before, copy.deepcopy(before))
+    for key, value in [('task_mode', 3), ('interp_state', 2), ('echo_serial_number', 42), ('inpos', False),
+                       ('commanded', [1., 2., -29., 0., 0., 0.]), ('joints', [1., 2., -29., 0., 0., 0.]),
+                       ('commanded', []), ('joints', [1., 2., -30.])]:
+        after = {**before, key: value}
+        assert not unchanged_plan_state(before, after), key
+    assert not unchanged_plan_state({**before, 'echo_serial_number': None}, before)
+
+
+@pytest.mark.parametrize('command,before,echo,defined,want', [
+    ('G69', 40, 41, False, True), (' g69 ', 40, 41, False, True),
+    ('G69', 40, 40, False, False),  # stale command from preparation
+    ('G69', 40, 41, True, False),   # entered, but the plane has not cleared
+    ('G68.2 P0 Q313', 40, 42, False, False),  # driver missed the window
+])
+def test_native_commit_stop_requires_the_observed_clear(command, before, echo, defined, want):
+    from twp_local_native import cleared_g69
+    assert cleared_g69(command, before, echo, defined, idle=True, fixture=1, frame=0)[1] is want
+
+
+def test_native_commit_stop_remembers_g69_through_its_empty_done_command_only():
+    from twp_local_native import cleared_g69
+    ready = dict(idle=True, fixture=1, frame=0)
+    seen, stop = cleared_g69('G69', 40, 41, True, **ready)
+    assert seen == 41 and stop is False
+    assert cleared_g69('', 40, 41, False, seen=seen, **ready)[1] is True
+    assert cleared_g69('', 40, 41, False, **ready)[1] is False
+    assert cleared_g69('', 40, 42, False, seen=seen, **ready)[1] is False
+    assert cleared_g69('G68.2 P0 Q313', 40, 42, False, seen=seen, **ready)[1] is False
+    for part in ({'idle': False}, {'fixture': 6}, {'frame': 2}):
+        assert cleared_g69('G69', 40, 41, False, seen=seen, **{**ready, **part})[1] is False
+
+
+def test_native_recovery_reads_the_envelope_and_frame_of_one_arrival():
+    from twp_local_native import PlanePictures, plane_frame
+    from test_support.live_session import SimulatorClient
+    from test_support import live_session
+    client = SimulatorClient('', auto_confirm=False)
+    previous = []
+    def callback(t, data):
+        previous.append((t, data))
+    client.on_status = callback
+    observer = PlanePictures(client)
+    names = live_session.PROBE_STATE
+    live_session.PROBE_STATE = (*names, 'plane_results')
+    try:
+        client.take({'type': 'status', 'data': {'twp_defined': True, 'twp_active': True, 'kins_type': 2, 'g5x_index': 6},
+                     'plane_results': {'recovery': None}})
+        old = observer.read()
+        assert plane_frame(old, True) and old['results']['recovery'] is None
+        recovery = {'restore_id': 'saved', 'possible': True, 'reason': None}
+        client.take({'type': 'status_delta', 'data': {'twp_defined': False, 'twp_active': False, 'kins_type': 0, 'g5x_index': 1},
+                     'plane_results': {'recovery': recovery}})
+        stopped = observer.read()
+        assert plane_frame(stopped, False) and stopped['results']['recovery'] == recovery
+        assert plane_frame(old, True) and old['results']['recovery'] is None, 'older proof must not mutate'
+        # Mutating a returned copy must not change the captured evidence.
+        stopped['data']['kins_type'] = 2
+        stopped['results']['recovery']['possible'] = False
+        assert plane_frame(observer.read(), False) and observer.read()['results']['recovery']['possible'] is True
+        # A later frame can keep the envelope but revoke the frame. It is
+        # neither an active restored plane nor the cleared identity state.
+        client.take({'type': 'status_delta', 'data': {'kins_type': 2}})
+        assert not plane_frame(observer.read(), False) and not plane_frame(observer.read(), True)
+        assert len(previous) == 3
+    finally:
+        observer.close()
+        live_session.PROBE_STATE = names
+    assert client.on_status is callback
+
+
+@pytest.mark.parametrize('changed', [
+    {'twp_defined': False}, {'twp_active': False}, {'kins_type': 0}, {'g5x_index': 1}, {'g5x_index': 9}])
+def test_native_restore_cannot_pass_with_one_missing_frame_fact(changed):
+    from twp_local_native import plane_frame
+    picture = {'data': {'twp_defined': True, 'twp_active': True, 'kins_type': 2, 'g5x_index': 6, **changed}}
+    assert not plane_frame(picture, True)
+
+
+def test_native_setup_snapshot_keeps_the_fixture_with_its_published_frame():
+    import ast
+    import types
+    source = Path(__file__).with_name('twp_setup_native.py')
+    found = [n for n in ast.walk(ast.parse(source.read_text())) if isinstance(n, ast.FunctionDef) and n.name == 'snapshot']
+    assert len(found) == 1
+    client = types.SimpleNamespace(status=dict(g5x_index=6, kins_type=2, twp_defined=True, twp_active=True,
+                                               permissions={'planeFrame': True}, joint_commanded_pos=[0.]*6))
+    class ArrivalOnUnlock:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            client.status.update(g5x_index=1, kins_type=0, twp_defined=False, twp_active=False)
+    client.record_lock = ArrivalOnUnlock()
+    stat = types.SimpleNamespace(poll=lambda: None, joint_actual_position=[0.]*6, joint_position=[0.]*6,
+        task_mode=1, interp_state=1, echo_serial_number=41, inpos=True, g5x_index=1, g5x_offset=[0.]*9,
+        tool_offset=[0.]*9, tool_in_spindle=99, program_units=2, gcodes=[])
+    env = {'stat': stat, 'c': client, 'time': types.SimpleNamespace(monotonic=lambda: 1.)}
+    exec(compile(ast.Module(body=found, type_ignores=[]), str(source), 'exec'), env)
+    view = env['snapshot']()
+    assert (view['g5x_index'], view['kins_type'], view['twp_defined'], view['twp_active']) == (6, 2, True, True)

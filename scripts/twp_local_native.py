@@ -7,19 +7,67 @@ No fake probe pulse and no second NML error reader.
 """
 from __future__ import annotations
 import argparse
+import copy
 import math
 from pathlib import Path
 import queue
 import subprocess
 import sys
+import threading
 import time
 import traceback
 
-BASE = '10dd4f92e346f69db0e8bafe703e2c49513ea0e9'
+BASE = 'a6b1c394ad0a0811edf36833feba3c547b9468a6'
 CASES = ('LOCAL_ALIGN', 'LOCAL_Z', 'CORNER_front_left', 'CORNER_front_right',
          'CORNER_back_left', 'CORNER_back_right', 'HOLES', 'HOLE_EXIT_ORDER',
-         'COMMIT_HOLES', 'LOCAL_NO_HIT', 'LOCAL_ABORT_Z', 'LOCAL_ABORT_HOLE', 'LOCAL_BASIS_LOSS',
+         'COMMIT_HOLES', 'LOCAL_RECOVERY', 'LOCAL_RECOVERY_SECOND_PAGE', 'LOCAL_RESTORE', 'LOCAL_RECOVERY_MOVED',
+         'LOCAL_NO_HIT', 'LOCAL_ABORT_Z', 'LOCAL_ABORT_HOLE', 'LOCAL_BASIS_LOSS',
          'LOCAL_START_CHANGED', 'LOCAL_CLEANUP')
+
+
+class PlanePictures:
+    """Freeze data and the plane-results envelope at the SAME status arrival.
+
+    SimulatorClient invokes on_status after merging that frame's envelope.
+    Reading status and probe_state separately in the driver could combine
+    two arrivals; its ordinary record_lock does not cover that envelope.
+    """
+    def __init__(self, client):
+        self.client, self.previous = client, client.on_status
+        self.lock, self.last = threading.Lock(), None
+        client.on_status = self.arrived
+
+    def arrived(self, stamp, status):
+        picture = {'at': stamp, 'data': copy.deepcopy(status),
+                   'results': copy.deepcopy(self.client.probe_state.get('plane_results'))}
+        with self.lock:
+            self.last = picture
+        if self.previous:
+            self.previous(stamp, status)
+
+    def read(self):
+        with self.lock:
+            return copy.deepcopy(self.last)
+
+    def close(self):
+        self.client.on_status = self.previous
+
+
+def plane_frame(picture, active):
+    data = (picture or {}).get('data', {})
+    return (data.get('twp_defined') is active and data.get('twp_active') is active
+            and data.get('kins_type') == (2 if active else 0) and data.get('g5x_index') == (6 if active else 1))
+
+
+def cleared_g69(command, before_echo, echo, defined, idle, fixture, frame, seen=None):
+    """Observe the actual clear, not a previous G69 or a later definition."""
+    command = command.strip().upper()
+    if command == 'G69' and echo != before_echo:
+        seen = echo
+    # LinuxCNC 2.9.4 clears task.command when the MDI finishes. Keep the
+    # observed G69 serial through that empty command, never a newer serial.
+    return seen, (seen is not None and echo == seen and command in ('G69', '') and defined is False
+                  and idle is True and fixture == 1 and frame == 0)
 
 
 def make_step(nr, sv):
@@ -37,6 +85,7 @@ def make_step(nr, sv):
         if any(states.get(k) != 'PASS' for k in face.CASES):
             raise RuntimeError('24A/B failed: no local measurement follows')
         c, reader, stat = ctx['client'], ctx['servo_reader'], linuxcnc.stat()
+        pictures = PlanePictures(c)
         rtrue, corner, top, _ = oracle.fixture()
         measured_plane = next(row['reply']['plane'] for row in rows if row['case'] == 'DEFINE_A0')
         rm = np.asarray(measured_plane['rotation'])
@@ -73,15 +122,31 @@ def make_step(nr, sv):
             stat.poll()
             return list(stat.joint_actual_position[:6])
 
-        def raw(cmd, abort_phase=None, basis_loss=None, **fields):
+        def raw(cmd, abort_phase=None, basis_loss=None, abort_clear=False, **fields):
             nonlocal seq, results, plane
             seq += 1
             rid = f'local24-{seq}'
+            stat.poll()
+            before_echo = stat.echo_serial_number
             c.send(dict(cmd=cmd, req_id=rid, **fields))
-            deadline, aborted, began = time.monotonic()+300, False, None
+            deadline, aborted, began, clear_echo = time.monotonic()+300, False, None, None
             while time.monotonic() < deadline:
                 if c.error:
                     raise RuntimeError(c.error)
+                if abort_clear and not aborted:
+                    import hal
+                    defined = bool(hal.get_value('twp-helper-comp.twp-is-defined'))
+                    frame = float(hal.get_value('motion.switchkins-type'))
+                    stat.poll()
+                    observed = dict(command=stat.command, before_echo=before_echo, echo=stat.echo_serial_number,
+                                    defined=defined, idle=stat.interp_state == linuxcnc.INTERP_IDLE,
+                                    fixture=stat.g5x_index, frame=frame)
+                    clear_echo, cleared = cleared_g69(**observed, seen=clear_echo)
+                    if cleared:
+                        c.send({'cmd': 'abort', 'req_id': rid+'-abort-clear'})
+                        aborted = True
+                        events.append({'abort_after_g69': time.monotonic(), 'observed': observed,
+                                       'g69_echo': clear_echo, 'pose': pose()})
                 shown = (c.probe_state.get('plane_results') or {}).get('measuring') or {}
                 if basis_loss is not None:
                     basis_loss.poll(shown.get('phase') == 'z_fast')
@@ -100,6 +165,8 @@ def make_step(nr, sv):
                     continue
                 if abort_phase and not aborted:
                     raise RuntimeError('Abort did not meet physical motion in '+abort_phase)
+                if abort_clear and not aborted:
+                    raise RuntimeError('Commit ended before the driver observed a cleared G69; no recovery proof')
                 if basis_loss is not None:
                     basis_loss.finish()
                 if 'results' in reply:
@@ -117,6 +184,17 @@ def make_step(nr, sv):
             nr.write_json(ctx['run']/(name+'.json'), row)
             if not ok:
                 raise RuntimeError(name+' failed; later cases withheld')
+
+        def wait_picture(view, predicate, what):
+            end = time.monotonic()+10
+            while time.monotonic() < end:
+                if view.client.error:
+                    raise RuntimeError(view.client.error)
+                picture = view.read()
+                if picture is not None and predicate(picture):
+                    return picture
+                time.sleep(.005)
+            raise RuntimeError(what+' not published: '+str(view.read()))
 
         def measured(name, action):
             bad = reader.malformed
@@ -202,9 +280,30 @@ def make_step(nr, sv):
             approach((-35., 40., 8.))
             return measured('LOCAL_Z_TOUCH', lambda: measure('z'))
 
-        def commit(source):
+        def commit(source, abort_clear=False):
             return raw('twp_result_commit', result_id=results['result_id'], expected_revision=results['revision'],
-                source=source, choices=dict(x='measured', y='measured', z='measured', yaw='measured'), expected_plane=plane)
+                source=source, choices=dict(x='KEEP' if source == 'z' else 'measured',
+                    y='KEEP' if source == 'z' else 'measured', z='measured', yaw='KEEP' if source == 'z' else 'measured'),
+                expected_plane=plane, abort_clear=abort_clear)
+
+        def stopped_commit(name):
+            nonlocal plane
+            initialize()
+            answer, _ = z_measure()
+            if not answer.get('ok'):
+                raise RuntimeError(str(answer))
+            go('G0 Z50')
+            before = wait_picture(pictures, lambda p: plane_frame(p, True), 'active frame before commit')
+            answer, samples = measured(name, lambda: commit('z', abort_clear=True))
+            if answer.get('ok') or not answer.get('restore_id') or motion(samples, range(6)) > .00002:
+                raise RuntimeError('No stationary partial-commit proof: '+str(answer))
+            c.request('set_mode', mode=1)  # wait off the owned Abort before any restore
+            def possible(p):
+                recovery = (p['results'] or {}).get('recovery') or {}
+                return plane_frame(p, False) and recovery.get('restore_id') == answer['restore_id'] and recovery.get('possible') is True
+            after = wait_picture(pictures, possible, 'recovery possible in identity')
+            plane = {'defined': False, 'active': False}  # the published state, not an earlier reply
+            return answer, before, after, samples
 
         def correct_plane(reply, want_origin, want_rotation):
             got = reply.get('plane') or {}
@@ -270,6 +369,46 @@ def make_step(nr, sv):
             record('HOLE_EXIT_ORDER', all(exit_order), per_hole=exit_order)
             reply, samples = measured('COMMIT_HOLES', lambda: commit('holes'))
             record('COMMIT_HOLES', correct_plane(reply, corner-datum, rtrue) and motion(samples, range(6)) <= .00002, reply=reply)
+            failed, old, stopped, samples = stopped_commit('LOCAL_STOP_AFTER_G69')
+            saved = stopped['results']
+            record('LOCAL_RECOVERY', saved['old_definition'] == failed['old_definition']
+                   and saved['recovery']['reason'] is None and g54_matches(nr, c, stat),
+                   reply=failed, before=old, stopped=stopped, motion=motion(samples, range(6)))
+            from test_support.live_session import SimulatorClient
+            observer = SimulatorClient(c.token, session='native-plane-recovery-observer', auto_confirm=False)
+            second = PlanePictures(observer)
+            try:
+                observer.start(arm=False)
+                seen = wait_picture(second, lambda p: plane_frame(p, False)
+                    and (p['results'] or {}).get('recovery') == saved['recovery'], 'same recovery on second connection')
+                record('LOCAL_RECOVERY_SECOND_PAGE', seen['results']['old_definition'] == saved['old_definition'], picture=seen)
+            finally:
+                observer.drop()  # an observer must not send close()'s Abort/disarm
+                second.close()
+            restored, samples = measured('LOCAL_RESTORE', lambda: raw('twp_restore_plane',
+                restore_id=saved['recovery']['restore_id'], expected_state='none'))
+            seen = wait_picture(pictures, lambda p: plane_frame(p, True)
+                and (p['results'] or {}).get('recovery') is None, 'restored active G59 frame')
+            from twp_setup_native import error
+            record('LOCAL_RESTORE', restored.get('ok') is True and restored.get('frame') == 'plane'
+                   and error(seen['data'].get('twp_plane') or [], old['data'].get('twp_plane') or []) < .00002
+                   and motion(samples, range(6)) <= .00002 and g54_matches(nr, c, stat),
+                   reply=restored, picture=seen, previous=old, motion=motion(samples, range(6)))
+            failed, _, stopped, _ = stopped_commit('LOCAL_STOP_BEFORE_MOVE')
+            before_jog = pose()
+            go(f'G53 G0 X{before_jog[0]+1.:.9f}')
+            after_jog = pose()
+            moved = wait_picture(pictures, lambda p: plane_frame(p, False)
+                and ((p['results'] or {}).get('recovery') or {}).get('possible') is False
+                and bool(((p['results'] or {}).get('recovery') or {}).get('reason')), 'moved recovery refused')
+            refused, samples = measured('LOCAL_RESTORE_MOVED', lambda: raw('twp_restore_plane',
+                restore_id=failed['restore_id'], expected_state='none'))
+            record('LOCAL_RECOVERY_MOVED', refused.get('ok') is False
+                   and error(after_jog, [before_jog[0]+1., *before_jog[1:]]) < .00002
+                   and refused.get('error') == moved['results']['recovery']['reason']
+                   and motion(samples, range(6)) <= .00002 and g54_matches(nr, c, stat),
+                   before=stopped, moved=moved, before_jog=before_jog, after_jog=after_jog,
+                   reply=refused, motion=motion(samples, range(6)))
             initialize()
             approach((-120., -30., 8.))
             reply, samples = measured('LOCAL_NO_HIT', lambda: measure('z'))
@@ -331,6 +470,7 @@ def make_step(nr, sv):
                 record('LOCAL_CLEANUP', g54_matches(nr, c, stat), pose=pose())
             except Exception:
                 rows.append({'case': 'LOCAL_CLEANUP', 'status': 'ERROR', 'detail': traceback.format_exc()})
+        pictures.close()
         return rows
     return 'twp-local-24C', step
 

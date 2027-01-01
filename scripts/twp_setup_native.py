@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""23B native proof; ONLY under native-run + restore_lan ExecStopPost.
+"""23B and K206 native proof; ONLY under native-run + restore_lan ExecStopPost.
 
 Run by the operator, never by the offline gate. A patched commit descending
 from BASE is required. No second error_channel reader, no LinuxCNC launch
@@ -15,8 +15,9 @@ import sys
 import time
 import traceback
 
-BASE = 'c2cf7e372c17bb7bb502c1d88cf6d60df0a03661'
-CASES = ('DEFINE', 'REPLACE', 'ORIENT', 'ORIENT_FROM_TOP', 'ABORT_DURING_BC', 'RETRY_AFTER_ABORT')
+BASE = 'a6b1c394ad0a0811edf36833feba3c547b9468a6'
+CASES = ('DEFINE', 'REPLACE', 'PLAN_ARMED', 'PLAN_UNARMED', 'PLAN_TARGET_CHANGED',
+         'COMMAND_JOINTS', 'ORIENT', 'ORIENT_FROM_TOP', 'ABORT_DURING_BC', 'RETRY_AFTER_ABORT')
 COLUMNS = (0, 1, 2, 14, 15, 16)
 SAME = 2e-5
 FRACTIONAL_G54 = (-100.12345678, 140.23456789, -725.0123456)+(0.,)*7
@@ -68,6 +69,16 @@ def motion(samples, axes):
     return max(abs(joints(s)[i]-first[i]) for s in samples for i in axes)
 
 
+def unchanged_plan_state(before, after):
+    """The free preview must not change task mode, interpreter or NML serial."""
+    fields = ('task_mode', 'interp_state', 'echo_serial_number')
+    return (all(before.get(k) is not None and before[k] == after.get(k) for k in fields)
+            and before.get('interp_state') == 1 and before.get('inpos') is True and after.get('inpos') is True
+            and all(len(s.get(k, [])) == 6 for s in (before, after) for k in ('commanded', 'joints'))
+            and error(before.get('commanded', []), after.get('commanded', [])) < 1e-10
+            and error(before.get('joints', []), after.get('joints', [])) < SAME)
+
+
 def sampler(sv):
     if len(sv.CFG) != 14:
         raise RuntimeError('sampler schema changed; review COLUMNS')
@@ -89,12 +100,17 @@ def make_step(nr, sv):
 
         def snapshot():
             stat.poll()
+            with c.record_lock:
+                shown = dict(c.status)
             return {'t': time.monotonic(), 'joints': list(stat.joint_actual_position[:6]),
-                    'g5x_index': stat.g5x_index, 'g5x_offset': list(stat.g5x_offset),
+                    'commanded': list(stat.joint_position[:6]), 'task_mode': stat.task_mode,
+                    'interp_state': stat.interp_state, 'echo_serial_number': stat.echo_serial_number,
+                    'inpos': bool(stat.inpos), 'shown_commanded': shown.get('joint_commanded_pos'),
+                    'g5x_index': shown.get('g5x_index'), 'g5x_offset': list(stat.g5x_offset),
                     'tool_offset': list(stat.tool_offset), 'tool': stat.tool_in_spindle,
                     'program_units': stat.program_units, 'gcodes': list(stat.gcodes),
-                    'kins_type': c.status.get('kins_type'), 'twp_defined': c.status.get('twp_defined'),
-                    'twp_active': c.status.get('twp_active'), 'permissions': dict(c.status.get('permissions') or {})}
+                    'kins_type': shown.get('kins_type'), 'twp_defined': shown.get('twp_defined'),
+                    'twp_active': shown.get('twp_active'), 'permissions': dict(shown.get('permissions') or {})}
 
         def idle():
             nr._wait(c, lambda s: s.get('interp_state') == 1 and s.get('inpos'), 90, 'idle, in position')
@@ -190,14 +206,42 @@ def make_step(nr, sv):
                    and motion(samples, range(6)) < SAME and g54_matches(nr, c, stat), reply=reply, refusal=refused)
             expected = reply['plane']
             go('G53 G0 Z-30')
-            reply, samples = measured('ORIENT', lambda: raw('twp_orient', expected_plane=expected))
+            before = snapshot()
+            plan, samples = measured('PLAN_ARMED', lambda: raw('twp_orient_plan', expected_plane=expected))
+            after = snapshot()
+            target = plan.get('target') or {}
+            record('PLAN_ARMED', plan.get('ok') is True and set(target) == {'b', 'c'}
+                   and all(math.isfinite(v) for v in target.values()) and plan.get('retract') is True
+                   and unchanged_plan_state(before, after) and motion(samples, range(6)) < SAME,
+                   reply=plan, before=before, after=after, motion=motion(samples, range(6)))
+            # Disarm/rearm are setup outside the read-only evidence section.
+            disarmed = c.request('arm', armed=False)
+            before = snapshot()
+            unarmed, samples = measured('PLAN_UNARMED', lambda: raw('twp_orient_plan', expected_plane=expected))
+            after = snapshot()
+            record('PLAN_UNARMED', unarmed.get('ok') is True and unarmed.get('target') == target
+                   and unchanged_plan_state(before, after) and motion(samples, range(6)) < SAME,
+                   disarm_reply=disarmed, reply=unarmed, before=before, after=after, motion=motion(samples, range(6)))
+            c.request('arm', armed=True)
+            altered = {**target, 'b': target['b']+.01}
+            refused, samples = measured('PLAN_TARGET_CHANGED', lambda: raw('twp_orient', expected_plane=expected, expected_target=altered))
+            record('PLAN_TARGET_CHANGED', refused.get('ok') is False
+                   and refused.get('error') == 'Head target changed — check it again' and motion(samples, range(6)) < SAME,
+                   reply=refused, expected_target=altered, motion=motion(samples, range(6)))
+            # One published picture, read at rest, versus the independent STAT.
+            idle()
+            shown = snapshot()
+            record('COMMAND_JOINTS', isinstance(shown['shown_commanded'], list) and len(shown['shown_commanded']) == 6
+                   and error(shown['shown_commanded'], shown['commanded']) < 1e-10, state=shown)
+            reply, samples = measured('ORIENT', lambda: raw('twp_orient', expected_plane=expected, expected_target=target))
             jr = joints(samples[-1])
             head = mm(rotation([0, 0, 1], jr[5]), rotation([0, math.sin(math.radians(nu)), math.cos(math.radians(nu))], jr[4]))
             first_bc = next((joints(s) for s in samples if max(abs(joints(s)[i]-joints(samples[0])[i]) for i in (4, 5)) > SAME), None)
             record('ORIENT', reply.get('ok') is True and same_plane(reply.get('plane'), True) and reply.get('frame') == 'plane'
                    and motion(samples, (0, 1, 3)) < SAME and first_bc is not None and first_bc[2] >= -SAME
+                   and error(jr[4:6], [target['b'], target['c']]) < SAME
                    and error([row[2] for row in head], [row[2] for row in r]) < 2e-7 and g54_matches(nr, c, stat),
-                   reply=reply, first_bc=first_bc, xya_motion=motion(samples, (0, 1, 3)))
+                   reply=reply, target=target, first_bc=first_bc, xya_motion=motion(samples, (0, 1, 3)))
             reply, samples = measured('ORIENT_FROM_TOP', lambda: raw('twp_orient', expected_plane=reply['plane']))
             record('ORIENT_FROM_TOP', reply.get('ok') is True and motion(samples, range(6)) < SAME,
                    reply=reply, max_joint_motion=motion(samples, range(6)))
@@ -252,7 +296,7 @@ def main():
         print('23B refused: run only under native-run with restore_lan ExecStopPost')
         return 2
     sampler(sv)
-    nr.FRAME_KEYS = tuple(nr.FRAME_KEYS)+('permissions', 'permission_reasons', 'kins_type', 'twp_defined', 'twp_active')
+    nr.FRAME_KEYS = tuple(nr.FRAME_KEYS)+('permissions', 'permission_reasons', 'kins_type', 'twp_defined', 'twp_active', 'joint_commanded_pos')
     profile = '6axis_twp_xyzabc'
     nr.PROFILES[profile] = ('lcnc_suite_sim_6axis_twp_xyzabc.ini', 6)
     steps = [nr.make_tree(args.commit, profile), nr.make_copy(profile), nr.start_copy(), nr.connect_client(),
