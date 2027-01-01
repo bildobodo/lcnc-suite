@@ -28,6 +28,23 @@ export function guideArrow(a: V2, b: V2): string {
   return `M${a}L${b}M${b[0] - x * h - y * w},${b[1] - y * h + x * w}L${b}L${b[0] - x * h + y * w},${b[1] - y * h - x * w}`;
 }
 export interface Rect { left: number; right: number; top: number; bottom: number }
+/** Projected drawing points, with fixed-size pixel footprints (stroke or glyph). */
+export interface PlotAnchor { at: V2; box?: Rect }
+export function fitPlanePicture(anchors: readonly PlotAnchor[], width: number, height: number, padding: number) {
+  const zero: Rect = { left: 0, right: 0, top: 0, bottom: 0 };
+  let gain = Infinity;
+  for (const a of anchors) for (const b of anchors) {
+    const ab = a.box ?? zero, bb = b.box ?? zero;
+    const dx = a.at[0] - b.at[0], dy = a.at[1] - b.at[1];
+    if (dx > 1e-9) gain = Math.min(gain, (width - 2 * padding - ab.right + bb.left) / dx);
+    if (dy > 1e-9) gain = Math.min(gain, (height - 2 * padding - ab.bottom + bb.top) / dy);
+  }
+  gain = Number.isFinite(gain) ? Math.max(0, gain) : 1;
+  const xs = anchors.flatMap(a => [a.at[0] * gain + (a.box ?? zero).left, a.at[0] * gain + (a.box ?? zero).right]);
+  const ys = anchors.flatMap(a => [a.at[1] * gain + (a.box ?? zero).top, a.at[1] * gain + (a.box ?? zero).bottom]);
+  return { gain, x: (width - Math.min(...xs) - Math.max(...xs)) / 2,
+    y: (height - Math.min(...ys) - Math.max(...ys)) / 2 };
+}
 const overlap = (a: Rect, b: Rect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 function crosses([a, b]: readonly V2[], r: Rect): boolean {
   if (!a || !b) return false;
@@ -42,13 +59,15 @@ const candidates: V2[] = [];
 for (let x = -112; x <= 112; x += 8) for (let y = -112; y <= 112; y += 8) candidates.push([x, y]);
 candidates.sort((a, b) => a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2);
 export function planeLabel(preferred: V2, segments: readonly (readonly V2[])[], occupied: Rect[], width: number, height: number,
-                           font: number): V2 | null {
+                           font: number, local?: { at: V2; radius: number; padding: number; top: number }): V2 | null {
   for (const [dx, dy] of candidates) {
     const x = preferred[0] + dx, y = preferred[1] + dy;
+    if (local && Math.hypot(x - local.at[0], y - font * .35 - local.at[1]) > local.radius) continue;
     const r = { left: x - font * .65, right: x + font * .65, top: y - font, bottom: y + font * .3 };
-    if (r.left < 8 || r.right > width - 8 || r.top < 55 || r.bottom > height - 8) continue;
+    const padding = local?.padding ?? 8;
+    if (r.left < padding || r.right > width - padding || r.top < (local?.top ?? 55) || r.bottom > height - padding) continue;
     if (occupied.some(o => overlap(r, o)) || segments.some(s => crosses(s, r))) continue;
     occupied.push(r); return [x, y];
   }
-  return null; // caller's reserved, line-free legend row
+  return null; // no line-free position in the requested region
 }

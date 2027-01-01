@@ -29,6 +29,56 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
       await settleLayout(page);
       await page.screenshot({ path: info.outputPath(`${name}.png`) });
       const layout = await measureLayout(guide(page), name), overflow = await sidewaysOverflow(guide(page));
+      const drawings = await guide(page).locator('[data-plane-picture] svg').evaluateAll(elements => elements.map(element => {
+        const svg = element as SVGSVGElement, frame = svg.viewBox.baseVal, box = svg.getBBox();
+        const example = Boolean(svg.closest('.methodCard')), font = parseFloat(getComputedStyle(svg.querySelector('text') ?? svg).fontSize);
+        const gap = parseFloat(getComputedStyle(svg).getPropertyValue('--gap-section'));
+        const errors: string[] = [], axes = [...svg.querySelectorAll<SVGGElement>('[class^="planeAxis"]')];
+        if (example) {
+          if (svg.querySelector('[class^="planeAxis"] text')) errors.push('entry axis letters');
+          if (Math.max(box.width / (frame.width - 2 * gap), box.height / (frame.height - 2 * gap)) < .9) errors.push('drawing does not fill card');
+          if (box.x < gap - 3 || box.y < gap - 3 || box.x + box.width > frame.width - gap + 3 || box.y + box.height > frame.height - gap + 3) errors.push('drawing outside token margin');
+        } else for (const axis of axes) {
+          const path = axis.querySelector('path')!.getAttribute('d')!, text = axis.querySelector('text')!.getBBox();
+          const end = path.split('L')[1]!.split('M')[0]!.split(',').map(Number);
+          if (Math.hypot(text.x + text.width / 2 - end[0]!, text.y + text.height / 2 - end[1]!) > font * 2.2) errors.push(`${axis.textContent} distant from arrow tip`);
+        }
+        const arc = svg.querySelector<SVGPathElement>('.exampleAngle path:not(.rays)');
+        if (arc) {
+          const at = arc.getPointAtLength(arc.getTotalLength() / 2), text = svg.querySelector<SVGTextElement>('.exampleAngle text')!.getBBox();
+          if (parseFloat(getComputedStyle(arc).strokeWidth) < 3) errors.push('angle arc too faint');
+          if (Math.hypot(text.x + text.width / 2 - at.x, text.y + text.height / 2 - at.y) > font * 3.2) errors.push('angle label distant from arc');
+        }
+        const contacts = [...svg.querySelectorAll<SVGGElement>('.exampleContact')];
+        if (contacts.length) {
+          if (axes.length || svg.querySelector('.zero')) errors.push('probe entry has coordinate cross');
+          const points = contacts.map((g, i) => {
+            const c = g.querySelector('circle')!, t = g.querySelector('text')!.getBBox(), x = c.cx.baseVal.value, y = c.cy.baseVal.value;
+            if (Math.hypot(t.x + t.width / 2 - x, t.y + t.height / 2 - y) > font * (i === 0 ? 2 : 2.5)) errors.push(`${g.textContent} distant from contact`);
+            if (t.x < x + 5 && t.x + t.width > x - 5 && t.y < y + 5 && t.y + t.height > y - 5) errors.push(`${g.textContent} covers contact`);
+            return [x, y];
+          });
+          const area = (ps: number[][]) => Math.abs(ps.reduce((sum, p, i) => { const q = ps[(i + 1) % ps.length]!; return sum + p[0]! * q[1]! - p[1]! * q[0]!; }, 0)) / 2;
+          const face = Math.max(...[...svg.querySelectorAll<SVGPolygonElement>('.stock')].map(p => area([...p.points].map(q => [q.x, q.y]))));
+          if (area(points) / face < .25) errors.push('contacts not spread across face');
+          const tool = svg.querySelector<SVGGElement>('.toolGlyph')!, circle = contacts[0]!.querySelector('circle')!;
+          // Compare in their common SVG space. At CSS zoom 150%, Firefox's
+          // getCTM includes zoom in some nested translations but not in the
+          // circle's matrix; the drawn geometry still shares one SVG space.
+          const inSvg = (element: SVGGraphicsElement, point: DOMPoint) => {
+            for (let g: Element | null = element; g && g !== svg; g = g.parentElement) {
+              const matrix = (g as SVGGraphicsElement).transform?.baseVal.consolidate()?.matrix;
+              if (matrix) point = point.matrixTransform(matrix);
+            }
+            return point;
+          };
+          const tip = inSvg(tool, new DOMPoint(0, 116));
+          const at = inSvg(circle, new DOMPoint(circle.cx.baseVal.value, circle.cy.baseVal.value));
+          if (Math.hypot(tip.x - at.x, tip.y - at.y) > .01) errors.push('probe is not on first contact');
+        }
+        return { example, width: frame.width, height: frame.height, box: { x: box.x, y: box.y, width: box.width, height: box.height }, errors };
+      }));
+      expect.soft(drawings.flatMap(d => d.errors), `${name} drawing geometry`).toEqual([]);
       const bounds = await guide(page).evaluate(el => {
         const r = el.getBoundingClientRect();
         const rect = (q: string) => { const e = el.querySelector(q); if (!e) return null; const b = e.getBoundingClientRect();
@@ -43,7 +93,7 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
           paneHeight: el.clientHeight, bodyHeight: body?.clientHeight, pictureHeight: el.querySelector('.guideBody .picture')?.clientHeight,
           bodyScroll: body ? body.scrollHeight - body.clientHeight : null, naked };
       });
-      shots.push({ name, layout, overflow, bounds });
+      shots.push({ name, layout, overflow, bounds, drawings });
       expect.soft(layout.issues, name).toEqual([]); expect.soft(overflow, name).toEqual([]);
       expect.soft(bounds.naked, `${name} each visible field has its label`).toEqual([]);
       if (zoom === 1) expect.soft(bounds.bodyScroll ?? 0, `${name} no body scroll at 100%`).toBeLessThanOrEqual(1);

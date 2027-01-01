@@ -1,11 +1,31 @@
 import { expect, it } from 'vitest';
-import { camera, projectPlane, tableTurn, headDirection, planeLabel, type Rect } from './planeGraphic';
+import { camera, projectPlane, tableTurn, headDirection, planeLabel, fitPlanePicture, type Rect } from './planeGraphic';
 import { rotatedPlaneAngles } from './planeAngles';
 it('looks from above the right-handed XYZ triad, with Z up on screen', () => {
   expect(camera[2]).toBeGreaterThan(0);
   const [x, y, z] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(p => projectPlane(p as [number, number, number]));
   expect(z![1]).toBeLessThan(0); expect(x![0] * y![1] - x![1] * y![0]).toBeLessThan(0);
   expect(tableTurn([0, 1, 0], 90)[2]).toBeCloseTo(-1, 12);
+});
+it('fills the available card in one direction while keeping fixed-size footprints inside the token margin', () => {
+  const anchors = [{ at: [-20, -35] as const, box: { left: -6, right: 6, top: -4, bottom: 4 } },
+    { at: [80, 40] as const, box: { left: -10, right: 10, top: -8, bottom: 8 } }];
+  for (const [width, height] of [[300, 130], [130, 300]]) {
+    const f = fitPlanePicture(anchors, width!, height!, 12);
+    const left = Math.min(...anchors.map(a => a.at[0] * f.gain + f.x + a.box.left));
+    const right = Math.max(...anchors.map(a => a.at[0] * f.gain + f.x + a.box.right));
+    const top = Math.min(...anchors.map(a => a.at[1] * f.gain + f.y + a.box.top));
+    const bottom = Math.max(...anchors.map(a => a.at[1] * f.gain + f.y + a.box.bottom));
+    expect(left).toBeGreaterThanOrEqual(12); expect(right).toBeLessThanOrEqual(width! - 12);
+    expect(top).toBeGreaterThanOrEqual(12); expect(bottom).toBeLessThanOrEqual(height! - 12);
+    expect(Math.min(left, top)).toBeCloseTo(12, 10);
+  }
+});
+it('keeps a local label next to its arrow or point, never moving it to a distant free area', () => {
+  const local = { at: [200, 100] as const, radius: 30, padding: 12, top: 12 };
+  const p = planeLabel([220, 110], [], [], 400, 250, 14, local)!;
+  expect(Math.hypot(p[0] - 200, p[1] - 14 * .35 - 100)).toBeLessThanOrEqual(30);
+  expect(planeLabel([220, 110], [], [{ left: 160, right: 240, top: 60, bottom: 140 }], 400, 250, 14, local)).toBeNull();
 });
 it('uses intrinsic XYZ, independently multiplying three elementary rotations', () => {
   const mul = (a: number[][], b: number[][]) => a.map(row => b[0]!.map((_, j) => row.reduce((s, v, k) => s + v * b[k]![j]!, 0)));

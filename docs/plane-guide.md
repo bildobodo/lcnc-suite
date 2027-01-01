@@ -137,6 +137,14 @@ continue to draw the actual spindle tool. Head and Align use the same
 rotary coordinate formatter. Recovery examples use the gateway's exact
 `_restore_refusal` and `_LOCAL_BASIS` texts.
 
+The entry drawings fit their projected geometry into the card with the
+`--gap-section` margin; their text keeps the normal token size. These small
+examples omit axis letters, and Probe Face omits the coordinate cross too.
+Its probe touches point 1; the three contacts spread across the face and
+their numbers sit directly beside them. Known Angles shows an accent arc
+between the horizontal reference and the inclined edge, with 20° beside it.
+In the larger step drawings each axis letter stays at its arrow tip.
+
 The measured pane width and height choose the method tabs or the existing
 MachineSelect in the header. At 150% the inner picture/field area may scroll;
 the rail, action and refusal stay fixed. In a shallow pane, labelled fields
