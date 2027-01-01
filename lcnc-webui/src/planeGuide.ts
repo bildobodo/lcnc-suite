@@ -117,7 +117,7 @@ function basis(s: PlaneStatus): PlaneBasis | null {
   return s.fresh && knownConnection(s.connection) && vector(s.g54, 10)
     ? { connection: { ...s.connection }, g54: [...s.g54] } : null;
 }
-function sameBasis(a: PlaneBasis | null, b: PlaneBasis | null): boolean {
+export function sameBasis(a: PlaneBasis | null, b: PlaneBasis | null): boolean {
   return !!a && !!b && sameConnection(a.connection, b.connection) && near(a.g54, b.g54, PARAMETER_FILE_TOL);
 }
 function copyPlane(p: PlaneDefinition): PlaneDefinition {

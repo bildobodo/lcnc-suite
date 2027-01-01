@@ -754,6 +754,32 @@ class TestOffsetsRead(_Base):
         self.assertEqual(seen, ['records', 'full'])
         self.assertEqual(self.cls(cb.need_start(range(1, 10))), cb.CONFIRMED)
 
+    def test_k233_record_reply_identifies_the_unconfirmed_rows_without_parsing_its_text(self):
+        for missing in (1, 2):
+            with self.subTest(missing=missing):
+                async def records(owner, rows, admit):
+                    values = {row: None if row == missing else {} for row in rows}
+                    for row, record in values.items():
+                        gw_facts._session.prove(row, record)
+                    return values
+                with mock.patch.object(gw_zeros, '_records_an_angle', return_value=True), \
+                        mock.patch.object(gw_zeros, '_wcs_records_ready', records):
+                    answer = self.send()
+                self.assertTrue(answer['confirmed'], answer)
+                self.assertTrue(answer.get('record'))
+                self.assertEqual(answer.get('record_rows'), [missing])
+
+    def test_k233_failed_record_read_has_no_invented_row_verdict(self):
+        async def unavailable(*args, **kwargs):
+            raise gw_state._WriteRefused(gw_zeros.WCS_RECORD_NO_ROWS)
+        with mock.patch.object(gw_zeros, '_records_an_angle', return_value=True), \
+                mock.patch.object(gw_zeros, '_wcs_records_ready', unavailable):
+            answer = self.send()
+        self.assertTrue(answer['confirmed'], answer)
+        self.assertEqual(answer['record'], gw_zeros.WCS_RECORD_NO_ROWS)
+        self.assertIn('record_rows', answer)
+        self.assertIsNone(answer['record_rows'])
+
     def test_k225_unknown_provenance_is_separate_from_a_valid_coordinate_read(self):
         async def unavailable(*args, **kwargs):
             raise gw_state._WriteRefused(gw_zeros.WCS_RECORD_NO_ROWS)

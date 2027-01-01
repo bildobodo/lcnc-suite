@@ -53,7 +53,19 @@ existing parameter-file path. Missing rows must not become known zeroes
 through Python parameter lookup. The full coordinate read is last; its
 adopted rows update the WCS cache in the same synchronous adoption. A file
 record failure has a separate `record` reason and does not invalidate a
-successful numeric read. Unknown or tilted provenance still closes the guide.
+successful numeric read. Beside that reason, `coord_read` returns
+`record_rows`: the unconfirmed row numbers after a successful file read,
+or null if the file path failed. No extra read or status field is added.
+
+An unread angle record still offers Read even if the ledger is confirmed
+(for example by program start). Only a read that names G54 in `record_rows`
+immediately asks to set G54 again with the table at zero. The guide offers
+neutral navigation to Work Offsets; it never sets an offset automatically.
+A failed file read immediately names its reason and permits retry. A warning
+for another fixture does not discredit G54; its later positive publication
+is still required. This last read error is presentation only, retired by a
+known source/datum change or a positive provenance proof. Unknown or tilted
+provenance still closes the guide.
 
 Define, Orient, Capture and result commit finish with a non-deliberate full
 read. Define/Orient/commit reuse their final file save for the angle record;

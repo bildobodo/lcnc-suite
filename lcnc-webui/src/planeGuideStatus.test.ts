@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INTERP_IDLE } from "./lcnc";
-import { planeDatumWhy, planeExpectation, planePlanKey, planeStatusOf, readPlane, type PlaneStatusContext } from "./planeGuideStatus";
+import { planeDatumWhy, planeReadAvailable, planeExpectation, planePlanKey, planeStatusOf, readPlane, type PlaneStatusContext } from "./planeGuideStatus";
 import { newPlaneGuide, planeGuideView } from "./planeGuide";
 
 const P = { origin: [4, 6, 8], datum: [10, 20, 30], rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
@@ -19,6 +19,27 @@ function wire() {
 }
 const state = (raw: unknown) => planeStatusOf(raw, context);
 describe('one adopted plane status', () => {
+  it('K233: a confirmed ledger with unread provenance still offers a Read, never a premature reset', () => {
+    const w = { ...wire(), coord_basis: { state: 'confirmed', open_rows: [], path: 'python', capability: 'ok' } };
+    w.data.wcs_prov_open = [true];
+    expect(planeReadAvailable(w)).toBe(true);
+    expect(planeDatumWhy(w)).toBe('G54 pose not read — read G54');
+    w.data.wcs_prov_open = [false];
+    expect(planeReadAvailable(w)).toBe(false);
+    expect(planeDatumWhy(w)).toBeNull();
+  });
+  it('K233: confirmed coordinates do not hide an unavailable provenance-reading path', () => {
+    for (const [path, capability, reason] of [
+      ['python', 'unavailable', 'Full coordinate read unavailable — restart LinuxCNC'],
+      ['detector', 'untried', 'Coordinates not confirmed — no full read here'],
+      ['unknown', 'untried', 'Coordinate read unknown — restart LinuxCNC'],
+    ]) {
+      const w = { ...wire(), coord_basis: { state: 'confirmed', open_rows: [], path, capability, reason },
+        data: { ...wire().data, wcs_prov_open: [true] } };
+      expect(planeReadAvailable(w)).toBe(false);
+      expect(planeDatumWhy(w)).toBe(reason);
+    }
+  });
   it('K225: a live G54 value on a fresh start cannot replace the ledger proof', () => {
     const w = wire(); w.data.g5x_index = 1; w.coord_basis.state = 'unconfirmed';
     expect(state(w).g54).toBeNull();
@@ -37,7 +58,7 @@ describe('one adopted plane status', () => {
     const data = { ...wire().data, twp_defined: false, g5x_index: 1 };
     expect(planeDatumWhy({ ...wire(), data })).toBeNull();
     for (const over of [{ wcs_prov_open: [true] }, { wcs_prov_a: [] }, { wcs_prov_open: null }])
-      expect(planeDatumWhy({ ...wire(), data: { ...data, ...over } })).toBe('G54 pose unknown — set it again with table at 0');
+      expect(planeDatumWhy({ ...wire(), data: { ...data, ...over } })).toBe('G54 pose not read — read G54');
     for (const a of [-.01001, 15])
       expect(planeDatumWhy({ ...wire(), data: { ...data, wcs_prov_a: [a] } })).toBe('G54 was set tilted — set it again with table at 0');
     for (const a of [null, -.01, 0, .01]) expect(planeDatumWhy({ ...wire(), data: { ...data, wcs_prov_a: [a] } })).toBeNull();

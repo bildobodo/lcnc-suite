@@ -8,6 +8,45 @@ async function proven() {
   await ctl({ op: 'status_delta', data: { wcs_prov_a: [null], wcs_prov_open: [false] }, envelope: { coord_basis: 'default' } });
 }
 
+test('K233: a program-proven ledger still reads the unpublished G54 provenance on Keep Zero', async ({ page }) => {
+  await openPlane(page);
+  await ctl({ op: 'status_delta', envelope: { coord_basis: 'default' } });
+  await expect(btn(page, 'Keep Zero')).toBeEnabled();
+  await expect(guide(page).getByRole('status')).toHaveText('G54 pose not read — read G54');
+  expect(await cmds('coord_read')).toEqual([]);
+  await ctl({ op: 'replyFor', cmd: 'coord_read', reply: { ok: true, confirmed: true } });
+  await btn(page, 'Keep Zero').click();
+  await expect.poll(() => cmds('coord_read')).toHaveLength(1);
+  await expect(step(page, 'Zero').getByRole('img', { name: 'done', exact: true })).toHaveCount(0);
+  await proven();
+  await expect(step(page, 'Zero').getByRole('img', { name: 'done', exact: true })).toBeVisible();
+});
+
+test('K233: the record answer explains a genuinely unknown G54 immediately', async ({ page }) => {
+  await openPlane(page);
+  await ctl({ op: 'replyFor', cmd: 'coord_read', reply: { ok: true, confirmed: true,
+    record: 'G54: record not confirmed', record_rows: [1] } });
+  await btn(page, 'Keep Zero').click();
+  await expect(guide(page).getByRole('status')).toHaveText('G54 pose unknown — set it again with table at 0', { timeout: 1500 });
+  await expect(btn(page, 'Keep Zero')).toBeDisabled();
+  await expect(btn(page, 'Work Offsets')).toBeEnabled();
+  await expect(step(page, 'Zero').getByRole('img', { name: 'done', exact: true })).toHaveCount(0);
+});
+
+test('K233: a proven unknown record in the plane offers only navigation to Work Offsets', async ({ page }) => {
+  await openProvenPlane(page);
+  await adoptPlane(page, true);
+  await ctl({ op: 'status_delta', envelope: { coord_basis: open } });
+  await ctl({ op: 'replyFor', cmd: 'coord_read', reply: { ok: true, confirmed: true,
+    record: 'G54: record not confirmed', record_rows: [1] } });
+  await btn(page, 'Read G54').click();
+  await expect(btn(page, 'Read G54')).toHaveCount(0);
+  await expect(btn(page, 'Work Offsets')).toBeEnabled();
+  await btn(page, 'Work Offsets').click();
+  await expect(guide(page)).toHaveCount(0);
+  expect(await cmds('set_wcs', 'clear_wcs', 'mdi')).toEqual([]);
+});
+
 test('K225: fresh Keep Zero reads on press, and only a later proof keeps it', async ({ page }, info) => {
   await openPlane(page);
   await expect(guide(page).getByRole('status')).toHaveText('Coordinate basis not confirmed');

@@ -70,18 +70,22 @@ test('K215 H1: closing the guide cancels a refused preview retry', async ({ page
 });
 
 for (const [stamp, open, reason] of [
-  [null, true, 'G54 pose unknown — set it again with table at 0'],
+  [null, true, 'G54 pose not read — read G54'],
   [17, false, 'G54 was set tilted — set it again with table at 0'],
 ] as const) test(`K215 H2: Keep Zero explains ${reason}`, async ({ page }) => {
   await openProvenPlane(page);
   await ctl({ op: 'status_delta', data: { wcs_prov_a: [stamp], wcs_prov_open: [open] } });
-  await expect(btn(page, 'Keep Zero')).toBeDisabled();
+  if (open) await expect(btn(page, 'Keep Zero')).toBeEnabled();
+  else await expect(btn(page, 'Keep Zero')).toBeDisabled();
   await expect(guide(page).getByRole('status')).toContainText(reason);
   await ctl({ op: 'status_delta', data: { wcs_prov_a: [0], wcs_prov_open: [false] } });
   await btn(page, 'Keep Zero').click();
   await expect(btn(page, 'Define Plane')).toBeEnabled();
   await ctl({ op: 'status_delta', data: { wcs_prov_a: [stamp], wcs_prov_open: [open] } });
-  await expect(btn(page, 'Define Plane')).toBeDisabled();
+  if (open) {
+    await expect(btn(page, 'Define Plane')).toHaveCount(0);
+    await expect(btn(page, 'Read G54')).toBeEnabled();
+  } else await expect(btn(page, 'Define Plane')).toBeDisabled();
   await expect(guide(page).getByRole('status')).toContainText(reason);
   expect(await cmds('twp_define_angles', 'mdi')).toEqual([]);
 });

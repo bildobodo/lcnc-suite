@@ -20,7 +20,7 @@ import { awaitReply, status, connected, viewerInit } from './lcncWs';
 import { loadProbeDefaults } from './defaults';
 import { planeStatusOf } from './planeGuideStatus';
 import { observePlaneGuide } from './planeGuide';
-import { planeMemory, planeReadbackPending, planeFacts, planeChoice, planeView, runPlaneAction, readPlaneDatum, planeReadError } from './planeGuideStore';
+import { planeMemory, planeReadbackPending, planeFacts, planeChoice, planeView, runPlaneAction, readPlaneDatum, planeReadError, planeReadNeedsReset } from './planeGuideStore';
 const P = { origin: [0, 0, 0], datum: [10, 20, 30], rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
 function publish(over: Record<string, unknown> = {}, envelope: Record<string, unknown> = {}) {
   status.value = { data: { plane_session: 'reader-link-a', reader_fresh: true, twp_defined: true, twp_active: true,
@@ -50,6 +50,60 @@ it('K225: Keep Zero needs a successful read and a later proven publication', asy
   expect(planeMemory.value.keptDatum?.g54.slice(0, 3)).toEqual(P.datum);
   expect(planeReadbackPending.value).toBe(false);
 });
+it('K233: a proven unknown G54 record answers immediately, without a five-second wait', async () => {
+  const unknown = { twp_defined: false, twp_active: false, kins_type: 0, wcs_prov_open: [true] };
+  publish(unknown, { coord_basis: { state: 'unconfirmed', open_rows: [1] } });
+  reply.mockResolvedValue({ ok: true, confirmed: true, record: 'G54, G55: record not confirmed', record_rows: [1, 2] } as never);
+  expect(await readPlaneDatum(fire, true)).toBe(false);
+  expect(planeReadbackPending.value).toBe(false);
+  expect(planeReadError.value).toBe('G54 pose unknown — set it again with table at 0');
+  expect(planeMemory.value.keptDatum).toBeNull();
+  publish(unknown); // The command's own next status closes the ledger only.
+  expect(planeReadError.value).toBe('G54 pose unknown — set it again with table at 0');
+  publish({ ...unknown, wcs_prov_open: [false] });
+  expect(planeReadError.value).toBeNull();
+});
+it('K233: a record warning for another fixture does not discredit proven G54', async () => {
+  planeMemory.value = newPlaneGuide('angles');
+  const empty = { twp_defined: false, twp_active: false, kins_type: 0 };
+  publish(empty);
+  reply.mockResolvedValue({ ok: true, confirmed: true, record: 'G55: record not confirmed', record_rows: [2] } as never);
+  expect(await readPlaneDatum(fire, true)).toBe(true);
+  expect(planeMemory.value.keptDatum).toBeNull();
+  publish(empty);
+  expect(planeMemory.value.keptDatum).not.toBeNull();
+  expect(planeReadError.value).toBeNull();
+});
+it('K233: a failed file read names its reason immediately and does not invent a reset instruction', async () => {
+  publish({ twp_defined: false, twp_active: false, kins_type: 0, wcs_prov_open: [true] });
+  const why = 'Work offset records not readable — check the parameter file';
+  reply.mockResolvedValue({ ok: true, confirmed: true, record: why, record_rows: null } as never);
+  expect(await readPlaneDatum(fire, true)).toBe(false);
+  expect(planeReadbackPending.value).toBe(false);
+  expect(planeReadError.value).toBe(why);
+});
+it('K233: a late record failure from an old Reader does not close the new source', async () => {
+  publish({ wcs_prov_open: [true] });
+  reply.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve({ ok: true, confirmed: true,
+    record: 'G54: record not confirmed', record_rows: [1] } as never), 100)));
+  const done = readPlaneDatum(fire, true);
+  publish({ plane_session: 'another-reader', wcs_prov_open: [true] });
+  await vi.advanceTimersByTimeAsync(100); await done;
+  expect(planeReadError.value).toBeNull();
+  expect(planeReadbackPending.value).toBe(false);
+  expect(planeMemory.value.keptDatum).toBeNull();
+});
+it.each([{ plane_session: 'another-reader' }, { g5x_offset: [11, 20, 30, 0, 0, 0, 0, 0, 0] }])(
+  'K233: a known source or datum change retires the old record error: %j', async changed => {
+    const unknown = { twp_defined: false, twp_active: false, kins_type: 0, wcs_prov_open: [true] };
+    publish(unknown);
+    reply.mockResolvedValue({ ok: true, confirmed: true, record: 'G54: record not confirmed', record_rows: [1] } as never);
+    await readPlaneDatum(fire, true);
+    expect(planeReadError.value).not.toBeNull();
+    publish({ ...unknown, ...changed });
+    expect(planeReadError.value).toBeNull();
+    expect(planeMemory.value.keptDatum).toBeNull();
+  });
 it('K225: a read cannot keep a zero on a changed Reader or after an unconfirmed reply', async () => {
   const empty = { twp_defined: false, twp_active: false, kins_type: 0 };
   publish(empty);
@@ -127,4 +181,25 @@ it('restore needs the gateway right to disappear AND a later active plane frame'
   expect(planeMemory.value.definition).toBeNull();
   publish({ g5x_index: 6, wcs_table: wcs }, { coord_basis: { state: 'confirmed', open_rows: [] } });
   expect(planeFacts.value.recovery).toBeNull(); expect(planeMemory.value.definition?.definition).toEqual(P);
+});
+
+it.each(['Reader', 'WebSocket'] as const)('K233: a known new %s retires an old record refusal even before its first fresh picture', async source => {
+  planeMemory.value = newPlaneGuide('angles');
+  const unknown = { twp_defined: false, twp_active: false, kins_type: 0, wcs_prov_open: [true] };
+  publish(unknown);
+  reply.mockResolvedValue({ ok: true, confirmed: true, record: 'G54: record not confirmed', record_rows: [1] } as never);
+  await readPlaneDatum(fire, true);
+  expect(planeReadNeedsReset.value).toBe(true);
+  const changed = source === 'Reader' ? { plane_session: 'another-reader' } : {};
+  const envelope = source === 'WebSocket' ? { conn: 2 } : {};
+  publish({ ...unknown, ...changed, reader_fresh: false }, envelope);
+  expect(planeFacts.value.fresh).toBe(false);
+  expect(planeMemory.value.keptDatum).toBeNull();
+  expect(planeReadError.value).toBeNull();
+  expect(planeReadNeedsReset.value).toBe(false);
+  publish({ ...unknown, ...changed }, envelope);
+  expect(planeFacts.value.fresh).toBe(true);
+  expect(planeReadError.value).toBeNull();
+  expect(planeReadNeedsReset.value).toBe(false);
+  expect(planeMemory.value.keptDatum).toBeNull();
 });

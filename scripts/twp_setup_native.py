@@ -146,7 +146,7 @@ def sampler(sv):
     sv.CFG += 'fff'
 
 
-def make_step(nr, sv, missing_records=None):
+def make_step(nr, sv, missing_records=None, after_program=False):
     def step(ctx):
         import linuxcnc  # status ONLY; the gateway owns the message stream
         c, rows = ctx['client'], ctx.setdefault('rows', [])
@@ -305,25 +305,42 @@ def make_step(nr, sv, missing_records=None):
                        saved={key: saved.get(key) for key in RECORD_KEYS})
                 return rows
 
-            trace = {'way': 'angles', 'session': c.session, 'records': [guide_row('fresh-start', snapshot())]}
+            guide_case = 'GUIDE_AFTER_PROGRAM' if after_program else 'GUIDE_CHAIN'
+            if after_program:
+                nr._load_program(ctx, c, 'guide-ledger-only.ngc', 'G21 G90\nG4 P0.1\nM2\n')
+                started, samples = measured('PROGRAM_LEDGER_ONLY', lambda: c.start_program('cycle_start', check={'calc': 'none'}))
+                picture = snapshot()
+                basis, published = picture['coord_basis'] or {}, picture['published']
+                record('PROGRAM_LEDGER_ONLY', basis.get('state') == 'confirmed' and 1 not in basis.get('open_rows', [1])
+                       and published.get('wcs_prov_open', [None])[0] is True
+                       and published.get('permissions', {}).get('parameterRead') is False
+                       and motion(samples, range(6)) < SAME,
+                       reply=started, state=picture, no_axis_motion=motion(samples, range(6)))
+                # The guide names AUTO's restriction. This explicit operator
+                # mode choice is setup, never an automatic switch by the page.
+                nr._when_free(c, 'set_mode', mode=linuxcnc.MODE_MDI)
+                idle()
+            trace = {'way': 'angles', 'session': c.session, 'records': [guide_row('after-program' if after_program else 'fresh-start', snapshot())]}
             kept, samples = measured('GUIDE_KEEP_ZERO', lambda: raw('coord_read'))
             if kept.get('confirmed') is not True or motion(samples, range(6)) >= SAME:
-                record('GUIDE_CHAIN', False, keep_reply=kept)
+                record(guide_case, False, keep_reply=kept)
             trace['records'].append(guide_row('keep-zero', after_reply(), guide_event('readDatum', keep=True)))
             defined, _ = measured('GUIDE_DEFINE', lambda: raw('twp_define_angles', **definition))
             if defined.get('ok') is not True:
-                record('GUIDE_CHAIN', False, define_reply=defined)
+                record(guide_case, False, define_reply=defined)
             trace['records'].append(guide_row('define', after_reply(), guide_event('definition', expected=defined['plane'])))
             preview = raw('twp_orient_plan', expected_plane=defined['plane'])
             if preview.get('ok') is not True:
-                record('GUIDE_CHAIN', False, preview=preview)
+                record(guide_case, False, preview=preview)
             oriented, _ = measured('GUIDE_ORIENT', lambda: raw('twp_orient', expected_plane=defined['plane'], expected_target=preview['target']))
             trace['records'].append(guide_row('orient', after_reply()))
-            record('GUIDE_CHAIN', oriented.get('ok') is True and evaluate_guide('GUIDE_CHAIN', trace),
+            record(guide_case, oriented.get('ok') is True and evaluate_guide(guide_case, trace),
                    keep_reply=kept, define_reply=defined, orient_reply=oriented,
-                   ts_trace='GUIDE_CHAIN-trace.json', ts_result='GUIDE_CHAIN-ts.json')
+                   ts_trace=guide_case+'-trace.json', ts_result=guide_case+'-ts.json')
+            if after_program:
+                return rows
 
-            go('G90')  # a foreign MDI opens the ledger, without changing the frame
+            go('#1=0')  # mdi_effect books ALL; G90 is known to change no coordinates
             nr._wait(c, lambda _s: (c.coord_basis or {}).get('state') == 'unconfirmed', 5, 'foreign MDI opened the basis')
             before = snapshot()
             read, samples = measured('READ_IN_PLANE', lambda: raw('coord_read'))
@@ -457,7 +474,9 @@ def main():
     ap.add_argument('--scripts', type=Path, required=True)
     ap.add_argument('--run-dir', type=Path, required=True)
     ap.add_argument('--commit', required=True, help='commit containing the 23B patch, descended from BASE')
-    ap.add_argument('--missing-records', choices=('none', 'partial'), help='separate fresh native copy with missing G54 record rows')
+    separate = ap.add_mutually_exclusive_group()
+    separate.add_argument('--missing-records', choices=('none', 'partial'), help='separate fresh native copy with missing G54 record rows')
+    separate.add_argument('--after-program', action='store_true', help='fresh start: program proves the ledger, then Keep Zero reads provenance')
     args = ap.parse_args()
     root = args.scripts.resolve()
     if subprocess.run(['git', '-C', str(root), 'merge-base', '--is-ancestor', BASE, args.commit]).returncode:
@@ -477,7 +496,7 @@ def main():
     steps = [nr.make_tree(args.commit, profile), nr.make_copy(profile)]
     if args.missing_records:
         steps.append(prepare_record_rows(args.missing_records))
-    steps += [nr.start_copy(), nr.connect_client(), nr.servo_device(), make_step(nr, sv, args.missing_records)]
+    steps += [nr.start_copy(), nr.connect_client(), nr.servo_device(), make_step(nr, sv, args.missing_records, args.after_program)]
     with heavy_lock('twp-setup-23B', wait=None):
         try:
             report = nr.run(SystemHost(), steps, args.run_dir)
@@ -486,7 +505,7 @@ def main():
             return 2
     nr.write_json(args.run_dir/'report.json', report)
     statuses = {row['case']: row['status'] for row in report.get('rows', [])}
-    cases = ('MISSING_RECORD_ROWS',) if args.missing_records else CASES
+    cases = ('MISSING_RECORD_ROWS',) if args.missing_records else ('PROGRAM_LEDGER_ONLY', 'GUIDE_AFTER_PROGRAM') if args.after_program else CASES
     return int(bool(report.get('error')) or any(statuses.get(case) != 'PASS' for case in (*cases, 'CLEANUP')))
 
 

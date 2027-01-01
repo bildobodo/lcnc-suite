@@ -9445,14 +9445,14 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
         require_armed(armed)
         conn = gw_link.link()
         admit = gw_state._gate_admit(COMMAND_GATES[cmd], armed)
-        record = await gw_zeros._coord_records_before(conn, range(1, 10), admit)
+        record, record_rows = await gw_zeros._coord_records_before(conn, range(1, 10), admit)
         ok, why = await gw_zeros._coord_read(conn, range(1, 10), deliberate=True, why="offsets", admit=admit, publish_rows=True)
         need = _cb.need_display()
         confirmed = ok and gw_coords.coordinate_basis_reason(need) is None
         if ok and not confirmed and why is None:
             why = "Work position checked here — no full read"   # the DETECTOR's agreement (v4 §3.2)
         return {"ok": ok, "confirmed": confirmed, "reason": why if not confirmed else None,
-                **({"record": record} if record else {}),
+                **({"record": record, "record_rows": record_rows} if record else {}),
                 **({"error": why or "Coordinates not read"} if not ok else {})}
 
     # G30's stored position (operator P4): one sequence, three commands.
@@ -10198,7 +10198,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
         read_began = time.monotonic()
         try:
             assert step_link is not None
-            record = await gw_zeros._coord_records_before(step_link, [1], goes_on)
+            record, _ = await gw_zeros._coord_records_before(step_link, [1], goes_on)
             proof = await gw_zeros._plane_coord_proof(step_link, goes_on, "twp_capture")
         except asyncio.CancelledError:
             pass  # The independent stop owns the machine; no rollback.

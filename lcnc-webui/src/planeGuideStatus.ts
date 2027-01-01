@@ -67,20 +67,28 @@ function ledgerWhy(raw: unknown): string | null {
 /** A deliberate retry may recover an error, never an unavailable reader. */
 export function planeReadAvailable(raw: unknown): boolean {
   const cb = object(object(raw)?.coord_basis);
-  return ledgerWhy(raw) !== null && cb?.path === 'python'
+  return (ledgerWhy(raw) !== null || poseWhy(raw) === POSE_UNREAD) && cb?.path === 'python'
     && ['untried', 'ok', 'failed', 'error'].includes(String(cb.capability));
 }
 
-export function planeDatumWhy(raw: unknown): string | null {
-  const why = ledgerWhy(raw);
-  if (why) return why;
+const POSE_UNREAD = 'G54 pose not read — read G54';
+function poseWhy(raw: unknown): string | null {
   const d = object(object(raw)?.data);
   if (!Array.isArray(d?.wcs_prov_open) || d.wcs_prov_open[0] !== false || !Array.isArray(d.wcs_prov_a))
-    return 'G54 pose unknown — set it again with table at 0';
+    return POSE_UNREAD;
   const stamp = d.wcs_prov_a[0];
   if (stamp === null) return null;
-  if (finite(stamp) === null) return 'G54 pose unknown — set it again with table at 0';
+  if (finite(stamp) === null) return POSE_UNREAD;
   return Math.abs(stamp as number) <= TWP_PROV_A_EPS ? null : 'G54 was set tilted — set it again with table at 0';
+}
+
+export function planeDatumWhy(raw: unknown): string | null {
+  const ledger = ledgerWhy(raw);
+  if (ledger) return ledger;
+  const pose = poseWhy(raw), cb = object(object(raw)?.coord_basis);
+  if (pose === POSE_UNREAD && (cb?.path === 'detector' || cb?.path === 'unknown' || cb?.capability === 'unavailable'))
+    return text(cb.reason) ?? 'Coordinate read unavailable — check the controller';
+  return pose;
 }
 
 export function planeStatusOf(raw: unknown, c: PlaneStatusContext): PlaneStatus {

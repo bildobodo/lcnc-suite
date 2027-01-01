@@ -3,7 +3,7 @@
 import { computed, ref, shallowRef, watch } from "vue";
 import { armed, awaitReply, connected, lastSendRefusal, status, statusAdoptionOf, statusFresh, viewerInit } from "./lcncWs";
 import { loadProbeDefaults, serverSettingsReady, settingsVersion } from "./defaults";
-import { newPlaneGuide, observePlaneGuide, planeGuideView, samePlane, selectPlaneWay, updatePlaneGuide,
+import { newPlaneGuide, observePlaneGuide, planeGuideView, sameBasis, samePlane, selectPlaneWay, updatePlaneGuide,
   type PlaneDefinition, type PlaneGuideEvent, type PlaneStatus, type PlaneStep, type PlaneWay } from "./planeGuide";
 import { planeStatusOf, readPlane } from "./planeGuideStatus";
 import type { WsCommand } from "./lcnc";
@@ -34,6 +34,10 @@ export const planeFacts = computed(() => {
 export const planeView = computed(() => planeGuideView(planeMemory.value, planeFacts.value));
 export const planeReadbackPending = ref(false);
 export const planeReadError = ref<string | null>(null);
+// Only the presentation of the last failed provenance read. It proves no
+// datum or step, and must survive that read's own next ledger publication.
+const recordProblem = ref<'unknown' | 'file' | null>(null);
+export const planeReadNeedsReset = computed(() => recordProblem.value === 'unknown');
 let waiting: Extract<PlaneGuideEvent, { type: 'definition' | 'restored' }> | null = null;
 let readingDatum: { after: number; connection: NonNullable<PlaneStatus['connection']>; keep: boolean } | null = null;
 let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -44,7 +48,13 @@ watch(capable, yes => {
 }, { flush: 'sync' });
 watch(() => planeFacts.value, (s, previous) => {
   if (!capable.value) return;
-  if (s.fresh && s.datumWhy !== previous?.datumWhy) planeReadError.value = null;
+  const sourceChanged = s.connection?.session !== previous?.connection?.session
+    || s.connection?.planeSession !== previous?.connection?.planeSession;
+  const datumChanged = recordProblem.value && s.g54 && s.connection && previous?.g54 && previous.connection
+    && !sameBasis({ g54: s.g54, connection: s.connection }, { g54: previous.g54, connection: previous.connection });
+  if (sourceChanged || s.fresh && (s.datumWhy === null || datumChanged || !recordProblem.value && s.datumWhy !== previous?.datumWhy)) {
+    planeReadError.value = null; recordProblem.value = null;
+  }
   planeMemory.value = observePlaneGuide(planeMemory.value, s);
   if (readingDatum && s.fresh && s.settled === true && s.g54 && s.datumWhy === null
       && s.publication > readingDatum.after && s.connection?.session === readingDatum.connection.session
@@ -79,14 +89,25 @@ export async function readPlaneDatum(fire: FireFn, keep: boolean): Promise<boole
   if (planeBusy.value || planeReadbackPending.value) return false;
   const connection = planeFacts.value.connection;
   if (!connection) return false;
-  planeBusy.value = true; planeReadError.value = null;
+  planeBusy.value = true; planeReadError.value = null; recordProblem.value = null;
   try {
     const command = { cmd: 'coord_read' } as const, id = fire(command, 'parameterRead');
     if (id === null) { planeReadError.value = lastSendRefusal(command) ?? 'Read not sent — check the controls'; return false; }
     const answer = await awaitReply(id, 120_000);
+    const current = planeFacts.value.connection;
+    if (current?.session !== connection.session || current?.planeSession !== connection.planeSession) return false;
     if (answer?.ok !== true || answer.confirmed !== true) {
       planeReadError.value = typeof answer?.reason === 'string' ? answer.reason : answer?.error ?? 'G54 not read — read again';
       return false;
+    }
+    if (typeof answer.record === 'string' && answer.record) {
+      const rows = Array.isArray(answer.record_rows) && answer.record_rows.every((v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 && v <= 9)
+        ? answer.record_rows : null;
+      if (rows === null || rows.includes(1)) {
+        recordProblem.value = rows === null ? 'file' : 'unknown';
+        planeReadError.value = rows === null ? answer.record : 'G54 pose unknown — set it again with table at 0';
+        return false;
+      }
     }
     readingDatum = { connection: { ...connection }, after: publication.value, keep };
     planeReadbackPending.value = true;

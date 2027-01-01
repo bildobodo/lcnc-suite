@@ -932,6 +932,9 @@
      "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'offsets')"
     },
     {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'offsets')#2"
+    },
+    {
      "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'tools')"
     },
     {

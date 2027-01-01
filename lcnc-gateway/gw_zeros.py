@@ -352,24 +352,28 @@ async def _coord_read_safe(conn: gw_link.Link, rows: Iterable[int], deliberate: 
 
 
 async def _coord_records_before(conn: gw_link.Link, rows: Sequence[int],
-                                admit: Callable[[], Optional[str]]) -> Optional[str]:
+                                admit: Callable[[], Optional[str]]) -> Tuple[Optional[str], Optional[list[int]]]:
     """The existing file proof BEFORE the full read, never params[n].
 
     A partial record may need an MDI assignment to become explicitly unknown.
     Enter MDI under this command's admission before that repair. A machine
-    without A performs neither the switch nor any additional read.
+    without A performs neither the switch nor any additional read. A failed
+    file read has no row verdict; a successful one names its unknown rows.
     """
     if not _records_an_angle():
-        return None
+        return None, []
     try:
         await gw_lane.set_mode(linuxcnc.MODE_MDI, conn=conn, admit=admit)
         got = await _wcs_records_ready(conn, rows, admit)
-        return WCS_RECORD_NO_ROWS if got is None else _wcs_record_note(rows).get('record')
+        if got is None:
+            return WCS_RECORD_NO_ROWS, None
+        unknown = [row for row in rows if got.get(row) in (None, WCS_REFUTED)]
+        return _wcs_record_note(rows).get('record'), unknown
     except gw_lane._NOT_WRITTEN as exc:
         # Missing records do not discredit an otherwise valid coordinate
         # read. A stop still cancels the command, and its next write admits.
         _wcs_records_adopt(conn, rows, {})
-        return str(exc)
+        return str(exc), None
 
 
 async def _plane_coord_proof(conn: gw_link.Link, admit: Callable[[], Optional[str]], what: str) -> dict:

@@ -15,7 +15,7 @@ import { rotatedPlaneAngles } from './planeAngles';
 import { headDirection } from './planeGraphic';
 import { acceptPlanePlan, beginPlanePlan, newPlanePlanRead } from './planePlan';
 import { choosePlaneMethod, planeBusy, planeChoice, planeFacts as facts, planeMemory as memory, planeMethodChosen,
-  planeReadbackPending, planeReadError, readPlaneDatum, planeView as view, runPlaneAction } from './planeGuideStore';
+  planeReadbackPending, planeReadError, planeReadNeedsReset, readPlaneDatum, planeView as view, runPlaneAction } from './planeGuideStore';
 import { request, status, viewerInit } from './lcncWs';
 import { useFire, usePermissions, usePermissionReasons, type Permissions } from './permissions';
 import { tabIds } from './tabIds';
@@ -149,7 +149,8 @@ const readWhy = computed(() => basicWhy.value ?? (reading.value ? 'Waiting for m
 const showRead = computed(() => readAvailable.value && step.value !== 'datum' && (way.value !== 'head' || !!facts.value.plane));
 const keepWhy = computed(() => basicWhy.value ?? (facts.value.fixture !== 1 || facts.value.frame !== 'identity'
   ? 'Select G54 in the Machine frame first' : reading.value ? 'Waiting for machine read-back'
-    : datumWhy.value ? readAvailable.value ? readWhy.value : datumWhy.value : null));
+    : planeReadNeedsReset.value ? planeReadError.value
+      : datumWhy.value ? readAvailable.value ? readWhy.value : datumWhy.value : null));
 const defineWhy = computed(() => basicWhy.value ?? datumWhy.value ?? (reading.value ? 'Waiting for the plane command' : !draft.value ? 'Enter all angles and origin values'
   : way.value === 'angles' && view.value.marks.datum !== 'done' ? 'Keep G54 zero first' : existing.value ? 'Review the existing plane first' : null));
 const actionGate = computed<keyof Permissions | null>(() => showingRecovery.value ? 'planeResultCommit' : existing.value ? null
@@ -260,7 +261,8 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
           </template>
           <template v-else-if="showRead">
             <span class="text-muted">No axis moves.</span>
-            <MachineBtn type="coordRead" :disabled="readWhy !== null" :reason="readWhy ?? undefined" @click="readG54">Read G54</MachineBtn>
+            <MachineBtn v-if="planeReadNeedsReset" type="guideNext" @click="emit('openTab', 'offsets')">Work Offsets</MachineBtn>
+            <MachineBtn v-else type="coordRead" :disabled="readWhy !== null" :reason="readWhy ?? undefined" @click="readG54">Read G54</MachineBtn>
           </template>
           <template v-else-if="existing">
             <span class="text-muted">Review the definition before using or replacing it.</span>

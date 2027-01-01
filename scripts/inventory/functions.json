@@ -219,7 +219,7 @@
     {"id": "S3", "kind": "Wirkung", "text": "Erfassen, Ausrichten und Aufheben ändern Ebene und Nullpunkt, wie die Anzeige es sagt.", "applies": ["Machine", "Plane"], "evidence": [{"layer": "script", "file": "twp_capture_check.py", "title": "{label}: gateway capture ok", "instances": ["A=35"], "live": true}, {"layer": "script", "file": "twp_capture_check.py", "title": "{label}: plane normal == tool axis", "instances": ["A=35"], "live": true}, {"layer": "script", "file": "twp_capture_check.py", "title": "{label}: DRO ~0 at the tip", "instances": ["A=35"], "live": true}, {"layer": "script", "file": "twp_reorient_check.py", "title": "tool normal to plane again", "live": true}, {"layer": "script", "file": "twp_reorient_check.py", "title": "stored plane unchanged by the re-orient", "live": true}, {"layer": "script", "file": "twp_capture_check.py", "title": "G: G69 recovers — undefined, G54, identity kins, machine ON", "live": true}]}
    ]},
   {"id": "F-PLANE-SETUP", "area": "koordinaten", "name": "Geführte Ebene: Winkel definieren und Kopf ausrichten",
-   "atoms": ["cmd:twp_define_angles", "cmd:twp_orient", "cmd:twp_orient_plan", "control:PlaneGuide.vue|*=19",
+   "atoms": ["cmd:twp_define_angles", "cmd:twp_orient", "cmd:twp_orient_plan", "control:PlaneGuide.vue|*=20",
              "control:SetupStrip.vue|MachineBtn:guideNext|@click=emit('planeSetup')",
              "status:data.joint_commanded_pos", "status:data.plane_session"],
    "uses": ["cmd:twp_capture", "cmd:twp_restore_plane", "cmd:coord_read", "cmd:mdi", "status:plane_results"],
