@@ -124,6 +124,7 @@ const help = computed(() => showingRecovery.value ? 'The saved definition remain
     : needsAlign.value ? 'One hold starts Z up, then B/C. Releasing after the start is not a stop. Use Abort to stop.'
     : step.value === 'angles' ? 'Turn around X, then the rotated Y, then the rotated Z. These are plane angles, not machine A/B/C.'
       : step.value === 'head' ? 'Jog the head normal to the face and place the tip at its zero. Capture sets G54 at the tip.'
+        : step.value === 'ready' ? 'Use G59 in the program. Clear plane returns to Machine/G54 without moving the head or changing G54.'
         : 'A step is complete only when the machine confirms it. Opening a step moves nothing.');
 
 // Navigation only: no completion, permission or controller state is stored here.

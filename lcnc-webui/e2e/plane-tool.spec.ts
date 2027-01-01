@@ -9,6 +9,22 @@ import { TRAJ_MODE_TELEOP } from '../src/lcnc';
 
 const drawnPlane = (page: import('@playwright/test').Page) => page.evaluate(() => window.__viewerDiag?.getPlane?.());
 for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
+  for (const zoom of [1, 1.5]) for (const theme of ['light', 'dark']) test(`A28.10: Ready explains program datum and Clear plane ${viewport.name} ${zoom} ${theme}`, async ({ page }, info) => {
+    await openTool(page, { ...viewport, touch: true }, theme, { choose: null, spindle: 5 });
+    await btn(page, 'Use Current Cutter').click(); await btn(page, 'Finish').click();
+    await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+    await guide(page).getByRole('button', { name: 'Help: Plane Ready', exact: true }).click();
+    await settleLayout(page); await page.screenshot({ path: info.outputPath('ready-help.png') });
+    const help = guide(page).locator('.helpPopover:popover-open'), text = (await help.innerText()).trim();
+    expect(text.length).toBeLessThanOrEqual(120);
+    expect.soft(text).toBe('Use G59 in the program. Clear plane returns to Machine/G54 without moving the head or changing G54.');
+    const r = (await help.boundingBox())!, size = page.viewportSize()!;
+    expect(r.x).toBeGreaterThanOrEqual(0); expect(r.y).toBeGreaterThanOrEqual(0);
+    expect(r.x+r.width).toBeLessThanOrEqual(size.width); expect(r.y+r.height).toBeLessThanOrEqual(size.height);
+    expect(await cmds('twp_upright', 'twp_orient', 'tool_measure', 'mdi')).toEqual([]);
+  });
+
+for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
   for (const zoom of [1, 1.5]) test(`A28.9: Finish names the last action, Ready the step ${viewport.name} ${zoom}`, async ({ page }, info) => {
     await openTool(page, { ...viewport, touch: true }, 'light', { choose: null, spindle: 5 });
     await btn(page, 'Use Current Cutter').click();
