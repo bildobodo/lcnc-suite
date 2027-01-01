@@ -120,8 +120,8 @@ const title = computed(() => showingRecovery.value ? 'Plane Update Stopped' : ex
 const pictureLabel = computed(() => showingRecovery.value ? 'Saved plane · not active' : step.value === 'datum' ? 'G54'
   : step.value === 'angles' && !existing.value ? 'Draft' : facts.value.active === true ? 'Plane · G59' : 'Plane');
 const help = computed(() => showingRecovery.value ? 'The saved definition remains available until restored or replaced. G54 is unchanged.'
-  : showingTool.value ? 'Jog X/Y clear. Z rises before B/C. Confirm manual tool changes in the dialog. Each motion needs a hold; Abort stops.'
-    : needsAlign.value ? 'One hold starts Z up, then B/C. Releasing after the start is not a stop. Use Abort to stop.'
+  : needsAlign.value ? 'B/C head angles can differ from plane tilt. Hold starts Z up, then B/C. Release is not a stop; use Abort.'
+    : showingTool.value ? 'Jog X/Y clear. Z rises before B/C. Confirm manual tool changes in the dialog. Each motion needs a hold; Abort stops.'
     : step.value === 'angles' ? 'Turn around X, then the rotated Y, then the rotated Z. These are plane angles, not machine A/B/C.'
       : step.value === 'head' ? 'Jog the head normal to the face and place the tip at its zero. Capture sets G54 at the tip.'
         : step.value === 'ready' ? 'Use G59 in the program. Clear plane returns to Machine/G54 without moving the head or changing G54.'

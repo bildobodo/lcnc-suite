@@ -9,6 +9,22 @@ import { TRAJ_MODE_TELEOP } from '../src/lcnc';
 
 const drawnPlane = (page: import('@playwright/test').Page) => page.evaluate(() => window.__viewerDiag?.getPlane?.());
 for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
+  for (const zoom of [1, 1.5]) for (const theme of ['light', 'dark']) test(`A28.11: Align distinguishes head angles from plane tilt ${viewport.name} ${zoom} ${theme}`, async ({ page }, info) => {
+    await openTool(page, { ...viewport, touch: true }, theme); await uprightPicture(page); await cutterPicture(page);
+    await btn(page, 'Use Current Cutter').click();
+    await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+    for (const name of ['Align', 'Tool'] as const) {
+      await step(page, name).click();
+      await guide(page).getByRole('button', { name: name === 'Align' ? 'Help: Align the Head' : 'Help: Change and Measure', exact: true }).click();
+      await settleLayout(page); await page.screenshot({ path: info.outputPath(`angle-help-${name.toLowerCase()}.png`) });
+      const help = guide(page).locator('.helpPopover:popover-open'), text = (await help.innerText()).trim();
+      expect(text.length).toBeLessThanOrEqual(120);
+      expect.soft(text).toBe('B/C head angles can differ from plane tilt. Hold starts Z up, then B/C. Release is not a stop; use Abort.');
+    }
+    expect(await cmds('twp_upright', 'twp_orient', 'tool_measure', 'mdi')).toEqual([]);
+  });
+
+for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
   for (const zoom of [1, 1.5]) for (const theme of ['light', 'dark']) test(`A28.10: Ready explains program datum and Clear plane ${viewport.name} ${zoom} ${theme}`, async ({ page }, info) => {
     await openTool(page, { ...viewport, touch: true }, theme, { choose: null, spindle: 5 });
     await btn(page, 'Use Current Cutter').click(); await btn(page, 'Finish').click();
