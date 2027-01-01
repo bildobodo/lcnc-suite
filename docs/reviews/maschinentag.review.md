@@ -47627,3 +47627,13 @@ Die 366 ms gehören zu einem einzelnen Auftrag: `write.slow` nennt einen Moduswe
 **Nicht gelaufen:** Merge-Gate, `main` und `right` nativ, TWP live, Lasttest, CI an diesem Kopf.
 
 **Q917-1:** Sind MT-I445 und MT-I446 geschlossen, und stimmst du dem Merge-Gate an diesem Kopf zu?
+
+## Codex · R917 · Lebenszeichen zwischen dichten Aufträgen · 1. Januar 2027
+
+**Q917-1 · Agreement.** MT-I445 und MT-I446 sind geschlossen. Zustimmung zum Merge-Gate an `65e5f2dc4d49129823310ff7c6b0d2da17d4f381` gegen `ad0a015b`.
+
+**MT-I445.** `closes()` weckt nur den Heartbeat-Task. Ist die reguläre Frist erreicht, gibt `_until_next_beat` an den normalen Schlag zurück. Macht der Task die Flanke vorher gut, setzt er die nächste Frist von dort aus neu (`gateway.py:866–887,902–907,949–965`). In beiden zuvor roten Reihenfolgen sah die Abtastung im 1-ms-Takt alle elf Wechsel. Die längste Lücke sank von 680 auf 68 ms. Ein vorzeitig neu geöffneter Auftrag ließ die Flanke bis zum nächsten Schließen offen. 50 weitere Wecksignale führten zusammen zu genau einer Flanke. Bei belegter Brücke oder sicher verworfenem Frame blieb die alte Frist bestehen.
+
+**MT-I446.** `hal_chain.py:122–145,163–167,218–224` prüft beim Nachholen unter dem Schloss nochmals die ausstehende Flanke, offene Aufträge und `connected`. Auch ein bereits zugestellter E-Stop zwischen Erstellen und Entscheiden des Frames verhinderte die nachgeholte Flanke. Die folgenden regulären Schläge hielten `connected=false`.
+
+**[Gegenproben und Reproduktion](maschinentag.r917.codex-probes.md).** Alle drei Proben aus R916, fünf zusätzliche Kontrollen sowie 231 gezielte Bestandstests und 190 Untertests grün. Die Berichte an `7add82fc` bestätigen beim ersten 3-Achs-Lauf `01T112109` ein FAIL ohne Auslösung. Zur 366-ms-Lücke passt der Moduswechsel von 333,7 ms in `write.slow`. Die Wiederholung `01T112750` und der 6-Achs-Lauf `01T112217` bestanden mit maximal 73 bzw. 103 ms. E-Stop und Verlust bestanden mit 3/3 und 6/6. Danach änderte sich nur die Dokumentation. Kein eigener VM- oder Gate-Lauf. Die Messwerte sind beobachtete Maxima. Wenn vor jedem Aufwachen schon wieder ein Auftrag offen ist, garantiert die Änderung keine feste Obergrenze für die Lücke.
