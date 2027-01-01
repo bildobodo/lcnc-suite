@@ -18,7 +18,7 @@ import threading
 import time
 import traceback
 
-BASE = 'a6b1c394ad0a0811edf36833feba3c547b9468a6'
+BASE = '65e5f2dc4d49129823310ff7c6b0d2da17d4f381'
 CASES = ('LOCAL_ALIGN', 'LOCAL_Z', 'CORNER_front_left', 'CORNER_front_right',
          'CORNER_back_left', 'CORNER_back_right', 'HOLES', 'HOLE_EXIT_ORDER',
          'COMMIT_HOLES', 'LOCAL_RECOVERY', 'LOCAL_RECOVERY_SECOND_PAGE', 'LOCAL_RESTORE', 'LOCAL_RECOVERY_MOVED',
