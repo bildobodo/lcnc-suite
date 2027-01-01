@@ -5,7 +5,8 @@ import { ctl } from './ctl';
 import { installHoldClock } from './holdClock';
 import { fulfillPreview, publishFile, routeText } from './programFixture';
 import { P, EXPECTED, PLAN, openProvenPlane, guide, btn, step, chosen, cmds, plane, adoptPlane, hold } from './plane-guide';
-import { openLayout, PROFILES } from './layout-fixtures';
+import { openLayout, PROFILES, settleLayout } from './layout-fixtures';
+import { openTool, uprightPicture, cutterPicture, alignedPicture } from './plane-tool';
 
 test('K215 H5: connection loss ends a silent plane command immediately', async ({ page }) => {
   await openProvenPlane(page); await btn(page, 'Keep Zero').click();
@@ -287,3 +288,99 @@ test('Reader or Link changes revoke kept choices even while the view is closed',
   await expect(chosen(page)).toContainText('Zero');
   await expect(guide(page)).toContainText('Measurement basis changed');
 });
+async function ownAlignReply(page: import('@playwright/test').Page) {
+  const sent = (await cmds('twp_orient')).at(-1)!;
+  await publishPlaneReply(page, { type: 'reply', cmd: 'twp_orient', req_id: sent.req_id, ok: true });
+}
+async function orientedAtPlan(page: import('@playwright/test').Page, extra: Record<string, unknown> = {}) {
+  await plane(page, true, { rotary_abc: [0, PLAN.target.b, PLAN.target.c],
+    joint_commanded_pos: [0, 0, 0, 0, PLAN.target.b, PLAN.target.c],
+    twp_pose_a: 0, twp_pose_b: PLAN.target.b, twp_pose_c: PLAN.target.c, ...extra });
+}
+for (const [method, from, next] of [
+  ['Known Angles', 'Align', 'Ready'], ['Current Head', 'Head', 'Ready'], ['Probe Face', 'Align', 'Zero'],
+] as const) test(`A28.1: ${method} advances only after its own Align read-back and reopens completed`, async ({ page }) => {
+  await installHoldClock(page); await openProvenPlane(page, null);
+  await btn(page, method).click(); await adoptPlane(page);
+  await ctl({ op: 'replyFor', cmd: 'twp_orient', reply: 'silent' });
+  await hold(page, 'Align Head'); await expect.poll(() => cmds('twp_orient')).toHaveLength(1);
+  await ownAlignReply(page);
+  await expect(chosen(page)).toContainText(from); // An ACK proves no status or navigation.
+  await orientedAtPlan(page);
+  await expect(chosen(page)).toContainText(next);
+  await step(page, from).click();
+  await expect(guide(page).locator('.guideHeading b')).toHaveText('Head aligned');
+  await expect(guide(page).locator('[data-plane-motion]')).toHaveCount(0);
+  await expect(btn(page, 'Align Head')).toHaveCount(0);
+  await btn(page, 'Continue').click(); await expect(chosen(page)).toContainText(next);
+  expect(await cmds('twp_orient', 'mdi')).toHaveLength(1);
+});
+
+test('A28.1: foreign completion does not change a step being read', async ({ page }) => {
+  await openProvenPlane(page); await adoptPlane(page); await step(page, 'Angles').click();
+  await orientedAtPlan(page); await expect(chosen(page)).toContainText('Angles');
+  await step(page, 'Align').click();
+  await expect(guide(page).locator('.guideHeading b')).toHaveText('Head aligned');
+  expect(await cmds('twp_orient', 'mdi')).toEqual([]);
+});
+
+test('A28.1: leaving and reopening Align cancels its pending navigation', async ({ page }) => {
+  await installHoldClock(page); await openProvenPlane(page); await adoptPlane(page);
+  await ctl({ op: 'replyFor', cmd: 'twp_orient', reply: 'silent' });
+  await hold(page, 'Align Head'); await expect.poll(() => cmds('twp_orient')).toHaveLength(1);
+  await step(page, 'Angles').click(); await step(page, 'Align').click();
+  await ownAlignReply(page); await orientedAtPlan(page);
+  await expect(chosen(page)).toContainText('Align');
+  await expect(guide(page).locator('.guideHeading b')).toHaveText('Head aligned');
+});
+
+test('A28.1: the navigation ticket requires the planned head target and the same source', async ({ page }) => {
+  await installHoldClock(page); await openProvenPlane(page); await adoptPlane(page);
+  await ctl({ op: 'replyFor', cmd: 'twp_orient', reply: 'silent' });
+  await hold(page, 'Align Head'); await ownAlignReply(page);
+  await plane(page, true); // A different, self-consistent orientation stamp is not this solve.
+  await expect(chosen(page)).toContainText('Align');
+  await orientedAtPlan(page, { plane_session: 'changed-reader' });
+  await expect(chosen(page)).not.toContainText('Ready');
+  expect(await cmds('twp_orient', 'mdi')).toHaveLength(1);
+});
+
+test('A28.1: the cutter realignment advances Tool to Ready after read-back', async ({ page }) => {
+  await installHoldClock(page); await openTool(page);
+  await uprightPicture(page); await cutterPicture(page); await btn(page, 'Use Current Cutter').click();
+  await ctl({ op: 'replyFor', cmd: 'twp_orient', reply: 'silent' });
+  await hold(page, 'Align Head Again'); await expect.poll(() => cmds('twp_orient')).toHaveLength(1);
+  await ownAlignReply(page); await expect(chosen(page)).toContainText('Tool');
+  await alignedPicture(page); await expect(chosen(page)).toContainText('Ready');
+  expect(await cmds('twp_orient', 'mdi')).toHaveLength(1);
+});
+
+test('A28.1: the own running read may suspend the coordinate proof without losing navigation', async ({ page }) => {
+  await installHoldClock(page); await openProvenPlane(page); await adoptPlane(page);
+  await ctl({ op: 'replyFor', cmd: 'twp_orient', reply: 'silent' });
+  await hold(page, 'Align Head');
+  await publishPlane(page, { op: 'status_delta', data: { interp_state: 2, inpos: false },
+    envelope: { coord_basis: { state: 'unconfirmed', path: 'python', capability: 'ok', reason: 'Read running',
+      open_rows: [1], index_open: false, findings: {}, read: null } } });
+  await publishPlane(page, { op: 'status_delta', data: { interp_state: 1, inpos: true }, envelope: { coord_basis: 'default' } });
+  await ownAlignReply(page); await expect(chosen(page)).toContainText('Align');
+  await orientedAtPlan(page); await expect(chosen(page)).toContainText('Ready');
+});
+
+for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
+  for (const zoom of [1, 1.5]) test(`A28.1: completed Align picture ${viewport.name} ${zoom}`, async ({ page }, info) => {
+    await openTool(page, { ...viewport, touch: true });
+    await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+    await step(page, 'Align').click(); await settleLayout(page);
+    await page.screenshot({ path: info.outputPath('aligned.png') });
+    const bounds = await guide(page).evaluate(el => {
+      const outer = el.getBoundingClientRect(), body = el.querySelector<HTMLElement>('.guideBody')!;
+      return { scroll: body.scrollHeight - body.clientHeight, pinned: ['[aria-label="Plane steps"]', '.guideActions'].map(q => {
+        const r = el.querySelector(q)!.getBoundingClientRect(); return { top: r.top - outer.top, bottom: r.bottom - outer.bottom };
+      }) };
+    });
+    await info.attach('aligned-layout', { body: JSON.stringify(bounds), contentType: 'application/json' });
+    for (const r of bounds.pinned) { expect.soft(r.top).toBeGreaterThanOrEqual(-1); expect.soft(r.bottom).toBeLessThanOrEqual(1); }
+    if (zoom === 1) expect.soft(bounds.scroll).toBeLessThanOrEqual(1);
+    await expect(guide(page).locator('.guideHeading b')).toHaveText('Head aligned');
+  });

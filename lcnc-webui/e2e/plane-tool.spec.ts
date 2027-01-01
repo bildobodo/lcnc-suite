@@ -77,7 +77,7 @@ test('25D: tool start ACK cannot finish the step; later selected tool and length
   expect((await cmds('twp_orient'))[0]).toMatchObject({ expected_target: TOOL_TARGET });
   await alignedPicture(page);
   await expect(step(page, 'Tool').locator('[data-mark]')).toHaveAttribute('data-mark', 'done');
-  await btn(page, 'Ready').click();
+  await expect(step(page, 'Ready')).toHaveAttribute('aria-selected', 'true');
   await expect(guide(page).getByText('Kept', { exact: true })).toBeVisible();
   await expect(guide(page).getByText('T12 · Length applied', { exact: true })).toBeVisible();
   const count = (await cmds('twp_orient', 'tool_measure')).length;
