@@ -35,6 +35,9 @@ from dataclasses import dataclass, field
 
 FULL = "full"
 
+PLANE = ("plane-known-angles", "plane-current-head", "plane-guide-layout", "plane-read",
+         "plane-probe", "plane-probe-layout", "plane-tool", "plane-tool-layout")
+
 # The eight heavy unit files: 88 % of the unit CPU time (2019 of 2291 s at
 # 9d152d4e). Exact paths, checked to exist; test_select also checks that no
 # other unit file is above HEAVY_THRESHOLD_MS in the recorded timings.
@@ -337,9 +340,9 @@ RULES: tuple[Rule, ...] = (
          "the probing panel and its glyphs", browser=PROBING, firefox=True,
          live=("probe-live",)),
     Rule(src("planeGuide.ts", "planeGuideStatus.ts", "planeGuideStore.ts", "planePlan.ts", "planeAngles.ts",
-             "planeGraphic.ts", "planeProbe.ts", "PlaneGuide.vue", "PlaneScene.vue", "PlaneMotionScene.vue", "PlaneProbe.vue", "PlaneProbePicture.vue"),
+             "planeGraphic.ts", "planeProbe.ts", "PlaneGuide.vue", "PlaneScene.vue", "PlaneMotionScene.vue", "PlaneToolScene.vue", "PlaneProbe.vue", "PlaneProbePicture.vue"),
          "plane guide: publication-bound steps, free target preview and gateway recovery",
-         browser=PROBING + ("setup-gates", "plane-known-angles", "plane-current-head", "plane-guide-layout", "plane-read", "plane-probe", "plane-probe-layout"), firefox=True),
+         browser=PROBING + ("setup-gates",) + PLANE, firefox=True),
     Rule(src("CompAskDialog.vue"),
          "the compensation's question at a tool change, a program's end and an abort (surface map stage 2)",
          browser=("compensation", "dialogs")),
@@ -367,7 +370,7 @@ RULES: tuple[Rule, ...] = (
          "offsets, touch-off and the Setup section", browser=SETUP,
          live=("twp-buttons",)),
     Rule(src("wcs.ts", "twpPose.ts"), "fixtures and the plane pose: Setup, the viewer and the surface map's Zero step",
-         browser=SETUP + VIEWER + PROBING + ("plane-known-angles", "plane-current-head", "plane-guide-layout", "plane-read", "plane-probe", "plane-probe-layout"), live=("twp-buttons",)),
+         browser=SETUP + VIEWER + PROBING + PLANE, live=("twp-buttons",)),
     Rule(src("JogStrip.vue", "jointJog.ts", "jogGesture.ts", "useJogPointers.ts",
              "SafetyStrip.vue", "SafetyInfo.vue", "safetyFold.ts", "SpeedsStrip.vue", "RateRow.vue", "pendingRate.ts", "overrideRate.ts",
              "SpindleStrip.vue", "rpmPreselect.ts", "preselections.ts"),
@@ -409,9 +412,14 @@ RULES: tuple[Rule, ...] = (
          browser=PROGRAM),
     Rule(src("g30Shared.ts", "toolHolder.ts", "toolUnits.ts", "viewer/toolOffsetState.ts"),
          "tool and G30 values the 3D view draws (the offset state: the HUD's warning line and tool details, the surface guide's Cut step)",
-         browser=TOOLS + TOOLSETTER + VIEWER + PROBING + ("setup-gates", "plane-known-angles", "plane-current-head", "plane-guide-layout", "plane-read", "plane-probe", "plane-probe-layout")),
+         browser=TOOLS + TOOLSETTER + VIEWER + PROBING + ("setup-gates",) + PLANE),
     Rule(src("ToolGlyph.vue"), "the shared spindle glyph also appears in Plane Setup",
-         browser=("plane-known-angles", "plane-current-head", "plane-guide-layout", "plane-read", "plane-probe", "plane-probe-layout")),
+         browser=PLANE),
+    Rule(src("probeFields.ts", "toolsetterSetup.ts", "toolsetterVars.ts", "toolDrawing.ts",
+             "toolForm.ts", "toolLibrary.ts", "toolShapeRecord.ts", "toolTable.ts", "toolTableRead.ts",
+             "toolTableStore.ts", "viewer/steps.ts"),
+         "Plane Setup uses the existing toolsetter job and shared tool table, including their transitive readers",
+         browser=PROBING + ("setup-gates",) + PLANE, additive=True),
     Rule(src("toolsetterSetup.ts", "toolsetterVars.ts", "probeFields.ts"),
          "the toolsetter's values: the form, the measure from the table, run from line, the setter in 3D",
          browser=TOOLSETTER + TOOLS + PROGRAM + VIEWER + PROBING),

@@ -1048,6 +1048,7 @@ COMMAND_GATES: Dict[str, str] = {
     "twp_capture": "twpCapture",
     "twp_define_angles": "twpDefine",
     "twp_orient": "twpOrient",
+    "twp_upright": "twpOrient",
     "twp_face_point": "probeCycle",
     "twp_define_points": "twpDefine",
     "twp_plane_measure": "planeProbeCycle", "twp_result_commit": "planeResultCommit",
@@ -1164,6 +1165,7 @@ COMMAND_EFFECTS: Dict[str, str] = {
     "set_wcs": "input_action", "clear_wcs": "input_action", "touchoff": "input_action",
     "twp_capture": "input_action", "set_params": "input_action",
     "twp_define_angles": "input_action", "twp_orient": "input_action",
+    "twp_upright": "input_action",
     "twp_face_point": "input_action", "twp_define_points": "input_action", "twp_points_reset": "none",
     "twp_plane_measure": "input_action", "twp_result_commit": "input_action",
     "twp_restore_plane": "input_action", "twp_results_reset": "none",
@@ -1203,6 +1205,7 @@ READ_ONLY_COMMANDS = frozenset({
     # what a load of the tool table file would change (TF-2): it sends nothing
     "tool_table_preview",
     "twp_orient_plan",  # same solve / physical checks, no arm and no write
+    "twp_upright_plan",  # freely read the same bounded tool-change target
 })
 
 
@@ -1717,6 +1720,9 @@ COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
     "twp_orient": {"expected_plane": Entry(_PLANE_EXPECT, required=True),
                    "expected_target": Entry({"b": Num(required=True), "c": Num(required=True)})},
     "twp_orient_plan": {"expected_plane": Entry(_PLANE_EXPECT, required=True)},
+    "twp_upright": {"expected_plane": Entry(_PLANE_EXPECT, required=True),
+                    "expected_target": Entry({"b": Num(required=True), "c": Num(required=True)})},
+    "twp_upright_plan": {"expected_plane": Entry(_PLANE_EXPECT, required=True)},
     "twp_face_point": {
         "collection_id": Text(max_len=32), "expected_revision": Num(lo=0, hi=SAFE_INT_MAX, integer=True),
         "slot": Num(lo=1, hi=4, integer=True, required=True), "replace": Flag(),
@@ -2119,7 +2125,7 @@ def validate_payload(cmd: str, msg: Mapping[str, JsonValue], limits: MachineLimi
         raise ValueError(f"{cmd}: unknown command")
     if cmd == "twp_define_angles" and msg.get("convention") != "rotated":
         raise ValueError(f"{cmd}: Invalid convention — use rotated")
-    if cmd in ("twp_define_angles", "twp_orient", "twp_orient_plan", "twp_face_point", "twp_define_points", "twp_points_reset",
+    if cmd in ("twp_define_angles", "twp_orient", "twp_orient_plan", "twp_upright", "twp_upright_plan", "twp_face_point", "twp_define_points", "twp_points_reset",
                "twp_plane_measure", "twp_results_reset", "twp_result_commit", "twp_restore_plane"):
         try:
             return _check_object(cmd, "", msg, schema, limits)

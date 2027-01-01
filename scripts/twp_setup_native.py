@@ -18,7 +18,9 @@ import traceback
 
 BASE = '65e5f2dc4d49129823310ff7c6b0d2da17d4f381'
 CASES = ('GUIDE_CHAIN', 'READ_IN_PLANE', 'CAPTURE_CHAIN', 'DEFINE', 'REPLACE', 'PLAN_ARMED', 'PLAN_UNARMED', 'PLAN_TARGET_CHANGED',
-         'COMMAND_JOINTS', 'ORIENT', 'G54_AFTER_ALIGN', 'ORIENT_FROM_TOP', 'ABORT_DURING_BC', 'RETRY_AFTER_ABORT')
+         'COMMAND_JOINTS', 'ORIENT', 'G54_AFTER_ALIGN', 'ORIENT_FROM_TOP', 'ABORT_DURING_BC', 'RETRY_AFTER_ABORT',
+         'UPRIGHT_PLAN', 'UPRIGHT_PLAN_UNARMED', 'UPRIGHT_TARGET_CHANGED', 'UPRIGHT_TABLE_GUARD',
+         'UPRIGHT_FROM_BELOW', 'UPRIGHT_FROM_TOP', 'UPRIGHT_ABORT_BC', 'UPRIGHT_RETRY', 'TOOL_MEASURE', 'TOOL_REALIGN')
 COLUMNS = (0, 1, 2, 14, 15, 16)
 SAME = 2e-5
 FRACTIONAL_G54 = (-100.12345678, 140.23456789, -725.0123456)+(0.,)*7
@@ -137,6 +139,48 @@ def unchanged_plan_state(before, after):
             and all(len(s.get(k, [])) == 6 for s in (before, after) for k in ('commanded', 'joints'))
             and error(before.get('commanded', []), after.get('commanded', [])) < 1e-10
             and error(before.get('joints', []), after.get('joints', [])) < SAME)
+
+
+def upright_picture(picture, plane):
+    """One published frame must show the retained plane, inactive in G54."""
+    data = picture.get('published') or {}
+    if not (data.get('reader_fresh') is True and data.get('plane_session')
+            and data.get('interp_state') == 1 and data.get('inpos') is True
+            and data.get('current_vel') == 0 and data.get('controller_error') is False
+            and data.get('twp_defined') is True and data.get('twp_active') is False
+            and data.get('kins_type') == 0 and data.get('g5x_index') == 1
+            and (data.get('permissions') or {}).get('planeFrame') is False):
+        return False
+    try:
+        expected = [a+b for a, b in zip(plane['origin'], plane['datum'])]
+        expected += [row[2] for row in plane['rotation']] + [row[0] for row in plane['rotation']]
+        return (error(data.get('twp_plane', []), expected) < SAME
+                and error(data.get('twp_datum', []), plane['datum']) <= SAVED_G54_TOL)
+    except (TypeError, KeyError, IndexError):
+        return False
+
+
+def upright_motion(samples, target, *, require_bc):
+    """Servo evidence: X/Y/A stay, B/C start only at top and end at target."""
+    if not samples or motion(samples, (0, 1, 3)) >= SAME:
+        return False
+    first = joints(samples[0])
+    moved = [joints(s) for s in samples if max(abs(joints(s)[i]-first[i]) for i in (4, 5)) > SAME]
+    return ((not require_bc or bool(moved)) and all(j[2] >= -SAME for j in moved)
+            and error(joints(samples[-1])[4:6], target) < SAME and joints(samples[-1])[2] >= -SAME)
+
+
+def tool_picture(picture, tool, length):
+    """Selected spindle tool and G43 in one fresh, settled publication."""
+    data = picture.get('published') or {}
+    try:
+        return (data.get('reader_fresh') is True and data.get('interp_state') == 1 and data.get('inpos') is True
+                and data.get('current_vel') == 0 and data.get('controller_error') is False
+                and data.get('tool_number') == tool and 430 in data.get('gcodes', [])
+                and math.isfinite(length) and length > 0
+                and abs(data['tool_table_z']-length) < .002 and abs(data['tool_offset'][2]-length) < .002)
+    except (KeyError, TypeError, IndexError):
+        return False
 
 
 def sampler(sv):
@@ -455,6 +499,117 @@ def make_step(nr, sv, missing_records=None, after_program=False):
             record('RETRY_AFTER_ABORT', reply.get('ok') is True and same_plane(reply.get('plane'), True)
                    and reply.get('frame') == 'plane' and motion(samples, (0, 1, 3)) < SAME
                    and g54_matches(nr, c, stat), reply=reply, state_after=snapshot())
+            expected = reply['plane']
+            before = snapshot()
+            plan, samples = measured('UPRIGHT_PLAN', lambda: raw('twp_upright_plan', expected_plane=expected))
+            after = snapshot()
+            # Native B/C limits contain only this full turn. Wider windows
+            # are covered by independent pure/Gateway tests, not invented here.
+            target = plan.get('target') or {}
+            record('UPRIGHT_PLAN', plan.get('ok') is True and target == {'b': 0., 'c': 0.}
+                   and plan.get('retract') is False and unchanged_plan_state(before, after)
+                   and motion(samples, range(6)) < SAME, reply=plan, before=before, after=after)
+            c.request('arm', armed=False)
+            before = snapshot()
+            unarmed, samples = measured('UPRIGHT_PLAN_UNARMED', lambda: raw('twp_upright_plan', expected_plane=expected))
+            after = snapshot()
+            record('UPRIGHT_PLAN_UNARMED', unarmed.get('ok') is True and unarmed.get('target') == target
+                   and unchanged_plan_state(before, after) and motion(samples, range(6)) < SAME,
+                   reply=unarmed, before=before, after=after)
+            c.request('arm', armed=True)
+            before = snapshot()
+            refused, samples = measured('UPRIGHT_TARGET_CHANGED', lambda: raw('twp_upright', expected_plane=expected,
+                expected_target={**target, 'b': target['b']+.01}))
+            after = snapshot()
+            record('UPRIGHT_TARGET_CHANGED', refused.get('ok') is False
+                   and refused.get('error') == 'Head target changed — check it again'
+                   and unchanged_plan_state(before, after) and motion(samples, range(6)) < SAME,
+                   reply=refused, before=before, after=after)
+            go('M428')
+            go('G53 G0 A0.1')
+            before = snapshot()
+            refused, samples = measured('UPRIGHT_TABLE_GUARD', lambda: raw('twp_upright', expected_plane=expected))
+            after = snapshot()
+            record('UPRIGHT_TABLE_GUARD', refused.get('ok') is False and refused.get('error') == 'Table must be at 0'
+                   and unchanged_plan_state(before, after) and motion(samples, range(6)) < SAME,
+                   reply=refused, before=before, after=after)
+            go('G53 G0 A0')
+            go('G53 G0 Z-30')
+            reply, samples = measured('UPRIGHT_FROM_BELOW', lambda: raw('twp_upright', expected_plane=expected, expected_target=target))
+            picture = after_reply()
+            record('UPRIGHT_FROM_BELOW', reply.get('ok') is True and same_plane(reply.get('plane'), False)
+                   and upright_picture(picture, expected) and upright_motion(samples, [target['b'], target['c']], require_bc=True)
+                   and g54_matches(nr, c, stat), reply=reply, picture=picture, xya_motion=motion(samples, (0, 1, 3)))
+            expected = reply['plane']
+            reply, samples = measured('UPRIGHT_FROM_TOP', lambda: raw('twp_upright', expected_plane=expected, expected_target=target))
+            picture = after_reply()
+            record('UPRIGHT_FROM_TOP', reply.get('ok') is True and upright_picture(picture, expected)
+                   and upright_motion(samples, [0., 0.], require_bc=False) and motion(samples, range(6)) < SAME
+                   and g54_matches(nr, c, stat), reply=reply, picture=picture)
+            # Restore the tilted head outside the abort evidence section.
+            setup = raw('twp_orient', expected_plane=reply['plane'])
+            if setup.get('ok') is not True:
+                raise RuntimeError(f'Upright abort setup failed: {setup}')
+            idle()
+            aborted, samples = measured('UPRIGHT_ABORT_BC', lambda: raw('twp_upright', expected_plane=setup['plane'], abort_bc=True))
+            picture = after_reply()
+            record('UPRIGHT_ABORT_BC', aborted.get('ok') is False and aborted.get('frame') == 'identity'
+                   and same_plane(aborted.get('plane'), False) and upright_picture(picture, setup['plane'])
+                   and motion(samples, (0, 1, 3)) < SAME and g54_matches(nr, c, stat),
+                   reply=aborted, picture=picture, xya_motion=motion(samples, (0, 1, 3)))
+            c.request('set_mode', mode=1)  # measured() already waited for idle
+            reply, samples = measured('UPRIGHT_RETRY', lambda: raw('twp_upright', expected_plane=aborted['plane']))
+            picture = after_reply()
+            record('UPRIGHT_RETRY', reply.get('ok') is True and same_plane(reply.get('plane'), False)
+                   and upright_picture(picture, expected) and upright_motion(samples, [0., 0.], require_bc=True)
+                   and g54_matches(nr, c, stat), reply=reply, picture=picture)
+            # The real page's existing single tool_measure job and its
+            # declared manual-change handshake. No HAL stimulus is changed
+            # inside measured(): the shipped sim toolsetter supplies contact.
+            expected = reply['plane']
+            ts_saved = nr._vars(c, nr.TOOLSETTER_VARS)
+            length_before = nr._tool_z(c, 1)
+            if length_before is None or not math.isfinite(length_before) or length_before <= 0:
+                raise RuntimeError('T1 needs a known physical length in the disposable simulation')
+            go('T99 M6', declared=(99,))
+            go('G43 H99')
+            nr._save_toolsetter(ctx, c, {**ts_saved, 3005: nr.M600_SLOW, 3106: 0, 3108: 1})
+            before = snapshot()
+            try:
+                result, samples = measured('TOOL_MEASURE', lambda: nr._job_routine(c, 'tool_measure', {'tool': 1}, declared=[1]))
+                length_after = nr._tool_z(c, 1)
+                if length_after is None or not math.isfinite(length_after) or length_after <= 0:
+                    raise RuntimeError('Measured T1 length was not read from the tool table')
+                after_job = snapshot()['publication']
+                deadline = time.monotonic()+5
+                while time.monotonic() < deadline:
+                    picture = snapshot()
+                    if picture['publication'] > after_job and tool_picture(picture, 1, length_after):
+                        break
+                    time.sleep(.02)
+                record('TOOL_MEASURE', result.get('reply', {}).get('ok') is True and not result['errors'] and bool(result['served'])
+                       and picture['publication'] > after_job and tool_picture(picture, 1, length_after)
+                       and upright_picture(picture, expected) and motion(samples, (3, 4, 5)) < SAME
+                       and g54_matches(nr, c, stat), result=result, before=before, picture=picture,
+                       length_before=length_before, length_after=length_after)
+                plan = raw('twp_orient_plan', expected_plane=expected)
+                if plan.get('ok') is not True:
+                    raise RuntimeError(f'New cutter target not readable: {plan}')
+                reply, samples = measured('TOOL_REALIGN', lambda: raw('twp_orient', expected_plane=expected, expected_target=plan['target']))
+                picture = after_reply()
+                record('TOOL_REALIGN', reply.get('ok') is True and same_plane(reply.get('plane'), True)
+                       and tool_picture(picture, 1, length_after) and aligned_g54_picture(picture)
+                       and error(picture['commanded'][4:6], [plan['target']['b'], plan['target']['c']]) < SAME
+                       and motion(samples, (0, 1, 3)) < SAME and g54_matches(nr, c, stat),
+                       reply=reply, picture=picture, target=plan['target'])
+            finally:
+                # Both helpers write only the native harness's disposable
+                # settings/table, outside every measured evidence section.
+                c.request('abort')
+                idle()
+                c.request('set_mode', mode=1)
+                nr._save_toolsetter(ctx, c, ts_saved)
+                nr._set_tool_length(c, 1, length_before)
         except Exception:
             rows.append({'case': 'ERROR', 'status': 'ERROR', 'detail': traceback.format_exc()})
         finally:

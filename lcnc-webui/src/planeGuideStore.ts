@@ -9,6 +9,7 @@ import { object, planeStatusOf, readPlane } from "./planeGuideStatus";
 import { facePoints, localMeasurements, type PlaneCorner } from "./planeProbe";
 import type { WsCommand } from "./lcnc";
 import type { FireFn, Permissions } from "./permissions";
+import type { ToolsetterJob } from "./toolsetterVars";
 
 export const planeMemory = shallowRef(newPlaneGuide('angles'));
 export const planeMethodChosen = ref(false);
@@ -71,9 +72,11 @@ let waiting: Extract<PlaneGuideEvent, { type: 'definition' | 'restored' | 'zero'
 let waitingBook: { key: 'plane_points' | 'plane_results'; id: string | null; revision: number;
   after: number; connection: NonNullable<PlaneStatus['connection']>; step: PlaneStep } | null = null;
 let readingDatum: { after: number; connection: NonNullable<PlaneStatus['connection']>; keep: boolean } | null = null;
+let waitingTool: { event: Extract<PlaneGuideEvent, { type: 'toolMeasured' }>;
+  accepted: boolean; busySeen: boolean; previousTool: number | null } | null = null;
 let expiry: ReturnType<typeof setTimeout> | undefined;
 
-function stopWaiting() { clearTimeout(expiry); waiting = null; waitingBook = null; readingDatum = null; planeReadbackPending.value = false; }
+function stopWaiting() { clearTimeout(expiry); waiting = null; waitingBook = null; readingDatum = null; waitingTool = null; planeReadbackPending.value = false; }
 watch(capable, yes => {
   if (!yes) { stopWaiting(); resetProbeDraft(); planeMemory.value = newPlaneGuide(planeMemory.value.way); }
 }, { flush: 'sync' });
@@ -89,6 +92,23 @@ watch(() => planeFacts.value, (s, previous) => {
   }
   if (sourceChanged) stopWaiting();
   planeMemory.value = observePlaneGuide(planeMemory.value, s);
+  if (waitingTool) {
+    if (!planeMemory.value.tool) stopWaiting();
+    else {
+      if (s.fresh && s.settled === false) { waitingTool.busySeen = true; clearTimeout(expiry); }
+      if (waitingTool.accepted && s.fresh && s.settled === true && s.publication > waitingTool.event.after) {
+        // A repeated measurement of the SAME cutter must have been seen
+        // running. An unchanged idle picture after a start ACK is not a new
+        // measurement. Changing tools also proves progress by the new number.
+        const progressed = waitingTool.busySeen || s.tool !== waitingTool.previousTool;
+        const n = progressed ? updatePlaneGuide(planeMemory.value, s, waitingTool.event) : planeMemory.value;
+        if (n.tool?.confirmed) { planeMemory.value = n; stopWaiting(); }
+        else if (waitingTool.busySeen) {
+          stopWaiting(); planeFailure('tool', 'Tool measurement not confirmed — check the tool and applied length');
+        }
+      }
+    }
+  }
   if (readingDatum && s.fresh && s.settled === true && s.g54 && s.datumWhy === null
       && s.publication > readingDatum.after && s.connection?.session === readingDatum.connection.session
       && s.connection?.planeSession === readingDatum.connection.planeSession) {
@@ -125,13 +145,41 @@ export function choosePlaneMethod(way: PlaneWay) {
   planeMethodChosen.value = true;
   planeMemory.value = selectPlaneWay(planeMemory.value, way);
 }
-export function planeChoice(event: Extract<PlaneGuideEvent, { type: 'keepDatum' | 'useExisting' | 'keepPlaneZero' }>) {
+export function planeChoice(event: Extract<PlaneGuideEvent, { type: 'keepDatum' | 'useExisting' | 'keepPlaneZero' | 'toolStart' | 'useTool' }>) {
   planeMemory.value = updatePlaneGuide(planeMemory.value, planeFacts.value, event);
 }
 export function planeFailure(step: PlaneStep, error: string) {
   const s = planeFacts.value;
   planeMemory.value = updatePlaneGuide(planeMemory.value, s, { type: 'failed', step, error,
     invalidReason: s.results?.invalid_reason ?? s.points?.invalid_reason });
+}
+
+/** The existing job owns tool_measure and the manual-change dialog. Its
+ * boolean acknowledges START only; a later publication must prove the
+ * selected spindle tool, applied length and rest on this same basis. */
+export async function runPlaneToolJob(job: ToolsetterJob, tool: number): Promise<boolean> {
+  if (planeBusy.value || planeReadbackPending.value) return false;
+  const s = planeFacts.value, expected = s.plane, connection = s.connection;
+  if (!expected || !connection) return false;
+  const next = updatePlaneGuide(planeMemory.value, s, { type: 'toolStart', tool, expected });
+  if (!next.tool || next.tool === planeMemory.value.tool) return false;
+  stopWaiting(); planeMemory.value = next; planeBusy.value = true;
+  const pending: NonNullable<typeof waitingTool> = { event: { type: 'toolMeasured', tool, expected,
+    after: s.publication, connection: { ...connection } }, accepted: false, busySeen: false, previousTool: s.tool };
+  waitingTool = pending;
+  try {
+    const started = await job(`Change and Measure T${tool}`, tool);
+    if (waitingTool !== pending || !sameSource(connection)) return false;
+    if (!started) { stopWaiting(); planeFailure('tool', 'Tool measurement not confirmed — check the machine'); return false; }
+    pending.accepted = true; pending.event.after = publication.value;
+    planeReadbackPending.value = true;
+    // Only a missing start/read-back expires. A manual tool change may wait
+    // as long as the operator needs; never release its next action on a timer.
+    if (planeFacts.value.settled !== false) expiry = setTimeout(() => {
+      if (waitingTool === pending) { stopWaiting(); planeFailure('tool', 'Tool measurement not confirmed — check the tool and applied length'); }
+    }, 5000);
+    return true;
+  } finally { planeBusy.value = false; }
 }
 
 /** Explicit parameterRead only. An acknowledgement cannot keep the zero;
@@ -170,7 +218,7 @@ export async function readPlaneDatum(fire: FireFn, keep: boolean): Promise<boole
 /** Called only by an admitted MachineBtn. A reply never finishes a step:
  * one later settled publication must match the expected complete matrix. */
 export async function runPlaneAction(fire: FireFn,
-                                     command: Extract<WsCommand, { cmd: 'twp_define_angles' | 'twp_define_points' | 'twp_result_commit' | 'twp_capture' | 'twp_orient' | 'twp_restore_plane' }>,
+                                     command: Extract<WsCommand, { cmd: 'twp_define_angles' | 'twp_define_points' | 'twp_result_commit' | 'twp_capture' | 'twp_orient' | 'twp_upright' | 'twp_restore_plane' }>,
                                      gate: keyof Permissions, step: PlaneStep,
                                      expected?: PlaneDefinition): Promise<boolean> {
   if (planeBusy.value || planeReadbackPending.value) return false;

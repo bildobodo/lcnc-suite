@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1375 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1383 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 53 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -224,7 +224,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige** `F-COORD` | — | 2 | 6 | 6 | 0 |
 | **Kinematik-Modus umschalten: Machine, TCP, Plane** `F-KINS` | Leiste › Jog | 3 | 1 | 1 | 0 |
 | **Geschwenkte Ebene (TWP): erfassen, aufheben, neu ausrichten** `F-TWP` | Leiste › Setup | 31 | 3 | 3 | 0 |
-| **Geführte Ebene: definieren, ausrichten, Fläche und Nullpunkt messen** `F-PLANE-SETUP` | Leiste › Setup, Leiste › Setup › Plane Setup, Leiste › Setup › Plane Setup › Face / Zero, Leiste › Setup › Plane Setup › Face / Zero › Bild | 41 | 9 | 9 | 0 |
+| **Geführte Ebene: definieren, ausrichten, Fläche und Nullpunkt messen** `F-PLANE-SETUP` | Leiste › Setup, Leiste › Setup › Plane Setup, Leiste › Setup › Plane Setup › Face / Zero, Leiste › Setup › Plane Setup › Face / Zero › Bild | 48 | 10 | 10 | 0 |
 
 ### Antippen (Touch-off) und Nullen je Achse
 
@@ -295,6 +295,8 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: browser: `plane-probe.spec.ts` — 25C: each face point needs its own hold, a matching published revision, and no automatic next move; browser: `plane-probe.spec.ts` — 25C: a Reader change cancels a point hold even at the same pose; browser: `plane-probe.spec.ts` — 25C: a missing confirmed lift cannot become a default probing move
 - **S9 (Daten):** KEEP ist eine ausdrückliche Wahl, kein gemessener Nullpunkt. Eine gemischte Übernahme wartet auch nach der Antwort auf den endgültigen Ebenenrahmen; offene Wiederherstellung bleibt nach Neuladen sichtbar und sperrt Reset. — gilt für: 6axis_twp_xyzabc
   - Beleg: browser: `plane-probe.spec.ts` — 25C: explicit KEEP is a local choice, never a measured zero or a command; browser: `plane-probe.spec.ts` — 25C: measured Z with kept XY sends explicit choices and waits through the identity frame; browser: `plane-probe.spec.ts` — 25C: a fresh page sees the gateway recovery without its failed command and cannot reset it
+- **S10 (Wirkung):** Tool richtet mit eigenem Halt auf, behält die definierte inaktive Ebene und wählt die nächste zulässige volle B/C-Umdrehung. Der bestehende Werkzeugauftrag bestätigt erst das gewählte Werkzeug mit angewendeter Länge im späteren Stillstand; Align bleibt ein eigener Halt. — gilt für: 6axis_twp_xyzabc
+  - Beleg: gateway: `test_plane_gateway.py` — test_k274_upright_stops_in_identity_with_the_same_inactive_plane; gateway: `test_plane_gateway.py` — test_k274_upright_uses_legal_turns_in_plan_and_move; browser: `plane-tool.spec.ts` — 25D: Upright is a separate hold with the displayed target, never a page MDI chain; browser: `plane-tool.spec.ts` — 25D: tool start ACK cannot finish the step; later selected tool and length precede a separate Align hold
 
 ## Programm
 
@@ -770,7 +772,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 225 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 226 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung** `SYS-CONN` | — | 26 | 5 | 5 | 0 |
 | **Statusübertragung (Rahmen und gemeinsame Felder)** `SYS-STATUS` | — | 9 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 32 | 0 | 0 | Aussagen noch nicht formuliert |

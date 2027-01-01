@@ -31,7 +31,7 @@ describe("the table against the gateway", () => {
     expect(of("free")).toEqual([
       "arm", "client_diag", "device_delete", "device_rename", "device_reset", "device_save", "get_comp_grid", "get_probe_results",
       "get_settings", "get_tool_table", "get_wcs_table", "halshow_live", "heartbeat", "list_probe_macros", "safety_trip_ack",
-      "save_settings", "tab_visibility", "timing_log", "tool_table_preview", "twp_orient_plan"]);
+      "save_settings", "tab_visibility", "timing_log", "tool_table_preview", "twp_orient_plan", "twp_upright_plan"]);
   });
   it("no free command needs more than the arm there", () => {
     for (const c of of("free")) expect(["always", "armed", undefined], c).toContain(policy.gates[c]);

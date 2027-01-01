@@ -38,6 +38,7 @@ export const COMMAND_DIRECTION: Record<WsCommand["cmd"], Direction> = {
   mdi: "act", go_to_zero: "act", run_macro: "act", twp_capture: "act",
   twp_define_angles: "act", twp_orient: "act",
   twp_orient_plan: "free", // reads a solve; no mode change, synch or motion
+  twp_upright: "act", twp_upright_plan: "free", // same read-only head target path
   twp_face_point: "act", twp_points_reset: "act", twp_define_points: "act",
   twp_plane_measure: "act", twp_results_reset: "act", twp_result_commit: "act", twp_restore_plane: "act",
   spindle_forward: "act", spindle_reverse: "act", spindle_increase: "act", spindle_decrease: "act",

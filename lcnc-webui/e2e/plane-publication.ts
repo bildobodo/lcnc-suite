@@ -38,20 +38,23 @@ export async function publishPlane(page: Page | Page[], op: Record<string, unkno
 }
 
 /** Script a future response; this does NOT pretend it was already requested. */
-const plans = new WeakMap<Page, Record<string, unknown> | 'silent'>();
-export async function setPlanePlan(page: Page, reply: Record<string, unknown> | 'silent'): Promise<void> {
-  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply });
-  plans.set(page, reply);
+type PlanCommand = 'twp_orient_plan' | 'twp_upright_plan';
+const plans = new WeakMap<Page, Partial<Record<PlanCommand, Record<string, unknown> | 'silent'>>>();
+export async function setPlanePlan(page: Page, reply: Record<string, unknown> | 'silent', cmd: PlanCommand = 'twp_orient_plan'): Promise<void> {
+  await ctl({ op: 'replyFor', cmd, reply });
+  plans.set(page, { ...plans.get(page), [cmd]: reply });
 }
+const planCommand = (key: unknown): PlanCommand => typeof key === 'string' && key.startsWith('upright:') ? 'twp_upright_plan' : 'twp_orient_plan';
 export async function currentPlanePlan(page: Page): Promise<void> {
   const raw = await page.locator('[data-plane-guide]').getAttribute('data-plane-plan');
-  const reply = plans.get(page);
+  const reply = plans.get(page)?.[planCommand(raw && JSON.parse(raw).key)];
   // A deliberate unanswered request is tested as such; never wait through its
   // timeout here. A view which does not need a plan has no current key.
   if (raw && JSON.parse(raw).key && reply !== undefined && reply !== 'silent') await renderedPlanePlan(page, reply);
 }
 export async function renderedPlanePlan(page: Page, expected?: Record<string, unknown> | 'silent'): Promise<void> {
-  const reply = expected ?? plans.get(page);
+  const raw = await page.locator('[data-plane-guide]').getAttribute('data-plane-plan');
+  const reply = expected ?? plans.get(page)?.[planCommand(raw && JSON.parse(raw).key)];
   expect(reply, 'this page has a scripted plan response').toBeDefined();
   await expect.poll(async () => {
     const raw = await page.locator('[data-plane-guide]').getAttribute('data-plane-plan');

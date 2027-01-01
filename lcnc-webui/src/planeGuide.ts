@@ -75,10 +75,11 @@ export interface PlaneGuideMemory {
   keptDatum: PlaneBasis | null;
   definition: PlaneBinding | null;
   zero: (PlaneBinding & { kind: PlaneZeroKind }) | null;
+  tool: (PlaneBinding & { number: number; confirmed: boolean }) | null;
   failure: { step: PlaneStep; reason: string } | null;
 }
 export function newPlaneGuide(way: PlaneWay): PlaneGuideMemory {
-  return { way, keptDatum: null, definition: null, zero: null, failure: null };
+  return { way, keptDatum: null, definition: null, zero: null, tool: null, failure: null };
 }
 /** A method change is navigation, not a reset of a pending recovery. */
 export function selectPlaneWay(m: PlaneGuideMemory, way: PlaneWay): PlaneGuideMemory {
@@ -138,10 +139,10 @@ export function observePlaneGuide(m: PlaneGuideMemory, s: PlaneStatus): PlaneGui
   if (held && ((knownConnection(s.connection) && !sameConnection(held.connection, s.connection))
       || s.fresh && readable(s.plane) && s.datumMatches === false
       || (current && !sameBasis(held, current)))) {
-    next = { ...next, keptDatum: null, definition: null, zero: null,
+    next = { ...next, keptDatum: null, definition: null, zero: null, tool: null,
       failure: { step: first(m.way), reason: "Measurement basis changed — start again" } };
   } else if (m.definition && s.fresh && s.settled === true && (s.plane === null || readable(s.plane)) && !samePlane(m.definition.definition, s.plane)) {
-    next = { ...next, definition: null, zero: null,
+    next = { ...next, definition: null, zero: null, tool: null,
       failure: { step: definitionStep(m.way), reason: "Plane changed — review its definition" } };
   }
   return next;
@@ -159,6 +160,9 @@ export type PlaneGuideEvent =
   | ({ type: "readDatum"; keep: boolean } & PlaneReadback)
   | { type: "useExisting"; expected: PlaneDefinition }
   | { type: "keepPlaneZero"; expected: PlaneDefinition }
+  | { type: "toolStart"; tool: number; expected: PlaneDefinition }
+  | { type: "useTool"; tool: number; expected: PlaneDefinition }
+  | ({ type: "toolMeasured"; tool: number; expected: PlaneDefinition } & PlaneReadback)
   | ({ type: "definition"; expected: PlaneDefinition } & PlaneReadback)
   | ({ type: "zero"; expected: PlaneDefinition; kind: PlaneZeroKind } & PlaneReadback)
   | ({ type: "restored"; expected: PlaneDefinition } & PlaneReadback)
@@ -177,15 +181,26 @@ export function updatePlaneGuide(m: PlaneGuideMemory, s: PlaneStatus, event: Pla
   // A reply cannot retire a right which the publication still shows open.
   // An absent field is unknown, not proof that no restore is pending.
   if (s.recovery !== null) return n;
+  if (event.type === "toolStart" || event.type === "useTool" || event.type === "toolMeasured") {
+    if (!Number.isSafeInteger(event.tool) || event.tool <= 0 || s.probeTool === null || event.tool === s.probeTool
+        || !matches(n.definition, s) || n.way === "probe" && !matches(n.zero, s)
+        || s.datumMatches !== true || !samePlane(event.expected, s.plane)) return n;
+    if (event.type !== "toolStart" && (s.tool !== event.tool || s.toolLengthKnown !== true)) return n;
+    if (event.type === "toolMeasured" && (!n.tool || n.tool.number !== event.tool || !matches(n.tool, s)
+        || !Number.isSafeInteger(event.after) || !Number.isSafeInteger(s.publication) || s.publication <= event.after
+        || !sameConnection(event.connection, s.connection))) return n;
+    return { ...n, tool: { basis: b, definition: copyPlane(s.plane!), number: event.tool,
+      confirmed: event.type !== "toolStart" }, failure: null };
+  }
   if (event.type === "useExisting" || event.type === "keepPlaneZero") {
     // Explicit operator choices on the plane SHOWN now, no command or
     // pretend command acknowledgement. Neither can discard a recovery right.
     if (s.datumMatches !== true || !samePlane(event.expected, s.plane)) return n;
     const held = { basis: b, definition: copyPlane(s.plane!) };
-    if (event.type === "useExisting") return { ...n, definition: held,
+    if (event.type === "useExisting") return { ...n, definition: held, tool: null,
       keptDatum: n.way === "angles" ? b : n.keptDatum, failure: null };
     if (!matches(n.definition, s) || s.active !== true || s.frame !== "plane" || s.fixture !== 6) return n;
-    return { ...n, zero: { ...held, kind: "kept" }, failure: null };
+    return { ...n, zero: { ...held, kind: "kept" }, tool: null, failure: null };
   }
   if (!Number.isSafeInteger(event.after) || !Number.isSafeInteger(s.publication) || s.publication <= event.after
       || !sameConnection(event.connection, s.connection)) return n;
@@ -193,15 +208,15 @@ export function updatePlaneGuide(m: PlaneGuideMemory, s: PlaneStatus, event: Pla
   const binding: PlaneBinding = { basis: b, definition: copyPlane(s.plane!) };
   if (event.type === "restored") {
     if (s.active !== true || s.frame !== "plane" || s.fixture !== 6) return n;
-    return { ...n, definition: binding, zero: null, failure: null };
+    return { ...n, definition: binding, zero: null, tool: null, failure: null };
   }
   if (event.type === "zero") {
     // The commit's final plane frame is read back; G69's intermediate state
     // (even defined/active with identity kins) cannot finish the Zero step.
     if (s.active !== true || s.frame !== "plane" || s.fixture !== 6) return n;
-    return { ...n, definition: binding, zero: { ...binding, kind: event.kind }, failure: null };
+    return { ...n, definition: binding, zero: { ...binding, kind: event.kind }, tool: null, failure: null };
   }
-  return { ...n, definition: binding, zero: null, failure: null };
+  return { ...n, definition: binding, zero: null, tool: null, failure: null };
 }
 
 export interface PlaneGuideView {
@@ -215,7 +230,7 @@ export interface PlaneGuideView {
   restoreId: string | null;
   oldDefinition: PlaneDefinition | null;
   zeroKind: PlaneZeroKind | null;
-  toolPhase: "upright" | "change" | "align" | "done" | "unknown";
+  toolPhase: "upright" | "change" | "confirm" | "align" | "done" | "unknown";
   /** Stops do not inherit the permission for starting a motion. */
   stopEnabled: true;
 }
@@ -234,10 +249,15 @@ export function planeGuideView(memory: PlaneGuideMemory, s: PlaneStatus): PlaneG
     : s.active === false && neverOriented ? "todo" : !poseKnown ? "unknown"
       : !aligned ? "bad" : frame ? "done" : "todo";
   const cutterKnown = Number.isInteger(s.tool) && s.tool! > 0 && Number.isInteger(s.probeTool) && s.probeTool! > 0;
-  const cutter = cutterKnown && s.tool !== s.probeTool && s.toolLengthKnown === true;
+  const appliedCutter = cutterKnown && s.tool !== s.probeTool && s.toolLengthKnown === true;
+  // Existing known cutters remain usable on all methods. Once this page
+  // starts a specific change, another cutter or an ACK cannot finish it.
+  const cutter = appliedCutter && (!m.tool || m.tool.confirmed && m.tool.number === s.tool && matches(m.tool, s));
   const datumKept = sameBasis(m.keptDatum, basis(s));
   const ready = aligned && frame && cutter && (m.way !== "probe" || zero) && (m.way !== "angles" || datumKept);
   const upright = vector(s.abc, 3) && s.abc.slice(1).every(v => Math.abs(rotaryDeltaDeg(v, 0)) <= TWP_POSE_EPS_DEG);
+  const plannedUpright = m.way === "probe" && zero && upright && s.frame === "identity" && s.active === false
+    && Math.abs(rotaryDeltaDeg(s.abc![0]!, 0)) <= TWP_POSE_EPS_DEG;
   const inputUnknown = !proof || s.plane !== null && !readable(s.plane) || readable(s.plane) && s.datumMatches === null;
   let reason: string | null = m.failure?.reason ?? null;
   if (inputUnknown) for (const k of steps) marks[k] = "unknown";
@@ -245,8 +265,8 @@ export function planeGuideView(memory: PlaneGuideMemory, s: PlaneStatus): PlaneG
     marks.datum = datumKept ? "done" : "todo";
     marks[definitionStep(m.way)] = defined ? "done" : "todo";
     if (m.way === "head" && defined) marks.head = alignment;
-    marks.align = alignment;
-    if (alignment === "bad" && reason === null) reason = Math.abs(rotaryDeltaDeg(s.abc![0]!, s.orientedAt![0]!)) > TWP_POSE_EPS_DEG
+    marks.align = plannedUpright ? "todo" : alignment;
+    if (!plannedUpright && alignment === "bad" && reason === null) reason = Math.abs(rotaryDeltaDeg(s.abc![0]!, s.orientedAt![0]!)) > TWP_POSE_EPS_DEG
       ? "Table turned — align the head again" : "Head turned — align the head again";
     marks.zero = zero ? "done" : "todo";
     marks.tool = !zero ? "todo" : s.toolLengthKnown === null || !cutterKnown ? "unknown" : cutter && aligned && frame ? "done" : "todo";
@@ -291,6 +311,7 @@ export function planeGuideView(memory: PlaneGuideMemory, s: PlaneStatus): PlaneG
     oldDefinition: recovery && readable(recovery.oldDefinition) ? copyPlane(recovery.oldDefinition) : null,
     zeroKind: zero ? m.zero!.kind : null,
     toolPhase: !proof || !vector(s.abc, 3) || !cutterKnown || s.toolLengthKnown === null ? "unknown"
-      : ready ? "done" : cutter ? "align" : upright && s.frame === "identity" && s.active === false ? "change" : "upright",
+      : ready ? "done" : cutter ? "align" : appliedCutter && m.tool?.number === s.tool ? "confirm"
+        : upright && s.frame === "identity" && s.active === false ? "change" : "upright",
     stopEnabled: true };
 }

@@ -11,7 +11,8 @@ from typing import Any, Optional, cast
 import linuxcnc
 import lcnc_trace as _trace
 import plane_setup
-from plane_head import head_solution
+from plane_head import head_solution, upright_solution
+from status_runtime import ROTARY_ZERO_TOL_DEG
 from command_policy import COMMAND_GATES, MACHINE_BUSY, MachineLimits, validate_payload, mdi_line_refusal
 from gateway_util import CONTROLLER_BUSY, read_var_snapshot, TWP_POSE_EPS_DEG
 from plane_motion import commanded_joints, commanded_xyz, FeedbackNotSettled, LINEAR_FOLLOW_TOL_MM, PARAMETER_FILE_TOL
@@ -187,6 +188,7 @@ class _PlaneRun:
         self.cmd, self.armed_at_entry = cmd, armed
         self.origin, self.angles, self.replace, self.asked_plane = origin, angles, replace, asked_plane
         self.expected_target = expected_target
+        self.head_target: Optional[tuple[float, float]] = None
         self.owner = gw_link.link()
         self.reader_generation = gw_state._hal_bridge.reader_connection
         self.gate = COMMAND_GATES[cmd]
@@ -282,6 +284,8 @@ class _PlaneRun:
                 if why:
                     return why
             now = self.stat_basis()
+            if self.cmd == 'twp_upright' and abs(math.remainder(now['joints'][3], 360.)) > ROTARY_ZERO_TOL_DEG:
+                return 'Table must be at 0'
             mode, fixture = (read.hal or {}).get('kins_type'), self.fixture_basis()
             if self.frame_mode is None:
                 self.frame_mode, self.frame_fixture = mode, fixture
@@ -526,7 +530,7 @@ class _PlaneRun:
         self.expected = await self.snapshot(ended, lambda view, snap: _plane_equal(wanted, view))
         self.last_confirmed = "defined"
 
-    def solve(self, facts: dict) -> tuple[float, float]:
+    def head_geometry(self, facts: dict) -> None:
         assert self.expected is not None and self.basis is not None and self.last_snapshot is not None
         decl = facts["declaration"]
         # This kinematics hardcodes 0=identity and XYZABC joint order; it has
@@ -538,6 +542,10 @@ class _PlaneRun:
         if facts["joints"] != 6 or facts["axis_mask"] != 63 or any(
                 r["joint"] is not None and order.get(r["letter"]) != r["joint"] for r in mapping["axes"]):
             raise ValueError("Head joints unknown — check machine setup")
+
+    def solve(self, facts: dict) -> tuple[float, float]:
+        self.head_geometry(facts)
+        assert self.expected is not None and self.basis is not None and self.last_snapshot is not None
         # Both AXIS and JOINT windows constrain the physical B/C move.
         joints = self.basis["joints"]
         rotation = self.expected["rotation"]
@@ -546,7 +554,14 @@ class _PlaneRun:
         self.nutation = self.last_snapshot["twp_nutation"]
         return b, c
 
-    async def orient(self, facts: dict, target: tuple[float, float]) -> None:
+    def solve_upright(self, facts: dict) -> tuple[float, float]:
+        self.head_geometry(facts)
+        assert self.basis is not None and self.last_snapshot is not None
+        self.nutation = _plane_numbers([self.last_snapshot.get('twp_nutation')], 1)[0]
+        joints = self.basis['joints']
+        return upright_solution(joints[4], joints[5], facts['limits']['B'], facts['limits']['C'])
+
+    async def move_head(self, facts: dict, target: tuple[float, float]) -> tuple[float, float, float]:
         assert self.expected is not None and self.basis is not None
         b, c = target
         joints = self.basis["joints"]
@@ -585,9 +600,24 @@ class _PlaneRun:
         if max(abs(a-b) for a, b in zip(actual, target_joints)) > 2e-6:
             raise ValueError("Head position not confirmed — check and retry")
         self.basis['joints'] = target_joints
-        await self.activate_pose((joints[3], b, c))
+        return joints[3], b, c
+
+    async def orient(self, facts: dict, target: tuple[float, float]) -> None:
+        pose = await self.move_head(facts, target)
+        await self.activate_pose(pose)
         self.top_required = False
         self.last_confirmed = "oriented"
+
+    async def upright(self, facts: dict, target: tuple[float, float]) -> None:
+        await self.move_head(facts, target)
+        # Confirm the ending frame from one fresh picture; never activate
+        # the saved plane after the head has deliberately left its normal.
+        expected = self.expected
+        self.expected = await self.snapshot(await self.idle_plane(), lambda view, snap:
+            snap.get('kins_type') == 0 and view['defined'] and not view['active'] and _plane_equal(expected or {}, view))
+        self.frame_confirmed(0, 1)
+        self.top_required = False
+        self.last_confirmed = 'upright'
 
     async def activate_pose(self, pose: tuple[float, float, float]) -> None:
         """Q2 adopts this proven pose, never another solver branch."""
@@ -629,7 +659,8 @@ class _PlaneRun:
         return {**(_plane_error(error or "Plane setup failed — check messages and retry") if error is not None else {"ok": True}), "last_confirmed": self.last_confirmed,
                 "plane_state": state, "plane": view if view and view["defined"] else None,
                 "frame": frame, "modal": modal, "g54_unchanged": self.g54_unchanged,
-                'coord_read': self.coord_read, **({'record': self.record_reason} if self.record_reason else {})}
+                'coord_read': self.coord_read, **({'record': self.record_reason} if self.record_reason else {}),
+                **({'target': dict(zip(('b', 'c'), self.head_target))} if self.cmd == 'twp_upright' and self.head_target is not None else {})}
 
     async def run_plane(self) -> dict:
         try:
@@ -648,11 +679,12 @@ class _PlaneRun:
                     raise ValueError("A plane exists — confirm its replacement")
                 if not _plane_equal(self.asked_plane or {}, self.expected):
                     raise ValueError(_PLANE_CHANGED)
-            elif self.cmd == "twp_orient" or self.replace is True or self.asked_plane is not None:
+            elif self.cmd in ("twp_orient", "twp_upright") or self.replace is True or self.asked_plane is not None:
                 raise ValueError(_PLANE_CHANGED)
             elif getattr(self.owner.stat, "g5x_index", None) != 1:
                 raise ValueError("Define needs G54 — select G54 first")
-            target = self.solve(facts) if self.cmd == "twp_orient" else None
+            target = self.solve(facts) if self.cmd == "twp_orient" else self.solve_upright(facts) if self.cmd == 'twp_upright' else None
+            self.head_target = target
             if target is not None and self.expected_target is not None and any(
                     abs(value-self.expected_target[axis]) > 1e-6 for axis, value in zip(('b', 'c'), target)):
                 raise ValueError("Head target changed — check it again")
@@ -666,6 +698,9 @@ class _PlaneRun:
                 await self.mdi("G21 G90", "modal_prepared", modal=(2, 90))
             if self.cmd == "twp_define_angles":
                 await self.define()
+            elif self.cmd == 'twp_upright':
+                assert target is not None
+                await self.upright(facts, target)
             else:
                 assert target is not None
                 await self.orient(facts, target)
@@ -707,8 +742,11 @@ async def _plane_plan(msg: dict) -> dict:
     afresh. The shared command lock / bound Link own this short request too.
     """
     try:
-        validate_payload('twp_orient_plan', msg, MachineLimits())
-        run = _PlaneRun('twp_orient', True, asked_plane=msg['expected_plane'])
+        cmd = msg.get('cmd')
+        if cmd not in ('twp_orient_plan', 'twp_upright_plan'):
+            raise ValueError('Unknown head preview')
+        validate_payload(cmd, msg, MachineLimits())
+        run = _PlaneRun('twp_upright' if cmd == 'twp_upright_plan' else 'twp_orient', True, asked_plane=msg['expected_plane'])
         facts = await gw_state._beside(_plane_facts)
         why = run.admit_plane()
         if why:
@@ -729,7 +767,7 @@ async def _plane_plan(msg: dict) -> dict:
                 raise ValueError(_PLANE_G54)
         elif fixture[0] != 6 or not run.expected['active']:
             raise ValueError('Select G54 first')
-        target = run.solve(facts)
+        target = run.solve_upright(facts) if cmd == 'twp_upright_plan' else run.solve(facts)
         why = run.admit_plane()
         if why:
             raise ValueError(why)

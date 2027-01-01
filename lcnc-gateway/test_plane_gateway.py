@@ -39,6 +39,178 @@ FACTS = {"declaration": {"module": "xyzacb_trsrn", "identity_first": False}, "id
 
 
 class TestPlaneGateway(_Base):
+    def upright_msg(self, active=True):
+        st = current().stat
+        st.joint_position = st.joint_actual_position = (10., 20., -10., 0., 30., 70.)
+        return {'cmd': 'twp_upright', 'expected_plane': self.plane(active=active)}
+
+    def test_k274_upright_plan_is_free_without_writes_or_reader_rpc(self):
+        msg = self.upright_msg()
+        with mock.patch.object(gw_plane._PlaneRun, 'read_g54', side_effect=AssertionError('synch read')), \
+                mock.patch.object(gw_state, '_reader_request', side_effect=AssertionError('reader RPC')):
+            answer = self.plan(msg['expected_plane'], cmd='twp_upright_plan')
+        self.assertTrue(answer['ok'], answer)
+        self.assertEqual(answer['target'], {'b': 0., 'c': 0.})
+        self.assertEqual(answer['from'], {'b': 30., 'c': 70.})
+        self.assertTrue(answer['retract'])
+        self.assertEqual(self.cmd.calls, [])
+        self.assertEqual(self.g54_reads, 0)
+
+    def test_k274_upright_stops_in_identity_with_the_same_inactive_plane(self):
+        msg = self.upright_msg()
+        answer = self._send({**msg, 'expected_target': {'b': 0., 'c': 0.}})
+        self.assertTrue(answer['ok'], answer)
+        self.assertEqual(self._mdi_lines(), ['M428', 'M68 E2 Q1', 'G53 G0 Z0', 'G53 G0 B0.000000000 C0.000000000'])
+        self.assertEqual((answer['frame'], answer['plane_state']), ('identity', 'defined'))
+        self.assertTrue(gw_plane._plane_equal(msg['expected_plane'], answer['plane'], flags=False))
+        self.assertFalse(answer['plane']['active'])
+        self.assertEqual(answer['target'], {'b': 0., 'c': 0.})
+        self.assertTrue(answer['g54_unchanged'])
+        self.assertEqual(current().stat.g5x_index, 1)
+        self.assertEqual(current().stat.joint_position, (10., 20., 0., 0., 0., 0.))
+        self.assertFalse(gw_state._plane_orienting())
+
+    def test_k274_upright_uses_legal_turns_in_plan_and_move(self):
+        msg = self.upright_msg()
+        st = current().stat
+        st.joint_position = st.joint_actual_position = (10., 20., -10., 360., 350., -350.)
+        self.publish()
+        facts = {**FACTS, 'limits': {'B': (0, 400), 'C': (-400, 0)}}
+        with mock.patch.object(gw_plane, '_plane_facts', return_value=facts):
+            planned = self.plan(msg['expected_plane'], cmd='twp_upright_plan')
+            self.assertTrue(planned['ok'], planned)
+            self.assertEqual(planned['target'], {'b': 360., 'c': -360.})
+            answer = self._send({**msg, 'expected_target': planned['target']})
+        self.assertTrue(answer['ok'], answer)
+        self.assertEqual(st.joint_position, (10., 20., 0., 360., 360., -360.))
+        self.assertEqual(answer['target'], planned['target'])
+        self.assertNotIn('M530 P0 Q2', self._mdi_lines())
+
+    def test_k274_upright_table_guard_precedes_every_effect(self):
+        msg = self.upright_msg()
+        st = current().stat
+        st.joint_position = st.joint_actual_position = (10., 20., -10., .1, 30., 70.)
+        self.publish()
+        for cmd in ('twp_upright_plan', 'twp_upright'):
+            answer = self.plan(msg['expected_plane'], cmd=cmd) if cmd == 'twp_upright_plan' else self._send(msg)
+            self.assertFalse(answer['ok'], answer)
+            self.assertEqual(answer['error'], 'Table must be at 0')
+            self.assertEqual(self.cmd.calls, [])
+
+    def test_k274_upright_target_change_precedes_set_mode(self):
+        msg = self.upright_msg()
+        answer = self._send({**msg, 'expected_target': {'b': .01, 'c': 0.}})
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(answer['error'], 'Head target changed — check it again')
+        self.assertEqual(self.cmd.calls, [])
+
+    def test_k274_upright_at_top_still_proves_height_twice(self):
+        msg = self.upright_msg()
+        st = current().stat
+        st.joint_position = st.joint_actual_position = (10., 20., 0., 0., 30., 70.)
+        self.publish()
+        with mock.patch.object(gw_plane._PlaneRun, 'height', autospec=True, side_effect=gw_plane._PlaneRun.height) as height:
+            answer = self._send(msg)
+        self.assertTrue(answer['ok'], answer)
+        self.assertEqual(height.call_count, 2)
+        self.assertNotIn('G53 G0 Z0', self._mdi_lines())
+
+    def test_k274_upright_waits_for_the_real_helper_demotion(self):
+        # The same delayed-helper contract must hold in the shared kernel.
+        with mock.patch.object(self, 'orient_msg', self.upright_msg):
+            self.test_delayed_helper_demotion_is_read_before_any_motion()
+        self.assertNotIn('M530 P0 Q2', self._mdi_lines())
+
+    def test_k274_upright_settles_our_moves_and_keeps_stuck_feedback_closed(self):
+        from feedback_fixture import lagging_feedback
+        msg = self.upright_msg()
+        with lagging_feedback(self, lambda line: 2 if line == 'G53 G0 Z0' else 4 if line.startswith('G53 G0 B') else None) as events:
+            answer = self._send(msg)
+        self.assertTrue(answer['ok'], answer)
+        self.assertEqual([e['axis'] for e in events], [2, 4])
+        self.assertTrue(all(e.get('settled', 0) >= .2 for e in events))
+        self.cmd.calls.clear()
+        msg = self.upright_msg()
+        with lagging_feedback(self, lambda line: 2 if line == 'G53 G0 Z0' else None, stuck=True):
+            answer = self._send(msg)
+        self.assertFalse(answer['ok'], answer)
+        self.assertFalse(any(line.startswith('G53 G0 B') for line in self._mdi_lines()))
+        self.assertIn('Position feedback', answer['error'])
+
+    def test_k274_upright_abort_while_bc_writer_is_open(self):
+        with mock.patch.object(self, 'orient_msg', self.upright_msg):
+            self.test_abort_during_bc_leaves_identity_defined_and_plane_frame_closed()
+
+    def test_k274_upright_abort_after_bc_line_and_explicit_retry(self):
+        msg = self.upright_msg()
+        original = gw_plane._PlaneRun.mdi
+        async def stop(run, line, stage, **kw):
+            value = await original(run, line, stage, **kw)
+            if stage == 'bc_reached':
+                raise asyncio.CancelledError()
+            return value
+        with mock.patch.object(gw_plane._PlaneRun, 'mdi', stop):
+            stopped = self._send(msg)
+        self.assertFalse(stopped['ok'], stopped)
+        self.assertEqual((stopped['frame'], stopped['plane_state']), ('identity', 'defined'))
+        self.assertFalse(stopped['plane']['active'])
+        self.assertTrue(self._mdi_lines()[-1].startswith('G53 G0 B'))
+        self.assertFalse(gw_state._plane_orienting())
+        self.cmd.calls.clear()
+        answer = self._send({'cmd': 'twp_upright', 'expected_plane': stopped['plane']})
+        self.assertTrue(answer['ok'], answer)
+        self.assertEqual((answer['frame'], answer['plane_state']), ('identity', 'defined'))
+        self.assertNotIn('G69', self._mdi_lines())
+        self.assertNotIn('M530 P0 Q2', self._mdi_lines())
+
+    def test_k274_upright_closes_the_identity_active_gap_and_stuck_helper(self):
+        with mock.patch.object(self, 'orient_msg', self.upright_msg):
+            self.test_identity_still_active_gap_closes_published_and_current_frame_gate()
+        self.cmd.calls.clear()
+        with mock.patch.object(self, 'orient_msg', self.upright_msg):
+            self.test_unconfirmed_demotion_refuses_without_any_motion()
+
+    def test_k274_upright_plan_and_start_refuse_a_running_program(self):
+        msg = self.upright_msg()
+        current().stat.interp_state = linuxcnc.INTERP_READING
+        for answer in (self.plan(msg['expected_plane'], cmd='twp_upright_plan'), self._send(msg)):
+            self.assertFalse(answer['ok'], answer)
+            self.assertNotIn('target', answer)
+        self.assertEqual(self.cmd.calls, [])
+
+    def test_k274_upright_without_a_legal_turn_or_mapping_never_writes(self):
+        msg = self.upright_msg()
+        for facts in ({**FACTS, 'limits': {'B': (10, 50), 'C': (10, 90)}},
+                      {**FACTS, 'mapping': {'reason': None, 'axes': [{'letter': 'B', 'joint': 3}]}}):
+            with mock.patch.object(gw_plane, '_plane_facts', return_value=facts):
+                for answer in (self.plan(msg['expected_plane'], cmd='twp_upright_plan'), self._send(msg)):
+                    self.assertFalse(answer['ok'], answer)
+            self.assertEqual(self.cmd.calls, [])
+
+    def test_k274_upright_refuses_a_different_plane_before_effects(self):
+        msg = self.upright_msg()
+        self.pins['twp_pox'] += 1
+        self.publish()
+        for answer in (self.plan(msg['expected_plane'], cmd='twp_upright_plan'), self._send(msg)):
+            self.assertFalse(answer['ok'], answer)
+        self.assertEqual(self.cmd.calls, [])
+
+    def test_k274_upright_reader_change_before_first_motion_is_not_confirmed(self):
+        msg, real = self.upright_msg(), gw_plane._PlaneRun.mdi
+        bridge, old = gw_state._hal_bridge, gw_state._hal_bridge._reader_gen
+        async def changed(run, line, stage, **kw):
+            ended = await real(run, line, stage, **kw)
+            if stage == 'identity':
+                bridge._reader_gen += 1
+            return ended
+        try:
+            with mock.patch.object(gw_plane._PlaneRun, 'mdi', changed):
+                answer = self._send(msg)
+            self.assertFalse(answer['ok'], answer)
+            self.assertEqual(self._mdi_lines(), ['M428'])
+        finally:
+            bridge._reader_gen = old
+
     def test_k225_full_read_is_last_after_define_and_orient(self):
         for cmd in (DEFINE, self.orient_msg()):
             with self.subTest(cmd=cmd['cmd']):
@@ -99,8 +271,8 @@ class TestPlaneGateway(_Base):
         self.assertTrue(answer['ok'], answer)
         self.assertTrue(any(line.startswith('G68.2') for line in self._mdi_lines()))
 
-    def plan(self, expected, armed=False):
-        return _run(gateway.handle_command(json.loads(json.dumps({'cmd': 'twp_orient_plan', 'expected_plane': expected})), armed))
+    def plan(self, expected, armed=False, cmd='twp_orient_plan'):
+        return _run(gateway.handle_command(json.loads(json.dumps({'cmd': cmd, 'expected_plane': expected})), armed))
 
     def test_plan_is_free_read_no_mode_synch_mdi_or_reader_request(self):
         expected = self.plane()

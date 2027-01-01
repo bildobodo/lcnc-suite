@@ -16,6 +16,36 @@ def normal(b, c, nu, a=0):
 
 
 class TestHeadSolution(unittest.TestCase):
+    def test_k274_upright_chooses_nearest_legal_full_turn_on_both_axes(self):
+        from plane_head import upright_solution
+        self.assertEqual(upright_solution(350, -350, (0, 400), (-400, 0)), (360, -360))
+        self.assertEqual(upright_solution(719, -719, (-720, 720), (-720, 720)), (720, -720))
+        self.assertEqual(upright_solution(20, 40, (-185, 185), (-320, 320)), (0, 0))
+        self.assertEqual(upright_solution(360, -360, (360, 360), (-360, -360)), (360, -360))
+        rng = random.Random(274)
+        choices = (-720, -360, 0, 360, 720)
+        for _ in range(512):
+            b, c = rng.uniform(-720, 720), rng.uniform(-720, 720)
+            expected = tuple(min(choices, key=lambda v: abs(v-current)) for current in (b, c))
+            self.assertEqual(upright_solution(b, c, (-720, 720), (-720, 720)), expected)
+
+    def test_k274_upright_refuses_unknown_or_excluded_zero(self):
+        from plane_head import upright_solution
+        for b, c, bb, cc in ((10, 0, (1, 20), (-360, 360)),
+                             (0, 10, (-180, 180), (1, 20)),
+                             (200, 0, (-180, 180), (-360, 360)),
+                             (0, 0, (10, -10), (-360, 360)),
+                             (0, 0, (-180,), (-360, 360))):
+            with self.subTest(values=(b, c, bb, cc)), self.assertRaises(ValueError):
+                upright_solution(b, c, bb, cc)
+        for bad in (None, True, float('nan'), float('inf')):
+            for args in ((bad, 0, (-180, 180), (-360, 360)),
+                         (0, bad, (-180, 180), (-360, 360)),
+                         (0, 0, (bad, 180), (-360, 360)),
+                         (0, 0, (-180, 180), (-360, bad))):
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    upright_solution(*args)
+
     def test_two_branches_and_periodic_limits(self):
         n = normal(35, 70, 45)
         for bounds, current in (((1, 90), 20), ((-90, -1), -20), ((361, 450), 380)):

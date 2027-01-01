@@ -8,6 +8,7 @@ import HelpIcon from './HelpIcon.vue';
 import TabNav from './TabNav.vue';
 import PlaneScene from './PlaneScene.vue';
 import PlaneMotionScene from './PlaneMotionScene.vue';
+import PlaneToolScene from './PlaneToolScene.vue';
 import PlaneProbe from './PlaneProbe.vue';
 import { fmtCoord, fmtUnit, NO_VALUE } from './format';
 import { PLANE_LABELS, type PlaneDefinition, type PlaneStep, type PlaneWay } from './planeGuide';
@@ -16,7 +17,10 @@ import { rotatedPlaneAngles } from './planeAngles';
 import { headDirection } from './planeGraphic';
 import { acceptPlanePlan, beginPlanePlan, newPlanePlanRead } from './planePlan';
 import { choosePlaneMethod, planeBusy, planeChoice, planeFacts as facts, planeMemory as memory, planeMethodChosen,
-  planeReadbackPending, planeReadError, planeReadNeedsReset, readPlaneDatum, planeView as view, runPlaneAction } from './planeGuideStore';
+  planeReadbackPending, planeReadError, planeReadNeedsReset, readPlaneDatum, planeView as view, runPlaneAction, runPlaneToolJob } from './planeGuideStore';
+import { currentTools, useToolTable } from './toolTable';
+import { confirmedToolsetter, useToolsetterJob } from './toolsetterVars';
+import { rotaryDeltaDeg, TWP_POSE_EPS_DEG } from './twpPose';
 import { request, status, viewerInit } from './lcncWs';
 import { useFire, usePermissions, usePermissionReasons, type Permissions } from './permissions';
 import { tabIds } from './tabIds';
@@ -74,8 +78,26 @@ const steps = computed(() => view.value.steps.map(id => ({ id, label: PLANE_LABE
 const reading = computed(() => planeBusy.value || planeReadbackPending.value);
 const recovery = computed(() => facts.value.recovery);
 const showingRecovery = computed(() => !!recovery.value && reviewingRecovery.value !== recovery.value.restoreId);
-const needsAlign = computed(() => step.value === 'align' || way.value === 'head' && !!memory.value.definition && view.value.marks.head !== 'done');
 const existing = computed(() => !!facts.value.plane && !memory.value.definition && !replace.value);
+const showingTool = computed(() => step.value === 'tool' && !showingRecovery.value && !existing.value);
+const selectedTool = ref<number | null>(memory.value.tool?.number ?? null);
+const tools = computed(() => currentTools.value.view?.rows.filter(t => Number.isSafeInteger(t.T) && t.T > 0 && t.T !== facts.value.probeTool) ?? []);
+function chooseTool(value: string | number | undefined) { selectedTool.value = tools.value.find(t => String(t.T) === String(value))?.T ?? null; }
+watch(showingTool, yes => { if (yes) useToolTable(); }, { immediate: true });
+watch(tools, rows => {
+  if (selectedTool.value === null && rows.length) selectedTool.value = rows.find(t => t.T === facts.value.tool)?.T ?? rows[0]!.T;
+});
+const upright = computed(() => facts.value.abc?.slice(1).every(v => Math.abs(rotaryDeltaDeg(v, 0)) <= TWP_POSE_EPS_DEG)
+  && facts.value.frame === 'identity' && facts.value.active === false);
+const toolPhase = computed(() => selectedTool.value !== null && selectedTool.value !== facts.value.tool
+  ? upright.value ? 'change' : 'upright' : appliedCutter.value && !memory.value.tool?.confirmed ? 'confirm' : view.value.toolPhase);
+const needsUpright = computed(() => showingTool.value && toolPhase.value === 'upright' && !upright.value);
+const needsAlign = computed(() => step.value === 'align' || showingTool.value && toolPhase.value === 'align'
+  || way.value === 'head' && !!memory.value.definition && view.value.marks.head !== 'done');
+const toolJob = useToolsetterJob();
+const toolSetup = computed(() => confirmedToolsetter());
+const appliedCutter = computed(() => facts.value.tool !== null && facts.value.tool > 0 && facts.value.probeTool !== null
+  && facts.value.tool !== facts.value.probeTool && facts.value.toolLengthKnown === true);
 const ab = computed(() => numbers(angles.value, 3)), xyz = computed(() => numbers(origin.value, 3));
 const draft = computed<PlaneDefinition | null>(() => ab.value && xyz.value && facts.value.g54
   ? { origin: xyz.value, rotation: rotatedPlaneAngles(ab.value), datum: facts.value.g54.slice(0, 3) } : null);
@@ -85,12 +107,13 @@ const tool = computed(() => facts.value.tool === null || facts.value.tool === 0 
 const nu = computed(() => finite(viewerInit.value?.kins?.params.nut_angle));
 const normal = computed(() => facts.value.abc && nu.value !== null ? headDirection(facts.value.abc[1]!, facts.value.abc[2]!, nu.value) : null);
 const title = computed(() => showingRecovery.value ? 'Plane Update Stopped' : existing.value ? 'Plane Defined'
-  : needsAlign.value ? 'Align the Head' : ({ datum: 'Workpiece Zero', angles: 'Plane Angles', head: 'Head and Tip',
+  : showingTool.value ? 'Change and Measure' : needsAlign.value ? 'Align the Head' : ({ datum: 'Workpiece Zero', angles: 'Plane Angles', head: 'Head and Tip',
     face: 'Probe Face', align: 'Align the Head', zero: 'Plane Zero', tool: 'Tool', ready: view.value.marks.ready === 'done' ? 'Plane Ready' : 'Plane Defined' })[step.value]);
 const pictureLabel = computed(() => showingRecovery.value ? 'Saved plane · not active' : step.value === 'datum' ? 'G54'
   : step.value === 'angles' && !existing.value ? 'Draft' : facts.value.active === true ? 'Plane · G59' : 'Plane');
 const help = computed(() => showingRecovery.value ? 'The saved definition remains available until restored or replaced. G54 is unchanged.'
-  : needsAlign.value ? 'One hold starts Z up, then B/C. Releasing after the start is not a stop. Use Abort to stop.'
+  : showingTool.value ? 'Jog X/Y clear. Z rises before B/C. Confirm manual tool changes in the dialog. Each motion needs a hold; Abort stops.'
+    : needsAlign.value ? 'One hold starts Z up, then B/C. Releasing after the start is not a stop. Use Abort to stop.'
     : step.value === 'angles' ? 'Turn around X, then the rotated Y, then the rotated Z. These are plane angles, not machine A/B/C.'
       : step.value === 'head' ? 'Jog the head normal to the face and place the tip at its zero. Capture sets G54 at the tip.'
         : 'A step is complete only when the machine confirms it. Opening a step moves nothing.');
@@ -113,7 +136,10 @@ function reviewAgain() { reviewingRecovery.value = recovery.value?.restoreId ?? 
 function beginReplacement() { replace.value = true; step.value = way.value === 'probe' ? 'face' : way.value === 'head' ? 'head' : 'angles'; }
 
 const plan = shallowRef(newPlanePlanRead());
-const planKey = computed(() => needsAlign.value && !showingRecovery.value ? planePlanKey(status.value, facts.value) : null);
+const planKey = computed(() => {
+  const key = (needsAlign.value || needsUpright.value) && !showingRecovery.value ? planePlanKey(status.value, facts.value) : null;
+  return key === null ? null : `${needsUpright.value ? 'upright' : 'orient'}:${key}`;
+});
 let planInFlight = false, planMounted = true;
 onBeforeUnmount(() => { planMounted = false; });
 async function readPlan() {
@@ -122,7 +148,7 @@ async function readPlan() {
   if (planInFlight || !ticket.key || !expected || !planMounted) return;
   planInFlight = true;
   try {
-    const answer = await request({ cmd: 'twp_orient_plan', expected_plane: expected }, 10_000);
+    const answer = await request({ cmd: needsUpright.value ? 'twp_upright_plan' : 'twp_orient_plan', expected_plane: expected }, 10_000);
     if (planMounted) plan.value = acceptPlanePlan(plan.value, ticket, answer);
   } finally {
     planInFlight = false;
@@ -150,6 +176,14 @@ const alignWhy = computed(() => view.value.alignWhy ?? plan.value.why ?? (readin
 const basicWhy = computed(() => !facts.value.fresh || !facts.value.connection || facts.value.settled === null
   || facts.value.plane === undefined || facts.value.active === null || facts.value.recovery === undefined
   ? 'Machine state not read — wait for a fresh status' : facts.value.settled !== true ? 'Wait for the machine to stand still' : null);
+const uprightWhy = computed(() => basicWhy.value ?? (facts.value.abc && Math.abs(rotaryDeltaDeg(facts.value.abc[0]!, 0)) > TWP_POSE_EPS_DEG
+  ? 'Table must be at 0' : view.value.marks.zero !== 'done' ? 'Set the plane zero first' : alignWhy.value));
+const measureWhy = computed(() => basicWhy.value ?? (reading.value ? 'Waiting for machine read-back' : view.value.toolChangeWhy)
+  ?? (view.value.marks.zero !== 'done' ? 'Set the plane zero first' : !currentTools.value.open || currentTools.value.reading || currentTools.value.error
+    ? currentTools.value.error ?? 'Tool table not read — wait' : !tools.value.some(t => t.T === selectedTool.value) ? 'Choose a cutter'
+      : !toolSetup.value.ok ? toolSetup.value.reason : null));
+const useToolWhy = computed(() => basicWhy.value ?? (reading.value ? 'Waiting for machine read-back'
+  : !appliedCutter.value ? 'Insert a cutter with its measured length applied' : view.value.marks.zero !== 'done' ? 'Set the plane zero first' : null));
 const captureWhy = computed(() => basicWhy.value ?? (reading.value ? 'Waiting for the plane command' : facts.value.plane ? 'Clear the existing plane first' : null));
 const datumWhy = computed(() => planeDatumWhy(status.value) ?? (!facts.value.g54 ? 'G54 not read — check the work offset' : null));
 const readAvailable = computed(() => planeReadAvailable(status.value));
@@ -166,13 +200,16 @@ const keepWhy = computed(() => basicWhy.value ?? (facts.value.fixture !== 1 || f
 const defineWhy = computed(() => basicWhy.value ?? datumWhy.value ?? (reading.value ? 'Waiting for the plane command' : !draft.value ? 'Enter all angles and origin values'
   : way.value === 'angles' && view.value.marks.datum !== 'done' ? 'Keep G54 zero first' : existing.value ? 'Review the existing plane first' : null));
 const actionGate = computed<keyof Permissions | null>(() => showingRecovery.value ? 'planeResultCommit' : existing.value ? null
-  : needsAlign.value ? 'twpOrient' : step.value === 'angles' ? 'twpDefine' : step.value === 'head' ? 'twpCapture' : null);
+  : needsAlign.value || needsUpright.value ? 'twpOrient' : showingTool.value && toolPhase.value === 'change' ? 'toolMeasure'
+    : step.value === 'angles' ? 'twpDefine' : step.value === 'head' ? 'twpCapture' : null);
 const gateWhy = computed(() => actionGate.value && !can.value[actionGate.value] ? reasons.value[actionGate.value] ?? 'Not available now' : null);
 const note = computed(() => showingRecovery.value ? recovery.value?.reason ?? gateWhy.value ?? (facts.value.fresh && facts.value.settled === true
   ? 'Restore the saved plane, or probe the face again' : 'Machine state not read — wait for a fresh status')
   : reading.value ? 'Waiting for machine read-back' : planeReadError.value
-    ?? ((showRead.value || step.value === 'datum' && readAvailable.value) ? readWhy.value : null) ?? view.value.reason ?? gateWhy.value
-    ?? (needsAlign.value ? alignWhy.value : step.value === 'datum' ? keepWhy.value : step.value === 'angles' && !existing.value ? defineWhy.value : step.value === 'head' ? captureWhy.value : null));
+    ?? ((showRead.value || step.value === 'datum' && readAvailable.value) ? readWhy.value : null)
+    ?? (showingTool.value && view.value.marks.zero === 'done' && !memory.value.failure ? null : view.value.reason) ?? gateWhy.value
+    ?? (needsUpright.value ? uprightWhy.value : needsAlign.value ? alignWhy.value : showingTool.value ? toolPhase.value === 'change' ? measureWhy.value : useToolWhy.value
+      : step.value === 'datum' ? keepWhy.value : step.value === 'angles' && !existing.value ? defineWhy.value : step.value === 'head' ? captureWhy.value : null));
 
 async function definePlane() {
   if (defineWhy.value || !draft.value || !ab.value || !xyz.value) return;
@@ -184,6 +221,19 @@ async function alignPlane() {
   const expected = planeExpectation(facts.value), target = plan.value.value?.target;
   if (alignWhy.value || !expected || !target) return;
   await runPlaneAction(fire, { cmd: 'twp_orient', expected_plane: expected, expected_target: target }, 'twpOrient', step.value);
+}
+async function uprightHead() {
+  const expected = planeExpectation(facts.value), target = plan.value.value?.target;
+  if (upright.value || uprightWhy.value || !expected || !target) return;
+  await runPlaneAction(fire, { cmd: 'twp_upright', expected_plane: expected, expected_target: target }, 'twpOrient', 'tool');
+}
+async function measureTool() {
+  if (!measureWhy.value && selectedTool.value !== null) await runPlaneToolJob(toolJob, selectedTool.value);
+}
+function useCurrentTool() {
+  if (useToolWhy.value || !facts.value.plane || facts.value.tool === null) return;
+  selectedTool.value = facts.value.tool;
+  planeChoice({ type: 'useTool', tool: facts.value.tool, expected: facts.value.plane });
 }
 async function capturePlane() { if (!captureWhy.value) await runPlaneAction(fire, { cmd: 'twp_capture' }, 'twpCapture', 'head'); }
 async function restorePlane() {
@@ -246,12 +296,28 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
         <PlaneProbe v-if="showingProbe" :id="tabIds('plane-steps', step).panel" role="tabpanel" :aria-labelledby="tabIds('plane-steps', step).tab"
           :stage="probeStage" :shallow="paneHeight < 480" :wide="paneWidth >= 450" :replace="replace" :tool="tool" @focusin="focusField" />
         <div v-else :id="tabIds('plane-steps', step).panel" role="tabpanel" :aria-labelledby="tabIds('plane-steps', step).tab" class="guideBody stack-controls scroll-thin" @focusin="focusField">
-          <div class="picture" :class="{ pictureAfter: compact && step === 'angles' && !existing, pictureMotion: needsAlign && !showingRecovery && !existing }">
-            <PlaneMotionScene v-if="needsAlign && !showingRecovery && !existing" :tool="tool" :from="fromNormal" :to="targetNormal" :retract="plan.value?.retract ?? null" />
+          <div class="picture" :class="{ pictureAfter: compact && !existing && (step === 'angles' || showingTool || step === 'ready'), pictureMotion: (needsAlign || showingTool) && !showingRecovery && !existing }">
+            <PlaneToolScene v-if="showingTool" :tool="tool" :normal="shown ? [shown.rotation[0]![2]!, shown.rotation[1]![2]!, shown.rotation[2]![2]!] : null" :phase="toolPhase" />
+            <PlaneMotionScene v-else-if="needsAlign && !showingRecovery && !existing" :tool="tool" :from="fromNormal" :to="targetNormal" :retract="plan.value?.retract ?? null" />
             <PlaneScene v-else :label="pictureLabel" :plane="shown" :datum="step === 'datum'" :table-a="facts.abc?.[0] ?? null"
               :draft="step === 'angles' && !existing" :tool="tool" :head-normal="normal" />
           </div>
           <div v-if="showingRecovery" class="text-muted">Origin · X {{ fmtCoord(shown?.origin[0]) }} · Y {{ fmtCoord(shown?.origin[1]) }} · Z {{ fmtUnit(fmtCoord(shown?.origin[2]), 'mm') }}</div>
+          <template v-else-if="showingTool">
+            <div class="toolFields">
+              <div class="stack-tight"><span class="text-muted">In spindle</span><b>{{ facts.tool === null ? NO_VALUE : facts.tool === 0 ? 'Empty' : `T${facts.tool} · ${tool === 'probe' ? 'Probe' : 'Cutter'}` }}</b></div>
+              <FormField label="Next tool" v-slot="{ input }">
+                <MachineSelect v-bind="input" gate="tabSelect" :model-value="selectedTool ?? undefined" @update:model-value="chooseTool" :disabled="reading">
+                  <option value="" disabled>Choose a cutter</option>
+                  <option v-for="t in tools" :key="t.T" :value="t.T">T{{ t.T }}{{ typeof t.description === 'string' && t.description ? ` · ${t.description}` : '' }}</option>
+                </MachineSelect>
+              </FormField>
+            </div>
+            <div v-if="needsUpright || needsAlign" class="fields">
+              <div class="stack-tight"><span class="text-muted">Machine Z top</span><b>{{ plan.value ? plan.value.retract ? fmtUnit(fmtCoord(0), 'mm') : 'Already at top' : NO_VALUE }}</b></div>
+              <div v-for="axis in ['b', 'c'] as const" :key="axis" class="stack-tight"><span class="text-muted">{{ axis.toUpperCase() }}</span><b>{{ fmtCoord(plan.value?.from[axis], axis.toUpperCase()) }} → {{ fmtCoord(plan.value?.target[axis], axis.toUpperCase()) }}</b></div>
+            </div>
+          </template>
           <template v-else-if="step === 'angles' && !existing">
             <div class="formGrid six">
               <FormField v-for="(axis, i) in ['X', 'Y', 'Z']" :key="axis" :label="`${i + 1} Around ${axis}`" unit="°" v-slot="{ input }">
@@ -270,6 +336,10 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
             <div v-for="axis in ['b', 'c'] as const" :key="axis" class="stack-tight"><span class="text-muted">{{ axis.toUpperCase() }}</span><b>{{ fmtCoord(plan.value?.from[axis], axis.toUpperCase()) }} → {{ fmtCoord(plan.value?.target[axis], axis.toUpperCase()) }}</b></div>
           </div>
           <div v-else-if="step === 'head'" class="fields"><div v-for="(axis, i) in ['A', 'B', 'C']" :key="axis" class="stack-tight"><span class="text-muted">{{ axis }}</span><b>{{ fmtCoord(facts.abc?.[i], axis) }}</b></div></div>
+          <div v-else-if="step === 'ready'" class="toolFields">
+            <div class="stack-tight"><span class="text-muted">Zero</span><b>{{ view.zeroKind === 'measured' ? 'Measured' : view.zeroKind === 'mixed' ? 'Measured + kept' : view.zeroKind === 'kept' ? 'Kept' : way === 'angles' ? 'Kept G54' : 'Plane origin' }}</b></div>
+            <div class="stack-tight"><span class="text-muted">In spindle</span><b>{{ facts.tool === null ? NO_VALUE : `T${facts.tool}` }} · {{ facts.toolLengthKnown === true ? 'Length applied' : 'Length not confirmed' }}</b></div>
+          </div>
         </div>
         <div v-if="!showingProbe" class="guideActions stack-tight">
           <div v-if="note" class="statusNote warn" role="status">{{ note }}</div>
@@ -292,6 +362,17 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
             <div class="planeActions"><MachineBtn type="guideNext" @click="emit('openTab', 'offsets')">Work Offsets</MachineBtn>
               <MachineBtn :type="datumWhy && readAvailable ? 'coordRead' : 'guideNext'" variant="primary" :disabled="keepWhy !== null" :reason="keepWhy ?? undefined" @click="keep">Keep Zero</MachineBtn></div>
           </template>
+          <template v-else-if="showingTool">
+            <span v-if="needsUpright || needsAlign" class="text-muted">X/Y jog clear first. Path not checked.</span>
+            <span v-else-if="toolPhase === 'change' && measureWhy === null" class="text-muted">Change by hand, then confirm in the tool-change dialog.</span>
+            <div class="planeActions">
+              <MachineBtn v-if="appliedCutter && toolPhase !== 'done' && (selectedTool !== facts.tool || !memory.tool?.confirmed || memory.tool.number !== facts.tool)" type="guideNext" :disabled="useToolWhy !== null" :reason="useToolWhy ?? undefined" @click="useCurrentTool">Use Current Cutter</MachineBtn>
+              <MachineBtn v-if="needsUpright" type="planeUpright" :disabled="uprightWhy !== null" :reason="uprightWhy ?? undefined" :hold-key="`${plan.serial}:${plan.key ?? 'unread'}`" @click="uprightHead">Move Upright</MachineBtn>
+              <MachineBtn v-else-if="toolPhase === 'change'" type="toolMeasure" :disabled="measureWhy !== null" :reason="measureWhy ?? undefined" :hold-key="`${facts.connection?.planeSession}:${selectedTool}`" @click="measureTool">Change and Measure Cutter</MachineBtn>
+              <MachineBtn v-else-if="needsAlign" type="planeAlign" :disabled="alignWhy !== null" :reason="alignWhy ?? undefined" :hold-key="`${plan.serial}:${plan.key ?? 'unread'}`" @click="alignPlane">Align Head Again</MachineBtn>
+              <MachineBtn v-else-if="toolPhase === 'done'" type="guideNext" @click="openStep('ready')">Ready</MachineBtn>
+            </div>
+          </template>
           <template v-else-if="needsAlign">
             <span class="text-muted">X/Y jog clear first. Path not checked.</span>
             <MachineBtn type="planeAlign" :disabled="alignWhy !== null" :reason="alignWhy ?? undefined" :hold-key="`${plan.serial}:${plan.key ?? 'unread'}`" @click="alignPlane">Align Head</MachineBtn>
@@ -308,7 +389,6 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
             </div>
           </template>
           <div v-else-if="step === 'ready'" class="planeActions"><MachineBtn type="guideNext" @click="emit('openTab', 'tools')">Choose Tool</MachineBtn><MachineBtn type="guideNext" @click="emit('openTab', 'gcode')">Open Program</MachineBtn></div>
-          <MachineBtn v-else type="guideNext" disabled reason="Tool changes in the guide are not available yet">Choose Tool</MachineBtn>
         </div>
       </div>
     </template>
@@ -328,11 +408,12 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
 .pictureMotion { min-height: 160px; flex-basis: 160px; }
 .guideBody > .formGrid, .guideBody > .fields { flex: none; }
 .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap-controls); }
+.toolFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-controls); flex: none; }
 .planeActions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--gap-controls); }
 .methodCards { display: grid; grid-template-columns: minmax(0, 3fr) minmax(max-content, 2fr); grid-auto-rows: minmax(140px, 1fr); overflow-y: auto; min-height: 0; flex: 1; gap: var(--gap-controls); }
 .methodCard { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; gap: var(--gap-controls); min-height: 140px; }
 .methodCard .picture { height: 100%; min-height: 140px; flex: none; }
 .stepFace { position: relative; display: grid; justify-items: center; }
 .stepMark { font-size: var(--fs-base); }
-.tightSteps { gap: var(--gap-micro); }
+.tightSteps { gap: var(--gap-micro); grid-template-columns: repeat(5, minmax(min-content, 1fr)); }
 </style>

@@ -42,7 +42,7 @@ export type ControlCategory =
   | "internal";
 
 export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string]> = {
-  // Opening Align also reads twp_orient_plan (always / read-only): one
+  // Opening Align or Upright reads twp_orient_plan / twp_upright_plan (always / read-only): one
   // current solve, no set_mode, synch, MDI or saved plan. That read requires
   // no arm. Only the separate planeAlign hold can start the admitted motion.
   "SetupStrip.vue|MachineBtn:guideNext|@click=emit('planeSetup')":
@@ -67,8 +67,12 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["nav", "opens Tools without changing or measuring a tool"],
   "PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'gcode')":
     ["nav", "opens Program; never starts a program"],
-  "PlaneGuide.vue|MachineBtn:guideNext|":
-    ["nav", "unavailable Tool action in the staged guide; no handler or machine command"],
+  "PlaneGuide.vue|MachineSelect:tabSelect|@update:model-value=chooseTool":
+    ["local", "selects a cutter from the shared table; only the held toolMeasure action starts a change"],
+  "PlaneGuide.vue|MachineBtn:guideNext|@click=useCurrentTool":
+    ["local", "confirms the current cutter only with known applied length and a fresh settled plane basis; no write or motion"],
+  "PlaneGuide.vue|MachineBtn:guideNext|@click=openStep('ready')":
+    ["nav", "opens Ready without sending or starting a program"],
   "PlaneProbe.vue|MachineBtn:{face ? 'planeDefine' : keepZ && keepXY ? 'guideNext' : 'planeRestore'}|@click=finish":
     ["dynamicGate", "all KEEP binds only the already confirmed plane; define/commit use the existing backend gates, and require later complete read-back"],
   // ── App.vue ──

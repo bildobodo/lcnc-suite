@@ -1,0 +1,97 @@
+import { test, expect } from './test';
+import { ctl } from './ctl';
+import { guide, btn, step, cmds, hold, openProvenPlane, adoptPlane } from './plane-guide';
+import { publishPlane, renderedPlanePlan } from './plane-publication';
+import { installHoldClock } from './holdClock';
+import { openTool, uprightPicture, cutterPicture, alignedPicture, TOOL_PLANE, TOOL_TARGET } from './plane-tool';
+
+test('25D: Upright is a separate hold with the displayed target, never a page MDI chain', async ({ page }) => {
+  await installHoldClock(page); await openTool(page); await renderedPlanePlan(page);
+  await btn(page, 'Move Upright').click(); expect(await cmds('twp_upright')).toHaveLength(0);
+  await ctl({ op: 'replyFor', cmd: 'twp_upright', reply: { ok: true } });
+  await hold(page, 'Move Upright');
+  await expect.poll(() => cmds('twp_upright')).toHaveLength(1);
+  expect((await cmds('twp_upright'))[0]).toMatchObject({ expected_plane: { ...TOOL_PLANE, defined: true, active: true }, expected_target: { b: 0, c: 0 } });
+  await uprightPicture(page);
+  await expect(btn(page, 'Change and Measure Cutter')).toBeEnabled();
+  expect(await cmds('mdi', 'tool_measure', 'twp_orient')).toEqual([]);
+});
+
+test('25D: already upright sends no upright command; full turns are zero and A away from zero refuses', async ({ page }) => {
+  await openTool(page);
+  await uprightPicture(page, { rotary_abc: [360, 360, -360], joint_commanded_pos: [0, 0, 0, 360, 360, -360] });
+  await expect(btn(page, 'Move Upright')).toHaveCount(0);
+  await expect(btn(page, 'Change and Measure Cutter')).toBeEnabled();
+  await uprightPicture(page, { rotary_abc: [.1, 0, 0], joint_commanded_pos: [0, 0, 0, .1, 0, 0] });
+  await expect(btn(page, 'Change and Measure Cutter')).toBeDisabled();
+  await expect(guide(page).getByRole('status')).toHaveText('Table must be at 0');
+  expect(await cmds('twp_upright', 'tool_measure')).toEqual([]);
+});
+
+test('25D: tool start ACK cannot finish the step; later selected tool and length precede a separate Align hold', async ({ page }) => {
+  await installHoldClock(page); await openTool(page); await uprightPicture(page);
+  await ctl({ op: 'replyFor', cmd: 'tool_measure', reply: { ok: true } });
+  await hold(page, 'Change and Measure Cutter');
+  await expect.poll(() => cmds('tool_measure')).toHaveLength(1);
+  expect((await cmds('tool_measure'))[0]).toMatchObject({ tool: 12 });
+  await expect(step(page, 'Tool').locator('[data-mark]')).not.toHaveAttribute('data-mark', 'done');
+  await cutterPicture(page, 5);
+  await expect(btn(page, 'Align Head Again')).toHaveCount(0);
+  await cutterPicture(page, 12, { gcodes: [490, 900] });
+  await expect(btn(page, 'Align Head Again')).toHaveCount(0);
+  await cutterPicture(page, 12, { interp_state: 2, inpos: false });
+  await cutterPicture(page);
+  await expect(btn(page, 'Align Head Again')).toBeEnabled();
+  expect(await cmds('twp_orient')).toEqual([]);
+  await ctl({ op: 'replyFor', cmd: 'twp_orient', reply: { ok: true } });
+  await hold(page, 'Align Head Again');
+  await expect.poll(() => cmds('twp_orient')).toHaveLength(1);
+  expect((await cmds('twp_orient'))[0]).toMatchObject({ expected_target: TOOL_TARGET });
+  await alignedPicture(page);
+  await expect(step(page, 'Tool').locator('[data-mark]')).toHaveAttribute('data-mark', 'done');
+  await btn(page, 'Ready').click();
+  await expect(guide(page).getByText('Kept', { exact: true })).toBeVisible();
+  await expect(guide(page).getByText('T12 · Length applied', { exact: true })).toBeVisible();
+  const count = (await cmds('twp_orient', 'tool_measure')).length;
+  await btn(page, 'Open Program').click();
+  expect(await cmds('cycle_start', 'auto_run', 'mdi')).toEqual([]);
+  expect(await cmds('twp_orient', 'tool_measure')).toHaveLength(count);
+});
+
+test('25D: current cutter is an explicit no-motion choice and Ready closes on lost length or freshness', async ({ page }) => {
+  await openTool(page); await cutterPicture(page, 5);
+  await btn(page, 'Use Current Cutter').click();
+  await expect(btn(page, 'Ready')).toBeEnabled();
+  await btn(page, 'Ready').click();
+  expect(await cmds('twp_upright', 'tool_measure', 'twp_orient')).toEqual([]);
+  await cutterPicture(page, 5, { gcodes: [490, 900] });
+  await expect(step(page, 'Ready').locator('[data-mark]')).not.toHaveAttribute('data-mark', 'done');
+  await cutterPicture(page, 5, { reader_fresh: false });
+  await expect(step(page, 'Ready').locator('[data-mark]')).toHaveAttribute('data-mark', 'unknown');
+});
+
+test('K295: the selected measured cutter can be confirmed without upright, even while the head stays tilted', async ({ page }, info) => {
+  await openTool(page); await cutterPicture(page);
+  await expect(btn(page, 'Use Current Cutter')).toBeEnabled();
+  await expect(btn(page, 'Move Upright')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('matching-cutter.png') });
+  await btn(page, 'Use Current Cutter').click();
+  await expect(btn(page, 'Ready')).toBeEnabled();
+  expect(await cmds('twp_upright', 'tool_measure', 'twp_orient')).toEqual([]);
+});
+
+test('25D: Reader change cancels the held upright target before it can fire', async ({ page }) => {
+  await installHoldClock(page); await openTool(page); await renderedPlanePlan(page);
+  const box = (await btn(page, 'Move Upright').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.clock.pauseAt(new Date()); await page.mouse.down(); await page.clock.runFor(100);
+  await publishPlane(page, { op: 'status_delta', data: { plane_session: 'another-reader' } }, true);
+  await page.clock.runFor(700); await page.mouse.up(); await page.clock.resume();
+  expect(await cmds('twp_upright')).toEqual([]);
+});
+
+test('25D: Current Head with a known cutter needs no upright detour', async ({ page }) => {
+  await openProvenPlane(page, 'Current Head'); await cutterPicture(page, 12); await adoptPlane(page, true);
+  await expect(step(page, 'Ready').locator('[data-mark]')).toHaveAttribute('data-mark', 'done');
+  expect(await cmds('twp_upright', 'tool_measure', 'twp_orient')).toEqual([]);
+});

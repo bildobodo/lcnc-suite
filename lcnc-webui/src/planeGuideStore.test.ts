@@ -20,7 +20,7 @@ import { awaitReply, status, connected, viewerInit } from './lcncWs';
 import { loadProbeDefaults } from './defaults';
 import { planeStatusOf, planeExpectation } from './planeGuideStatus';
 import { observePlaneGuide } from './planeGuide';
-import { planeMemory, planeReadbackPending, planeFacts, planeChoice, planeView, runPlaneAction, runPlaneProbeAction, readPlaneDatum, planeReadError, planeReadNeedsReset } from './planeGuideStore';
+import { planeMemory, planeReadbackPending, planeFacts, planeChoice, planeView, runPlaneAction, runPlaneProbeAction, readPlaneDatum, planeReadError, planeReadNeedsReset, runPlaneToolJob } from './planeGuideStore';
 const P = { origin: [0, 0, 0], datum: [10, 20, 30], rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
 function publish(over: Record<string, unknown> = {}, envelope: Record<string, unknown> = {}) {
   status.value = { data: { plane_session: 'reader-link-a', reader_fresh: true, twp_defined: true, twp_active: true,
@@ -35,6 +35,80 @@ beforeEach(() => { vi.useFakeTimers(); connected.value = true; planeMemory.value
   viewerInit.value = { kins: { type: 'xyzacb-trsrn' } } as never;
   publish(); reply.mockReset(); fire.mockClear(); });
 afterEach(() => { vi.runAllTimers(); vi.useRealTimers(); });
+function toolPicture(tool = 99, extra: Record<string, unknown> = {}) {
+  publish({ tool_number: tool, tool_table_z: 50, tool_offset: [0, 0, 50, 0, 0, 0, 0, 0, 0],
+    gcodes: [430, 900], g5x_index: 6,
+    wcs_table: [{ x: 10, y: 20, z: 30, a: 0, b: 0, c: 0, u: 0, v: 0, w: 0, r: 0 }], ...extra });
+}
+function toolReady() {
+  planeMemory.value = newPlaneGuide('probe'); toolPicture();
+  planeChoice({ type: 'useExisting', expected: P });
+  planeChoice({ type: 'keepPlaneZero', expected: P });
+  expect(planeView.value.marks.zero).toBe('done');
+}
+it('K274: Tool start ACK is not completion; the selected applied cutter needs a later settled picture', async () => {
+  toolReady();
+  const job = vi.fn(async () => true);
+  expect(await runPlaneToolJob(job, 12)).toBe(true);
+  expect(job).toHaveBeenCalledWith('Change and Measure T12', 12);
+  expect(planeView.value.marks.tool).not.toBe('done');
+  toolPicture(5); expect(planeView.value.marks.tool).not.toBe('done');
+  toolPicture(12, { gcodes: [490, 900] }); expect(planeView.value.marks.tool).not.toBe('done');
+  toolPicture(12, { interp_state: 2, inpos: false }); expect(planeView.value.marks.tool).not.toBe('done');
+  toolPicture(12); expect(planeView.value.marks.tool).toBe('done');
+  expect(planeView.value.marks.ready).toBe('done');
+});
+it('K274: a delayed tool-start reply cannot claim a new Reader', async () => {
+  toolReady();
+  let accept!: (ok: boolean) => void;
+  const running = runPlaneToolJob(() => new Promise<boolean>(resolve => { accept = resolve; }), 12);
+  toolPicture(12, { plane_session: 'reader-link-b' });
+  accept(true); expect(await running).toBe(false);
+  toolPicture(12, { plane_session: 'reader-link-b' });
+  expect(planeView.value.marks.ready).not.toBe('done');
+});
+it('K274: a refused tool job does not confirm the selected cutter on its own', async () => {
+  toolReady();
+  expect(await runPlaneToolJob(async () => false, 12)).toBe(false);
+  toolPicture(12);
+  expect(planeView.value.marks.tool).not.toBe('done');
+});
+it('K274: the manual change may stay busy beyond a five-second matrix readback', async () => {
+  toolReady();
+  expect(await runPlaneToolJob(async () => true, 12)).toBe(true);
+  toolPicture(99, { interp_state: 2, inpos: false });
+  await vi.advanceTimersByTimeAsync(30_000);
+  toolPicture(12);
+  expect(planeView.value.marks.tool).toBe('done');
+});
+it('K274: measuring the same cutter cannot reuse an unchanged idle picture', async () => {
+  toolReady(); toolPicture(12);
+  expect(await runPlaneToolJob(async () => true, 12)).toBe(true);
+  toolPicture(12);
+  expect(planeView.value.marks.tool).not.toBe('done');
+  toolPicture(12, { interp_state: 2, inpos: false });
+  toolPicture(12);
+  expect(planeView.value.marks.tool).toBe('done');
+});
+it('K274: a stopped tool job releases only the wait, never the next motion or confirmation', async () => {
+  toolReady(); const job = vi.fn(async () => true);
+  await runPlaneToolJob(job, 12);
+  toolPicture(99, { interp_state: 2, inpos: false });
+  toolPicture(99);
+  expect(planeReadbackPending.value).toBe(false);
+  expect(planeMemory.value.failure?.step).toBe('tool');
+  toolPicture(12);
+  expect(planeView.value.marks.tool).not.toBe('done');
+  expect(job).toHaveBeenCalledTimes(1);
+});
+it('K274: a plane replacement during the start retires the old job reply', async () => {
+  toolReady(); let accept!: (ok: boolean) => void;
+  const running = runPlaneToolJob(() => new Promise<boolean>(resolve => { accept = resolve; }), 12);
+  toolPicture(12, { twp_plane: [11, 20, 30, 0, 0, 1, 1, 0, 0] });
+  accept(true); expect(await running).toBe(false);
+  expect(planeReadbackPending.value).toBe(false);
+  expect(planeMemory.value.tool).toBeNull();
+});
 it.each(['committed', 'result_modal_restored'])('K261: an applied result names its missing full proof after %s, without completing a step from the reply', async last_confirmed => {
   const unconfirmed = { state: 'unconfirmed', open_rows: [1], reason: 'Coordinate read incomplete' };
   publish({ g5x_index: 6 }, { coord_basis: unconfirmed });

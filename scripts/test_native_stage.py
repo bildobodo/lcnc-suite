@@ -9498,6 +9498,50 @@ def test_local_approach_moves_nothing_when_the_frame_is_lost_while_waiting(later
 
 # -- K206: free head preview and published recovery -------------------------
 
+def test_native_upright_picture_proof_needs_one_whole_inactive_identity_g54_picture():
+    from twp_setup_native import upright_picture
+    plane = dict(origin=[12., 25., 35.], datum=[10., 20., -30.], rotation=[[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]])
+    data = dict(reader_fresh=True, plane_session='source', interp_state=1, inpos=True, current_vel=0,
+                controller_error=False, twp_defined=True, twp_active=False, kins_type=0, g5x_index=1,
+                twp_plane=[22., 45., 5., 0., 0., 1., 1., 0., 0.], twp_datum=plane['datum'],
+                permissions={'planeFrame': False})
+    assert upright_picture({'published': data}, plane)
+    for key, value in [('twp_active', True), ('twp_defined', None), ('kins_type', 2), ('g5x_index', 6),
+                       ('reader_fresh', False), ('interp_state', 2), ('inpos', False), ('current_vel', .1),
+                       ('controller_error', True), ('twp_plane', data['twp_plane'][:-1]),
+                       ('twp_datum', [11., 20., -30.]), ('permissions', {}), ('plane_session', None)]:
+        assert not upright_picture({'published': {**data, key: value}}, plane), key
+    assert not upright_picture({'published': {**data, 'twp_active': True}, 'twp_active': False}, plane)
+
+
+def test_native_upright_motion_proof_rejects_xy_a_early_bc_and_wrong_endpoint():
+    from twp_setup_native import upright_motion
+    def sample(x=10., y=20., z=0., a=0., b=0., c=0.):
+        values = [0.] * 17
+        for index, value in zip((0, 1, 2, 14, 15, 16), (x, y, z, a, b, c)):
+            values[index] = value
+        return (0, 0, values)
+    first = sample(z=-30., b=20., c=70.)
+    valid = [first, sample(b=20., c=70.), sample(b=10., c=40.), sample()]
+    assert upright_motion(valid, [0., 0.], require_bc=True)
+    assert upright_motion([sample(), sample()], [0., 0.], require_bc=False)
+    for invalid in ([first, sample(z=-1., b=10., c=40.), sample()],
+                    [*valid, sample(x=11.)], [*valid, sample(y=21.)], [*valid, sample(a=.1)],
+                    [*valid[:-1], sample(b=.1)], [*valid[:-1], sample(c=float('nan'))], []):
+        assert not upright_motion(invalid, [0., 0.], require_bc=True)
+
+
+def test_native_tool_picture_requires_selected_tool_applied_length_and_rest_together():
+    from twp_setup_native import tool_picture
+    data = dict(reader_fresh=True, interp_state=1, inpos=True, current_vel=0, controller_error=False,
+                tool_number=1, gcodes=[430, 900], tool_table_z=50., tool_offset=[0., 0., 50.])
+    assert tool_picture({'published': data}, 1, 50.)
+    for field, value in [('tool_number', 99), ('gcodes', [490]), ('tool_table_z', 49.),
+                         ('tool_offset', [0., 0., 49.]), ('inpos', False), ('reader_fresh', False),
+                         ('interp_state', 2), ('controller_error', True)]:
+        assert not tool_picture({'published': {**data, field: value}}, 1, 50.), field
+
+
 def test_native_plan_proof_rejects_a_write_or_motion_even_when_the_reply_says_ok():
     import copy
     from twp_setup_native import unchanged_plan_state

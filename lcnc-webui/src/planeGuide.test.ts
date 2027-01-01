@@ -31,6 +31,58 @@ const row = (m: PlaneGuideMemory, s: PlaneStatus) => {
   return [v.start, v.steps.map(k => v.marks[k]).join(",")];
 };
 
+describe('K274 tool result follows the selected tool and a later publication', () => {
+  it.each([99, 12])('K295: deliberately upright in the Tool phase with T%s leaves Align open, not failed', tool => {
+    const { m, s } = setup('probe', 'zero');
+    const planned = { ...s, tool, active: false, frame: 'identity' as const, fixture: 1, abc: [0, 0, 0] };
+    expect(planeGuideView(m, planned)).toMatchObject({ marks: { align: 'todo' }, reason: null });
+    expect(planeGuideView(m, { ...s, tool, abc: [.1, 20, 90] }).marks.align).toBe('bad');
+    const other = setup('angles', 'aligned');
+    expect(planeGuideView(other.m, { ...other.s, active: false, frame: 'identity', fixture: 1, abc: [0, 0, 0] }).marks.align).toBe('bad');
+  });
+  it('a tool start cannot inherit the previous cutter readiness', () => {
+    const { m, s } = setup('probe', 'ready');
+    const pending = updatePlaneGuide(m, s, { type: 'toolStart', tool: 12, expected: P } as const);
+    expect(planeGuideView(pending, s).marks.ready).toBe('todo');
+    expect(planeGuideView(pending, { ...s, tool: 12 }).marks.tool).toBe('todo');
+  });
+  it('only matching settled feedback in a later publication confirms the selected cutter', () => {
+    const { m, s } = setup('probe', 'zero');
+    const pending = updatePlaneGuide(m, s, { type: 'toolStart', tool: 12, expected: P } as const);
+    const event = { type: 'toolMeasured', tool: 12, expected: P, after: 2, connection: C } as const;
+    for (const changed of [{ publication: 2 }, { settled: false }, { fresh: false }, { tool: 5 },
+      { toolLengthKnown: false }, { toolLengthKnown: null }, { plane: Q },
+      { connection: { ...C, planeSession: 'new-reader' } }]) {
+      const actual = { ...s, publication: 3, tool: 12, ...changed };
+      const observed = updatePlaneGuide(pending, actual, event);
+      expect(planeGuideView(observed, actual).marks.ready).not.toBe('done');
+    }
+    const actual = { ...s, publication: 3, tool: 12 };
+    const done = updatePlaneGuide(pending, actual, event);
+    expect(planeGuideView(done, actual).marks.ready).toBe('done');
+    expect(planeGuideView(done, { ...actual, tool: 5 }).marks.ready).not.toBe('done');
+  });
+  it('an explicit existing-cutter choice needs its actual applied length', () => {
+    const { m, s } = setup('probe', 'zero');
+    const pending = updatePlaneGuide(m, s, { type: 'toolStart', tool: 12, expected: P } as const);
+    const event = { type: 'useTool', tool: 12, expected: P } as const;
+    for (const changed of [{ tool: 5 }, { toolLengthKnown: false }, { settled: false }, { fresh: false }]) {
+      const actual = { ...s, tool: 12, ...changed };
+      expect(planeGuideView(updatePlaneGuide(pending, actual, event), actual).marks.ready).not.toBe('done');
+    }
+    const actual = { ...s, tool: 12 };
+    expect(planeGuideView(updatePlaneGuide(pending, actual, event), actual).marks.ready).toBe('done');
+  });
+  it('a known source loss permanently retires the pending tool proof', () => {
+    const { m, s } = setup('probe', 'zero');
+    const pending = updatePlaneGuide(m, s, { type: 'toolStart', tool: 12, expected: P } as const);
+    const lost = observePlaneGuide(pending, { ...s, connection: { ...C, planeSession: 'new-reader' } });
+    const later = { ...s, publication: 3, tool: 12 };
+    const done = updatePlaneGuide(lost, later, { type: 'toolMeasured', tool: 12, expected: P, after: 2, connection: C } as never);
+    expect(planeGuideView(done, later).marks.ready).not.toBe('done');
+  });
+});
+
 describe("Known Angles — complete step table", () => {
   it('K225: a read binds only a later proved picture of its own connection', () => {
     const event = { type: 'readDatum' as const, keep: true, after: 2, connection: C };

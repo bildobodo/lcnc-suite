@@ -43,7 +43,7 @@ const NO_GATE_NEEDED = new Set([
   "tool_table_preview",
   // Stateless head-target preview: reads the current controller and solver;
   // no NML command, mode change, or interpreter synchronisation.
-  "twp_orient_plan",
+  "twp_orient_plan", "twp_upright_plan",
   // The device profiles' own commands: answered by the reader like the
   // settings frames, no machine effect (settings split package 1).
   "device_rename", "device_reset", "device_delete", "device_save",
@@ -112,7 +112,7 @@ const DOM_GATED_ONLY = new Set([
  * gone fails as stale.
  */
 const VARIABLE_SENDS: Record<string, { path: "raw" | "fired" | "relay" | "transport"; cmds: string[] }> = {
-  "planeGuideStore.ts|fire(command, gate)": { path: "fired", cmds: ["twp_define_angles", "twp_define_points", "twp_result_commit", "twp_capture", "twp_orient", "twp_restore_plane"] }, // typed union; fire re-checks gate + busy latch
+  "planeGuideStore.ts|fire(command, gate)": { path: "fired", cmds: ["twp_define_angles", "twp_define_points", "twp_result_commit", "twp_capture", "twp_orient", "twp_upright", "twp_restore_plane"] }, // typed union; fire re-checks gate + busy latch
   "planeGuideStore.ts|fire(command, 'parameterRead')": { path: "fired", cmds: ["coord_read"] }, // literal const command; explicit read, same arm/mode gate as Offsets
   "planeGuideStore.ts|fire(command, reset ? 'armed' : face ? 'probeCycle' : 'planeProbeCycle')": { path: "fired", cmds: ["twp_face_point", "twp_plane_measure", "twp_points_reset", "twp_results_reset"] }, // typed union; one held stroke or revision-bound reset, exact backend gate
   "App.vue|send(payload)": { path: "transport", cmds: [] },                      // inside fire()

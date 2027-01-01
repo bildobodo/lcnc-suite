@@ -7780,7 +7780,7 @@ async def handle_command(msg: Dict[str, Any], armed: bool, conn_key: Optional[st
     if msg.get('cmd') in ('twp_face_point', 'twp_plane_measure', 'twp_points_reset', 'twp_results_reset',
                           'twp_define_points', 'twp_result_commit', 'twp_restore_plane') and gw_plane._plane_measurement_claim.owner is not None:
         return gw_plane._plane_error('A plane measurement is running — stop it or wait')
-    if msg.get("cmd") in ("twp_define_angles", "twp_orient"):
+    if msg.get("cmd") in ("twp_define_angles", "twp_orient", "twp_upright"):
         refused = await gw_plane._plane_before_queue(msg, armed)
         if refused is not None:
             return refused
@@ -9658,7 +9658,7 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
     """_handle_command_impl's commands: work offsets: clear, touch-off, plane capture, set. The reply, or _UNHANDLED
     for a command that is not one of these (split for the type check: the
     one 1600-line function was too complex for pyright to analyze)."""
-    if cmd == "twp_define_angles" or cmd == "twp_orient":
+    if cmd == "twp_define_angles" or cmd == "twp_orient" or cmd == "twp_upright":
         return await gw_plane._plane_command(cmd, msg, armed)
     if cmd == "twp_face_point" or cmd == "twp_points_reset" or cmd == "twp_define_points":
         return await gw_points._points_command(cmd, msg, armed, _routine_facts, _point_basis_stop)
@@ -10313,7 +10313,7 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
 
     # ---- Read-only commands (no LinuxCNC connection or arming needed) ----
     try:
-        if cmd == "twp_orient_plan":
+        if cmd == "twp_orient_plan" or cmd == "twp_upright_plan":
             return await gw_plane._plane_plan(msg)
 
         if cmd == "get_tool_table":

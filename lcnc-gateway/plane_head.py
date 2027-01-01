@@ -26,6 +26,23 @@ def _in_window(angle: float, current: float, bounds: Sequence[float]) -> float |
     return angle+360*turn
 
 
+def upright_solution(b: float, c: float, b_limits: Sequence[float], c_limits: Sequence[float]) -> tuple[float, float]:
+    """Tool changing needs BOTH joints at zero modulo a full turn.
+
+    Unlike a plane-normal solve (where C is free at upright), select the
+    nearest legal full turn of each joint, never unwind merely to spell 0.
+    """
+    if not isinstance(b_limits, (tuple, list)) or not isinstance(c_limits, (tuple, list)) or len(b_limits) != 2 or len(c_limits) != 2:
+        raise ValueError("Head limits unknown — check machine setup")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+           for v in (b, c, *b_limits, *c_limits)):
+        raise ValueError("Head position or limits unknown — check machine setup")
+    bb, cc = _in_window(0., b, b_limits), _in_window(0., c, c_limits)
+    if bb is None or cc is None:
+        raise ValueError("Head limits exclude upright — check machine setup")
+    return bb, cc
+
+
 def head_solution(normal: Sequence[float], a: float, b: float, c: float, nutation: float,
                   b_limits: Sequence[float], c_limits: Sequence[float]) -> tuple[float, float]:
     """Shortest C move, then B; both physical branches and periodic equivalents.

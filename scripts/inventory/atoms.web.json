@@ -911,9 +911,6 @@
      "id": "control:PlaneGuide.vue|MachineBtn:coordRead|@click=readG54"
     },
     {
-     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|"
-    },
-    {
      "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=beginReplacement"
     },
     {
@@ -938,7 +935,13 @@
      "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'tools')"
     },
     {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=openStep('ready')"
+    },
+    {
      "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=reviewAgain"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=useCurrentTool"
     },
     {
      "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=useExisting"
@@ -947,10 +950,19 @@
      "id": "control:PlaneGuide.vue|MachineBtn:planeAlign|@click=alignPlane"
     },
     {
+     "id": "control:PlaneGuide.vue|MachineBtn:planeAlign|@click=alignPlane#2"
+    },
+    {
      "id": "control:PlaneGuide.vue|MachineBtn:planeDefine|@click=definePlane"
     },
     {
      "id": "control:PlaneGuide.vue|MachineBtn:planeRestore|@click=restorePlane"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:planeUpright|@click=uprightHead"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:toolMeasure|@click=measureTool"
     },
     {
      "id": "control:PlaneGuide.vue|MachineBtn:twpCapture|@click=capturePlane"
@@ -972,6 +984,9 @@
     },
     {
      "id": "control:PlaneGuide.vue|MachineSelect:tabSelect|@update:model-value=chooseSelected"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineSelect:tabSelect|@update:model-value=chooseTool"
     },
     {
      "id": "control:PlaneProbe.vue|MachineBtn:{face ? 'planeDefine' : keepZ && keepXY ? 'guideNext' : 'planeRestore'}|@click=finish"
@@ -2481,6 +2496,9 @@
      "id": "buttonType:planeRestore"
     },
     {
+     "id": "buttonType:planeUpright"
+    },
+    {
      "id": "buttonType:probe"
     },
     {
@@ -3651,6 +3669,19 @@
      "members": [
       "expected_revision",
       "result_id"
+     ]
+    },
+    {
+     "id": "cmd:twp_upright",
+     "members": [
+      "expected_plane",
+      "expected_target"
+     ]
+    },
+    {
+     "id": "cmd:twp_upright_plan",
+     "members": [
+      "expected_plane"
      ]
     },
     {
