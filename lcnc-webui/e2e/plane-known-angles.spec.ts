@@ -4,6 +4,87 @@ import { ctl } from './ctl';
 import { installHoldClock } from './holdClock';
 import { fulfillPreview, publishFile, routeText } from './programFixture';
 import { P, EXPECTED, PLAN, openPlane, guide, btn, step, chosen, cmds, plane, adoptPlane, hold } from './plane-guide';
+import { openLayout, PROFILES } from './layout-fixtures';
+
+test('K215 H5: connection loss ends a silent plane command immediately', async ({ page }) => {
+  await openPlane(page); await btn(page, 'Keep Zero').click();
+  await ctl({ op: 'replyFor', cmd: 'twp_define_angles', reply: 'silent' });
+  await btn(page, 'Define Plane').click();
+  await expect.poll(() => cmds('twp_define_angles')).toHaveLength(1);
+  await expect(guide(page).getByRole('status')).toContainText('Waiting for machine read-back');
+  await ctl({ op: 'shutdownClose' });
+  await expect(guide(page).getByRole('status')).not.toContainText('Waiting for machine read-back', { timeout: 2_000 });
+  await expect(guide(page).getByRole('status')).not.toContainText('Waiting for the plane command');
+});
+
+for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080, touch: true },
+  { name: 'portrait', width: 900, height: 1200, touch: true }]) for (const zoom of [1, 1.5])
+  test(`K215 H5: three-axis WCS pixels match the pre-guide wrapper ${viewport.name} ${zoom}`, async ({ page }, info) => {
+    await openLayout(page, PROFILES[0]!, viewport);
+    await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+    const wcs = page.locator('[data-strip="setup"] .wcsCol');
+    await expect(wcs).toBeVisible();
+    await page.mouse.move(0, 0);
+    const current = await wcs.screenshot({ animations: 'disabled' });
+    await wcs.evaluate(e => e.classList.remove('stack-tight'));
+    const previous = await wcs.screenshot({ animations: 'disabled' });
+    await info.attach('current.png', { body: current, contentType: 'image/png' });
+    await info.attach('before-plane-guide.png', { body: previous, contentType: 'image/png' });
+    expect(current.equals(previous)).toBe(true);
+  });
+
+test('K215 H1: refusal retries without flicker, changed fixture waits for the one in-flight request', async ({ page }) => {
+  test.setTimeout(35_000);
+  await openPlane(page);
+  const reason = 'Controller read failed';
+  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: { ok: false, error: reason } });
+  await adoptPlane(page);
+  await expect(guide(page).getByRole('status')).toContainText(reason);
+  expect((await cmds('twp_orient_plan')).length).toBe(1);
+  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: 'silent' });
+  await expect.poll(async () => (await cmds('twp_orient_plan')).length, { timeout: 8_000 }).toBe(2);
+  await expect(guide(page).getByRole('status')).toContainText(reason);
+  const pending = (await cmds('twp_orient_plan'))[1]!;
+  await ctl({ op: 'status_delta', data: { g5x_index: 2 } });
+  await expect(guide(page).getByRole('status')).toContainText('Select G54 first');
+  expect((await cmds('twp_orient_plan')).length).toBe(2);
+  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: PLAN });
+  await ctl({ op: 'raw', frame: { type: 'reply', cmd: 'twp_orient_plan', req_id: pending.req_id, ...PLAN } });
+  await expect.poll(async () => (await cmds('twp_orient_plan')).length).toBe(3);
+  await ctl({ op: 'status_delta', data: { g5x_index: 1 } });
+  await expect(btn(page, 'Align Head')).toBeEnabled();
+  expect((await cmds('twp_orient_plan')).length).toBe(4);
+  await page.waitForTimeout(5_200);
+  expect((await cmds('twp_orient_plan')).length).toBe(4);
+  expect(await cmds('twp_orient', 'mdi')).toEqual([]);
+});
+
+test('K215 H1: closing the guide cancels a refused preview retry', async ({ page }) => {
+  await openPlane(page);
+  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: { ok: false, error: 'Controller read failed' } });
+  await adoptPlane(page);
+  await expect(guide(page).getByRole('status')).toContainText('Controller read failed');
+  await btn(page, '‹ Back').click();
+  await page.waitForTimeout(5_200);
+  expect((await cmds('twp_orient_plan')).length).toBe(1);
+});
+
+for (const [stamp, open, reason] of [
+  [null, true, 'G54 pose not read — wait for a fresh status'],
+  [17, false, 'G54 was set tilted — set it again with table at 0'],
+] as const) test(`K215 H2: Keep Zero explains ${reason}`, async ({ page }) => {
+  await openPlane(page);
+  await ctl({ op: 'status_delta', data: { wcs_prov_a: [stamp], wcs_prov_open: [open] } });
+  await expect(btn(page, 'Keep Zero')).toBeDisabled();
+  await expect(guide(page).getByRole('status')).toContainText(reason);
+  await ctl({ op: 'status_delta', data: { wcs_prov_a: [0], wcs_prov_open: [false] } });
+  await btn(page, 'Keep Zero').click();
+  await expect(btn(page, 'Define Plane')).toBeEnabled();
+  await ctl({ op: 'status_delta', data: { wcs_prov_a: [stamp], wcs_prov_open: [open] } });
+  await expect(btn(page, 'Define Plane')).toBeDisabled();
+  await expect(guide(page).getByRole('status')).toContainText(reason);
+  expect(await cmds('twp_define_angles', 'mdi')).toEqual([]);
+});
 
 test('K197 B1: entry pictures are distinct fixed examples, independent of live pose and tool', async ({ page }) => {
   await openPlane(page, null);

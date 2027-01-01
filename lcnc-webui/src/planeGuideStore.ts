@@ -1,10 +1,10 @@
 // Page-local choices outlive the panel. Observe EVERY adopted status, even
 // when another tab is open. The saved recovery is never kept here.
 import { computed, ref, shallowRef, watch } from "vue";
-import { armed, awaitReply, connected, lastSendRefusal, status, statusAdoptionOf, statusFresh } from "./lcncWs";
+import { armed, awaitReply, connected, lastSendRefusal, status, statusAdoptionOf, statusFresh, viewerInit } from "./lcncWs";
 import { loadProbeDefaults, serverSettingsReady, settingsVersion } from "./defaults";
 import { newPlaneGuide, observePlaneGuide, planeGuideView, samePlane, selectPlaneWay, updatePlaneGuide,
-  type PlaneDefinition, type PlaneGuideEvent, type PlaneStep, type PlaneWay } from "./planeGuide";
+  type PlaneDefinition, type PlaneGuideEvent, type PlaneStatus, type PlaneStep, type PlaneWay } from "./planeGuide";
 import { planeStatusOf, readPlane } from "./planeGuideStatus";
 import type { WsCommand } from "./lcnc";
 import type { FireFn, Permissions } from "./permissions";
@@ -13,8 +13,15 @@ export const planeMemory = shallowRef(newPlaneGuide('angles'));
 export const planeMethodChosen = ref(false);
 export const planeBusy = ref(false);
 const publication = ref(0);
-watch(status, () => { publication.value++; }, { flush: 'sync' });
+const capable = computed(() => viewerInit.value?.kins?.type === 'xyzacb-trsrn');
+// No per-status parsing, probe settings or observation on other machines.
+const unavailable: PlaneStatus = { publication: 0, fresh: false, settled: null, connection: null,
+  g54: null, plane: undefined, datumMatches: null, active: null, frame: null, fixture: null,
+  abc: null, orientedAt: null, tool: null, probeTool: null, toolLengthKnown: null,
+  points: undefined, results: undefined, recovery: undefined, motionWhy: undefined };
+watch(status, () => { if (capable.value) publication.value++; }, { flush: 'sync' });
 export const planeFacts = computed(() => {
+  if (!capable.value) return unavailable;
   void settingsVersion.value;
   const msg = status.value, adopted = statusAdoptionOf(msg), d = msg?.data;
   const general = d?.permissions?.probe;
@@ -30,7 +37,11 @@ let waiting: Extract<PlaneGuideEvent, { type: 'definition' | 'restored' }> | nul
 let expiry: ReturnType<typeof setTimeout> | undefined;
 
 function stopWaiting() { clearTimeout(expiry); waiting = null; planeReadbackPending.value = false; }
+watch(capable, yes => {
+  if (!yes) { stopWaiting(); planeMemory.value = newPlaneGuide(planeMemory.value.way); }
+}, { flush: 'sync' });
 watch(() => planeFacts.value, s => {
+  if (!capable.value) return;
   planeMemory.value = observePlaneGuide(planeMemory.value, s);
   if (!waiting) return;
   const n = updatePlaneGuide(planeMemory.value, s, waiting);

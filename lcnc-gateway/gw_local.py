@@ -30,8 +30,9 @@ _LOCAL_CODES = {1: 'Probe already triggered — check clearance', 2: 'No contact
                 3: 'Probe still triggered — check clearance', 4: 'Stroke direction changed — check position'}
 _RESTORE_UNREAD = 'Restore not checked — wait for current status'
 # The command may obtain its fresh parameter save before it has that save.
-# This sentinel is only for admitting that preparation, never a status verdict
-# or the first plane-changing line (plane_began requires the completed read).
+# The status may also offer that preparation when the stored G54 row is
+# unconfirmed. It never admits the first plane-changing line: plane_began
+# requires the command's completed fresh read.
 _RESTORE_READING = object()
 
 
@@ -135,13 +136,17 @@ def _restore_refusal(saved: Optional[dict], ident: str, results: Optional[LocalR
     return None
 
 
-def _restore_g54_now(owner: gw_link.Link) -> Optional[tuple[float, ...]]:
-    """G54 of this poll, or the confirmed stored row; no new read request."""
+def _restore_g54_now(owner: gw_link.Link):
+    """G54 of this poll, a confirmed stored row, or a pending command read.
+
+    A known difference still refuses. Only an unconfirmed stored row outside
+    G54 defers this one comparison to the command's mandatory fresh read.
+    """
     if getattr(owner.stat, 'g5x_index', None) == 1:
         return _local_fixture(owner)
     snap = gw_coords._coord_ledger.snapshot()
     if coord_basis.classify(snap, frozenset((coord_basis.row(1),)), owner.seq) != coord_basis.CONFIRMED:
-        return None
+        return _RESTORE_READING
     return None if snap.values is None else snap.values.rows.get(1)
 
 
@@ -149,7 +154,8 @@ def _local_recovery_step(owner: Optional[gw_link.Link], *, tool_geometry: Option
     """Publish for every page, including one which never received the error.
 
     Only cached calibration and this poll's tool row: never settings, INI,
-    tool-table, file or reader RPC reads. Unread stays closed.
+    tool-table, file or reader RPC reads. Only a pending stored G54 comparison
+    may be completed by the command; all other unread basis terms stay closed.
     """
     saved, results = _local_book.recovery, _local_book.results
     if saved is None or results is None:

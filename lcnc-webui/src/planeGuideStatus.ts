@@ -56,6 +56,18 @@ export interface PlaneStatusContext {
   motionWhy: string | null | undefined;
 }
 
+/** A known G54 value alone cannot bind the guide's later plane datum.
+ * The stored row must have been established in the table-zero frame. */
+export function planeDatumWhy(raw: unknown): string | null {
+  const d = object(object(raw)?.data);
+  if (!Array.isArray(d?.wcs_prov_open) || d.wcs_prov_open[0] !== false || !Array.isArray(d.wcs_prov_a))
+    return 'G54 pose not read — wait for a fresh status';
+  const stamp = d.wcs_prov_a[0];
+  if (stamp === null) return null;
+  if (finite(stamp) === null) return 'G54 pose not read — wait for a fresh status';
+  return Math.abs(stamp as number) <= TWP_PROV_A_EPS ? null : 'G54 was set tilted — set it again with table at 0';
+}
+
 export function planeStatusOf(raw: unknown, c: PlaneStatusContext): PlaneStatus {
   const msg = object(raw) ?? {}, d = object(msg.data) ?? {}, cb = object(msg.coord_basis);
   const fixture = finite(d.g5x_index), active = bool(d.twp_active), plane = livePlane(d);
@@ -66,9 +78,7 @@ export function planeStatusOf(raw: unknown, c: PlaneStatusContext): PlaneStatus 
     : cb?.state === 'confirmed' && Array.isArray(cb.open_rows) && !cb.open_rows.includes(1) ? cached : null;
   const planeSession = text(d.plane_session);
   const connection = c.session && planeSession ? { session: c.session, planeSession } : null;
-  const stampKnown = Array.isArray(d.wcs_prov_open) && d.wcs_prov_open[0] === false && Array.isArray(d.wcs_prov_a);
-  const stamp = stampKnown && Array.isArray(d.wcs_prov_a) ? d.wcs_prov_a[0] : undefined;
-  const comparable = stampKnown && (stamp === null || finite(stamp) !== null && Math.abs(stamp as number) <= TWP_PROV_A_EPS);
+  const comparable = planeDatumWhy(raw) === null;
   const datumMatches = plane === null ? true : plane && g54 && comparable
     ? plane.datum.every((v, i) => Math.abs(v - g54[i]!) <= .000000501) : null;
   const offsetState = toolOffsetState({ tool_number: finite(d.tool_number), tool_table_z: finite(d.tool_table_z),
@@ -100,6 +110,6 @@ export function planePlanKey(raw: unknown, s: PlaneStatus): string | null {
   // first six; trailing unconfigured joint slots are not a new head pose.
   const j = Array.isArray(joints) ? numbers(joints.slice(0, 6), 6) : null;
   return s.fresh && s.settled === true && s.connection && j && p
-    ? JSON.stringify([s.connection, p, j, d?.tool_number, d?.tool_offset,
+    ? JSON.stringify([s.connection, s.fixture, s.frame, p, j, d?.tool_number, d?.tool_offset,
       object(d?.permissions)?.twpOrient, object(d?.permission_reasons)?.twpOrient]) : null;
 }

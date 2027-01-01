@@ -1546,8 +1546,9 @@ class StatusRuntime:
         _stat_dt_ms = (time.monotonic() - _stat_t0) * 1000
         # The plane, frame and source are one reader image. The fanout carries
         # this token as part of the payload; it never asks for a newer one.
-        plane_snapshot = self._get_plane_snapshot(stat) if self._get_plane_snapshot is not None else None
-        plane_get = (plane_snapshot[1] if plane_snapshot is not None else {}).get if self._get_plane_snapshot is not None else reader_get
+        plane_source = self._get_plane_snapshot if self._get_twp_capable() else None
+        plane_snapshot = plane_source(stat) if plane_source is not None else None
+        plane_get = (plane_snapshot[1] if plane_snapshot is not None else {}).get if plane_source is not None else reader_get
         if self.on_poll is not None:
             with _cycle_parts.PARTS.part("spindle record's look"):
                 self.on_poll(stat)

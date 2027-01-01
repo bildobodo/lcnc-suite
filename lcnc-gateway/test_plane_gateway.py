@@ -37,6 +37,16 @@ FACTS = {"declaration": {"module": "xyzacb_trsrn", "identity_first": False}, "id
 
 
 class TestPlaneGateway(_Base):
+    def test_k215_define_does_not_require_the_ui_g54_pose_provenance(self):
+        # The command proves the numeric G54 save, not its UI pose stamp.
+        # The page must explain its stronger read-back prerequisite BEFORE
+        # offering Keep Zero / Define. This test documents the gateway fact.
+        current().stat.wcs_prov_a = [17.]
+        current().stat.wcs_prov_open = [True]
+        answer = self._send(DEFINE)
+        self.assertTrue(answer['ok'], answer)
+        self.assertTrue(any(line.startswith('G68.2') for line in self._mdi_lines()))
+
     def plan(self, expected, armed=False):
         return _run(gateway.handle_command(json.loads(json.dumps({'cmd': 'twp_orient_plan', 'expected_plane': expected})), armed))
 

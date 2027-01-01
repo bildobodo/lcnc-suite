@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INTERP_IDLE } from "./lcnc";
-import { planeExpectation, planePlanKey, planeStatusOf, readPlane, type PlaneStatusContext } from "./planeGuideStatus";
+import { planeDatumWhy, planeExpectation, planePlanKey, planeStatusOf, readPlane, type PlaneStatusContext } from "./planeGuideStatus";
 import { newPlaneGuide, planeGuideView } from "./planeGuide";
 
 const P = { origin: [4, 6, 8], datum: [10, 20, 30], rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
@@ -19,6 +19,15 @@ function wire() {
 }
 const state = (raw: unknown) => planeStatusOf(raw, context);
 describe('one adopted plane status', () => {
+  it('K215 H2: the G54 pose proof is required before Keep Zero, even before any plane exists', () => {
+    const data = { ...wire().data, twp_defined: false, g5x_index: 1 };
+    expect(planeDatumWhy({ data })).toBeNull();
+    for (const over of [{ wcs_prov_open: [true] }, { wcs_prov_a: [] }, { wcs_prov_open: null }])
+      expect(planeDatumWhy({ data: { ...data, ...over } })).toBe('G54 pose not read — wait for a fresh status');
+    for (const a of [-.01001, 15])
+      expect(planeDatumWhy({ data: { ...data, wcs_prov_a: [a] } })).toBe('G54 was set tilted — set it again with table at 0');
+    for (const a of [null, -.01, 0, .01]) expect(planeDatumWhy({ data: { ...data, wcs_prov_a: [a] } })).toBeNull();
+  });
   it('removes the saved datum from the composed origin; uses a right-handed triad', () => {
     const s = state(wire());
     expect(s.plane).toEqual(P); expect(s.datumMatches).toBe(true);
@@ -82,6 +91,11 @@ describe('gateway recovery', () => {
   });
 });
 describe('the preview request identity', () => {
+  it('K215 H1: fixture and frame changes require a fresh preview at an unchanged pose', () => {
+    const w = wire(), key = planePlanKey(w, state(w));
+    expect(planePlanKey(w, { ...state(w), fixture: 1 })).not.toBe(key);
+    expect(planePlanKey(w, { ...state(w), frame: 'identity' })).not.toBe(key);
+  });
   it('K197 F2: rechecks changed twpOrient permission or refusal, without a pose change', () => {
     const key = (allowed: boolean, reason: string | null) => {
       const w = { ...wire(), data: { ...wire().data, permissions: { twpOrient: allowed }, permission_reasons: { twpOrient: reason } } };

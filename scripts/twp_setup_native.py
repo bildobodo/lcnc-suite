@@ -17,7 +17,7 @@ import traceback
 
 BASE = 'a6b1c394ad0a0811edf36833feba3c547b9468a6'
 CASES = ('DEFINE', 'REPLACE', 'PLAN_ARMED', 'PLAN_UNARMED', 'PLAN_TARGET_CHANGED',
-         'COMMAND_JOINTS', 'ORIENT', 'ORIENT_FROM_TOP', 'ABORT_DURING_BC', 'RETRY_AFTER_ABORT')
+         'COMMAND_JOINTS', 'ORIENT', 'G54_AFTER_ALIGN', 'ORIENT_FROM_TOP', 'ABORT_DURING_BC', 'RETRY_AFTER_ABORT')
 COLUMNS = (0, 1, 2, 14, 15, 16)
 SAME = 2e-5
 FRACTIONAL_G54 = (-100.12345678, 140.23456789, -725.0123456)+(0.,)*7
@@ -40,6 +40,34 @@ def g54_matches(nr, client, stat):
         return False
     stat.poll()
     return stat.g5x_index != 1 or error((*stat.g5x_offset, stat.rotation_xy), FRACTIONAL_G54) < 1e-10
+
+
+def aligned_g54_picture(picture):
+    """The page's G54 proof under G59, from ONE publication, no new read.
+
+    Mirrors planeStatusOf's confirmed row and table-zero provenance terms;
+    additionally compares all ten values to our independent fractional input.
+    """
+    data, basis = picture.get('published') or {}, picture.get('coord_basis') or {}
+    if not (data.get('g5x_index') == 6 and data.get('kins_type') == 2
+            and data.get('twp_defined') is True and data.get('twp_active') is True
+            and data.get('reader_fresh') is True and data.get('plane_session')
+            and data.get('interp_state') == 1 and data.get('inpos') is True
+            and data.get('current_vel') == 0 and data.get('controller_error') is False):
+        return False
+    if basis.get('state') != 'confirmed' or not isinstance(basis.get('open_rows'), list) or 1 in basis['open_rows']:
+        return False
+    try:
+        row = data['wcs_table'][0]
+        values = [row[k] for k in ('x', 'y', 'z', 'a', 'b', 'c', 'u', 'v', 'w', 'r')]
+        stamp = data['wcs_prov_a'][0]
+        return (data['wcs_prov_open'][0] is False
+                and (stamp is None or isinstance(stamp, (int, float)) and not isinstance(stamp, bool)
+                     and math.isfinite(stamp) and abs(stamp) <= .01)
+                and error(values, FRACTIONAL_G54) <= SAVED_G54_TOL
+                and error(values[:3], data['twp_datum']) <= SAVED_G54_TOL)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return False
 
 
 def mm(a, b):
@@ -102,7 +130,9 @@ def make_step(nr, sv):
             stat.poll()
             with c.record_lock:
                 shown = dict(c.status)
+                coordinate_basis = getattr(c, 'coord_basis', None)
             return {'t': time.monotonic(), 'joints': list(stat.joint_actual_position[:6]),
+                    'published': shown, 'coord_basis': coordinate_basis,
                     'commanded': list(stat.joint_position[:6]), 'task_mode': stat.task_mode,
                     'interp_state': stat.interp_state, 'echo_serial_number': stat.echo_serial_number,
                     'inpos': bool(stat.inpos), 'shown_commanded': shown.get('joint_commanded_pos'),
@@ -235,6 +265,20 @@ def make_step(nr, sv):
             record('COMMAND_JOINTS', isinstance(shown['shown_commanded'], list) and len(shown['shown_commanded']) >= 6
                    and error(shown['shown_commanded'][:6], shown['commanded']) < 1e-10, state=shown)
             reply, samples = measured('ORIENT', lambda: raw('twp_orient', expected_plane=expected, expected_target=target))
+            # BEFORE g54_matches (its parameter read could repair the ledger).
+            # Observe only published pictures; no command, synch or HAL write.
+            deadline, pictures = time.monotonic()+5, []
+            while time.monotonic() < deadline:
+                view = snapshot()
+                if aligned_g54_picture(view):
+                    pictures.append(view)
+                    break
+                time.sleep(.02)
+            for _ in range(5):
+                time.sleep(.1)
+                pictures.append(snapshot())
+            record('G54_AFTER_ALIGN', len(pictures) == 6 and all(aligned_g54_picture(p) for p in pictures),
+                   pictures=pictures, no_extra_read=True)
             jr = joints(samples[-1])
             head = mm(rotation([0, 0, 1], jr[5]), rotation([0, math.sin(math.radians(nu)), math.cos(math.radians(nu))], jr[4]))
             first_bc = next((joints(s) for s in samples if max(abs(joints(s)[i]-joints(samples[0])[i]) for i in (4, 5)) > SAME), None)

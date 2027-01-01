@@ -13,6 +13,18 @@ from test_status_runtime import _runtime  # noqa: E402
 
 
 class TestPlanePublication(_Base):
+    def test_k215_three_axis_status_never_builds_a_plane_session(self):
+        self.reader.snapshot(kins_type=0)
+        rt = _runtime(stat=gw_link.link().stat, get_twp_capable=lambda: False,
+                      get_plane_snapshot=gw_state._plane_publication_snapshot)
+        with mock.patch.object(gw_state.hmac, 'digest', wraps=gw_state.hmac.digest) as digest, \
+                mock.patch.object(gw_state, '_plane_publication_snapshot', wraps=gw_state._plane_publication_snapshot) as picture:
+            rt._get_plane_snapshot = picture
+            for _ in range(30):
+                self.assertIsNone(rt.poll_status().plane_session)
+            digest.assert_not_called()
+            picture.assert_not_called()
+
     def picture(self):
         return gw_state._plane_publication_snapshot(gw_link.link().stat)
 
@@ -70,7 +82,7 @@ class TestPlanePublication(_Base):
                     self.reader.lose()
                 if state == 'reconnected':
                     self.reader.reconnect()
-                options = dict(stat=stat, snapshot=pins, reader_fresh=not self.reader.is_stale())
+                options = dict(stat=stat, snapshot=pins, reader_fresh=not self.reader.is_stale(), get_twp_capable=lambda: True)
                 _, previous = _runtime(**options).poll_and_serialize()
                 _, current = _runtime(**options, get_plane_snapshot=gw_state._plane_publication_snapshot).poll_and_serialize()
                 self.assertEqual(previous['work_pos'][:3], [99., 198., 297.])

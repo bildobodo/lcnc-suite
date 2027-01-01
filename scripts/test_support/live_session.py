@@ -60,6 +60,7 @@ class SimulatorClient:
         self.rfl_status = None
         self.rfl_history: list = []       # (monotonic s, rfl_status) on each change
         self.run_basis = None             # the status's run record (start message)
+        self.coord_basis = None           # same published picture as status; UI datum proof
         self.run_basis_history: list = []  # (monotonic s, run_basis) on each change
         self.voided_asks: list = []       # (monotonic s, start_ask_voided) — S3
         self.start_attempt = 0            # the start protocol's attempt counter (start_program)
@@ -202,6 +203,8 @@ class SimulatorClient:
                     self.voided_asks.append((now, dict(msg)))
                 else:
                     self.status.update(msg["data"])
+                    if "coord_basis" in msg:
+                        self.coord_basis = msg["coord_basis"]
                     for kind, text in msg.get("errors") or []:
                         self.errors.append((now, kind, text))
                     if "rfl_status" in msg and msg["rfl_status"] != self.rfl_status:

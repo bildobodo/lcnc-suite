@@ -10,7 +10,7 @@ import PlaneScene from './PlaneScene.vue';
 import PlaneMotionScene from './PlaneMotionScene.vue';
 import { fmtCoord, fmtUnit, NO_VALUE } from './format';
 import { PLANE_LABELS, type PlaneDefinition, type PlaneStep, type PlaneWay } from './planeGuide';
-import { planeExpectation, planePlanKey, finite, numbers } from './planeGuideStatus';
+import { planeDatumWhy, planeExpectation, planePlanKey, finite, numbers } from './planeGuideStatus';
 import { rotatedPlaneAngles } from './planeAngles';
 import { headDirection } from './planeGraphic';
 import { acceptPlanePlan, beginPlanePlan, newPlanePlanRead } from './planePlan';
@@ -92,24 +92,35 @@ function openStep(next: PlaneStep) {
   focusedField = null; step.value = next; emit('navigate');
   void nextTick(() => { const body = root.value?.querySelector('.guideBody'); if (body) body.scrollTop = 0; });
 }
-function keep() { planeChoice({ type: 'keepDatum' }); if (view.value.marks.datum === 'done') step.value = 'angles'; }
+function keep() { if (keepWhy.value) return; planeChoice({ type: 'keepDatum' }); if (view.value.marks.datum === 'done') step.value = 'angles'; }
 function useExisting() { if (facts.value.plane) planeChoice({ type: 'useExisting', expected: facts.value.plane }); step.value = view.value.start; }
 function reviewAgain() { reviewingRecovery.value = recovery.value?.restoreId ?? null; choose('probe'); step.value = 'face'; }
 function beginReplacement() { replace.value = true; step.value = way.value === 'head' ? 'head' : 'angles'; }
 
 const plan = shallowRef(newPlanePlanRead());
 const planKey = computed(() => needsAlign.value && !showingRecovery.value ? planePlanKey(status.value, facts.value) : null);
+let planInFlight = false, planMounted = true;
+onBeforeUnmount(() => { planMounted = false; });
 async function readPlan() {
   const ticket = beginPlanePlan(plan.value, planKey.value); plan.value = ticket;
   const expected = planeExpectation(facts.value);
-  if (!ticket.key || !expected) return;
-  const answer = await request({ cmd: 'twp_orient_plan', expected_plane: expected }, 10_000);
-  plan.value = acceptPlanePlan(plan.value, ticket, answer);
+  if (planInFlight || !ticket.key || !expected || !planMounted) return;
+  planInFlight = true;
+  try {
+    const answer = await request({ cmd: 'twp_orient_plan', expected_plane: expected }, 10_000);
+    if (planMounted) plan.value = acceptPlanePlan(plan.value, ticket, answer);
+  } finally {
+    planInFlight = false;
+    // A changed key invalidates immediately, but its request waits for the
+    // previous read to end. Returning to the same key still has a new ticket.
+    if (planMounted && plan.value.serial !== ticket.serial) void readPlan();
+  }
 }
 watch(() => planKey.value, () => { void readPlan(); }, { immediate: true, flush: 'sync' });
 watch(plan, (current, _previous, cleanup) => {
   if (!current.retryable || current.key === null) return;
-  // Retry a lost answer, never a gateway refusal. Replacing the request or
+  // Retry any unsuccessful answer, keeping its reason during the read.
+  // Replacing the request or
   // unmounting this view cancels the timer; a move closes its key at once.
   const timer = setTimeout(() => {
     if (plan.value.serial === current.serial && planKey.value === current.key) void readPlan();
@@ -125,7 +136,10 @@ const basicWhy = computed(() => !facts.value.fresh || !facts.value.connection ||
   || facts.value.plane === undefined || facts.value.active === null || facts.value.recovery === undefined
   ? 'Machine state not read — wait for a fresh status' : facts.value.settled !== true ? 'Wait for the machine to stand still' : null);
 const captureWhy = computed(() => basicWhy.value ?? (reading.value ? 'Waiting for the plane command' : facts.value.plane ? 'Clear the existing plane first' : null));
-const defineWhy = computed(() => basicWhy.value ?? (reading.value ? 'Waiting for the plane command' : !draft.value ? 'Enter all angles and origin values'
+const datumWhy = computed(() => !facts.value.g54 ? 'G54 not read — select G54 and check the work offset' : planeDatumWhy(status.value));
+const keepWhy = computed(() => basicWhy.value ?? (facts.value.fixture !== 1 || facts.value.frame !== 'identity'
+  ? 'Select G54 in the Machine frame first' : datumWhy.value));
+const defineWhy = computed(() => basicWhy.value ?? datumWhy.value ?? (reading.value ? 'Waiting for the plane command' : !draft.value ? 'Enter all angles and origin values'
   : way.value === 'angles' && view.value.marks.datum !== 'done' ? 'Keep G54 zero first' : existing.value ? 'Review the existing plane first' : null));
 const actionGate = computed<keyof Permissions | null>(() => showingRecovery.value ? 'planeResultCommit' : existing.value ? null
   : needsAlign.value ? 'twpOrient' : step.value === 'angles' ? 'twpDefine' : step.value === 'head' ? 'twpCapture' : null);
@@ -133,7 +147,7 @@ const gateWhy = computed(() => actionGate.value && !can.value[actionGate.value] 
 const note = computed(() => showingRecovery.value ? recovery.value?.reason ?? gateWhy.value ?? (facts.value.fresh && facts.value.settled === true
   ? 'Restore the saved plane, or probe the face again' : 'Machine state not read — wait for a fresh status')
   : reading.value ? 'Waiting for machine read-back' : view.value.reason ?? gateWhy.value
-    ?? (needsAlign.value ? alignWhy.value : step.value === 'angles' && !existing.value ? defineWhy.value : step.value === 'head' ? captureWhy.value : null));
+    ?? (needsAlign.value ? alignWhy.value : step.value === 'datum' ? keepWhy.value : step.value === 'angles' && !existing.value ? defineWhy.value : step.value === 'head' ? captureWhy.value : null));
 
 async function definePlane() {
   if (defineWhy.value || !draft.value || !ab.value || !xyz.value) return;
@@ -239,7 +253,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
           </template>
           <template v-else-if="step === 'datum'">
             <div class="planeActions"><MachineBtn type="guideNext" @click="emit('openTab', 'offsets')">Work Offsets</MachineBtn>
-              <MachineBtn type="guideNext" variant="primary" :disabled="!facts.g54 || basicWhy !== null || facts.fixture !== 1 || facts.frame !== 'identity'" :reason="basicWhy ?? 'Select G54 in the Machine frame first'" @click="keep">Keep Zero</MachineBtn></div>
+              <MachineBtn type="guideNext" variant="primary" :disabled="keepWhy !== null" :reason="keepWhy ?? undefined" @click="keep">Keep Zero</MachineBtn></div>
           </template>
           <template v-else-if="needsAlign">
             <span class="text-muted">X/Y jog clear first. Path not checked.</span>

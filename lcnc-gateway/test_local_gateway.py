@@ -159,19 +159,19 @@ class LocalGatewayTests(_Base):
         self.assertFalse(self.recovery_status()['recovery']['possible'])
         self.assertIsNotNone(gw_local._local_book.wire['old_definition'])
 
-    def test_recovery_status_unknown_stored_g54_stays_closed(self):
+    def test_k215_recovery_unconfirmed_stored_g54_offers_the_fresh_command_read(self):
         import coord_basis
         self.stopped_commit()
-        # G59 itself is no reading of G54. Without a confirmed stored row,
-        # the status must not substitute the old measurement's datum.
+        # G59 is no reading of G54. Offer the existing fresh command read;
+        # never substitute the old datum or allow a plane write before it.
         self.pins.update(kins_type=2, twp_defined=1, twp_active=1)
         self.pins.update(dict(zip(('twp_ox', 'twp_oy', 'twp_oz'), self.live_g54[:3])))
         current().stat.g5x_index, current().stat.g5x_offset = 6, self.live_g59[:9]
         self.publish()
         with mock.patch.object(gw_local.gw_coords, '_coord_ledger', coord_basis.Ledger()):
             row = self.recovery_status()
-        self.assertFalse(row['recovery']['possible'])
-        self.assertEqual(row['recovery']['reason'], gw_plane._PLANE_G54)
+        self.assertTrue(row['recovery']['possible'])
+        self.assertIsNone(row['recovery']['reason'])
 
     def test_recovery_cannot_begin_a_plane_write_before_fresh_g54_read(self):
         self.stopped_commit()
@@ -181,6 +181,22 @@ class LocalGatewayTests(_Base):
             results=saved['results'], recovery=saved)
         self.assertEqual(run.plane_began(), gw_plane._PLANE_G54)
         self.assertFalse(gw_local._local_book.committing)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_k215_offered_restore_still_refuses_a_different_fresh_g54_before_mdi(self):
+        import coord_basis
+        failed = self.stopped_commit()
+        self.pins.update(kins_type=2, twp_defined=1, twp_active=1)
+        self.pins.update(dict(zip(('twp_ox', 'twp_oy', 'twp_oz'), self.live_g54[:3])))
+        current().stat.g5x_index, current().stat.g5x_offset = 6, self.live_g59[:9]
+        self.publish()
+        with mock.patch.object(gw_local.gw_coords, '_coord_ledger', coord_basis.Ledger()):
+            self.assertTrue(self.recovery_status()['recovery']['possible'])
+            self.g54_values = (self.g54_values[0]+1., *self.g54_values[1:])
+            reply = self._send(dict(cmd='twp_restore_plane', restore_id=failed['restore_id'],
+                expected_state='active', expected_plane=gw_plane._plane_view(self.pins)))
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(reply['error'], gw_local._LOCAL_BASIS)
         self.assertEqual(self._mdi_lines(), [])
 
     def test_long_stroke_call_preserves_arguments_inside_mdi_limit(self):

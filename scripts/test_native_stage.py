@@ -9604,3 +9604,34 @@ def test_native_setup_snapshot_keeps_the_fixture_with_its_published_frame():
     exec(compile(ast.Module(body=found, type_ignores=[]), str(source), 'exec'), env)
     view = env['snapshot']()
     assert (view['g5x_index'], view['kins_type'], view['twp_defined'], view['twp_active']) == (6, 2, True, True)
+
+
+def test_k215_native_g54_picture_requires_the_same_complete_published_proof():
+    import copy
+    from twp_setup_native import aligned_g54_picture, FRACTIONAL_G54
+    row = dict(zip(('x', 'y', 'z', 'a', 'b', 'c', 'u', 'v', 'w', 'r'), FRACTIONAL_G54))
+    picture = {'published': dict(g5x_index=6, kins_type=2, twp_defined=True, twp_active=True,
+        reader_fresh=True, plane_session='source', interp_state=1, inpos=True, current_vel=0,
+        controller_error=False, wcs_table=[row], wcs_prov_a=[0.], wcs_prov_open=[False], twp_datum=list(FRACTIONAL_G54[:3])),
+        'coord_basis': {'state': 'confirmed', 'open_rows': []}}
+    assert aligned_g54_picture(picture)
+    for key, value in [('g5x_index', 1), ('kins_type', 0), ('twp_active', False), ('reader_fresh', False),
+                       ('plane_session', None), ('inpos', False), ('wcs_table', []), ('wcs_prov_a', [17.]),
+                       ('wcs_prov_open', [True]), ('twp_datum', [0., 0., 0.])]:
+        changed = copy.deepcopy(picture)
+        changed['published'][key] = value
+        assert not aligned_g54_picture(changed), key
+    for basis in [None, {}, {'state': 'unconfirmed', 'open_rows': []}, {'state': 'confirmed', 'open_rows': [1]}]:
+        assert not aligned_g54_picture({**picture, 'coord_basis': basis})
+
+
+def test_k215_client_keeps_coordinate_basis_with_its_status_arrival():
+    from test_support.live_session import SimulatorClient
+    client = SimulatorClient('', auto_confirm=False)
+    seen = []
+    client.on_status = lambda _t, data: seen.append((data, client.coord_basis))
+    first = {'state': 'confirmed', 'open_rows': []}
+    client.take({'type': 'status', 'data': {'g5x_index': 6}, 'coord_basis': first})
+    client.take({'type': 'status_delta', 'data': {'g5x_index': 1}, 'coord_basis': {'state': 'unconfirmed', 'open_rows': [1]}})
+    assert seen[0] == ({'g5x_index': 6}, first)
+    assert seen[1] == ({'g5x_index': 1}, {'state': 'unconfirmed', 'open_rows': [1]})

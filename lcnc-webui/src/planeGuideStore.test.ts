@@ -4,10 +4,22 @@ import type { WsStatus } from './lcncWs';
 import { newPlaneGuide } from './planeGuide';
 
 vi.mock('./lcncWs', () => ({ status: shallowRef(null), armed: ref(true), connected: ref(true), statusFresh: ref(true),
+  viewerInit: shallowRef({ kins: { type: 'xyzacb-trsrn' } }),
   statusAdoptionOf: (s: { conn?: number }) => s ? { conn: s.conn ?? 1 } : null,
   lastSendRefusal: () => null, awaitReply: vi.fn() }));
-vi.mock('./defaults', () => ({ settingsVersion: ref(1), serverSettingsReady: ref(true), loadProbeDefaults: () => ({ probeTool: 99 }) }));
-import { awaitReply, status, connected } from './lcncWs';
+vi.mock('./defaults', () => ({ settingsVersion: ref(1), serverSettingsReady: ref(true), loadProbeDefaults: vi.fn(() => ({ probeTool: 99 })) }));
+vi.mock('./planeGuideStatus', async original => {
+  const real = await original<typeof import('./planeGuideStatus')>();
+  return { ...real, planeStatusOf: vi.fn(real.planeStatusOf) };
+});
+vi.mock('./planeGuide', async original => {
+  const real = await original<typeof import('./planeGuide')>();
+  return { ...real, observePlaneGuide: vi.fn(real.observePlaneGuide) };
+});
+import { awaitReply, status, connected, viewerInit } from './lcncWs';
+import { loadProbeDefaults } from './defaults';
+import { planeStatusOf } from './planeGuideStatus';
+import { observePlaneGuide } from './planeGuide';
 import { planeMemory, planeReadbackPending, planeFacts, planeChoice, planeView, runPlaneAction } from './planeGuideStore';
 const P = { origin: [0, 0, 0], datum: [10, 20, 30], rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
 function publish(over: Record<string, unknown> = {}, envelope: Record<string, unknown> = {}) {
@@ -20,8 +32,20 @@ function publish(over: Record<string, unknown> = {}, envelope: Record<string, un
 }
 const reply = vi.mocked(awaitReply), fire = vi.fn(() => 'request-1');
 beforeEach(() => { vi.useFakeTimers(); connected.value = true; planeMemory.value = newPlaneGuide('head');
+  viewerInit.value = { kins: { type: 'xyzacb-trsrn' } } as never;
   publish(); reply.mockReset(); fire.mockClear(); });
 afterEach(() => { vi.runAllTimers(); vi.useRealTimers(); });
+it('K215 H4: no plane parsing, defaults or observation on three-axis and unknown machines', () => {
+  for (const init of [null, { kins: { type: 'trivkins' } }]) {
+    viewerInit.value = init as never;
+    for (const fn of [planeStatusOf, loadProbeDefaults, observePlaneGuide]) vi.mocked(fn).mockClear();
+    const unknown = planeFacts.value;
+    for (let n = 0; n < 30; n++) { publish({ current_vel: n }); expect(planeFacts.value).toBe(unknown); }
+    for (const fn of [planeStatusOf, loadProbeDefaults, observePlaneGuide]) expect(fn).not.toHaveBeenCalled();
+  }
+  viewerInit.value = { kins: { type: 'xyzacb-trsrn' } } as never;
+  publish(); expect(planeStatusOf).toHaveBeenCalled(); expect(observePlaneGuide).toHaveBeenCalled();
+});
 it('a successful capture reply alone binds nothing; only a later settled complete picture does', async () => {
   reply.mockResolvedValue({ ok: true, plane: P } as never);
   expect(await runPlaneAction(fire, { cmd: 'twp_capture' }, 'twpCapture', 'head')).toBe(true);

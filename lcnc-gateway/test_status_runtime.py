@@ -653,7 +653,7 @@ class TestPollStatus(unittest.TestCase):
             taken = newest[0]
             newest[0] = dict.fromkeys(old, 999.)  # next reader arrives
             return "old-opaque-source", taken
-        rt = _runtime(stat=stat, get_plane_snapshot=capture)
+        rt = _runtime(stat=stat, get_plane_snapshot=capture, get_twp_capable=lambda: True)
         rt._reader_get = lambda key: newest[0].get(key)
         p, data = rt.poll_and_serialize()
         self.assertEqual(len(calls), 1)
@@ -666,7 +666,8 @@ class TestPollStatus(unittest.TestCase):
 
     def test_plane_source_gap_cannot_borrow_a_still_cached_frame(self):
         rt = _runtime(stat=self._stat(), snapshot={"kins_type": 2, "twp_defined": 1, "twp_active": 1,
-                      "twp_pose_a": 0., "twp_pose_b": 20., "twp_pose_c": 30.}, get_plane_snapshot=lambda _stat: None)
+                      "twp_pose_a": 0., "twp_pose_b": 20., "twp_pose_c": 30.}, get_plane_snapshot=lambda _stat: None,
+                      get_twp_capable=lambda: True)
         p = rt.poll_status()
         for key in ('plane_session', 'kins_type', 'twp_defined', 'twp_active', 'twp_plane', 'twp_datum',
                     'twp_pose_a', 'twp_pose_b', 'twp_pose_c'):
