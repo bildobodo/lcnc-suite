@@ -838,6 +838,19 @@ entry — the backend pytest starts in `lcnc-gateway/` with
 wrong fixture expectation turns that entry red; `python3
 scripts/audit-scoped-css.py --paths <files…>` scans just the given files.
 
+## Plane guide state (25A)
+
+`npm test -- src/planeGuide.test.ts` in `lcnc-webui/` runs the pure step tables
+for Known Angles, Current Head and Probe Face, and the shared disturbance,
+read-back and recovery cases. Missing values never complete a step; an old
+publication is not a command's read-back; a lost basis stays lost. The tests
+also hold G55–G58 admission, the upright/change/align-again tool sequence,
+retained recovery across method changes, and the separation of an explicit
+KEEP choice from a measurement. This is the state kernel's test, not a claim
+that the subsequently built Vue panel or a native machine was exercised.
+The ordinary round gate and whole unit suite still apply. The adapter's
+positive evidence requirements are in [plane-guide.md](plane-guide.md).
+
 ## Guard specs
 
 The guard specs ran one file at a time in their own serial project while the
