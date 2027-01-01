@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import copy
 import math
+import os
 from pathlib import Path
 import queue
 import subprocess
@@ -294,7 +295,15 @@ def make_step(nr, sv):
                 raise RuntimeError(str(answer))
             go('G0 Z50')
             before = wait_picture(pictures, lambda p: plane_frame(p, True), 'active frame before commit')
-            answer, samples = measured(name, lambda: commit('z', abort_clear=True))
+            # hal.get_value needs a component of this process; made and ended
+            # outside the servo section, and never left for the teardown.
+            import hal
+            watch = hal.component('twp-commit-watch-%d' % os.getpid())
+            try:
+                watch.ready()
+                answer, samples = measured(name, lambda: commit('z', abort_clear=True))
+            finally:
+                watch.exit()
             if answer.get('ok') or not answer.get('restore_id') or motion(samples, range(6)) > .00002:
                 raise RuntimeError('No stationary partial-commit proof: '+str(answer))
             c.request('set_mode', mode=1)  # wait off the owned Abort before any restore
