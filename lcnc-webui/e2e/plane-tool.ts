@@ -9,7 +9,7 @@ export const TOOL_PLANE = { ...P, origin: [0, 0, 35], rotation: [[1, 0, 0], [0, 
 export const TOOL_TARGET = { b: -40.64407403301229, c: 107.7826690792379 };
 export const UPRIGHT_PLAN = { ok: true, from: TOOL_TARGET, target: { b: 0, c: 0 }, retract: true };
 export const ALIGN_PLAN = { ok: true, from: { b: 0, c: 0 }, target: TOOL_TARGET, retract: true };
-export async function openTool(page: Page, viewport?: LayoutViewport, theme = 'light') {
+export async function openTool(page: Page, viewport?: LayoutViewport, theme = 'light', setup: { choose?: number | null; spindle?: number } = {}) {
   await openProvenPlane(page, null, viewport);
   await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { display: { theme }, probe: PROBE_SETTINGS,
     toolsetter: { touchX: 0, touchY: 0, touchZ: -300, fastFeed: 200, slowFeed: 50, traverseFeed: 500,
@@ -22,13 +22,19 @@ export async function openTool(page: Page, viewport?: LayoutViewport, theme = 'l
   await btn(page, 'Probe Face').click();
   await plane(page, true, { twp_plane: [10, 20, 5, 0, -.3420201433256687, .9396926207859084, 1, 0, 0],
     rotary_abc: [0, TOOL_TARGET.b, TOOL_TARGET.c], joint_commanded_pos: [0, 0, -20, 0, TOOL_TARGET.b, TOOL_TARGET.c],
-    twp_pose_a: 0, twp_pose_b: TOOL_TARGET.b, twp_pose_c: TOOL_TARGET.c });
+    twp_pose_a: 0, twp_pose_b: TOOL_TARGET.b, twp_pose_c: TOOL_TARGET.c, tool_number: setup.spindle ?? 99 });
   await btn(page, 'Use Existing Plane').click();
   await guide(page).getByLabel('Keep Existing Z', { exact: true }).check();
   await guide(page).getByLabel('Keep Existing XY + Direction', { exact: true }).check();
   await btn(page, 'Keep Plane Zero').click();
+  await step(page, 'Tool').click();
   await expect(step(page, 'Tool')).toHaveAttribute('aria-selected', 'true');
-  await expect(guide(page).getByRole('combobox', { name: 'Next tool', exact: true })).toHaveValue('12');
+  const select = guide(page).getByRole('combobox', { name: 'Next tool', exact: true });
+  await expect(select.locator('option[value="12"]')).toBeAttached();
+  // The operator chooses the job's cutter. Tests of the initial choice leave
+  // this untouched; a probe must never nominate the table's first cutter.
+  const choice = setup.choose === undefined ? 12 : setup.choose;
+  if (choice !== null) { await select.selectOption(String(choice)); await expect(select).toHaveValue(String(choice)); }
 }
 export async function uprightPicture(page: Page, over: Record<string, unknown> = {}) {
   await publishPlane(page, { op: 'status_delta', data: { kins_type: 0, g5x_index: 1, twp_active: false,

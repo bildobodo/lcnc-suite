@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 FULL = "full"
 
 PLANE = ("plane-known-angles", "plane-current-head", "plane-guide-layout", "plane-read",
-         "plane-probe", "plane-probe-layout", "plane-tool", "plane-tool-layout")
+         "plane-probe", "plane-probe-layout", "plane-tool", "plane-tool-layout", "select-writes")
 
 # The eight heavy unit files: 88 % of the unit CPU time (2019 of 2291 s at
 # 9d152d4e). Exact paths, checked to exist; test_select also checks that no

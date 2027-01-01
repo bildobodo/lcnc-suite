@@ -70,6 +70,17 @@
   ],
   "buildup": [
     {
+      "step": 8,
+      "file": "select-writes.spec.ts",
+      "titles": [
+        "K316: Plane method choices and status leave option rows untouched",
+        "K316: Next tool options survive status, and a changed description still appears",
+        "K316: Face point options survive status, and measured/check points still update",
+        "K316: Zero point options survive status, and progress and method still update"
+      ],
+      "why": "K316: status publications must not rewrite the guide's open option lists; changed tool descriptions and measured point marks must still appear."
+    },
+    {
       "step": 1,
       "file": "probe-click.spec.ts",
       "titles": [

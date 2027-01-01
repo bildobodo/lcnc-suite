@@ -178,8 +178,8 @@ const actionKey = computed(() => JSON.stringify([props.stage, book.value?.id, bo
         v-model:drawing="drawing" v-model:lower="lower" v-model:upper="upper" v-model:exit="exit">
         <template #progress>
         <MachineSelect gate="planeDraft" :disabled="busy" aria-label="Contact to probe" :model-value="face ? String(faceSlot) : localKey" @update:model-value="selectPoint">
-          <template v-if="face"><option v-for="s in FACE_SLOTS.filter(s => s < 4 || check)" :key="s" :value="String(s)">{{ faceDone(s) ? '✓ ' : '' }}{{ s === 4 ? 'Check Point 4' : `Point ${s} of 3` }}</option></template>
-          <template v-else><option v-for="k in ['z', ...localKeys] as LocalKey[]" :key="k" :value="k">{{ localDone(k) ? '✓ ' : '' }}{{ localLabel(k) }}</option></template>
+          <template v-if="face"><option v-for="s in FACE_SLOTS.filter(s => s < 4 || check)" :key="s" v-memo="[s, faceDone(s)]" :value="String(s)">{{ faceDone(s) ? '✓ ' : '' }}{{ s === 4 ? 'Check Point 4' : `Point ${s} of 3` }}</option></template>
+          <template v-else><option v-for="k in ['z', ...localKeys] as LocalKey[]" :key="k" v-memo="[k, localDone(k)]" :value="k">{{ localDone(k) ? '✓ ' : '' }}{{ localLabel(k) }}</option></template>
         </MachineSelect>
         </template>
       </PlaneProbePicture>

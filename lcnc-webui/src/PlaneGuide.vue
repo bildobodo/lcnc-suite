@@ -85,11 +85,12 @@ const tools = computed(() => currentTools.value.view?.rows.filter(t => Number.is
 function chooseTool(value: string | number | undefined) { selectedTool.value = tools.value.find(t => String(t.T) === String(value))?.T ?? null; }
 watch(showingTool, yes => { if (yes) useToolTable(); }, { immediate: true });
 watch(tools, rows => {
-  if (selectedTool.value === null && rows.length) selectedTool.value = rows.find(t => t.T === facts.value.tool)?.T ?? rows[0]!.T;
+  if (selectedTool.value === null) selectedTool.value = rows.find(t => t.T === facts.value.tool)?.T ?? null;
 });
 const upright = computed(() => facts.value.abc?.slice(1).every(v => Math.abs(rotaryDeltaDeg(v, 0)) <= TWP_POSE_EPS_DEG)
   && facts.value.frame === 'identity' && facts.value.active === false);
 const toolPhase = computed(() => selectedTool.value !== null && selectedTool.value !== facts.value.tool
+  || facts.value.tool === 0 || facts.value.tool !== null && facts.value.tool === facts.value.probeTool
   ? upright.value ? 'change' : 'upright' : appliedCutter.value && !memory.value.tool?.confirmed ? 'confirm' : view.value.toolPhase);
 const needsUpright = computed(() => showingTool.value && toolPhase.value === 'upright' && !upright.value);
 const needsAlign = computed(() => step.value === 'align' || showingTool.value && toolPhase.value === 'align'
@@ -271,7 +272,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
     <div class="row-controls guideHeading">
       <MachineBtn type="guideNext" @click="emit('close')">‹ Back</MachineBtn>
       <MachineSelect v-if="compact && (planeMethodChosen || recovery)" gate="tabSelect" class="methodPick" aria-label="Plane method"
-        :model-value="way" @update:model-value="chooseSelected"><option v-for="method in methods" :key="method.id" :value="method.id">{{ method.label }}</option></MachineSelect>
+        :model-value="way" @update:model-value="chooseSelected"><option v-for="method in methods" :key="method.id" v-memo="[method.id, method.label]" :value="method.id">{{ method.label }}</option></MachineSelect>
       <strong v-else>Plane Setup</strong>
       <HelpIcon label="Plane Setup">Choose a method first. Opening or changing this view moves nothing.</HelpIcon>
     </div>
@@ -307,9 +308,9 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
             <div class="toolFields">
               <div class="stack-tight"><span class="text-muted">In spindle</span><b>{{ facts.tool === null ? NO_VALUE : facts.tool === 0 ? 'Empty' : `T${facts.tool} · ${tool === 'probe' ? 'Probe' : 'Cutter'}` }}</b></div>
               <FormField label="Next tool" v-slot="{ input }">
-                <MachineSelect v-bind="input" gate="tabSelect" :model-value="selectedTool ?? undefined" @update:model-value="chooseTool" :disabled="reading">
+                <MachineSelect v-bind="input" gate="tabSelect" :model-value="selectedTool ?? ''" @update:model-value="chooseTool" :disabled="reading">
                   <option value="" disabled>Choose a cutter</option>
-                  <option v-for="t in tools" :key="t.T" :value="t.T">T{{ t.T }}{{ typeof t.description === 'string' && t.description ? ` · ${t.description}` : '' }}</option>
+                  <option v-for="t in tools" :key="t.T" v-memo="[t.T, typeof t.description === 'string' ? t.description : '']" :value="t.T">T{{ t.T }}{{ typeof t.description === 'string' && t.description ? ` · ${t.description}` : '' }}</option>
                 </MachineSelect>
               </FormField>
             </div>

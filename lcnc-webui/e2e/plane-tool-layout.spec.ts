@@ -8,7 +8,7 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
   for (const zoom of [1, 1.5]) for (const theme of ['light', 'dark']) {
     test(`25D pictures and fit: ${viewport.name} ${zoom * 100}% ${theme}`, async ({ page }, info) => {
       test.setTimeout(100_000);
-      await openTool(page, { ...viewport, touch: true }, theme);
+      await openTool(page, { ...viewport, touch: true }, theme, { choose: null });
       await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
       const measurements: unknown[] = [];
       async function shot(name: string) {
@@ -51,6 +51,13 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
           expect.soft(r.bottom, `${name}: glyph bottom`).toBeLessThanOrEqual(1);
         }
       }
+      await expect(guide(page).getByRole('combobox', { name: 'Next tool', exact: true })).toHaveValue('');
+      await expect(btn(page, 'Move Upright')).toBeEnabled(); await shot('00-unselected-upright');
+      await uprightPicture(page);
+      await expect(btn(page, 'Change and Measure Cutter')).toBeDisabled();
+      await expect(guide(page).getByRole('status')).toHaveText('Choose a cutter'); await shot('00-choose-cutter');
+      await guide(page).getByRole('combobox', { name: 'Next tool', exact: true }).selectOption('12');
+      await alignedPicture(page);
       await expect(btn(page, 'Move Upright')).toBeEnabled(); await shot('01-upright');
       await cutterPicture(page); await expect(btn(page, 'Use Current Cutter')).toBeEnabled();
       await expect(btn(page, 'Move Upright')).toHaveCount(0); await shot('05-matching-cutter');

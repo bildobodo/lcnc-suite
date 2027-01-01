@@ -13,6 +13,9 @@ import { withLimitRuns } from "./limitRuns";
 import { ctl, publishToolTable } from "./ctl";
 import { openLayout, PROFILES, VIEWPORTS, settleLayout } from "./layout-fixtures";
 import { fulfillPreview, routeText, servedText, sourceOf } from "./programFixture";
+import { openProvenPlane, guide, btn, adoptPlane } from './plane-guide';
+import { publishPlane } from './plane-publication';
+import { openTool } from './plane-tool';
 
 const G = [9, 800, -1, 170, 400, 210, 900, 940, 540, 490, 980, 640, -1, 970, 911, 80, -1];
 const M = [9, -1, 5, -1, 9, -1, 48, -1, 53, 0];
@@ -27,7 +30,7 @@ async function watchSelects(page: Page): Promise<() => Promise<Record<string, st
       if (!s.getClientRects().length) return;
       // two selects of one name (the scrub bar's speed and the Sim tab's,
       // operator 2026-10-29) are watched apart
-      let key = s.getAttribute("aria-label") ?? s.getAttribute("name") ?? `select ${i}`;
+      let key = s.getAttribute("aria-label") ?? s.getAttribute("name") ?? s.labels?.[0]?.textContent?.trim() ?? `select ${i}`;
       if (w.__writes.has(key)) key = `${key} (${s.getAttribute("name") ?? i})`;
       seen.push(key);
       w.__writes.set(key, []);
@@ -63,6 +66,88 @@ async function expectNoWrites(page: Page, where: string) {
   for (const [name, list] of Object.entries(got)) expect(list, `${where} · ${name}: written while the machine talks`).toEqual([]);
   return Object.keys(got);
 }
+
+// The guide renders each published status. Observe actual DOM writes after
+// each rendered generation, not merely after the mock has sent a packet.
+async function expectPlaneSelectsStable(page: Page, names: string[], during?: (i: number) => Promise<void>) {
+  for (const name of names) await expect(guide(page).getByRole('combobox', { name, exact: true })).toBeVisible();
+  const writes = await watchSelects(page);
+  for (let i = 0; i < 20; i++) if (during) await during(i); else await publishPlane(page, { op: 'status_delta', data: {
+    position: [i, -i, 0, 0, 0, 0, 0, 0, 0], current_vel: 0, tool_number: i % 2 ? 99 : 12,
+  } });
+  const got = await writes();
+  expect(Object.keys(got)).toEqual(expect.arrayContaining(names));
+  for (const name of names) expect(got[name], `${name}: written while the machine talks`).toEqual([]);
+}
+const planePortrait = { name: 'portrait', width: 900, height: 1200, touch: true };
+
+test('K316: Plane method choices and status leave option rows untouched', async ({ page }) => {
+  await openProvenPlane(page, 'Known Angles', planePortrait);
+  await page.evaluate(() => { document.documentElement.style.zoom = '1.5'; });
+  await expectPlaneSelectsStable(page, ['Plane method'], async i => {
+    if (i === 0) await guide(page).getByRole('combobox', { name: 'Plane method', exact: true }).selectOption('head');
+    await publishPlane(page, { op: 'status_delta', data: { position: [i, 0, 0, 0, 0, 0, 0, 0, 0] } });
+  });
+  await expect(btn(page, 'Capture Plane')).toBeVisible();
+});
+
+test('K316: Next tool options survive status, and a changed description still appears', async ({ page }) => {
+  await openTool(page, planePortrait);
+  await expectPlaneSelectsStable(page, ['Next tool']);
+  await publishToolTable([{ T: 12, P: 12, Z: 50, D: 6, type: 'endmill', description: 'Renamed cutter' },
+    { T: 5, P: 5, Z: 50, D: 10, type: 'endmill', description: 'Other cutter' },
+    { T: 99, P: 99, Z: 50, D: 4, type: 'probe', description: 'Probe' }]);
+  await publishPlane(page, { op: 'status_delta', data: {} });
+  await expect(guide(page).getByRole('combobox', { name: 'Next tool', exact: true }).locator('option[value="12"]')).toHaveText('T12 · Renamed cutter');
+});
+
+test('K316: Face point options survive status, and measured/check points still update', async ({ page }) => {
+  await openProvenPlane(page, null, planePortrait); await btn(page, 'Probe Face').click();
+  const rejectedFit = (revision: number, remeasure: number) => ({ id: 'select-face', revision,
+    valid: true, applied: false, invalid_reason: null, measuring: null, point_reference: 'ball_center', frame: 'table_relative_G54',
+    points: Object.fromEntries([1, 2, 3].map(s => [String(s), { state: 'complete', run: s, reason: null, center: [s * 10, 0, 0] }])),
+    candidate: { ok: false, error: 'Points nearly on a line — move the marked point', remeasure_slot: remeasure } });
+  await publishPlane(page, { op: 'status_delta', data: {}, envelope: { plane_points: rejectedFit(6, 2) } });
+  await expectPlaneSelectsStable(page, ['Contact to probe'], async i => {
+    await publishPlane(page, { op: 'status_delta', data: {}, envelope: { plane_points: rejectedFit(7 + i, 2 + i % 2) } });
+  });
+  await publishPlane(page, { op: 'status_delta', data: {}, envelope: { plane_points: {
+    id: 'select-face', revision: 30, valid: true, applied: false, invalid_reason: null, measuring: null,
+    point_reference: 'ball_center', frame: 'table_relative_G54',
+    points: { '1': { state: 'complete', run: 1, reason: null, center: [10, 0, 0] } }, candidate: null,
+  } } });
+  const select = guide(page).getByRole('combobox', { name: 'Contact to probe', exact: true });
+  await expect(select.locator('option[value="1"]')).toHaveText('✓ Point 1 of 3');
+  await expect(select).toHaveValue('2');
+  await guide(page).getByLabel('Check point 4', { exact: true }).check();
+  await expect(select.locator('option[value="4"]')).toHaveText('Check Point 4');
+});
+
+test('K316: Zero point options survive status, and progress and method still update', async ({ page }) => {
+  await openProvenPlane(page, null, planePortrait); await btn(page, 'Probe Face').click(); await adoptPlane(page, true);
+  const zeroBook = (revision: number) => ({ result_id: 'select-zero', revision, valid: true, applied: false,
+    invalid_reason: null, measuring: null, recovery: null, old_definition: null,
+    measurements: {}, candidates: {} });
+  await publishPlane(page, { op: 'status_delta', data: {}, envelope: { plane_results: zeroBook(0) } });
+  const select = guide(page).getByRole('combobox', { name: 'Contact to probe', exact: true });
+  await select.selectOption('corner_y_2');
+  // A later result revision resets manual navigation to the next open point;
+  // its unchanged option rows must stay untouched even as model-value changes.
+  await expectPlaneSelectsStable(page, ['Contact to probe'], async i => {
+    await publishPlane(page, { op: 'status_delta', data: {}, envelope: { plane_results: zeroBook(i + 1) } });
+  });
+  await expect(select).toHaveValue('z');
+  await publishPlane(page, { op: 'status_delta', data: {}, envelope: { plane_results: {
+    result_id: 'select-zero', revision: 22, valid: true, applied: false, invalid_reason: null, measuring: null,
+    recovery: null, old_definition: null, measurements: { z: { state: 'complete', run_id: 1, error: null, value: { z_mm: .25 } } }, candidates: {},
+  } } });
+  await expect(select.locator('option[value="z"]')).toHaveText('✓ Z');
+  const method = guide(page).getByRole('combobox', { name: 'Plane zero method', exact: true });
+  await method.selectOption('holes');
+  await expect(guide(page).getByRole('textbox', { name: 'Hole 1 X', exact: true })).toBeVisible();
+  await method.selectOption('corner');
+  await expect(select.locator('option')).toHaveText(['✓ Z', 'Edge X · Point 1 of 2', 'Edge X · Point 2 of 2', 'Edge Y · Point 1 of 2', 'Edge Y · Point 2 of 2']);
+});
 
 test("desktop: the Tools type filter, the tool editor's type, the Macros bar filter, the reference's group", async ({ page }) => {
   await openLayout(page, PROFILES[1]!, VIEWPORTS[0]!);

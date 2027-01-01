@@ -5,6 +5,34 @@ import { publishPlane, renderedPlanePlan } from './plane-publication';
 import { installHoldClock } from './holdClock';
 import { openTool, uprightPicture, cutterPicture, alignedPicture, TOOL_PLANE, TOOL_TARGET } from './plane-tool';
 
+for (const spindle of [99, 0]) test(`K316: spindle T${spindle} nominates no cutter, upright remains available`, async ({ page }, info) => {
+  await installHoldClock(page); await openTool(page, undefined, 'light', { choose: null, spindle });
+  const select = guide(page).getByRole('combobox', { name: 'Next tool', exact: true });
+  await expect(select).toHaveValue('');
+  await expect(select.locator('option:checked')).toHaveText('Choose a cutter');
+  await renderedPlanePlan(page);
+  await expect(btn(page, 'Move Upright')).toBeEnabled();
+  await ctl({ op: 'replyFor', cmd: 'twp_upright', reply: { ok: true } });
+  await hold(page, 'Move Upright');
+  await expect.poll(() => cmds('twp_upright')).toHaveLength(1);
+  await uprightPicture(page);
+  await expect(select).toHaveValue('');
+  await expect(btn(page, 'Change and Measure Cutter')).toBeDisabled();
+  await expect(guide(page).getByRole('status')).toHaveText('Choose a cutter');
+  expect(await cmds('tool_measure', 'mdi')).toEqual([]);
+  await page.screenshot({ path: info.outputPath('choose-a-cutter.png') });
+  await select.selectOption('5');
+  await expect(btn(page, 'Change and Measure Cutter')).toBeEnabled();
+});
+
+test('K316: the cutter in the spindle is preselected, even when it is not the first table row', async ({ page }) => {
+  await openTool(page, undefined, 'light', { choose: null, spindle: 5 });
+  await expect(guide(page).getByRole('combobox', { name: 'Next tool', exact: true })).toHaveValue('5');
+  await expect(btn(page, 'Use Current Cutter')).toBeEnabled();
+  await expect(btn(page, 'Move Upright')).toHaveCount(0);
+  expect(await cmds('twp_upright', 'tool_measure', 'mdi')).toEqual([]);
+});
+
 test('25D: Upright is a separate hold with the displayed target, never a page MDI chain', async ({ page }) => {
   await installHoldClock(page); await openTool(page); await renderedPlanePlan(page);
   await btn(page, 'Move Upright').click(); expect(await cmds('twp_upright')).toHaveLength(0);
