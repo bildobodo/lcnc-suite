@@ -9,6 +9,10 @@ the last one, so a writer that hangs in LinuxCNC is stopped as a gateway that
 hangs is. The heartbeat is then not sent at ALL, `connected` alone: a level
 sent again is an edge at the pin wherever the frame before it was lost (Codex
 R897 MT-I415). The same until an E-Stop's `connected: false` has arrived.
+A beat held back by an order is OWED: as the last open one closes, whoever
+`tells` named is asked for it at once. Left to the next beat, orders in step
+with the heartbeat would hold back one after the other, and LinuxCNC, which
+answers them all, be stopped as one that hangs (2027-01-01).
 
 LOST: the way to LinuxCNC is gone, nobody knows what the machine still does.
 `connected: false` from then on and no edge, so HAL trips within its half
@@ -48,6 +52,14 @@ class HalChain:
         self._lost: Optional[str] = None     # why no command reaches LinuxCNC any more
         self._open = 0           # orders to LinuxCNC between send and answer
         self._flying = 0         # edges decided and not yet out
+        self._owed = False       # a beat found an order open and left without its edge
+        self._owes: Callable[[], None] = lambda: None
+
+    def tells(self, owes: Callable[[], None]) -> None:
+        """Who is asked for the edge an open order held back: called in the
+        thread the order closes in, under no lock. It is the event loop's to
+        send — an edge says that the loop runs, too."""
+        self._owes = owes
 
     @property
     def held(self) -> bool:
@@ -96,7 +108,7 @@ class HalChain:
 
     # ---- the frames ----
 
-    def _beat(self, up: Callable[[Optional[bool]], bool], last: bool = False) -> Frame:
+    def _beat(self, up: Callable[[Optional[bool]], bool], last: bool = False, owed: bool = False) -> Frame:
         before: List[Optional[bool]] = []     # the level an edge on its way left behind
         low = [False]
 
@@ -104,6 +116,7 @@ class HalChain:
             with self._small:
                 low[0] = last or not self.connected
                 pins = {"connected": not low[0]}
+                self._owed = owed and self._open > 0
                 if self._open or self._lost is not None or (self._held and not self._told):
                     return pins
                 level = up(self._level)
@@ -133,7 +146,7 @@ class HalChain:
 
     def beat(self) -> Frame:
         """A screen lives: the next edge."""
-        return self._beat(lambda level: not level)
+        return self._beat(lambda level: not level, owed=True)
 
     def end(self) -> Frame:
         """The heartbeat has ended: its pin down, an edge as every other."""
@@ -185,5 +198,13 @@ class HalChain:
             return True
 
     def closes(self) -> None:
+        """An order is over. The edge it held back is asked for once, and only
+        of a chain that is up."""
         with self._small:
             self._open -= 1
+            owed = self._owed and not self._open
+            if owed:
+                self._owed = False
+            owed = owed and self.connected
+        if owed:
+            self._owes()

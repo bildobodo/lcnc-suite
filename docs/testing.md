@@ -1391,7 +1391,7 @@ AND in the collision request — and is turned over by bell 2. The mock answers
 
 - `lcnc-gateway/test_command_writer.py` — two real processes and a real pipe, `fake_command_child.py` in LinuxCNC's place: every end of an order, the grant taken back at any moment, what the child says held against its order, silence, a start that fails, 600 stops raced against orders. A test process never starts the real `command_child.py` on the real binding (it opens nothing on another file than the gateway's).
 - `test_writer_contract.py` — the stand-in every other backend test writes through (`link_fixture.InProcess`) against the real writer, the same cases, step by step. A test reaches the fake's own channel with `link_fixture.raw_command()`.
-- `test_writer_lane.py` (what the lane makes of each end), `test_regain.py` (loss and way back with real child processes), `test_hal_chain.py` (what the watchdog hears meanwhile).
+- `test_writer_lane.py` (what the lane makes of each end), `test_regain.py` (loss and way back with real child processes), `test_hal_chain.py` (what the watchdog hears meanwhile), `test_hb_open_orders.py` (the real heartbeat loop beside orders in step with it).
 - `conftest.py` replaces `gw_instance._start_writer` for every test; `test_regain.py` takes the real one with `_WRITER_PROGRAM` = the fake child.
 
 ## The central Abort (banner Abort, stop lane, outbox)

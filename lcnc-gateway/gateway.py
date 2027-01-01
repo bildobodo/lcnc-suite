@@ -863,18 +863,31 @@ def _estop_holds_hal(at: str) -> None:
 _heartbeat_task: Optional[asyncio.Task] = None
 
 
+def _owed_beat() -> None:
+    """The edge an open order held back (HalChain.tells), now that LinuxCNC
+    answered it — on the loop, so it too says that the loop runs."""
+    if _hb_life.beating:
+        gw_state._hal_send(_chain.beat())
+
+
 async def _heartbeat_loop():
     """Independent HAL heartbeat — decoupled from status processing.
 
     Toggles at POLL_HZ while a screen LIVES (HeartbeatLife: its signs, not
     whether a connection still exists). Then heartbeat and `connected` go down
     and the HAL chain trips; they are sent at every tick until the latch is
-    secured — one lost frame would leave `connected` up. The only place that
-    toggles the pin.
+    secured — one lost frame would leave `connected` up. This and `_owed_beat`,
+    which makes up for a beat of this loop's, are all that toggles the pin.
     E-Stop is handled via the independent command path (ws.receive →
     per-client cmd_worker → handle_command) so a stuck status_loop does not
     block safety controls.
     """
+    _loop = asyncio.get_running_loop()
+
+    def _owes() -> None:
+        with contextlib.suppress(RuntimeError):     # the loop has closed: nothing beats any more
+            _loop.call_soon_threadsafe(_owed_beat)
+    _chain.tells(_owes)
     _hb_expected = 1.0 / POLL_HZ
     _hb_last = time.monotonic()
     # === HB-TRACE DIAGNOSTICS (permanent) === fires only when a 30-iteration window (~1 s

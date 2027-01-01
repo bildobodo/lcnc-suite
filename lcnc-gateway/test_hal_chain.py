@@ -118,6 +118,53 @@ class TestAnOpenOrder(unittest.TestCase):
         self.chain.closes()
         self.assertEqual(leaves(self.chain.beat()), UP)
 
+    def test_a_beat_held_back_is_asked_for_once_when_the_last_order_closed(self):
+        owed = []
+        self.chain.tells(lambda: owed.append(1))
+        self.chain.opens(0.0)
+        self.chain.closes()
+        self.assertEqual(owed, [], "no beat was due")
+        self.chain.opens(0.0)
+        self.chain.opens(None)
+        leaves(self.chain.beat())
+        leaves(self.chain.beat())
+        self.chain.closes()
+        self.assertEqual(owed, [], "the other one is still open")
+        self.chain.closes()
+        self.assertEqual(owed, [1])
+        self.chain.opens(0.0)
+        self.chain.closes()
+        self.assertEqual(owed, [1], "asked for once")
+
+    def test_a_beat_that_left_meanwhile_is_owed_no_more(self):
+        """…nor is one for a chain that is down: nothing to keep up."""
+        for what in ("left", "end", "lost", "held"):
+            with self.subTest(what=what):
+                owed = []
+                self.setUp()
+                self.chain.tells(lambda: owed.append(1))
+                self.chain.opens(0.0)
+                leaves(self.chain.beat() if what != "end" else self.chain.end())
+                if what == "left":
+                    self.chain._open = 0
+                    self.assertIn("heartbeat", leaves(self.chain.beat()))
+                    self.chain._open = 1
+                elif what == "lost":
+                    self.chain.lose("no answer")
+                elif what == "held":
+                    self.chain.hold()
+                self.chain.closes()
+                self.assertEqual(owed, [])
+
+    def test_who_is_told_is_told_outside_the_small_lock(self):
+        self.chain.tells(lambda: self.chain.opens(0.0) and self.chain.closes())
+        self.chain.opens(0.0)
+        leaves(self.chain.beat())
+        t = threading.Thread(target=self.chain.closes, daemon=True)
+        t.start()
+        t.join(2)
+        self.assertFalse(t.is_alive())
+
     def test_an_edge_on_its_way_is_waited_for(self):
         for within, comes, ok in ((1.0, True, True), (0.03, False, False), (0.0, False, False), (None, False, True)):
             with self.subTest(within=within):
