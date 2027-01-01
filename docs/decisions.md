@@ -13858,7 +13858,7 @@ The operator chose a guided setup with three ways: the angles are known, the hea
 
 Found by the native run of the guided plane setup: a coordinate read ended in an E-Stop, the run before it with the same code had not. Since the command process an open order lets no edge of the heartbeat out (the rule that stops a LinuxCNC which hangs), and a beat that found one open was lost for a whole period. Orders in a chain run in step with the heartbeat, so it found one open again and again.
 
-**Measured** on the VM's LinuxCNC, forty coordinate reads and 120 MDI lines: @@M@@
+**Measured** on the VM's LinuxCNC, forty coordinate reads and 120 MDI lines: before, HAL heard no edge for up to 373 ms during the reads, again and again beyond 340, and tripped in the lines; now 73 ms on 3 axes and 103 on 6, no trip. Once a single mode switch held one back for 366 ms: LinuxCNC took 334 ms for it, waiting for the disk (`save_parameters` ends in `fdatasync`), and while it does not answer no edge is the rule.
 
 **Now the edge is owed** and leaves, sent by the heartbeat's own loop, as the last open order closes; the loop's period begins anew with it. A first version sent it from a callback beside the loop: both could toggle the pin within one servo cycle, which HAL does not hear, again and again with orders in step (Codex R916). Rejected: edges while an order is open (a LinuxCNC that hangs would be stopped later: a loosening, the operator's to decide); a faster heartbeat or a pause between the lines of a read (both only move the step at which they meet); the edge sent in the order's own thread (it would say that a loop runs which stands).
 
