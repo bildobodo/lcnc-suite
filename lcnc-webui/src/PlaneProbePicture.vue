@@ -8,11 +8,13 @@ import MachineInput from './MachineInput.vue';
 import MachineToggle from './MachineToggle.vue';
 import MachineSelect from './MachineSelect.vue';
 import ToolGlyph from './ToolGlyph.vue';
+import { fmtUnit } from './format';
 import type { PlaneCorner } from './planeProbe';
 import { camera, cross3, dot3, fitPlanePicture, glyphAngle, guideArrow, planeLabel, projectPlane, sub3, type Rect, type V2, type V3 } from './planeGraphic';
 
 const props = defineProps<{ shallow?: boolean; wide?: boolean; stage: 'face' | 'zero';
-  next: number; done: readonly boolean[]; zFirst: boolean; progress: string; busy: boolean; tool: 'probe' | 'mill' | null }>();
+  next: number; done: readonly boolean[]; zFirst: boolean; progress: string; busy: boolean; tool: 'probe' | 'mill' | null;
+  searchMm: number | null }>();
 const mode = defineModel<'corner' | 'holes'>({ default: 'corner' });
 const corner = defineModel<PlaneCorner>('corner', { required: true });
 const check = defineModel<boolean>('check', { required: true });
@@ -53,7 +55,9 @@ const contactXY = computed(() => {
     [right ? 70 : 0, back ? 46 : 14], [right ? 70 : 0, back ? 16 : 44]] as V2[];
 });
 const contacts = computed(() => contactXY.value.map(([x, y]) => local(x, y, -6)));
-const toolPlace = computed(() => face.value ? facePoints[nextFace.value]! : props.zFirst ? local(35, 30)
+const toolPlace = computed<V3>(() => face.value ? (() => {
+  const p = facePoints[nextFace.value]!; return [p[0], p[1], p[2] + 8] as V3;
+})() : props.zFirst ? local(35, 30, 12)
   : mode.value === 'holes' ? local(props.next === 0 ? 20 : 60, 12, -6)
     : (() => {
       const [x, y] = contactXY.value[Math.max(0, props.next)]!;
@@ -61,7 +65,8 @@ const toolPlace = computed(() => face.value ? facePoints[nextFace.value]! : prop
       return local(x + (edgeX ? 0 : corner.value.endsWith('right') ? 8 : -8),
         y + (edgeX ? corner.value.startsWith('back') ? 8 : -8 : 0), -6);
     })());
-const room = computed(() => [face.value ? 8 : mode.value === 'corner' ? 48 : 24, 6]);
+const searching = computed(() => props.next >= 0 && props.searchMm !== null && Number.isFinite(props.searchMm) && props.searchMm > 0);
+const room = computed(() => [face.value ? 8 : mode.value === 'corner' ? 48 : 24, searching.value ? font.value + 12 : 6]);
 // ToolGlyph's 44 × 116 silhouette shares the stock's geometric scale.
 // Only type and strokes retain their page size.
 const toolAngle = computed(() => glyphAngle(face.value ? [0, 0, 1] : normal));
@@ -73,7 +78,7 @@ const toolCorners = computed(() => {
 });
 const fit = computed(() => fitPlanePicture([...top, ...bottom, ...table].map(v => ({ at: projectPlane(v) }))
   .concat(toolCorners.value.map(at => ({ at }))),
-  width.value - 2 * room.value[0]!, height.value - 2 * room.value[1]!, 8));
+  width.value - 2 * room.value[0]!, height.value - room.value[1]! - 6, 8));
 const at2 = (p: V2): V2 => [p[0] * fit.value.gain + fit.value.x + room.value[0]!, p[1] * fit.value.gain + fit.value.y + room.value[1]!];
 const at = (v: V3) => at2(projectPlane(v));
 const toolScale = computed(() => .2 * fit.value.gain);
@@ -107,16 +112,21 @@ const faceLabels = computed(() => {
   return facePoints.map(point => {
     const p = at(point);
     return planeLabel([p[0] + 6 * fit.value.gain, p[1] + 3 * fit.value.gain], segments, occupied,
-      width.value, height.value, font.value, { at: p, radius: Math.hypot(width.value, height.value), padding: 4, top: 4 });
+      width.value, height.value, font.value, { at: p, radius: Math.hypot(width.value, height.value), padding: 4, top: room.value[1]! });
   });
 });
 const labels = computed(() => [3, 2, 0, 1].map((index, i) => {
   const p = at(top[index]!);
   return { p, x: Math.max(6, Math.min(width.value - 108, p[0]! + (i % 2 ? 10 : -105))),
-    y: Math.max(6, Math.min(height.value - 45, p[1]! + (i < 2 ? -45 : 10))) };
+    y: Math.max(room.value[1]!, Math.min(height.value - 45, p[1]! + (i < 2 ? -45 : 10))) };
 }));
 const labelStyle = computed(() => Object.fromEntries(labels.value.flatMap((p, i) => [[`--c${i}x`, p.x+'px'], [`--c${i}y`, p.y+'px']])));
-const arrow = computed(() => { const p = at(toolPlace.value), q = at(contacts.value[Math.max(0, props.next)]!); return guideArrow([p[0]!, p[1]!], [q[0]!, q[1]!]); });
+const searchEnd = computed(() => face.value ? facePoints[nextFace.value]! : props.zFirst ? local(35, 30)
+  : mode.value === 'holes' ? local((props.next === 0 ? 20 : 60) - 6, 12, -6) : contacts.value[Math.max(0, props.next)]!);
+const arrow = computed(() => {
+  const from = at(toolPlace.value), to = at(searchEnd.value);
+  return guideArrow(from, to, Math.min(11, Math.hypot(to[0] - from[0], to[1] - from[1]) * .45));
+});
 </script>
 
 <template>
@@ -137,7 +147,6 @@ const arrow = computed(() => { const p = at(toolPlace.value), q = at(contacts.va
             <g v-for="(p, i) in contacts" :key="i" :data-contact="i + 1" :class="{ next: !zFirst && i === next, done: done[i] }">
               <circle :cx="at(p)[0]" :cy="at(p)[1]" :r="contactRadius" class="contact" />
             </g>
-            <path v-if="!zFirst && next >= 0" class="motion" :d="arrow" />
           </template>
           <template v-else>
             <polygon v-for="(ring, i) in rings" :key="i" class="hole" :data-contact="i + 1" :class="{ nextHole: !zFirst && i === next, doneHole: done[i] }" :points="poly(ring)" />
@@ -147,6 +156,10 @@ const arrow = computed(() => { const p = at(toolPlace.value), q = at(contacts.va
               <text class="holeNumber" :text-anchor="i === 0 ? 'end' : 'start'" :x="label.x" :y="label.y">{{ i + 1 }}</text>
             </g>
           </template>
+          <g v-if="searching" data-probe-search>
+            <text :x="width - 8" :y="font + 5" text-anchor="end">≤ {{ fmtUnit(searchMm!, 'mm') }}</text>
+            <path class="motion" :d="arrow" />
+          </g>
           <g v-if="props.tool" class="exampleTool" :transform="`translate(${toolAt}) rotate(${toolAngle})`"><ToolGlyph :kind="props.tool" :x="0" :tip="face ? 0 : 8 * toolScale" :scale="toolScale" /></g>
         </svg>
         <ChoiceGroup v-if="!face && mode === 'corner'" class="cornerChoices" :style="labelStyle" :options="corners" :model-value="corner" label="Outside corner"
@@ -202,6 +215,7 @@ text { fill: var(--fg); font-size: var(--fs-base); font-family: var(--font-sans)
 .next .contact { fill: var(--accent); stroke: var(--accent); stroke-width: 3; }
 .optional .contact { stroke-dasharray: 2 3; }
 .motion { fill: none; stroke: var(--info-text); stroke-width: 2; }
+[data-probe-search] text { fill: var(--info-text); }
 .cornerChoices { position: absolute; inset: 0; pointer-events: none; }
 .cornerChoices :deep(.choice) { position: absolute; pointer-events: auto; }
 .cornerChoices :deep(.choice:nth-child(1)) { left: var(--c0x); top: var(--c0y); }

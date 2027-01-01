@@ -34,7 +34,7 @@ async function faceClearance(page: import('@playwright/test').Page) {
   const clear = await guide(page).locator('.drawingArea').evaluate(el => {
     const tool = el.querySelector('.exampleTool')!.getBoundingClientRect();
     const outside = (r: DOMRect) => r.right <= tool.left || r.left >= tool.right || r.bottom <= tool.top || r.top >= tool.bottom;
-    return { labels: [...el.querySelectorAll('svg g > text')].map(n => outside(n.getBoundingClientRect())),
+    return { labels: [...el.querySelectorAll('.faceNumber')].map(n => outside(n.getBoundingClientRect())),
       contacts: [...el.querySelectorAll('g:not(.next) > .contact')].map(n => outside(n.getBoundingClientRect())) };
   });
   expect.soft(clear.labels, 'all four point numbers remain clear of the probe').toEqual([true, true, true, true]);

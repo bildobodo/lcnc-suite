@@ -21,10 +21,10 @@ export function headDirection(b: number, c: number, nutation: number): V3 {
   return [Math.cos(cr) * x - Math.sin(cr) * y, Math.sin(cr) * x + Math.cos(cr) * y, k * k + s * s * Math.cos(br)];
 }
 export const glyphAngle = (v: V3) => { const [x, y] = projectPlane(v); return Math.atan2(x, -y) * 180 / Math.PI; };
-export function guideArrow(a: V2, b: V2): string {
+export function guideArrow(a: V2, b: V2, head = 11): string {
   const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (l < 1e-6) return '';
-  const x = (b[0] - a[0]) / l, y = (b[1] - a[1]) / l, h = 11, w = 8;
+  const x = (b[0] - a[0]) / l, y = (b[1] - a[1]) / l, h = head, w = head * 8 / 11;
   return `M${a}L${b}M${b[0] - x * h - y * w},${b[1] - y * h + x * w}L${b}L${b[0] - x * h + y * w},${b[1] - y * h - x * w}`;
 }
 export interface Rect { left: number; right: number; top: number; bottom: number }

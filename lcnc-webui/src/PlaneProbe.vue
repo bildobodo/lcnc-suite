@@ -108,9 +108,9 @@ const ready = computed(() => face.value ? faceReady.value : keepZ.value && keepX
   && (keepZ.value || localDone('z')) && (keepXY.value || localKeys.value.every(localDone)));
 const resetWhy = computed(() => commonWhy.value ?? view.value.resetResultsWhy
   ?? (!book.value ? 'No measurements to reset' : book.value.running !== false ? 'Stop the measurement first' : null));
-const instruction = computed(() => face.value ? `Jog above point ${faceSlot.value}, well apart.`
+const instruction = computed(() => face.value ? `${faceSlot.value > 1 ? 'Raise Z, then jog' : 'Jog'} above point ${faceSlot.value}.`
   : zFirst.value ? 'Jog above the face for local Z.' : mode.value === 'holes' ? `Jog inside hole ${localKey.value.slice(-1)}, at probing depth.`
-    : `Jog beside the ${cornerEdgeName(corner.value, localKey.value.split('_')[1] as 'x' | 'y').toLowerCase()}, at the next point.`);
+    : `Jog beside the ${cornerEdgeName(corner.value, localKey.value.split('_')[1] as 'x' | 'y').toLowerCase()}, below the face.`);
 const note = computed(() => (ready.value ? finishWhy.value : pointWhy.value)
   ?? (planeMemory.value.failure?.step === props.stage ? planeMemory.value.failure.reason : null));
 // The Store revokes the source/plane-bound draft, including KEEP. Consent
@@ -174,6 +174,7 @@ const actionKey = computed(() => JSON.stringify([props.stage, book.value?.id, bo
         <span v-for="part in stages" :key="part.label" :data-mark="part.kept ? 'kept' : part.done ? 'done' : 'todo'">{{ part.kept ? 'KEEP' : part.done ? '✓' : '○' }} {{ part.label }}</span>
       </div>
       <PlaneProbePicture :stage="stage" :shallow="shallow" :wide="wide" :busy="busy" :progress="progress" :tool="tool"
+        :search-mm="ready && !repeat ? null : motion?.search_mm ?? null"
         :next="next" :done="done" :z-first="zFirst" v-model="mode" v-model:corner="corner" v-model:check="check"
         v-model:drawing="drawing" v-model:lower="lower" v-model:upper="upper" v-model:exit="exit">
         <template #progress>
@@ -202,7 +203,7 @@ const actionKey = computed(() => JSON.stringify([props.stage, book.value?.id, bo
       <div class="text-muted probeSettings" aria-label="Probe settings">{{ settingsText }}</div>
     </div>
     <div class="guideActions stack-tight">
-      <div class="row-controls" :class="{ 'statusNote warn': note }"><span :role="note ? 'status' : undefined">{{ note ?? (ready && !repeat ? 'No axis moves. G54 stays.' : instruction) }}</span><HelpIcon label="Probe sequence">No automatic move between points. Hold starts one cycle; use Abort to stop. Settings are from Probing.</HelpIcon></div>
+      <div class="row-controls" :class="{ 'statusNote warn': note }"><span :role="note ? 'status' : undefined">{{ note ?? (ready && !repeat ? 'No axis moves. G54 stays.' : instruction) }}</span><HelpIcon label="Probe sequence">Choose points well apart. No automatic move between points. Hold starts one cycle; use Abort to stop.</HelpIcon></div>
       <div class="probeActions">
         <MachineBtn v-if="book" type="planeMeasureReset" :disabled="resetWhy !== null" :reason="resetWhy ?? undefined" :hold-key="actionKey" @click="reset">{{ face ? 'Reset Points' : 'Reset Results' }}</MachineBtn>
         <MachineBtn v-if="ready && !repeat" :type="face ? 'planeDefine' : keepZ && keepXY ? 'guideNext' : 'planeRestore'" :disabled="finishWhy !== null" :reason="finishWhy ?? undefined" @click="finish">{{ face ? replace ? 'Replace Plane' : 'Define Plane' : keepZ && keepXY ? 'Keep Plane Zero' : 'Use Measured Zero' }}</MachineBtn>
