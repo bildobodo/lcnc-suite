@@ -14,7 +14,7 @@ import { camera, cross3, dot3, fitPlanePicture, glyphAngle, guideArrow, planeLab
 
 const props = defineProps<{ shallow?: boolean; wide?: boolean; stage: 'face' | 'zero';
   next: number; done: readonly boolean[]; zFirst: boolean; progress: string; busy: boolean; tool: 'probe' | 'mill' | null;
-  searchMm: number | null }>();
+  searchMm: number | null; overview: boolean; completed: boolean }>();
 const mode = defineModel<'corner' | 'holes'>({ default: 'corner' });
 const corner = defineModel<PlaneCorner>('corner', { required: true });
 const check = defineModel<boolean>('check', { required: true });
@@ -77,7 +77,7 @@ const toolCorners = computed(() => {
     [p[0] + .2 * (x! * c - y! * s), p[1] + .2 * (x! * s + y! * c)] as V2);
 });
 const fit = computed(() => fitPlanePicture([...top, ...bottom, ...table].map(v => ({ at: projectPlane(v) }))
-  .concat(toolCorners.value.map(at => ({ at }))),
+  .concat(props.tool && props.next >= 0 ? toolCorners.value.map(at => ({ at })) : []),
   width.value - 2 * room.value[0]!, height.value - room.value[1]! - 6, 8));
 const at2 = (p: V2): V2 => [p[0] * fit.value.gain + fit.value.x + room.value[0]!, p[1] * fit.value.gain + fit.value.y + room.value[1]!];
 const at = (v: V3) => at2(projectPlane(v));
@@ -131,7 +131,7 @@ const arrow = computed(() => {
 
 <template>
   <div class="probePreview stack-controls">
-    <div class="inputPicture" :class="{ facePicture: face, holesPicture: !face && mode === 'holes', shallow, wide }">
+    <div class="inputPicture" :class="{ facePicture: face, holesPicture: !face && mode === 'holes' && !overview, shallow, wide, overview }">
       <div ref="host" class="drawingArea">
         <svg :viewBox="`0 0 ${width} ${height}`" role="img" :aria-label="face ? 'Probe points on the tilted face' : mode === 'corner' ? 'Choose the outside corner on the workpiece' : 'Drawing positions of the two holes'">
           <polygon class="table" :points="poly(table)" />
@@ -160,7 +160,7 @@ const arrow = computed(() => {
             <text :x="width - 8" :y="font + 5" text-anchor="end">≤ {{ fmtUnit(searchMm!, 'mm') }}</text>
             <path class="motion" :d="arrow" />
           </g>
-          <g v-if="props.tool" class="exampleTool" :transform="`translate(${toolAt}) rotate(${toolAngle})`"><ToolGlyph :kind="props.tool" :x="0" :tip="face ? 0 : 8 * toolScale" :scale="toolScale" /></g>
+          <g v-if="props.tool && next >= 0" class="exampleTool" :transform="`translate(${toolAt}) rotate(${toolAngle})`"><ToolGlyph :kind="props.tool" :x="0" :tip="face ? 0 : 8 * toolScale" :scale="toolScale" /></g>
         </svg>
         <ChoiceGroup v-if="!face && mode === 'corner'" class="cornerChoices" :style="labelStyle" :options="corners" :model-value="corner" label="Outside corner"
           activation="auto" :columns="2" fill @choose="corner = $event as PlaneCorner" />
@@ -169,7 +169,7 @@ const arrow = computed(() => {
         <slot name="progress"><b>{{ progress }}</b></slot>
         <MachineToggle gate="planeDraft" v-model="check" :disabled="busy" label="Check point 4" />
       </div>
-      <div v-else-if="mode === 'corner'" class="pictureFields row-controls zeroMethod">
+      <div v-else-if="mode === 'corner' || overview" class="pictureFields row-controls zeroMethod">
         <slot name="progress"><b>{{ progress }}</b></slot>
         <MachineSelect gate="planeDraft" :disabled="busy" aria-label="Plane zero method" v-model="mode">
           <option value="corner">Outside Corner</option><option value="holes">Two Holes</option>
@@ -183,6 +183,7 @@ const arrow = computed(() => {
           <MachineSelect class="methodSelect" gate="planeDraft" :disabled="busy" aria-label="Plane zero method" v-model="mode">
             <option value="corner">Outside Corner</option><option value="holes">Two Holes</option>
           </MachineSelect>
+          <div v-if="completed" class="methodSelect"><slot name="progress"><b>{{ progress }}</b></slot></div>
         </div>
         <div class="pictureFields drawingFields">
           <template v-for="(point, n) in drawing" :key="n">
@@ -202,6 +203,7 @@ const arrow = computed(() => {
 .drawingArea { width: 100%; min-height: 164px; flex: 1 0 164px; position: relative; }
 .holesPicture .drawingArea { min-height: 140px; flex-basis: 140px; }
 .facePicture .drawingArea { min-height: 140px; flex-basis: 140px; }
+.overview .drawingArea { min-height: 140px; flex-basis: 140px; }
 svg { width: 100%; height: 100%; position: absolute; inset: 0; stroke-linecap: round; stroke-linejoin: round; }
 text { fill: var(--fg); font-size: var(--fs-base); font-family: var(--font-sans); }
 .table { fill: var(--panel); stroke: var(--fg-muted); }

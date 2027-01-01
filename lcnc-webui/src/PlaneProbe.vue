@@ -50,10 +50,10 @@ const localKey = computed<LocalKey>(() => selectedLocal.value ?? (!keepZ.value &
 const zFirst = computed(() => !face.value && localKey.value === 'z');
 const currentExists = computed(() => face.value ? !!points.value?.points[faceSlot.value]
   : !!results.value?.measurements[localKey.value]);
-const needsReplacement = computed(() => currentExists.value && (face.value ? points.value?.points[faceSlot.value]?.mark
+const needsReplacement = computed(() => !overview.value && currentExists.value && (face.value ? points.value?.points[faceSlot.value]?.mark
   : results.value?.measurements[localKey.value]?.mark) !== 'failed');
 const done = computed(() => face.value ? FACE_SLOTS.map(faceDone) : localKeys.value.map(localDone));
-const next = computed(() => face.value ? faceSlot.value - 1 : Math.max(0, localKeys.value.indexOf(localKey.value)));
+const next = computed(() => face.value ? faceSlot.value - 1 : overview.value ? -1 : Math.max(0, localKeys.value.indexOf(localKey.value)));
 function localLabel(key: LocalKey) {
   return key === 'z' ? 'Z' : key.startsWith('hole_') ? `Hole ${key.slice(-1)}` : `${cornerEdgeName(corner.value, key.split('_')[1] as 'x' | 'y')} · Point ${key.slice(-1)} of 2`;
 }
@@ -106,6 +106,7 @@ const finishWhy = computed(() => (face.value ? defineWhy.value : commitWhy.value
     : keepZ.value && keepXY.value ? null : !can.value.planeResultCommit ? reasons.value.planeResultCommit ?? 'Commit not available' : null));
 const ready = computed(() => face.value ? faceReady.value : keepZ.value && keepXY.value || !!candidate.value
   && (keepZ.value || localDone('z')) && (keepXY.value || localKeys.value.every(localDone)));
+const overview = computed(() => !face.value && ready.value && selectedLocal.value === null);
 const resetWhy = computed(() => commonWhy.value ?? view.value.resetResultsWhy
   ?? (!book.value ? 'No measurements to reset' : book.value.running !== false ? 'Stop the measurement first' : null));
 const instruction = computed(() => face.value ? `${faceSlot.value > 1 ? 'Raise Z, then jog' : 'Jog'} above point ${faceSlot.value}.`
@@ -170,15 +171,21 @@ const actionKey = computed(() => JSON.stringify([props.stage, book.value?.id, bo
 <template>
   <div class="probePanel stack-controls">
     <div class="guideBody stack-controls scroll-thin" @focusin="emit('focusin', $event)">
-      <div v-if="!face" class="row-controls progressRow" aria-label="Plane zero progress">
-        <span v-for="part in stages" :key="part.label" :data-mark="part.kept ? 'kept' : part.done ? 'done' : 'todo'">{{ part.kept ? 'KEEP' : part.done ? '✓' : '○' }} {{ part.label }}</span>
+      <div v-if="!face" class="row-controls progressRow" :class="{ resultProgress: overview && mode === 'holes' }" aria-label="Plane zero progress">
+        <span v-for="(part, index) in stages" :key="part.label" :class="{ 'row-controls': overview && mode === 'holes' }" :data-mark="part.kept ? 'kept' : part.done ? 'done' : 'todo'">{{ part.kept ? 'KEEP' : part.done ? '✓' : '○' }} {{ part.label }}
+          <template v-if="overview && mode === 'holes' && index > 0">
+            <span v-for="(axis, i) in ['X', 'Y']" :key="axis" class="progressValue text-muted" data-drawing-value>{{ axis }} {{ fmtUnit(fmtCoord(finite(drawing[index - 1]?.[i])), 'mm') }}</span>
+          </template>
+        </span>
       </div>
       <PlaneProbePicture :stage="stage" :shallow="shallow" :wide="wide" :busy="busy" :progress="progress" :tool="tool"
+        :overview="overview" :completed="!face && ready"
         :search-mm="ready && !repeat ? null : motion?.search_mm ?? null"
         :next="next" :done="done" :z-first="zFirst" v-model="mode" v-model:corner="corner" v-model:check="check"
         v-model:drawing="drawing" v-model:lower="lower" v-model:upper="upper" v-model:exit="exit">
         <template #progress>
-        <MachineSelect gate="planeDraft" :disabled="busy" aria-label="Contact to probe" :model-value="face ? String(faceSlot) : localKey" @update:model-value="selectPoint">
+        <MachineSelect gate="planeDraft" :disabled="busy" aria-label="Contact to probe" :model-value="face ? String(faceSlot) : overview ? '' : localKey" @update:model-value="selectPoint">
+          <option v-if="!face && ready" value="">Choose a point</option>
           <template v-if="face"><option v-for="s in FACE_SLOTS.filter(s => s < 4 || check)" :key="s" v-memo="[s, faceDone(s)]" :value="String(s)">{{ faceDone(s) ? '✓ ' : '' }}{{ s === 4 ? 'Check Point 4' : `Point ${s} of 3` }}</option></template>
           <template v-else><option v-for="k in ['z', ...localKeys] as LocalKey[]" :key="k" v-memo="[k, localDone(k), localLabel(k)]" :value="k">{{ localDone(k) ? '✓ ' : '' }}{{ localLabel(k) }}</option></template>
         </MachineSelect>
@@ -195,12 +202,20 @@ const actionKey = computed(() => JSON.stringify([props.stage, book.value?.id, bo
         <span v-if="points.candidate.tilt !== null">Tilt · {{ fmtCoord(points.candidate.tilt, 'A') }}</span>
         <span v-if="points.candidate.fourthDistance !== null">Point 4 distance · {{ fmtUnit(fmtCoord(points.candidate.fourthDistance), 'mm') }}</span>
       </div>
-      <div v-else-if="!face && (candidate || keepZ || keepXY)" class="resultValues">
-        <span v-for="axis in ['x', 'y', 'z', 'yaw'] as const" :key="axis">{{ axis === 'yaw' ? 'Direction' : axis.toUpperCase() }} · {{ choices[axis] === 'KEEP' ? 'KEEP' : `Measured ${axis === 'yaw' ? fmtCoord(candidate?.values[axis], 'A') : fmtUnit(fmtCoord(candidate?.values[axis]), 'mm')}` }}</span>
-        <span v-if="candidate?.squareness !== null && candidate?.squareness !== undefined">Squareness · {{ fmtCoord(candidate.squareness, 'A') }}</span>
-        <span v-if="candidate?.spacingError !== null && candidate?.spacingError !== undefined">Spacing error · {{ fmtUnit(fmtCoord(candidate.spacingError), 'mm') }}</span>
+      <div v-else-if="!face && (candidate || keepZ || keepXY)" class="resultBlock stack-tight">
+        <div class="resultMeta row-controls text-muted">
+          <span>Change from current plane zero</span>
+          <span v-if="candidate?.squareness !== null && candidate?.squareness !== undefined">Squareness · {{ fmtCoord(candidate.squareness, 'A') }}</span>
+          <span v-if="candidate?.spacingError !== null && candidate?.spacingError !== undefined">Spacing error · {{ fmtUnit(fmtCoord(candidate.spacingError), 'mm') }}</span>
+        </div>
+        <div class="resultValues">
+          <span v-for="axis in ['x', 'y', 'z', 'yaw'] as const" :key="axis" class="resultItem row-controls" :data-result="axis">
+            <span class="text-muted">{{ axis === 'yaw' ? 'Direction' : axis.toUpperCase() }}</span>
+            <span class="resultNumber">{{ choices[axis] === 'KEEP' ? 'KEEP' : axis === 'yaw' ? fmtCoord(candidate?.values[axis], 'A') : fmtUnit(fmtCoord(candidate?.values[axis]), 'mm') }}</span>
+          </span>
+        </div>
       </div>
-      <div class="text-muted probeSettings" aria-label="Probe settings">{{ settingsText }}</div>
+      <div v-if="!overview" class="text-muted probeSettings" aria-label="Probe settings">{{ settingsText }}</div>
     </div>
     <div class="guideActions stack-tight">
       <div class="row-controls" :class="{ 'statusNote warn': note }"><span :role="note ? 'status' : undefined">{{ note ?? (ready && !repeat ? 'No axis moves. G54 stays.' : instruction) }}</span><HelpIcon label="Probe sequence">Choose points well apart. No automatic move between points. Hold starts one cycle; use Abort to stop.</HelpIcon></div>
@@ -220,6 +235,13 @@ const actionKey = computed(() => JSON.stringify([props.stage, book.value?.id, bo
 .recordChoices, .recordValues { flex-wrap: wrap; flex: none; }
 .progressRow { justify-content: space-between; flex: none; }
 .resultValues { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap-controls); flex: none; }
+.resultBlock { flex: none; }
+.resultMeta { justify-content: space-between; flex-wrap: wrap; }
+.resultItem { flex-wrap: wrap; }
+.resultNumber { white-space: nowrap; }
+.resultProgress { display: grid; grid-template-columns: max-content repeat(2, minmax(0, 1fr)); gap: var(--gap-controls); }
+.resultProgress > span { flex-wrap: wrap; }
+.progressValue { white-space: nowrap; }
 .probeSettings { flex: none; }
-.probeActions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--gap-controls); }
+.probeActions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); gap: var(--gap-controls); }
 </style>

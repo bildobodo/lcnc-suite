@@ -27,6 +27,77 @@ const zRow = { state: 'complete', run_id: 10, error: null, value: { z_mm: .25 } 
 async function publishFace(page: import("@playwright/test").Page, book: unknown) { await publishPlane(page, { op: 'status_delta', data: {}, envelope: { plane_points: book } }); }
 async function publishLocal(page: import("@playwright/test").Page, book: unknown) { await publishPlane(page, { op: 'status_delta', data: {}, envelope: { plane_results: book } }); }
 
+async function completedZero(page: Page, kind: 'corner' | 'holes', viewport?: LayoutViewport) {
+  await openProbe(page, viewport); await adoptPlane(page, true);
+  if (kind === 'holes') {
+    await guide(page).getByRole('combobox', { name: 'Plane zero method' }).selectOption(kind);
+    for (const [label, value] of [['Hole 1 X', '-50'], ['Hole 1 Y', '12'], ['Hole 2 X', '-10'], ['Hole 2 Y', '12'], ['Ø min', '11.9'], ['Ø max', '12.1'], ['Exit Z', '15']])
+      await probeEntry(page, label!, value!);
+  }
+  // Radius 2: these two wall pairs give X=Y=0 and zero yaw. The holes
+  // coincide with their drawing positions. Z was measured as +0.25.
+  const measurements = kind === 'corner' ? Object.fromEntries(['x', 'y'].flatMap(edge => [1, 2].map(slot => [`corner_${edge}_${slot}`,
+    { state: 'complete', run_id: 10 + slot, error: null, value: { center: edge === 'x' ? [slot * 10, -2, -6] : [-2, slot * 10, -6], corner: 'front_left', edge, slot } }])))
+    : Object.fromEntries([-50, -10].map((x, i) => [`hole_${i + 1}`, { state: 'complete', run_id: 11 + i, error: null,
+      value: { center: [x, 12, -6], drawing_xy: [x, 12], diameter_mm: 12 } }]));
+  await publishLocal(page, localBook({ z: zRow, ...measurements }, { [kind]: { values: { x: 0, y: 0, z: .25, yaw: 0 },
+    discrepancy: kind === 'corner' ? { squareness_deg: 0 } : { spacing_error_mm: 0 } } }));
+  await expect(btn(page, 'Use Measured Zero')).toBeEnabled();
+}
+
+for (const kind of ['corner', 'holes'] as const)
+  for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
+    for (const zoom of [1, 1.5]) for (const theme of ['light', 'dark']) test(`A28.8: completed ${kind} keeps picture and results together ${viewport.name} ${zoom} ${theme}`, async ({ page }, info) => {
+      await completedZero(page, kind, { ...viewport, touch: true });
+      await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { display: { theme }, probe: PROBE_SETTINGS } } });
+      await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+      await guide(page).locator('.guideBody').evaluate(el => { el.scrollTop = 0; });
+      await settleLayout(page); await page.screenshot({ path: info.outputPath(`completed-${kind}.png`) });
+      expect.soft(await guide(page).getByLabel('Replace Point', { exact: true }).count()).toBe(0);
+      expect.soft(await guide(page).getByText('Change from current plane zero', { exact: true }).count()).toBe(1);
+      expect.soft(await guide(page).locator('[data-result]').count()).toBe(4);
+      if (kind === 'holes') expect.soft(await guide(page).locator('[data-drawing-value]').count()).toBe(4);
+      const measured = await guide(page).evaluate(el => {
+        const body = el.querySelector<HTMLElement>('.guideBody')!, box = body.getBoundingClientRect();
+        const values = [...body.querySelectorAll('.resultNumber')].map(n => n.getBoundingClientRect());
+        const drawing = [...body.querySelectorAll('[data-drawing-value]')].map(n => n.getBoundingClientRect().top);
+        const outer = el.getBoundingClientRect();
+        return { scroll: body.scrollHeight - body.clientHeight, picture: body.querySelector('.drawingArea')!.clientHeight,
+          values: values.map(r => ({ top: r.top, bottom: r.bottom-box.bottom })), drawing,
+          pinned: ['[aria-label="Plane steps"]', '.guideActions'].map(q => { const r = el.querySelector(q)!.getBoundingClientRect(); return [r.top-outer.top, r.bottom-outer.bottom]; }) };
+      });
+      await info.attach('completed-layout', { body: JSON.stringify(measured, null, 2), contentType: 'application/json' });
+      expect.soft(await sidewaysOverflow(guide(page))).toEqual([]);
+      if (zoom === 1) {
+        expect.soft(measured.scroll).toBeLessThanOrEqual(1);
+        for (const v of measured.values) expect.soft(v.bottom).toBeLessThanOrEqual(1);
+        if (measured.drawing.length) expect.soft(Math.max(...measured.drawing) - Math.min(...measured.drawing), 'all four drawing values share one row').toBeLessThan(1);
+      }
+      if (measured.values.length) expect.soft(Math.max(...measured.values.map(v => v.top)) - Math.min(...measured.values.map(v => v.top))).toBeLessThan(1);
+      expect.soft(measured.picture).toBeGreaterThanOrEqual(140);
+      for (const [top, bottom] of measured.pinned) { expect.soft(top).toBeGreaterThanOrEqual(-1); expect.soft(bottom).toBeLessThanOrEqual(1); }
+      expect(await cmds('twp_plane_measure', 'twp_result_commit', 'mdi')).toEqual([]);
+    });
+
+for (const kind of ['corner', 'holes'] as const) test(`A28.8: replacing a completed ${kind} contact requires selection and consent`, async ({ page }) => {
+  await completedZero(page, kind);
+  const select = guide(page).getByRole('combobox', { name: 'Contact to probe', exact: true });
+  await expect(select).toHaveValue(''); await expect(guide(page).getByLabel('Replace Point', { exact: true })).toHaveCount(0);
+  const key = kind === 'corner' ? 'corner_y_2' : 'hole_2';
+  await select.selectOption(key);
+  await expect(guide(page).getByLabel('Replace Point', { exact: true })).not.toBeChecked();
+  await expect(btn(page, 'Use Measured Zero')).toBeEnabled();
+  await select.selectOption(''); await expect(guide(page).getByLabel('Replace Point', { exact: true })).toHaveCount(0);
+  await select.selectOption(key); await guide(page).getByLabel('Replace Point', { exact: true }).check();
+  await expect(btn(page, 'Probe Point')).toBeEnabled();
+  expect(await cmds('twp_plane_measure')).toEqual([]);
+  await ctl({ op: 'replyFor', cmd: 'twp_plane_measure', reply: { ok: false, error: 'Stopped by the fixture' } });
+  await hold(page, 'Probe Point'); await expect.poll(() => cmds('twp_plane_measure')).toHaveLength(1);
+  expect((await cmds('twp_plane_measure'))[0]).toMatchObject({ replace: true, result_id: 'local-1',
+    expected_revision: kind === 'corner' ? 10 : 6, ...(kind === 'corner' ? { kind: 'corner_contact', edge: 'y', slot: 2 } : { kind: 'hole', hole: 2 }) });
+  expect(await cmds('twp_result_commit', 'mdi')).toEqual([]);
+});
+
 for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
   for (const zoom of [1, 1.5]) test(`A28.7: approach directions and confirmed search ${viewport.name} ${zoom}`, async ({ page }, info) => {
     test.setTimeout(60_000); // Five distinct pictures, including all seven hole inputs.
@@ -248,17 +319,21 @@ async function confirmedHoles(page: Page) {
 test('K264: a new page adopts the published hole drawing and keeps limits through step and tab changes', async ({ page }) => {
   await confirmedHoles(page);
   await expect(guide(page).getByRole('combobox', { name: 'Plane zero method', exact: true })).toHaveValue('holes');
+  await expect(guide(page).locator('[data-drawing-value]')).toHaveText(['X -50.000 mm', 'Y 12.000 mm', 'X -10.000 mm', 'Y 12.000 mm']);
+  await guide(page).getByRole('combobox', { name: 'Contact to probe', exact: true }).selectOption('hole_1');
   for (const [label, value] of [['Hole 1 X', '-50'], ['Hole 1 Y', '12'], ['Hole 2 X', '-10'], ['Hole 2 Y', '12']])
     await expect(guide(page).getByRole('textbox', { name: label!, exact: true })).toHaveValue(value!);
   for (const [label, value] of [['Ø min', '11.9'], ['Ø max', '12.1'], ['Exit Z', '15']])
     await probeEntry(page, label!, value!);
   await expect(guide(page).locator('.doneHole')).toHaveCount(2);
   await step(page, 'Align').click(); await step(page, 'Zero').click();
+  await guide(page).getByRole('combobox', { name: 'Contact to probe', exact: true }).selectOption('hole_1');
   await expect(guide(page).getByRole('textbox', { name: 'Exit Z', exact: true })).toHaveValue('15');
   await btn(page, '‹ Back').click();
   await page.locator('[data-strip="setup"]').getByRole('button', { name: 'Plane Setup', exact: true }).click();
   await step(page, 'Zero').click();
   await expect(guide(page).getByRole('combobox', { name: 'Plane zero method', exact: true })).toHaveValue('holes');
+  await guide(page).getByRole('combobox', { name: 'Contact to probe', exact: true }).selectOption('hole_1');
   for (const [label, value] of [['Ø min', '11.9'], ['Ø max', '12.1'], ['Exit Z', '15']])
     await expect(guide(page).getByRole('textbox', { name: label!, exact: true })).toHaveValue(value!);
   await expect(guide(page).locator('.doneHole')).toHaveCount(2);
@@ -283,12 +358,14 @@ test('K264: a new page adopts the published corner and keeps the remaining conta
 
 test('K293: an unread plane preserves diameter, exit height and KEEP until the next readable plane', async ({ page }) => {
   await confirmedHoles(page);
+  await guide(page).getByRole('combobox', { name: 'Contact to probe', exact: true }).selectOption('hole_1');
   for (const [label, value] of [['Ø min', '11.9'], ['Ø max', '12.1'], ['Exit Z', '15']]) await probeEntry(page, label!, value!);
   await guide(page).getByLabel('Keep Existing Z', { exact: true }).check();
   await publishPlane(page, { op: 'status_delta', data: { twp_plane: null } });
   await expect(btn(page, 'Use Measured Zero')).toBeDisabled();
   await plane(page, true);
   await step(page, 'Zero').click();
+  await guide(page).getByRole('combobox', { name: 'Contact to probe', exact: true }).selectOption('hole_1');
   for (const [label, value] of [['Ø min', '11.9'], ['Ø max', '12.1'], ['Exit Z', '15']])
     await expect(guide(page).getByRole('textbox', { name: label!, exact: true })).toHaveValue(value!);
   await expect(guide(page).getByLabel('Keep Existing Z', { exact: true })).toBeChecked();
@@ -467,8 +544,8 @@ test('25C: measured Z with kept XY sends explicit choices and waits through the 
   await openProbe(page); await adoptPlane(page, true);
   await publishLocal(page, localBook({ z: zRow }, { z: { values: { x: null, y: null, z: .25, yaw: null }, discrepancy: null } }));
   await guide(page).getByLabel('Keep Existing XY + Direction', { exact: true }).check();
-  await expect(guide(page).getByText('Z · Measured 0.250 mm', { exact: true })).toBeVisible();
-  await expect(guide(page).getByText('X · KEEP', { exact: true })).toBeVisible();
+  await expect(guide(page).locator('[data-result="z"] .resultNumber')).toHaveText('0.250 mm');
+  await expect(guide(page).locator('[data-result="x"] .resultNumber')).toHaveText('KEEP');
   const target = { ...P, origin: [0, 0, .25] };
   await ctl({ op: 'replyFor', cmd: 'twp_result_commit', reply: { ok: true, plane: target } });
   await btn(page, 'Use Measured Zero').click();
