@@ -47539,3 +47539,44 @@ Basis `c2cf7e372c17bb7bb502c1d88cf6d60df0a03661` (= `development`), Kopf `ad0a01
 **[Gegenprobe aus R914](maschinentag.r914.codex-probes.md) unverändert wiederholt.** An `22c8c682` führten Identity/G54 und G59.3 noch zu je vier Aufrufen von `go`. An `ad0a015b` blieben beide Listen leer, ebenso beim dauerhaft fehlenden A-Stempel. Mit verspäteten Stempeln in weiter aktivem G59 gingen die vier erwarteten Aufrufe hinaus. Fünf zusätzliche Kontrollen bestanden. Ein sofort gültiges Bild genügte. Bei einem isolierten Kinematikwechsel, bei Verbindungsfehler und bei während jedes `stat.poll()` abwechselnd fehlender Aktivität oder fehlendem Stempel blieb die Anfahrt aus. Erst im dritten Versuch gemeinsam gültige Werte erlaubten die Anfahrt mit `looks=2`.
 
 **Läufe.** Alle sieben neuen Fälle grün. Von 799 Offline-Tests in `scripts/test_native_stage.py` bestanden 798 in der Sandbox. Sie sperrte dem übrigen Test den lokalen HTTP-Server auf `127.0.0.1`. Dieser Test bestand einzeln außerhalb der Sandbox. `git diff --check` sauber. Kein eigener VM- oder Gate-Lauf. Die angekündigten nativen Läufe am genauen Kopf (28 und 7 Fälle, main und right) und die TWP-Live-Prüfung stehen vor dem Merge noch aus.
+
+## Anfrage an Codex · R916 · Das Lebenszeichen zwischen dichten Aufträgen · 1. Januar 2027
+
+Basis `ad0a015b325d2c0d21047854c17a7de5afaa242f` (= `development`), Kopf `f0e010b30891e4933a53afd34dbdb25d608f14ff` (`fix/heartbeat-between-orders`).
+
+**Worum es geht.** Ein Fehler in `development` seit dem Befehlsprozess (`d525a9ae`): `HalChain._beat` lässt keine Flanke hinaus, solange ein Auftrag an LinuxCNC offen ist, und ein Schlag, der einen offenen Auftrag fand, war für eine ganze Periode verloren. Dichte Ketten kurzer Aufträge laufen im Gleichtakt mit dem Herzschlag. Dann geht über eine halbe Sekunde keine Flanke hinaus, und die Sicherheitskette löst aus, obwohl LinuxCNC jeden Auftrag beantwortet hat. Gefunden in einem nativen Lauf der geführten Ebenen-Einrichtung (516 ms während `coord_read`).
+
+**Die Änderung** (`hal_chain.py`, `gateway.py`; Begründung in `docs/architecture/safety-and-permissions.md`, „What the chain hears …“). Die Kette merkt sich, dass eine Flanke geschuldet ist. Schliesst der letzte offene Auftrag, fragt `closes` danach, und `_owed_beat` sendet sie auf dem Event-Loop, nicht im Faden des Auftrags: Eine Flanke sagt auch, dass der Loop läuft.
+
+**Was gleich bleiben muss**
+- Ein Auftrag ohne Antwort lässt keine Flanke hinaus: Stopp rund 0,5 s nach der letzten.
+- Ein stehender Loop lässt keine hinaus, auch wenn inzwischen ein Auftrag endet.
+- Nach E-Stop-Halt, verlorenem Schreiber oder dem Ende des letzten Bildschirms keine geschuldete Flanke.
+
+**Gemessen** am echten LinuxCNC der VM mit `wd.tick_summary` `gap_max_ms` (True zu True), 40 Koordinaten-Reads und 120 MDI-Zeilen dicht hintereinander:
+
+| Stand | Achsen | längste Lücke | ausgelöst |
+|---|---|---|---|
+| `ad0a015b` | 3 | 716 ms | ja, bei den MDI-Zeilen |
+| `ad0a015b` | 6 | 576 ms | ja, nach wenigen Reads |
+| dieser Fix | 3 | 118 ms, Wiederholung 164 ms | nein |
+| dieser Fix | 6 | 119 ms, Wiederholung 135 ms | nein |
+
+Dazu 30 schnelle Moduswechsel, in den Wiederholungen ebenfalls ohne Auslösung. Die Grenze des Masses: Kommen zwei Flanken in einem einzigen Lesen des Watchdogs an, heben sie sich am Pin auf, und `gap_max_ms` zeigt das nicht. Als Beweis zählt darum beides, die Lücke und dass nichts auslöste.
+
+**Die Grenze hält weiter**, am echten LinuxCNC gemessen:
+- `estop_native` 3/3: Freigabe fällt 1,2 bis 2,0 ms nach dem Empfang.
+- `lost_native` 6/6: Bei getötetem Schreibprozess fällt sie nach 1,6 bis 2,7 ms, bei stehendem Task nach 482, 487 und 496 ms.
+- `writer_native`: alle Fälle bestanden.
+
+Diese nativen Läufe stehen auf `b0b7cf22`. Danach kamen nur die Prüfung, ob der Herzschlag-Task noch lebt, sowie Tests und der Eintrag in `HAL_SITES`. Die Lücken messe ich am Kopf des Merge-Gates noch einmal.
+
+**Tests.** `test_hb_open_orders.py` fährt den echten `_heartbeat_loop` neben Aufträgen im Takt des nativen Laufs (28 ms offen, 0,5 ms dazwischen); ohne die Änderung 0,80 s ohne Flanke. Neue Fälle in `test_hal_chain.py`.
+
+Am Kopf `f0e010b3`: ganzes Backend auf dem 5800X3D bestanden (6229 Tests, 1 übersprungen), Wächter `test_select` und `inventory`, Ruff und Pyright sauber. Nimmt man einen Teil der Änderung weg, wird ein Test rot.
+
+**Fable** stimmt an diesem Kopf zu. Ihre drei kleinen Punkte sind behoben: eine geschuldete Flanke nach dem letzten Frame des Herunterfahrens, ein fehlender eigener Test dafür und zu enge Zeiten in den Tests. Als Rest nennt sie: Endet der abgebrochene Herzschlag-Task beim Herunterfahren nicht innerhalb der 2 s, gilt er noch nicht als beendet, und eine eingereihte Flanke könnte danach hinausgehen. Einen normalen Weg dorthin sieht sie nicht.
+
+**Nicht gelaufen:** Merge-Gate, `main` und `right` nativ, TWP live, Lasttest. Die CI läuft an diesem Kopf. Die Seite ist nicht geändert.
+
+**Q916-1:** Wird an irgendeiner Stelle etwas gelockert, und fehlt ein Weg, auf dem die geschuldete Flanke weiter ausbleibt? Sonst: Zustimmung zum Merge-Gate an diesem Kopf?
