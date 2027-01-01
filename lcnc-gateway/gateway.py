@@ -863,12 +863,28 @@ def _estop_holds_hal(at: str) -> None:
 _heartbeat_task: Optional[asyncio.Task] = None
 
 
-def _owed_beat(heartbeat: "Optional[asyncio.Task[Any]]") -> None:
-    """The edge an open order held back (HalChain.tells), now that LinuxCNC
-    answered it — on the loop, so it too says that the loop runs. None behind
-    a `heartbeat` that ended: the shutdown's last frame stays the last."""
-    if _hb_life.beating and not (heartbeat is not None and heartbeat.done()):
-        gw_state._hal_send(_chain.beat())
+async def _until_next_beat(period: float, asked: asyncio.Event) -> float:
+    """Waits a `period` and, should an open order have held the beat back,
+    makes its edge up as soon as `asked` says that the order is answered. The
+    period begins anew with it: an edge that follows another within a servo
+    cycle takes it back at the pin, and HAL hears neither. Hands back how long
+    it meant to wait."""
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    end = start + period
+    while True:
+        timer = loop.call_at(end, asked.set)
+        try:
+            await asked.wait()
+        finally:
+            timer.cancel()
+        asked.clear()
+        if loop.time() >= end:
+            return end - start
+        if _chain.owed:
+            gw_state._hal_send(_chain.made_up())
+            if not _chain.owed:
+                end = loop.time() + period
 
 
 async def _heartbeat_loop():
@@ -877,17 +893,17 @@ async def _heartbeat_loop():
     Toggles at POLL_HZ while a screen LIVES (HeartbeatLife: its signs, not
     whether a connection still exists). Then heartbeat and `connected` go down
     and the HAL chain trips; they are sent at every tick until the latch is
-    secured — one lost frame would leave `connected` up. This and `_owed_beat`,
-    which makes up for a beat of this loop's, are all that toggles the pin.
+    secured — one lost frame would leave `connected` up. This task alone toggles
+    the pin, a beat it makes up for too (`_until_next_beat`).
     E-Stop is handled via the independent command path (ws.receive →
     per-client cmd_worker → handle_command) so a stuck status_loop does not
     block safety controls.
     """
-    _loop, _me = asyncio.get_running_loop(), asyncio.current_task()
+    _loop, _asked = asyncio.get_running_loop(), asyncio.Event()
 
     def _owes() -> None:
         with contextlib.suppress(RuntimeError):     # the loop has closed: nothing beats any more
-            _loop.call_soon_threadsafe(_owed_beat, _me)
+            _loop.call_soon_threadsafe(_asked.set)
     _chain.tells(_owes)
     _hb_expected = 1.0 / POLL_HZ
     _hb_last = time.monotonic()
@@ -904,6 +920,7 @@ async def _heartbeat_loop():
     _hb_iter = 0
     _hb_sample_mono = time.monotonic()
     _hb_sample_wall = time.time()
+    _hb_moved = 0.0     # what beats made up for moved the next ones by: no stall
     # Thresholds: skew >100ms means wall and monotonic disagree by enough to
     # rule out routine scheduling jitter; mono_dt >1.5s (50% over expected 1s)
     # means accumulated stall worth surfacing.
@@ -944,7 +961,7 @@ async def _heartbeat_loop():
         elif _held and not _hb_life.held:
             _trace.emit("hal.heartbeat_released", latched=_latched)
         try:
-            await asyncio.sleep(_hb_expected)
+            _hb_meant = await _until_next_beat(_hb_expected, _asked)
         except asyncio.CancelledError:
             _stallnote.beat(False)   # it ends on purpose: no stall
             raise
@@ -952,7 +969,8 @@ async def _heartbeat_loop():
         # Any gap >200ms between heartbeat ticks is within the 500ms watchdog
         # budget but worth surfacing — lets us correlate stalls with parse /
         # scan / encode events in the logs.
-        _hb_drift = _hb_now - _hb_last - _hb_expected
+        _hb_drift = _hb_now - _hb_last - _hb_meant
+        _hb_moved += _hb_meant - _hb_expected
         if _hb_drift > 0.2:
             print(f"[HB-STALL] heartbeat gap {_hb_drift*1000:.0f}ms (expected {_hb_expected*1000:.0f}ms)", flush=True)
         _hb_last = _hb_now
@@ -965,7 +983,7 @@ async def _heartbeat_loop():
             _hb_mono_dt = _hb_now - _hb_sample_mono
             _hb_wall_dt = _hb_now_wall - _hb_sample_wall
             _hb_skew = abs(_hb_wall_dt - _hb_mono_dt)
-            if _hb_skew > _HB_SKEW_THRESH or _hb_mono_dt > _HB_MONO_THRESH:
+            if _hb_skew > _HB_SKEW_THRESH or _hb_mono_dt - _hb_moved > _HB_MONO_THRESH:
                 print(
                     f"[HB] +{(_hb_now - _T0) * 1000:.0f}ms iter={_hb_iter} "
                     f"mono_dt={_hb_mono_dt*1000:.0f}ms "
@@ -975,6 +993,7 @@ async def _heartbeat_loop():
                 )
             _hb_sample_mono = _hb_now
             _hb_sample_wall = _hb_now_wall
+            _hb_moved = 0.0
 
 
 

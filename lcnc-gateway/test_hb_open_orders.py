@@ -3,15 +3,18 @@
 leaves when LinuxCNC has answered it, not a whole beat later — thirteen lines
 of a coordinate read ran in step with the heartbeat and no edge left for
 516 ms, which is an E-Stop (native run 2027-01-01). An order LinuxCNC does not
-answer still gets none."""
+answer still gets none. And two edges never follow each other so closely that
+the servo thread sees neither (Codex R916)."""
 import fake_linuxcnc
 fake_linuxcnc.install()
 
 import asyncio
+import bisect
 import contextlib
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import gateway
@@ -31,13 +34,20 @@ class _Pin:
         pins = frame.decide()
         if pins is not None and pins.get("heartbeat", self.level) != self.level:
             self.level = pins["heartbeat"]
-            self.edges.append(time.monotonic())
+            self.edges.append(gateway.time.monotonic())
         frame.over(True)
         return True
 
     def longest(self, start, end):
-        at = [start, *(t for t in self.edges if start < t < end), end]
-        return max(b - a for a, b in zip(at, at[1:]))
+        """The longest HAL heard nothing: its servo thread looks at the level
+        every millisecond, and two edges between two looks are none."""
+        heard, level, t = [start], bisect.bisect_right(self.edges, start) % 2, start
+        while (t := t + 0.001) < end:
+            now = bisect.bisect_right(self.edges, t) % 2
+            if now != level:
+                level = now
+                heard.append(t)
+        return max(b - a for a, b in zip(heard, [*heard[1:], end]))
 
 
 class TestOrdersInStepWithTheHeartbeat(unittest.TestCase):
@@ -160,6 +170,88 @@ class TestOrdersInStepWithTheHeartbeat(unittest.TestCase):
         for asked in (True, False):
             with self.subTest(asked=asked), self.patched():
                 self.assertEqual(asyncio.run(go(asked)), 0)
+
+    # ---- on a clock of the test's own ----
+
+    def on_a_clock(self, script):
+        """`script(at)` beside the real loop: `at(ms)` lets the time come and
+        everything due then run. Hands back when a beat had its turn, in ms;
+        so are the pin's edges."""
+        turns_at = []
+
+        async def go():
+            loop, now = asyncio.get_running_loop(), [0.0]
+            t0 = loop.time()
+
+            def turn(*_a):
+                turns_at.append(now[0])
+                return self.life.beating
+            self.life.tick.side_effect = turn
+
+            async def at(ms, turns=6):
+                now[0] = ms
+                for _ in range(turns):
+                    await asyncio.sleep(0)
+
+            def clock():
+                return t0 + now[0] / 1000
+            with mock.patch.object(loop, "time", clock), \
+                    mock.patch.object(gateway, "time", SimpleNamespace(monotonic=clock, time=clock)):
+                task = asyncio.ensure_future(gateway._heartbeat_loop())
+                await at(0)
+                await script(at)
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            self.pin.edges = [(t - t0) * 1000 for t in self.pin.edges]
+        with self.patched():
+            asyncio.run(go())
+        return turns_at
+
+    def test_edges_keep_a_period_apart_wherever_an_order_ends(self):
+        """One order over every beat the loop is about to make, ending at each
+        place up to the beat behind it and at that beat itself, before and
+        after it had its turn."""
+        period = 1000.0 / gateway.POLL_HZ
+        for ends in (0.1, 5.0, 20.0, period - 0.8, period - 0.1, period, "ready"):
+            with self.subTest(ends=ends):
+                self.setUp()
+                last = [0.0]
+
+                async def script(at):
+                    for _ in range(40):
+                        due = last[0] + period + 0.01       # the loop's next beat
+                        await at(due - 2)
+                        self.assertTrue(self.chain.opens(0.0))
+                        await at(due)
+                        self.assertTrue(self.chain.owed)
+                        if ends == "ready":                 # the next beat is due and has not had its turn
+                            await at(due + period + 0.01, turns=2)
+                        else:
+                            await at(due + ends)
+                        self.chain.closes()
+                        end = due + (period + 0.01 if ends == "ready" else ends)
+                        await at(end)
+                        self.assertFalse(self.chain.owed, "made up")
+                        last[0] = end
+                with mock.patch("builtins.print") as said:
+                    turns = self.on_a_clock(script)
+                self.assertEqual(said.mock_calls, [], "a beat that moved is no stall")
+                edges = self.pin.edges
+                self.assertEqual(len(edges), 41)
+                self.assertGreaterEqual(min(b - a for a, b in zip(edges, edges[1:])), period - 0.01)
+                self.assertLess(max(b - a for a, b in zip(edges, edges[1:])), 2 * period + 0.1)
+                self.assertLess(max(b - a for a, b in zip(turns, turns[1:])), 2 * period + 0.1,
+                                "the screens' signs, the latch: looked at as before")
+
+    def test_an_emergency_stop_heard_since_the_order_closed_gets_no_edge(self):
+        async def script(at):
+            self.assertTrue(self.chain.opens(0.0))
+            await at(34)
+            self.chain.closes()
+            gateway._estop_holds_hal("receipt")
+            await at(40)
+        self.on_a_clock(script)
+        self.assertEqual(self.pin.edges, [0])
 
 
 if __name__ == "__main__":

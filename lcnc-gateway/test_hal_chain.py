@@ -118,7 +118,7 @@ class TestAnOpenOrder(unittest.TestCase):
         self.chain.closes()
         self.assertEqual(leaves(self.chain.beat()), UP)
 
-    def test_a_beat_held_back_is_asked_for_once_when_the_last_order_closed(self):
+    def test_a_beat_held_back_is_told_as_the_last_order_closes(self):
         owed = []
         self.chain.tells(lambda: owed.append(1))
         self.chain.opens(0.0)
@@ -131,10 +131,46 @@ class TestAnOpenOrder(unittest.TestCase):
         self.chain.closes()
         self.assertEqual(owed, [], "the other one is still open")
         self.chain.closes()
-        self.assertEqual(owed, [1])
+        self.assertEqual((owed, self.chain.owed), ([1], True))
+        self.assertEqual(leaves(self.chain.made_up()), UP)
+        self.assertEqual((leaves(self.chain.made_up(), None), self.chain.owed), (None, False), "once")
         self.chain.opens(0.0)
         self.chain.closes()
-        self.assertEqual(owed, [1], "asked for once")
+        self.assertEqual(owed, [1], "paid")
+        self.assertEqual(leaves(self.chain.beat()), DOWN, "nothing was sent: the level is still known")
+
+    def test_one_made_up_for_that_is_lost_is_still_owed(self):
+        self.chain.opens(0.0)
+        leaves(self.chain.beat())
+        self.chain.closes()
+        self.assertEqual((leaves(self.chain.made_up(), False), self.chain.owed), (UP, True))
+        self.assertEqual((leaves(self.chain.beat()), self.chain.owed), (UP, False), "the next beat pays it")
+
+    def test_it_is_decided_as_it_leaves_whether_one_is_still_owed(self):
+        """What came between the order's end and the frame is heard: a beat
+        that paid it, another order, all that lets the chain down (Codex R916)."""
+        for what, owed in (("beat", False), ("order", True), ("held", True), ("lost", True), ("gone", True), ("end", False)):
+            with self.subTest(what=what):
+                self.setUp()
+                leaves(self.chain.beat())
+                self.chain.opens(0.0)
+                leaves(self.chain.beat())
+                self.chain.closes()
+                made = self.chain.made_up()
+                if what == "beat":
+                    self.assertEqual(leaves(self.chain.beat()), DOWN)
+                elif what == "order":
+                    self.chain.opens(0.0)
+                elif what == "held":
+                    self.chain.hold()
+                    leaves(self.chain.now())
+                elif what == "lost":
+                    self.chain.lose("no answer")
+                elif what == "gone":
+                    self.lives = False
+                else:
+                    leaves(self.chain.end())
+                self.assertEqual((leaves(made, None), self.chain.owed), (None, owed))
 
     def test_a_beat_that_left_meanwhile_is_owed_no_more(self):
         """…nor is one for a chain that is down: nothing to keep up."""
@@ -157,13 +193,13 @@ class TestAnOpenOrder(unittest.TestCase):
                 self.assertEqual(owed, [])
 
     def test_who_is_told_is_told_outside_the_small_lock(self):
-        self.chain.tells(lambda: self.chain.opens(0.0) and self.chain.closes())
+        free = []
+        self.chain.tells(lambda: free.append(self.chain._small.acquire(blocking=False)))
         self.chain.opens(0.0)
         leaves(self.chain.beat())
-        t = threading.Thread(target=self.chain.closes, daemon=True)
-        t.start()
-        t.join(2)
-        self.assertFalse(t.is_alive())
+        self.chain.closes()
+        self.assertEqual(free, [True])
+        self.chain._small.release()
 
     def test_an_edge_on_its_way_is_waited_for(self):
         for within, comes, ok in ((1.0, True, True), (0.03, False, False), (0.0, False, False), (None, False, True)):

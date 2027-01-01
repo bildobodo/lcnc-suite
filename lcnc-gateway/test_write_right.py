@@ -202,7 +202,7 @@ HAL_SITES = {
     ("_reader_request", "_PlaneRun.snapshot"): (1, "reads: a newly acquired whole snapshot after line completion"),
     ("_hal_send", "_hal_write"): (1, "the one way a command's message leaves: its callers are asked"),
     ("_hal_send", "_heartbeat_loop"): (2, "sign of life, and its end"),
-    ("_hal_send", "_owed_beat"): (1, "sign of life an open order held back"),
+    ("_hal_send", "_until_next_beat"): (1, "sign of life an open order held back"),
     ("_hal_send", "_estop_holds_hal"): (1, "E-Stop (a stop)"),
     ("_hal_send", "_tell_the_loss"): (1, "no command reaches LinuxCNC: the chain falls"),
     ("_hal_send", "_cmds_machine_state"): (2, "reset: require_armed right before the pulse; then its follow-up"),
