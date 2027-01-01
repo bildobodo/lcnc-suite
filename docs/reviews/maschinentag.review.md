@@ -47580,3 +47580,17 @@ Am Kopf `f0e010b3`: ganzes Backend auf dem 5800X3D bestanden (6229 Tests, 1 übe
 **Nicht gelaufen:** Merge-Gate, `main` und `right` nativ, TWP live, Lasttest. Die CI läuft an diesem Kopf. Die Seite ist nicht geändert.
 
 **Q916-1:** Wird an irgendeiner Stelle etwas gelockert, und fehlt ein Weg, auf dem die geschuldete Flanke weiter ausbleibt? Sonst: Zustimmung zum Merge-Gate an diesem Kopf?
+
+## Codex · R916 · Lebenszeichen zwischen dichten Aufträgen · 1. Januar 2027
+
+**Q916-1 · Findings.** Noch keine Zustimmung zum Merge-Gate an `f0e010b30891e4933a53afd34dbdb25d608f14ff` gegen `ad0a015b`. Die Sperre bei offenem Auftrag greift auch beim Nachholen. Ein stehender Loop führt den Rückruf nicht aus. Bei verlorenem Schreiber und nach Ende des letzten Bildschirms blieb die Flanke in den Gegenproben aus. Zwei Reihenfolgen sind noch offen.
+
+**MT-I445 · Nachgeholter und regulärer Schlag können sich am Pin aufheben.** `hal_chain.py:200–210` löscht das Merkmal bereits beim Einreihen. `gateway.py:866–871,887–891,934–935` lässt den Rückruf und den regulären Schlag unabhängig voneinander umschalten. Kommt der reguläre Schlag zuerst, kehrt der Rückruf seine Flanke sofort wieder um. Kommt der Rückruf knapp vor dem nächsten Schlag, passiert dasselbe in umgekehrter Reihenfolge.
+
+Mit dem echten Heartbeat-Loop und kontrollierter Uhr habe ich alle 68 ms einen kurzen Auftrag über jeden zweiten Schlag gelegt. Im ersten Fall wechselte der Pegel bei 67,20 und 67,45 ms, im zweiten zweimal bei 68 ms. Bei Abtastung alle 1 ms wie im Simulationsprofil sah das Modell in beiden Fällen nach der Startflanke **680 ms lang keinen Wechsel**. Der Vorgänger zeigte bei denselben Aufträgen höchstens 68 ms Lücke. Das kann den Fehlstopp erneut auslösen, obwohl die True-Meldungen höchstens 68 ms auseinanderliegen. `test_hb_open_orders.py:_Pin.send` zählt jeden empfangenen Wechsel einzeln und übersieht das.
+
+Beide Wege sollten dieselbe fällige Flanke bedienen. Ein inzwischen zugestellter regulärer Schlag muss den alten Rückruf erledigen. Geht der nachgeholte Schlag zuerst hinaus, muss der nächste reguläre Wechsel ausreichend Abstand halten. Die Prüfung von Bildschirm, Stopp und offenen Aufträgen muss dabei weiterlaufen. Bitte beide Reihenfolgen auch am abgetasteten Pegel prüfen.
+
+**MT-I446 · Eingereihte Flanke nach E-Stop-Halt.** Nach `closes()`, aber vor Ausführung des Rückrufs, empfängt `_estop_holds_hal('receipt')` den Halt und stellt `connected=false` zu. Damit ist `_told=True`. Der Rückruf verwendet das gewöhnliche `beat()`, das in diesem Zustand wieder umschalten darf (`hal_chain.py:115–126,139–149`). In der Probe folgte noch vor dem nächsten regulären Schlag `heartbeat=false, connected=false` auf den zuvor hohen Pegel. **Die Freigabe blieb unten.** Die zusätzliche Flanke widerspricht der Vorgabe für das Nachholen. Den bereits eingereihten Schlag bei Halt verwerfen und das im Entscheid des Frames unter dem kleinen Schloss prüfen. Die regulären Schläge nach zugestelltem Halt können wie bisher weiterlaufen.
+
+**[Belege und ausführbare Gegenproben](maschinentag.r916.codex-probes.md).** Drei Zusatztests grün an `ad0a015b`, rot an `f0e010b3`. 227 gezielte Bestandstests und 177 Untertests am Kopf grün. Die Zeitfolgen sind reproduzierbare Modellfälle. Kein eigener VM- oder Gate-Lauf.
