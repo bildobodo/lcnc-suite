@@ -111,11 +111,18 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
       const shape = await search.evaluate(el => {
         const text = el.querySelector('text')!, r = text.getBoundingClientRect(), box = el.closest('svg')!.getBoundingClientRect();
         const others = [...el.closest('svg')!.querySelectorAll<SVGGraphicsElement>('.exampleTool, .faceNumber, .holeNumber, .contact')];
+        const a = el.querySelector('path')!.getBoundingClientRect(), x = a.x + a.width / 2, y = a.y + a.height / 2;
+        const choices = [...el.closest('.drawingArea')!.querySelectorAll('.choice')];
         return { text: text.textContent, edges: [r.left-box.left, r.right-box.right, r.top-box.top, r.bottom-box.bottom],
-          clear: others.every(n => { const q = n.getBoundingClientRect(); return r.right <= q.left || r.left >= q.right || r.bottom <= q.top || r.top >= q.bottom; }),
+          gap: Math.hypot(Math.max(r.left-x, 0, x-r.right), Math.max(r.top-y, 0, y-r.bottom)),
+          font: parseFloat(getComputedStyle(text).fontSize) * box.width / el.closest('svg')!.viewBox.baseVal.width,
+          clear: [...others, ...choices].every(n => { const q = n.getBoundingClientRect(); return r.right <= q.left || r.left >= q.right || r.bottom <= q.top || r.top >= q.bottom; }),
           arrow: el.querySelector('path')!.getAttribute('d')!.match(/-?\d+(?:\.\d+)?/g)!.map(Number) };
       });
       expect(shape.text).toBe('≤ 10 mm'); expect(shape.clear).toBe(true);
+      // Two text heights, allowing the same one screen pixel at SVG bounds
+      // as below (the third point is 24.026 px / 36.999 px at 100/150 %).
+      expect.soft(shape.gap, 'search distance sits beside its arrow').toBeLessThanOrEqual(shape.font * 2 + 1);
       expect(shape.edges[0]).toBeGreaterThanOrEqual(-1); expect(shape.edges[1]).toBeLessThanOrEqual(1);
       expect(shape.edges[2]).toBeGreaterThanOrEqual(-1); expect(shape.edges[3]).toBeLessThanOrEqual(1);
       const [x, y, endX, endY] = shape.arrow as [number, number, number, number];
@@ -128,19 +135,24 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
       return shape.arrow;
     }
     const faceArrow = await shot('face-1');
-    expect.soft(await guide(page).locator('.guideActions').textContent()).toContain('Jog above point 1.');
+    expect.soft(await guide(page).locator('.guideActions').textContent()).toContain('Jog above point 1, then hold.');
     if (faceArrow) { expect(faceArrow[0]).toBe(faceArrow[2]); expect(faceArrow[3]!).toBeGreaterThan(faceArrow[1]!); }
     await publishFace(page, faceBook([1])); await shot('face-2');
-    expect.soft(await guide(page).locator('.guideActions').textContent()).toContain('Raise Z, then jog above point 2.');
+    expect.soft(await guide(page).locator('.guideActions').textContent()).toContain('Raise Z, then jog above point 2, then hold.');
+    await publishFace(page, faceBook([1, 2])); await shot('face-3');
+    await guide(page).getByLabel('Check point 4', { exact: true }).check();
+    await publishFace(page, faceBook([1, 2, 3])); await shot('face-4');
     await adoptPlane(page, true); const localArrow = await shot('local-z');
     if (localArrow) expect(Math.abs(localArrow[0]! - localArrow[2]!)).toBeGreaterThan(1);
+    expect.soft(await guide(page).locator('.guideActions').textContent()).toContain('Jog above the face for local Z, then hold.');
     await publishLocal(page, localBook({ z: zRow })); await shot('corner');
-    expect.soft(await guide(page).locator('.guideActions').textContent()).toContain('Jog beside the front edge, below the face.');
+    expect.soft(await guide(page).locator('.guideActions').textContent()).toContain('Jog beside the front edge, below the face, then hold.');
     await guide(page).getByRole('combobox', { name: 'Plane zero method' }).selectOption('holes');
     for (const [label, value] of [['Hole 1 X', '-50'], ['Hole 1 Y', '12'], ['Hole 2 X', '-10'], ['Hole 2 Y', '12'], ['Ø min', '11.9'], ['Ø max', '12.1'], ['Exit Z', '15']])
       await probeEntry(page, label!, value!);
     const boreArrow = await shot('holes');
     if (boreArrow) expect(boreArrow[2]!).toBeLessThan(boreArrow[0]!);
+    expect.soft(await guide(page).locator('.guideActions').textContent()).toContain('Jog inside hole 1, at probing depth, then hold.');
     expect(await cmds('twp_face_point', 'twp_plane_measure', 'mdi')).toEqual([]);
   });
 
@@ -164,7 +176,7 @@ for (const [corner, label, x, y] of [
   const select = guide(page).getByRole('combobox', { name: 'Contact to probe', exact: true });
   await expect(select.locator('option')).toHaveText(['✓ Z', `${x} · Point 1 of 2`, `${x} · Point 2 of 2`, `${y} · Point 1 of 2`, `${y} · Point 2 of 2`]);
   await expect(guide(page).locator('.progressRow span')).toHaveText(['✓ Z', `○ ${x}`, `○ ${y}`]);
-  await expect(guide(page).getByText(`Jog beside the ${x.toLowerCase()}, below the face.`, { exact: true })).toBeVisible();
+  await expect(guide(page).getByText(`Jog beside the ${x.toLowerCase()}, below the face, then hold.`, { exact: true })).toBeVisible();
   await ctl({ op: 'replyFor', cmd: 'twp_plane_measure', reply: { ok: false, error: 'Stopped by the fixture' } });
   for (const [i, edge] of ['x', 'y'].entries()) {
     await select.selectOption(`corner_${edge}_1`); await hold(page, 'Probe Point');
@@ -196,7 +208,7 @@ test('25C: Probe Face opens its first independent held point without sending a c
   await expect(btn(page, 'Probe Point')).toBeVisible();
   await expect(btn(page, 'Probe Point')).toHaveClass(/\bprimary\b/);
   await expect(guide(page).getByLabel('Probe settings', { exact: true })).toHaveText('Search 10 mm · Lift 2 mm · Feed 200/50/1000 mm/min');
-  await expect(guide(page).getByText('Jog above point 1.', { exact: true })).toBeVisible();
+  await expect(guide(page).getByText('Jog above point 1, then hold.', { exact: true })).toBeVisible();
   await expect(guide(page).getByRole('combobox', { name: 'Contact to probe' })).toHaveValue('1');
   expect(await cmds('twp_face_point', 'mdi', 'twp_define_points')).toEqual([]);
 });
@@ -226,7 +238,7 @@ test('25C: each face point needs its own hold, a matching published revision, an
   await expect(btn(page, 'Probe Point')).toBeDisabled();
   await publishFace(page, faceBook([1]));
   await expect(guide(page).getByRole('combobox', { name: 'Contact to probe' })).toHaveValue('2');
-  await expect(guide(page).getByText('Raise Z, then jog above point 2.', { exact: true })).toBeVisible();
+  await expect(guide(page).getByText('Raise Z, then jog above point 2, then hold.', { exact: true })).toBeVisible();
   await expect(btn(page, 'Reset Points')).not.toHaveClass(/\bprimary\b/);
   await expect(guide(page).locator('[data-contact="1"].done')).toHaveCount(1);
   expect(await cmds('twp_face_point')).toHaveLength(1);
@@ -285,7 +297,7 @@ test('K264: a rejected fit preselects the gateway named point in picture and ins
   await expect(guide(page).getByRole('combobox', { name: 'Contact to probe' })).toHaveValue('2');
   await expect(guide(page).locator('[data-contact="2"].next')).toHaveCount(1);
   await guide(page).getByLabel('Replace Point', { exact: true }).check();
-  await expect(guide(page).getByText('Raise Z, then jog above point 2.', { exact: true })).toBeVisible();
+  await expect(guide(page).getByText('Raise Z, then jog above point 2, then hold.', { exact: true })).toBeVisible();
   expect(await cmds('twp_face_point')).toEqual([]);
 });
 
@@ -491,7 +503,7 @@ test('25C: Zero starts with Z, manual corner navigation cannot bypass it, and ev
   await publishLocal(page, localBook({ z: zRow }));
   await expect(guide(page).getByRole('combobox', { name: 'Contact to probe' })).toHaveValue('corner_x_1');
   await expect(btn(page, 'Probe Point')).toHaveClass(/\bprimary\b/);
-  await expect(guide(page).getByText('Jog beside the front edge, below the face.', { exact: true })).toBeVisible();
+  await expect(guide(page).getByText('Jog beside the front edge, below the face, then hold.', { exact: true })).toBeVisible();
   await expect(guide(page).getByLabel('Plane zero progress')).toContainText('✓ Z');
   expect(await cmds('twp_plane_measure')).toHaveLength(1);
   await ctl({ op: 'replyFor', cmd: 'twp_plane_measure', reply: 'silent' });

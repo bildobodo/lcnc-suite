@@ -9,6 +9,33 @@ import { TRAJ_MODE_TELEOP } from '../src/lcnc';
 
 const drawnPlane = (page: import('@playwright/test').Page) => page.evaluate(() => window.__viewerDiag?.getPlane?.());
 for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
+  for (const zoom of [1, 1.5]) test(`A28.N1: Align shows plane tilt and Ready names G59 ${viewport.name} ${zoom}`, async ({ page }, info) => {
+    await openTool(page, { ...viewport, touch: true }); await uprightPicture(page); await cutterPicture(page);
+    await btn(page, 'Use Current Cutter').click();
+    await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+    for (const name of ['Align', 'Tool'] as const) {
+      await step(page, name).click(); await settleLayout(page);
+      await page.screenshot({ path: info.outputPath(`tilt-${name.toLowerCase()}.png`) });
+      const fields = guide(page).locator('.fields');
+      expect.soft(await fields.textContent()).toContain('Tilt20.00°');
+      if (await fields.getByText('Tilt', { exact: true }).count()) {
+        const boxes = await fields.locator(':scope > div').evaluateAll(els => els.map(el => {
+          const r = el.getBoundingClientRect(); return { y: r.y, bottom: r.bottom, x: r.x, right: r.right, overflow: el.scrollWidth-el.clientWidth };
+        }));
+        expect(boxes).toHaveLength(4);
+        expect(new Set(boxes.map(b => b.y)).size).toBe(1);
+        expect(boxes.every(b => b.overflow <= 1)).toBe(true);
+        await fields.scrollIntoViewIfNeeded(); await settleLayout(page);
+        await page.screenshot({ path: info.outputPath(`tilt-${name.toLowerCase()}-values.png`) });
+      }
+    }
+    await alignedPicture(page); await btn(page, 'Finish').click(); await settleLayout(page);
+    await page.screenshot({ path: info.outputPath('program-zero.png') });
+    expect.soft(await guide(page).locator('.toolFields').textContent()).toContain('Program zero · G59');
+    expect(await cmds('twp_upright', 'twp_orient', 'tool_measure', 'mdi')).toEqual([]);
+  });
+
+for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
   for (const zoom of [1, 1.5]) for (const theme of ['light', 'dark']) test(`A28.11: Align distinguishes head angles from plane tilt ${viewport.name} ${zoom} ${theme}`, async ({ page }, info) => {
     await openTool(page, { ...viewport, touch: true }, theme); await uprightPicture(page); await cutterPicture(page);
     await btn(page, 'Use Current Cutter').click();
@@ -57,7 +84,7 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
   for (const zoom of [1, 1.5]) test(`A28.6: Jog names its active plane frame ${viewport.name} ${zoom}`, async ({ page }, info) => {
     await openTool(page, { ...viewport, touch: true });
     await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
-    await publishPlane(page, { op: 'status_delta', data: { motion_mode: TRAJ_MODE_TELEOP } });
+    await publishPlane(page, { op: 'status_delta', data: { motion_mode: 2, joints_beyond_limit: [] } });
     const note = page.locator('[data-strip="jog"] .choiceNote');
     await note.scrollIntoViewIfNeeded();
     await settleLayout(page); await page.screenshot({ path: info.outputPath('plane-jog.png') });
@@ -70,17 +97,21 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
     expect(await cmds('jog', 'set_kins_mode', 'mdi')).toEqual([]);
   });
 
-test('A28.6: unread and different motion modes never claim plane jogging', async ({ page }) => {
+test('A28.6: next jog chooses TELEOP only with known homing and joint windows', async ({ page }) => {
   await openTool(page);
   const base = (await ctl({ op: 'snapshot' })).snapshot.connect.status.data;
   const note = page.locator('[data-strip="jog"] .choiceNote');
-  for (const change of [{ motion_mode: null }, { motion_mode: 1 }, { motion_mode: 2 }, { motion_mode: 99 },
+  for (const change of [{ motion_mode: null }, { motion_mode: 99 }, { homed: false }, { homed: null }, { homed: [] }, { homed: [1, 0] },
+    { joints_beyond_limit: ['B'] }, { joints_beyond_limit: null }, { limit_state: null },
     { kins_type: null }, { kins_type: 0 }, { kins_type: 1 }, { twp_active: false }, { twp_active: null },
     { twp_defined: false }, { twp_defined: null }, { reader_fresh: false }, { rotary_abc: [.1, TOOL_TARGET.b, TOOL_TARGET.c] }]) {
-    await publishPlane(page, { op: 'status_delta', data: { ...base, motion_mode: TRAJ_MODE_TELEOP, ...change } });
+    await publishPlane(page, { op: 'status_delta', data: { ...base, motion_mode: TRAJ_MODE_TELEOP, joints_beyond_limit: [], ...change } });
     await expect(note.filter({ hasText: /^XYZ follow the plane$/ }), JSON.stringify(change)).toHaveCount(0);
   }
-  await publishPlane(page, { op: 'status_delta', data: { ...base, motion_mode: TRAJ_MODE_TELEOP } });
+  for (const motion_mode of [1, 2, TRAJ_MODE_TELEOP]) {
+    await publishPlane(page, { op: 'status_delta', data: { ...base, motion_mode, joints_beyond_limit: [] } });
+    await expect(note).toHaveText('XYZ follow the plane');
+  }
   await expect(note).toHaveText('XYZ follow the plane'); await btn(page, '‹ Back').click();
   await expect(note).toHaveText('XYZ follow the plane');
   expect(await cmds('jog', 'set_kins_mode', 'mdi')).toEqual([]);
@@ -98,8 +129,8 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
       await expect(btn(page, 'Change and Measure Cutter')).toBeEnabled();
       await settleLayout(page); await page.screenshot({ path: info.outputPath(`change-route-${disablePrePos}.png`) });
       expect.soft(await guide(page).locator('.guideActions > .text-muted').allTextContents()).toContain(disablePrePos
-        ? 'Raises Z, then moves to the tool setter to change and measure.'
-        : 'Moves to the change position, then to the tool setter.');
+        ? 'Hold to raise Z, then move to the tool setter to change and measure.'
+        : 'Hold to move to the change position, then to the tool setter.');
       const label = guide(page).locator('[data-plane-tool-scene] text').filter({ hasText: /^Tool setter$/ });
       expect.soft(await label.count()).toBe(1);
       if (await label.count()) {

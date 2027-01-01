@@ -109,9 +109,9 @@ const ready = computed(() => face.value ? faceReady.value : keepZ.value && keepX
 const overview = computed(() => !face.value && ready.value && selectedLocal.value === null);
 const resetWhy = computed(() => commonWhy.value ?? view.value.resetResultsWhy
   ?? (!book.value ? 'No measurements to reset' : book.value.running !== false ? 'Stop the measurement first' : null));
-const instruction = computed(() => face.value ? `${faceSlot.value > 1 ? 'Raise Z, then jog' : 'Jog'} above point ${faceSlot.value}.`
-  : zFirst.value ? 'Jog above the face for local Z.' : mode.value === 'holes' ? `Jog inside hole ${localKey.value.slice(-1)}, at probing depth.`
-    : `Jog beside the ${cornerEdgeName(corner.value, localKey.value.split('_')[1] as 'x' | 'y').toLowerCase()}, below the face.`);
+const instruction = computed(() => face.value ? `${faceSlot.value > 1 ? 'Raise Z, then jog' : 'Jog'} above point ${faceSlot.value}, then hold.`
+  : zFirst.value ? 'Jog above the face for local Z, then hold.' : mode.value === 'holes' ? `Jog inside hole ${localKey.value.slice(-1)}, at probing depth, then hold.`
+    : `Jog beside the ${cornerEdgeName(corner.value, localKey.value.split('_')[1] as 'x' | 'y').toLowerCase()}, below the face, then hold.`);
 const note = computed(() => (ready.value ? finishWhy.value : pointWhy.value)
   ?? (planeMemory.value.failure?.step === props.stage ? planeMemory.value.failure.reason : null));
 // The Store revokes the source/plane-bound draft, including KEEP. Consent

@@ -938,6 +938,9 @@
      "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=openStep('ready')"
     },
     {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=openStep(afterAlignment)"
+    },
+    {
      "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=reviewAgain"
     },
     {

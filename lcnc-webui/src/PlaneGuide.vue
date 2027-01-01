@@ -102,14 +102,16 @@ const afterAlignment = computed<PlaneStep>(() => way.value === 'probe' && step.v
 const toolJob = useToolsetterJob();
 const toolSetup = computed(() => confirmedToolsetter());
 const changeMotion = computed(() => !toolSetup.value.ok ? null : toolSetup.value.values.disablePrePos === 1
-  ? 'Raises Z, then moves to the tool setter to change and measure.'
-  : 'Moves to the change position, then to the tool setter.');
+  ? 'Hold to raise Z, then move to the tool setter to change and measure.'
+  : 'Hold to move to the change position, then to the tool setter.');
 const appliedCutter = computed(() => facts.value.tool !== null && facts.value.tool > 0 && facts.value.probeTool !== null
   && facts.value.tool !== facts.value.probeTool && facts.value.toolLengthKnown === true);
 const ab = computed(() => numbers(angles.value, 3)), xyz = computed(() => numbers(origin.value, 3));
 const draft = computed<PlaneDefinition | null>(() => ab.value && xyz.value && facts.value.g54
   ? { origin: xyz.value, rotation: rotatedPlaneAngles(ab.value), datum: facts.value.g54.slice(0, 3) } : null);
 const shown = computed(() => showingRecovery.value ? view.value.oldDefinition : step.value === 'angles' && !existing.value ? draft.value : facts.value.plane ?? null);
+// Same normal-to-Z angle as plane_points.face_candidate's tilt_deg.
+const tilt = computed(() => shown.value ? Math.acos(Math.max(-1, Math.min(1, shown.value.rotation[2]![2]!))) * 180 / Math.PI : null);
 const tool = computed(() => facts.value.tool === null || facts.value.tool === 0 || facts.value.probeTool === null ? null
   : facts.value.tool === facts.value.probeTool ? 'probe' as const : 'mill' as const);
 const nu = computed(() => finite(viewerInit.value?.kins?.params.nut_angle));
@@ -350,9 +352,10 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
                 </MachineSelect>
               </FormField>
             </div>
-            <div v-if="needsUpright || needsAlign" class="fields">
+            <div v-if="needsUpright || needsAlign" class="fields" :class="{ alignFields: needsAlign }">
               <div class="stack-tight"><span class="text-muted">Machine Z top</span><b>{{ plan.value ? plan.value.retract ? fmtUnit(fmtCoord(0), 'mm') : 'Already at top' : NO_VALUE }}</b></div>
               <div v-for="axis in ['b', 'c'] as const" :key="axis" class="stack-tight"><span class="text-muted">{{ axis.toUpperCase() }}</span><b>{{ fmtCoord(plan.value?.from[axis], axis.toUpperCase()) }} → {{ fmtCoord(plan.value?.target[axis], axis.toUpperCase()) }}</b></div>
+              <div v-if="needsAlign" class="stack-tight"><span class="text-muted">Tilt</span><b>{{ fmtCoord(tilt, 'A') }}</b></div>
             </div>
           </template>
           <template v-else-if="step === 'angles' && !existing">
@@ -368,13 +371,14 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
           <div v-else-if="step === 'datum'" class="fields">
             <div v-for="(axis, i) in ['X', 'Y', 'Z']" :key="axis" class="stack-tight"><span class="text-muted">{{ axis }}</span><b>{{ fmtUnit(fmtCoord(facts.g54?.[i]), 'mm') }}</b></div>
           </div>
-          <div v-else-if="needsAlign && !existing" class="fields">
+          <div v-else-if="needsAlign && !existing" class="fields alignFields">
             <div class="stack-tight"><span class="text-muted">Machine Z top</span><b>{{ plan.value ? plan.value.retract ? fmtUnit(fmtCoord(0), 'mm') : 'Already at top' : NO_VALUE }}</b></div>
             <div v-for="axis in ['b', 'c'] as const" :key="axis" class="stack-tight"><span class="text-muted">{{ axis.toUpperCase() }}</span><b>{{ fmtCoord(plan.value?.from[axis], axis.toUpperCase()) }} → {{ fmtCoord(plan.value?.target[axis], axis.toUpperCase()) }}</b></div>
+            <div class="stack-tight"><span class="text-muted">Tilt</span><b>{{ fmtCoord(tilt, 'A') }}</b></div>
           </div>
           <div v-else-if="step === 'head'" class="fields"><div v-for="(axis, i) in ['A', 'B', 'C']" :key="axis" class="stack-tight"><span class="text-muted">{{ axis }}</span><b>{{ fmtCoord(facts.abc?.[i], axis) }}</b></div></div>
           <div v-else-if="step === 'ready'" class="toolFields">
-            <div class="stack-tight"><span class="text-muted">Zero</span><b>{{ view.zeroKind === 'measured' ? 'Measured' : view.zeroKind === 'mixed' ? 'Measured + kept' : view.zeroKind === 'kept' ? 'Kept' : way === 'angles' ? 'Kept G54' : 'Plane origin' }}</b></div>
+            <div class="stack-tight"><span class="text-muted">Program zero · G59</span><b>{{ view.zeroKind === 'measured' ? 'Measured' : view.zeroKind === 'mixed' ? 'Measured + kept' : view.zeroKind === 'kept' ? 'Kept' : way === 'angles' ? 'Kept G54' : 'Plane origin' }}</b></div>
             <div class="stack-tight"><span class="text-muted">In spindle</span><b>{{ facts.tool === null ? NO_VALUE : `T${facts.tool}` }} · {{ facts.toolLengthKnown === true ? 'Length applied' : 'Length not confirmed' }}</b></div>
           </div>
         </div>
@@ -448,6 +452,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
 .pictureMotion { min-height: 160px; flex-basis: 160px; }
 .guideBody > .formGrid, .guideBody > .fields { flex: none; }
 .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap-controls); }
+.alignFields { grid-template-columns: repeat(3, minmax(0, 1fr)) max-content; }
 .toolFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-controls); flex: none; }
 .planeActions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--gap-controls); }
 .methodCards { display: grid; grid-template-columns: minmax(0, 3fr) minmax(max-content, 2fr); grid-auto-rows: minmax(140px, 1fr); overflow-y: auto; min-height: 0; flex: 1; gap: var(--gap-controls); }

@@ -59,15 +59,23 @@ const candidates: V2[] = [];
 for (let x = -112; x <= 112; x += 8) for (let y = -112; y <= 112; y += 8) candidates.push([x, y]);
 candidates.sort((a, b) => a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2);
 export function planeLabel(preferred: V2, segments: readonly (readonly V2[])[], occupied: Rect[], width: number, height: number,
-                           font: number, local?: { at: V2; radius: number; padding: number; top: number }): V2 | null {
+                           font: number, local?: { at: V2; radius: number; padding: number; top: number; halfWidth?: number; closestTo?: V2 }): V2 | null {
+  let nearest: { at: V2; rect: Rect; gap: number } | null = null;
   for (const [dx, dy] of candidates) {
     const x = preferred[0] + dx, y = preferred[1] + dy;
     if (local && Math.hypot(x - local.at[0], y - font * .35 - local.at[1]) > local.radius) continue;
-    const r = { left: x - font * .65, right: x + font * .65, top: y - font, bottom: y + font * .3 };
+    const half = local?.halfWidth ?? font * .65;
+    const r = { left: x - half, right: x + half, top: y - font, bottom: y + font * .3 };
     const padding = local?.padding ?? 8;
     if (r.left < padding || r.right > width - padding || r.top < (local?.top ?? 55) || r.bottom > height - padding) continue;
     if (occupied.some(o => overlap(r, o)) || segments.some(s => crosses(s, r))) continue;
-    occupied.push(r); return [x, y];
+    if (!local?.closestTo) { occupied.push(r); return [x, y]; }
+    // For a wide annotation the near EDGE, not its centre, belongs beside
+    // the feature. A label above the whole probe can have a closer centre.
+    const [px, py] = local.closestTo;
+    const gap = Math.hypot(Math.max(r.left - px, 0, px - r.right), Math.max(r.top - py, 0, py - r.bottom));
+    if (!nearest || gap < nearest.gap) nearest = { at: [x, y], rect: r, gap };
   }
+  if (nearest) { occupied.push(nearest.rect); return nearest.at; }
   return null; // no line-free position in the requested region
 }

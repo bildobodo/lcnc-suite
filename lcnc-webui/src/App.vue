@@ -103,7 +103,7 @@ import { forceStopAllJogs, initJogPointerSafety, destroyJogPointerSafety, active
 import { endAllLeases, liveLeaseIds } from "./jogLease";
 import {
   INTERP_IDLE, INTERP_READING, INTERP_PAUSED, INTERP_WAITING,
-  TRAJ_MODE_FREE, TRAJ_MODE_TELEOP, TASK_MODE_MANUAL,
+  TRAJ_MODE_FREE, TRAJ_MODE_COORD, TRAJ_MODE_TELEOP, TASK_MODE_MANUAL,
   SPINDLE_FORWARD, SPINDLE_REVERSE,
   OPERATOR_DISPLAY,
   OPERATOR_ERROR,
@@ -1126,7 +1126,13 @@ function twpClear() {
 const isTeleop = computed(() => motionMode.value === TRAJ_MODE_TELEOP);
 const twpJogPlane = computed(() => twpCapable.value && connected.value && statusFresh.value
   && st.value.reader_fresh === true && st.value.twp_defined === true && st.value.twp_active === true
-  && kinsMode.value === 2 && isTeleop.value);
+  && kinsMode.value === 2 && [TRAJ_MODE_FREE, TRAJ_MODE_COORD, TRAJ_MODE_TELEOP].includes(st.value.motion_mode)
+  // _jog_take_mode chooses TELEOP for the NEXT homed jog inside the joint
+  // windows, including immediately after an MDI alignment left COORD.
+  && (st.value.homed === true || Array.isArray(st.value.homed) && st.value.homed.length > 0
+    && st.value.homed.every((h: unknown) => h === true || h === 1))
+  && Array.isArray(st.value.joints_beyond_limit) && st.value.joints_beyond_limit.length === 0
+  && Array.isArray(st.value.limit_state) && st.value.limit_state.length === 0 && st.value.move_off === null);
 
 const interpState = computed(() => st.value.interp_state ?? INTERP_IDLE);
 const isPaused = computed(() => st.value.paused ?? interpState.value === INTERP_PAUSED);

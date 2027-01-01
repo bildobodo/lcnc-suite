@@ -25,12 +25,14 @@ const exit = defineModel<number | string | null>('exit', { required: true });
 const face = computed(() => props.stage === 'face');
 const host = ref<HTMLElement | null>(null), width = ref(450), height = ref(270);
 const font = ref(16);
+const choiceSizes = ref<V2[]>([]);
 let observer: ResizeObserver | null = null;
 onMounted(() => {
   observer = new ResizeObserver(([e]) => { if (e) {
     width.value = e.contentRect.width; height.value = e.contentRect.height;
     const text = host.value?.querySelector('text');
     if (text) font.value = parseFloat(getComputedStyle(text).fontSize);
+    choiceSizes.value = [...(host.value?.querySelectorAll<HTMLElement>('.choice') ?? [])].map(el => [el.offsetWidth, el.offsetHeight]);
   } });
   observer.observe(host.value!);
 });
@@ -127,6 +129,35 @@ const arrow = computed(() => {
   const from = at(toolPlace.value), to = at(searchEnd.value);
   return guideArrow(from, to, Math.min(11, Math.hypot(to[0] - from[0], to[1] - from[1]) * .45));
 });
+const searchText = computed(() => `≤ ${fmtUnit(props.searchMm!, 'mm')}`);
+const searchHalf = computed(() => searchText.value.length * font.value * .34 + 4);
+const searchLabel = computed(() => {
+  if (!searching.value) return null;
+  const from = at(toolPlace.value), to = at(searchEnd.value), pad = 4;
+  const middle: V2 = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+  const points = face.value ? facePoints : mode.value === 'corner' ? contacts.value : holeCenters;
+  const occupied: Rect[] = points.map(point => {
+    const p = at(point), r = contactRadius.value + pad;
+    return { left: p[0] - r, right: p[0] + r, top: p[1] - r, bottom: p[1] + r };
+  });
+  if (props.tool) {
+    const corners = toolCorners.value.map(at2);
+    occupied.push({ left: Math.min(...corners.map(p => p[0])) - pad, right: Math.max(...corners.map(p => p[0])) + pad,
+      top: Math.min(...corners.map(p => p[1])) - pad, bottom: Math.max(...corners.map(p => p[1])) + pad });
+  }
+  if (face.value) for (const p of faceLabels.value) {
+    if (p) occupied.push({ left: p[0] - font.value * .65, right: p[0] + font.value * .65,
+      top: p[1] - font.value, bottom: p[1] + font.value * .3 });
+  } else if (mode.value === 'corner') {
+    occupied.push(...labels.value.map((p, i) => ({ left: p.x - pad, right: p.x + (choiceSizes.value[i]?.[0] ?? 100) + pad,
+      top: p.y - pad, bottom: p.y + (choiceSizes.value[i]?.[1] ?? 40) + pad })));
+  } else {
+    occupied.push(...holeLabels.value.map((p, i) => ({ left: p.x - (i === 0 ? font.value : 0) - pad,
+      right: p.x + (i === 0 ? 0 : font.value) + pad, top: p.y - font.value - pad, bottom: p.y + pad })));
+  }
+  return planeLabel(middle, [[from, to]], occupied, width.value, height.value, font.value,
+    { at: middle, radius: Math.hypot(width.value, height.value), padding: pad, top: pad, halfWidth: searchHalf.value, closestTo: middle });
+});
 </script>
 
 <template>
@@ -157,7 +188,10 @@ const arrow = computed(() => {
             </g>
           </template>
           <g v-if="searching" data-probe-search>
-            <text :x="width - 8" :y="font + 5" text-anchor="end">≤ {{ fmtUnit(searchMm!, 'mm') }}</text>
+            <template v-if="searchLabel">
+              <rect class="searchPlate" :x="searchLabel[0] - searchHalf" :y="searchLabel[1] - font" :width="2 * searchHalf" :height="font * 1.3" />
+              <text :x="searchLabel[0]" :y="searchLabel[1]" text-anchor="middle">{{ searchText }}</text>
+            </template>
             <path class="motion" :d="arrow" />
           </g>
           <g v-if="props.tool && next >= 0" class="exampleTool" :transform="`translate(${toolAt}) rotate(${toolAngle})`"><ToolGlyph :kind="props.tool" :x="0" :tip="face ? 0 : 8 * toolScale" :scale="toolScale" /></g>
@@ -218,6 +252,7 @@ text { fill: var(--fg); font-size: var(--fs-base); font-family: var(--font-sans)
 .optional .contact { stroke-dasharray: 2 3; }
 .motion { fill: none; stroke: var(--info-text); stroke-width: 2; }
 [data-probe-search] text { fill: var(--info-text); }
+.searchPlate { fill: var(--bg); }
 .cornerChoices { position: absolute; inset: 0; pointer-events: none; }
 .cornerChoices :deep(.choice) { position: absolute; pointer-events: auto; }
 .cornerChoices :deep(.choice:nth-child(1)) { left: var(--c0x); top: var(--c0y); }
