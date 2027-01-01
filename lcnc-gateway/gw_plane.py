@@ -20,6 +20,7 @@ import gw_facts
 import gw_state
 import gw_lane
 import gw_params
+import gw_zeros
 
 _PLANE_UNREAD = "Plane not confirmed — wait for a fresh reading"
 _PLANE_CHANGED = "Plane changed — review it and try again"
@@ -213,6 +214,10 @@ class _PlaneRun:
         self.frame_fixture: Optional[tuple] = None
         self.stroke_joints: Optional[tuple[float, ...]] = None
         self.stroke_xyz: Optional[tuple[float, ...]] = None
+        self.record_read = False
+        self.record_ready = False
+        self.record_reason: Optional[str] = None
+        self.coord_read: Optional[dict] = None
 
     def fixture_basis(self) -> tuple:
         st = self.owner.stat
@@ -421,22 +426,62 @@ class _PlaneRun:
             await asyncio.sleep(.01)
 
     async def read_g54(self) -> tuple[float, ...]:
-        values = await self.read_parameters(list(range(5221, 5231)))
+        records = gw_zeros._wcs_record_keys([1]) if self.record_read and self.record_ready else []
+        values = await self.read_parameters(list(range(5221, 5231)), optional_keys=records)
+        if self.record_read and self.record_ready:
+            gw_zeros._wcs_records_adopt(self.owner, [1], values)
+            self.record_reason = gw_zeros._wcs_record_note([1]).get('record')
         return _plane_numbers([values[str(k)] for k in range(5221, 5231)], 10)
 
-    async def read_parameters(self, keys: list[int]) -> dict:
+    async def read_g54_final(self) -> tuple[float, ...]:
+        """Use the final existing save for provenance, before the full read.
+
+        Missing optional rows stay unknown, while the numeric G54 read can
+        still succeed. Row repair is admitted in MDI and precedes this save.
+        """
+        if gw_zeros._records_an_angle():
+            try:
+                await gw_zeros._ensure_prov_var_rows(self.owner, self.admit_plane)
+                path = await gw_state._beside(gw_state._resolve_var_file_path)
+                self.record_ready = bool(path and path in gw_facts._session.prov_rows_ensured)
+            except gw_lane._NOT_WRITTEN as exc:
+                self.record_reason = str(exc)
+            if not self.record_ready:
+                gw_zeros._wcs_records_adopt(self.owner, [1], {})
+                self.record_reason = self.record_reason or gw_zeros.WCS_RECORD_NO_ROWS
+        self.record_read = True
+        try:
+            return await self.read_g54()
+        finally:
+            self.record_read = False
+
+    async def prove_g54(self) -> None:
+        began = time.monotonic()
+        self.coord_read = {'confirmed': False, 'reason': 'G54 read stopped', 'seconds': 0.0}
+        try:
+            self.coord_read = await gw_zeros._plane_coord_proof(self.owner, self.admit_plane, self.cmd)
+            why = self.admit_plane()
+            if why:
+                self.coord_read.update(confirmed=False, reason=why)
+            if not self.coord_read['confirmed']:
+                raise ValueError(f"G54 not confirmed — {self.coord_read['reason']}")
+        finally:
+            self.coord_read['seconds'] = time.monotonic() - began
+
+    async def read_parameters(self, keys: list[int], *, optional_keys: Optional[list[int]] = None) -> dict:
         """A fresh interpreter save, same owner/admission as each plane write."""
         path = await gw_state._beside(gw_state._resolve_var_file_path)
         if not path:
             raise ValueError(_PLANE_G54)
+        wanted = list(dict.fromkeys([*keys, *(optional_keys or [])]))
         async with gw_lane._file_turn(gw_params._get_var_file_lock()):
-            before, _ = await gw_params._var_file_thread(read_var_snapshot, path, keys)
+            before, _ = await gw_params._var_file_thread(read_var_snapshot, path, wanted)
             rc = await gw_lane._cmd_blocking(self.owner, gw_link.op(linuxcnc.command.task_plan_synch), wait=5, admit=self.admit_plane,
                                             until=lambda: self.stop_requested or not gw_link._link_is_current(self.owner))
             if rc != getattr(linuxcnc, "RCS_DONE", 1):
                 raise ValueError(_PLANE_G54)
             await self.idle_plane()
-            after, values = await gw_params._var_file_thread(read_var_snapshot, path, keys)
+            after, values = await gw_params._var_file_thread(read_var_snapshot, path, wanted)
         self.owned()
         if after == before:
             raise ValueError(_PLANE_G54)
@@ -583,7 +628,8 @@ class _PlaneRun:
                 pass
         return {**(_plane_error(error or "Plane setup failed — check messages and retry") if error is not None else {"ok": True}), "last_confirmed": self.last_confirmed,
                 "plane_state": state, "plane": view if view and view["defined"] else None,
-                "frame": frame, "modal": modal, "g54_unchanged": self.g54_unchanged}
+                "frame": frame, "modal": modal, "g54_unchanged": self.g54_unchanged,
+                'coord_read': self.coord_read, **({'record': self.record_reason} if self.record_reason else {})}
 
     async def run_plane(self) -> dict:
         try:
@@ -626,13 +672,14 @@ class _PlaneRun:
             if self.original_modal != (2, 90):
                 units, distance = self.original_modal
                 await self.mdi(f"G{20 if units == 1 else 21} G{distance}", "modal_restored", modal=self.original_modal)
-            after = await self.read_g54()
+            after = await self.read_g54_final()
             self.g54_unchanged = max(abs(a-b) for a, b in zip(self.g54, after)) <= 1e-9
             if not self.g54_unchanged:
                 raise ValueError("G54 changed — check the work offset")
             why = self.admit_plane()
             if why:
                 raise ValueError(why)
+            await self.prove_g54()
             return self.reply()
         except asyncio.CancelledError:
             # The stop already owns its independent lane. No await and NO

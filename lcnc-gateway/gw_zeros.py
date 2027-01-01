@@ -123,7 +123,7 @@ async def _coord_drain(conn: gw_link.Link) -> Optional[str]:
 
 
 async def _coord_read(conn: gw_link.Link, rows: Iterable[int], deliberate: bool, why: str,
-                      admit: Optional[Callable[[], Optional[str]]] = None) -> Tuple[bool, Optional[str]]:
+                      admit: Optional[Callable[[], Optional[str]]] = None, *, publish_rows: bool = False) -> Tuple[bool, Optional[str]]:
     """ONE coordinate read (see _coord_read_attempt). The lifetime of the
     attempt covers EVERY exit (R519 MT-I60 rest): once its first write
     began, an exit without a valid adoption — a refusal, an exception (a
@@ -133,7 +133,7 @@ async def _coord_read(conn: gw_link.Link, rows: Iterable[int], deliberate: bool,
     Link starts open anyway). The cancel propagates; the cleanup stays."""
     st = {"attempted": False, "adopted": False}
     try:
-        return await _coord_read_attempt(conn, rows, deliberate, why, st, admit)
+        return await _coord_read_attempt(conn, rows, deliberate, why, st, admit, publish_rows=publish_rows)
     finally:
         if st["attempted"] and not st["adopted"] and gw_coords._coord_ledger.snapshot().link_seq == conn.seq:
             rev_f = gw_coords._coord_ledger.book(_cb.ALL, "read_failed")
@@ -142,7 +142,7 @@ async def _coord_read(conn: gw_link.Link, rows: Iterable[int], deliberate: bool,
 
 async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberate: bool, why: str,
                               st: Dict[str, bool],
-                              admit: Optional[Callable[[], Optional[str]]] = None) -> Tuple[bool, Optional[str]]:
+                              admit: Optional[Callable[[], Optional[str]]] = None, *, publish_rows: bool = False) -> Tuple[bool, Optional[str]]:
     """ONE coordinate read (v3 §3, v4 §2–3, v5 §2). Caller holds _cmd_lock.
     `admit`: the class of the command that reads as its FIRST write (a start,
     a touch-off) — held at the forced switch and at every read line (3b-2 A,
@@ -305,6 +305,18 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
                                                   unproven=result.unproven)
                     if not adopted:
                         reason = gw_coords.COORD_TXT_CHANGED
+                    elif full and publish_rows:
+                        # The provenance verdict compares against this cache.
+                        # Publish the same rows the ledger just adopted, before
+                        # any await; a delayed file cache is not this read.
+                        cells = [(n - 1, _WCS_AXIS_KEYS[i], float(r[i]))
+                                 for n, r in result.values.rows.items() for i in axes]
+                        cells += [(n - 1, 'r', float(r[9])) for n, r in result.values.rows.items()]
+                        def put_coord_rows() -> None:
+                            gw_state._status_runtime.put_wcs_cells(cells)
+                        if not gw_link._owned_store('coord_read_rows', conn, put_coord_rows):
+                            adopted = False
+                            reason = gw_coords.COORD_TXT_CHANGED
                     elif not full and result.point_agrees:
                         gw_coords._coord_ledger.point_statement(tuple(side.position), gw_coords._coord_ledger.snapshot().rev,
                                                       time.time())
@@ -322,19 +334,60 @@ async def _coord_read_attempt(conn: gw_link.Link, rows: Iterable[int], deliberat
 
 
 async def _coord_read_safe(conn: gw_link.Link, rows: Iterable[int], deliberate: bool, why: str,
-                           admit: Optional[Callable[[], Optional[str]]] = None) -> Tuple[bool, Optional[str]]:
+                           admit: Optional[Callable[[], Optional[str]]] = None, *, publish_rows: bool = False) -> Tuple[bool, Optional[str]]:
     """_coord_read for a caller that must not fail by it — a start (the
     basis is a verification term, never a refusal) and a post-write read (the
     write is done; its reply, cache adoption and stamp follow): a raise
     (a refused mode switch, a Link change, a failed poll) is a reason,
     traced. A cancel stays a cancel."""
     try:
+        if publish_rows:
+            return await _coord_read(conn, rows, deliberate, why, admit, publish_rows=True)
         return await _coord_read(conn, rows, deliberate, why, admit)
     except asyncio.CancelledError:
         raise
     except Exception as e:  # noqa: BLE001 - said as the read's reason; nothing confirmed
         _trace.emit_exc("coord.read_raised", e, why=why)
         return False, gw_coords.COORD_TXT_CHANGED
+
+
+async def _coord_records_before(conn: gw_link.Link, rows: Sequence[int],
+                                admit: Callable[[], Optional[str]]) -> Optional[str]:
+    """The existing file proof BEFORE the full read, never params[n].
+
+    A partial record may need an MDI assignment to become explicitly unknown.
+    Enter MDI under this command's admission before that repair. A machine
+    without A performs neither the switch nor any additional read.
+    """
+    if not _records_an_angle():
+        return None
+    try:
+        await gw_lane.set_mode(linuxcnc.MODE_MDI, conn=conn, admit=admit)
+        got = await _wcs_records_ready(conn, rows, admit)
+        return WCS_RECORD_NO_ROWS if got is None else _wcs_record_note(rows).get('record')
+    except gw_lane._NOT_WRITTEN as exc:
+        # Missing records do not discredit an otherwise valid coordinate
+        # read. A stop still cancels the command, and its next write admits.
+        _wcs_records_adopt(conn, rows, {})
+        return str(exc)
+
+
+async def _plane_coord_proof(conn: gw_link.Link, admit: Callable[[], Optional[str]], what: str) -> dict:
+    """Last write of a plane operation; its effect is already read back.
+
+    Provenance was read from the preceding fresh parameter file. Nothing
+    here changes the generated full read or substitutes a file for it.
+    """
+    began = time.monotonic()
+    proof = {'confirmed': False, 'reason': 'G54 read stopped', 'seconds': 0.0}
+    try:
+        ok, why = await _coord_read_safe(conn, [1], deliberate=False, why=what, admit=admit, publish_rows=True)
+        why = why or (gw_coords.coordinate_basis_reason(_cb.need_start([1])) if ok else 'G54 not read')
+        proof.update(confirmed=ok and why is None, reason=why)
+        return proof
+    finally:
+        proof['seconds'] = time.monotonic() - began
+        _trace.emit('plane.coordinate_read', command=what, **proof)
 
 
 def _wcs_outcome_text(what: str, rc: Optional[int]) -> str:

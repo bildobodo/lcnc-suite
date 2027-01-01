@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onUnmounted } from "vue";
 import { usePermissions, useFire, useOwnerPermissions, usePermissionReasons } from "./permissions";
-import { coordBasis, request, status } from "./lcncWs";
+import { awaitReply, coordBasis, lastSendRefusal, status } from "./lcncWs";
 import { INTERP_IDLE } from "./lcnc";
 import { droLine, offerRead, TXT as COORD_TXT, HELP as COORD_HELP } from "./coordBasisView";
 import { fmtOffset, NO_VALUE } from "./format";
@@ -60,7 +60,12 @@ async function readCoordinates() {
   coordReading.value = true;
   coordReply.value = null;
   try {
-    const r = await request({ cmd: "coord_read" }, 15000);
+    const id = fire({ cmd: "coord_read" }, "parameterRead");
+    if (id === null) {
+      coordReply.value = { tone: "error", text: lastSendRefusal({ cmd: "coord_read" }) ?? "Read not sent — check the controls" };
+      return;
+    }
+    const r = await awaitReply(id, 15000);
     if (!r) coordReply.value = { tone: "error", text: "No answer — the read's result is unknown" };
     else if (r.confirmed) coordReply.value = { tone: "ok", text: "Offsets read — confirmed" };
     else coordReply.value = { tone: r.ok ? "warn" : "error", text: r.reason ?? r.error ?? "Coordinates not read" };

@@ -219,10 +219,10 @@
     {"id": "S3", "kind": "Wirkung", "text": "Erfassen, Ausrichten und Aufheben ändern Ebene und Nullpunkt, wie die Anzeige es sagt.", "applies": ["Machine", "Plane"], "evidence": [{"layer": "script", "file": "twp_capture_check.py", "title": "{label}: gateway capture ok", "instances": ["A=35"], "live": true}, {"layer": "script", "file": "twp_capture_check.py", "title": "{label}: plane normal == tool axis", "instances": ["A=35"], "live": true}, {"layer": "script", "file": "twp_capture_check.py", "title": "{label}: DRO ~0 at the tip", "instances": ["A=35"], "live": true}, {"layer": "script", "file": "twp_reorient_check.py", "title": "tool normal to plane again", "live": true}, {"layer": "script", "file": "twp_reorient_check.py", "title": "stored plane unchanged by the re-orient", "live": true}, {"layer": "script", "file": "twp_capture_check.py", "title": "G: G69 recovers — undefined, G54, identity kins, machine ON", "live": true}]}
    ]},
   {"id": "F-PLANE-SETUP", "area": "koordinaten", "name": "Geführte Ebene: Winkel definieren und Kopf ausrichten",
-   "atoms": ["cmd:twp_define_angles", "cmd:twp_orient", "cmd:twp_orient_plan", "control:PlaneGuide.vue|*=18",
+   "atoms": ["cmd:twp_define_angles", "cmd:twp_orient", "cmd:twp_orient_plan", "control:PlaneGuide.vue|*=19",
              "control:SetupStrip.vue|MachineBtn:guideNext|@click=emit('planeSetup')",
              "status:data.joint_commanded_pos", "status:data.plane_session"],
-   "uses": ["cmd:twp_capture", "cmd:twp_restore_plane", "cmd:mdi", "status:plane_results"],
+   "uses": ["cmd:twp_capture", "cmd:twp_restore_plane", "cmd:coord_read", "cmd:mdi", "status:plane_results"],
    "statements": [
     {"id": "S1", "kind": "Ablehnung", "text": "Winkel verlangen convention=rotated und vollständige endliche Werte; eine bestehende Ebene verlangt eine ausdrückliche, passende Ersetzungsbestätigung.", "applies": ["6axis_twp_xyzabc"], "evidence": [{"layer": "gateway", "file": "test_plane_gateway.py", "title": "test_define_requires_convention_and_finite_complete_fields"}, {"layer": "gateway", "file": "test_plane_gateway.py", "title": "test_existing_plane_needs_exact_explicit_replacement"}]},
     {"id": "S2", "kind": "Daten", "text": "Define bestätigt erst die vollständig zurückgelesene neue Matrix nach abgeschlossener Zeile. Es bewegt keine Achse und vergleicht G54 vor und nach dem Befehl.", "applies": ["6axis_twp_xyzabc"], "evidence": [{"layer": "gateway", "file": "test_plane_gateway.py", "title": "test_define_waits_for_whole_new_matrix_no_motion_g54_untouched"}]},

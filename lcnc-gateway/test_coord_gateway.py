@@ -731,6 +731,57 @@ class TestOffsetsRead(_Base):
         self.assertEqual((r["ok"], r["confirmed"]), (True, True), r)
         self.assertEqual(self.cls(cb.need_start(range(1, 10))), cb.CONFIRMED)
 
+    def test_k225_provenance_is_read_before_the_final_ledger_proof(self):
+        seen = []
+        original = gw_zeros._coord_read
+        async def records(owner, rows, admit):
+            self.assertEqual(owner, self.link)
+            self.assertEqual(owner.stat.task_mode, linuxcnc.MODE_MDI)
+            self.assertIsNotNone(admit)
+            for row in rows:
+                gw_facts._session.prove(row, {})
+            seen.append('records')
+            return {row: {} for row in rows}
+        async def full(*args, **kwargs):
+            seen.append('full')
+            return await original(*args, **kwargs)
+        with mock.patch.object(gw_zeros, '_records_an_angle', return_value=True), \
+                mock.patch.object(gw_zeros, '_wcs_records_ready', records), \
+                mock.patch.object(gw_zeros, '_coord_read', full):
+            answer = self.send()
+        self.assertTrue(answer['confirmed'], answer)
+        self.assertTrue(gw_zeros._wcs_angle_shown(1), 'fresh start must read the stored provenance')
+        self.assertEqual(seen, ['records', 'full'])
+        self.assertEqual(self.cls(cb.need_start(range(1, 10))), cb.CONFIRMED)
+
+    def test_k225_unknown_provenance_is_separate_from_a_valid_coordinate_read(self):
+        async def unavailable(*args, **kwargs):
+            raise gw_state._WriteRefused(gw_zeros.WCS_RECORD_NO_ROWS)
+        with mock.patch.object(gw_zeros, '_records_an_angle', return_value=True), \
+                mock.patch.object(gw_zeros, '_wcs_records_ready', unavailable):
+            answer = self.send()
+        self.assertTrue(answer['confirmed'], answer)
+        self.assertEqual(answer.get('record'), gw_zeros.WCS_RECORD_NO_ROWS)
+        self.assertFalse(gw_zeros._wcs_angle_shown(1))
+
+    def test_k225_three_axis_read_keeps_the_existing_number_of_writes(self):
+        with mock.patch.object(gw_zeros, '_records_an_angle', return_value=False), \
+                mock.patch.object(gw_zeros, '_wcs_records_ready', side_effect=AssertionError('no A-axis read')):
+            answer = self.send()
+        self.assertTrue(answer['confirmed'], answer)
+        count = len(cb.python_read_job((0, 1, 2), range(1, 10), '0'*16).lines)
+        self.assertEqual([name for name, _ in self.ctl.calls], ['mode']+['mdi']*count)
+
+    def test_k225_full_read_updates_the_row_compared_with_provenance(self):
+        cache = gw_state._status_runtime.wcs_cache[0]
+        old = dict(cache)
+        self.addCleanup(cache.update, old)
+        cache.update(x=123., y=456., z=789.)
+        answer = self.send()
+        self.assertTrue(answer['confirmed'], answer)
+        row = self.snap().values.rows[1]
+        self.assertEqual([cache[k] for k in ('x', 'y', 'z')], list(row[:3]))
+
     def test_is_closed_on_in_auto(self):
         """Q508-1a: no automatic switch out of ON + AUTO — the gate refuses."""
         gw_state._shared_status = _payload(task_mode=linuxcnc.MODE_AUTO, enabled=True)

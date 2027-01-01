@@ -19,14 +19,28 @@ function wire() {
 }
 const state = (raw: unknown) => planeStatusOf(raw, context);
 describe('one adopted plane status', () => {
+  it('K225: a live G54 value on a fresh start cannot replace the ledger proof', () => {
+    const w = wire(); w.data.g5x_index = 1; w.coord_basis.state = 'unconfirmed';
+    expect(state(w).g54).toBeNull();
+    expect(state(w).datumMatches).toBeNull();
+  });
+  it('K225: an open G54 row gives the ledger reason, never an instruction to wait', () => {
+    const w = { ...wire(), coord_basis: { state: 'unconfirmed', open_rows: [1], path: 'python',
+      capability: 'untried', reason: 'Coordinate basis not confirmed' } };
+    expect(planeDatumWhy(w)).toBe('Coordinate basis not confirmed');
+    for (const capability of ['error', 'unavailable']) {
+      const bad = { ...w, coord_basis: { ...w.coord_basis, capability, reason: 'Full coordinate read unavailable — restart LinuxCNC' } };
+      expect(planeDatumWhy(bad)).toBe(bad.coord_basis.reason);
+    }
+  });
   it('K215 H2: the G54 pose proof is required before Keep Zero, even before any plane exists', () => {
     const data = { ...wire().data, twp_defined: false, g5x_index: 1 };
-    expect(planeDatumWhy({ data })).toBeNull();
+    expect(planeDatumWhy({ ...wire(), data })).toBeNull();
     for (const over of [{ wcs_prov_open: [true] }, { wcs_prov_a: [] }, { wcs_prov_open: null }])
-      expect(planeDatumWhy({ data: { ...data, ...over } })).toBe('G54 pose not read — wait for a fresh status');
+      expect(planeDatumWhy({ ...wire(), data: { ...data, ...over } })).toBe('G54 pose unknown — set it again with table at 0');
     for (const a of [-.01001, 15])
-      expect(planeDatumWhy({ data: { ...data, wcs_prov_a: [a] } })).toBe('G54 was set tilted — set it again with table at 0');
-    for (const a of [null, -.01, 0, .01]) expect(planeDatumWhy({ data: { ...data, wcs_prov_a: [a] } })).toBeNull();
+      expect(planeDatumWhy({ ...wire(), data: { ...data, wcs_prov_a: [a] } })).toBe('G54 was set tilted — set it again with table at 0');
+    for (const a of [null, -.01, 0, .01]) expect(planeDatumWhy({ ...wire(), data: { ...data, wcs_prov_a: [a] } })).toBeNull();
   });
   it('removes the saved datum from the composed origin; uses a right-handed triad', () => {
     const s = state(wire());
@@ -39,6 +53,8 @@ describe('one adopted plane status', () => {
     const w = wire(); w.coord_basis.state = 'unconfirmed';
     expect(state(w).g54).toBeNull(); expect(state(w).datumMatches).toBeNull();
     w.data.g5x_index = 1;
+    expect(state(w).g54).toBeNull(); expect(state(w).datumMatches).toBeNull();
+    w.coord_basis.state = 'confirmed';
     expect(state(w).g54?.slice(0, 3)).toEqual([99, 98, 97]); expect(state(w).datumMatches).toBe(false);
   });
   it('an unread / tilted provenance is not datum equality', () => {

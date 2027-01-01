@@ -2,7 +2,7 @@ import { test, expect, type Page } from './test';
 import { ctl } from './ctl';
 import { settleLayout } from './layout-fixtures';
 import { measureLayout, sidewaysOverflow } from './layout-audit';
-import { P, openPlane, guide, btn, step, adoptPlane, plane } from './plane-guide';
+import { P, openProvenPlane, guide, btn, step, adoptPlane, plane } from './plane-guide';
 
 // Offline oracle: plane_setup.matrix_from_angles(20,0,0), then
 // plane_head.head_solution(normal,0,0,0,30,[-360,360],[-360,360]).
@@ -21,7 +21,7 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
                        { name: 'portrait-fullhd', width: 1080, height: 1920 }]) for (const zoom of [1, 1.5]) for (const theme of ['light', 'dark']) {
   test(`Plane guide pictures and fit: ${viewport.name} ${zoom * 100}% ${theme}`, async ({ page }, info) => {
     test.setTimeout(120_000);
-    await openPlane(page, null, { ...viewport, touch: true });
+    await openProvenPlane(page, null, { ...viewport, touch: true });
     await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { display: { theme }, probe: { probeTool: 99 } } } });
     await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
     const shots: unknown[] = [];
@@ -142,7 +142,7 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
     await shot('08-recovery-refused');
     // A fresh entry with an existing plane, not the preceding interrupted
     // update's page-local failure. The Clear action has its own scenario.
-    await openPlane(page, 'Current Head', { ...viewport, touch: true });
+    await openProvenPlane(page, 'Current Head', { ...viewport, touch: true });
     await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { display: { theme }, probe: { probeTool: 99 } } } });
     await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
     await plane(page, false, { twp_plane: TILT_PINS });
@@ -155,7 +155,7 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
 }
 
 test('1600 by 1000: both labelled rows fit; a smaller pane changes method navigation without resizing the window', async ({ page }) => {
-  await openPlane(page, 'Known Angles', { name: 'desktop', width: 1600, height: 1000, touch: false });
+  await openProvenPlane(page, 'Known Angles', { name: 'desktop', width: 1600, height: 1000, touch: false });
   await btn(page, 'Keep Zero').click();
   await settleLayout(page);
   expect(await guide(page).locator('.guideBody').evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);

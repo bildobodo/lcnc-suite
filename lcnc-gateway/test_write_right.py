@@ -727,6 +727,8 @@ class TestASequenceCutShort(_Right):
             return None, False
         adopt = gateway._adopt_m535_datum
         for p in (mock.patch.object(gateway, "twp_capture_check", lambda _s: None),
+                  mock.patch.object(gw_zeros, '_coord_read_safe', return_value=(True, None)),
+                  mock.patch.object(gw_coords, 'coordinate_basis_reason', return_value=None),
                   mock.patch.object(gw_state, "_live_policy_state", lambda _a: pstate),
                   mock.patch.object(gw_state, "_reader_get", reader.get),
                   mock.patch.object(gateway, "require_no_eoffset", lambda: None),

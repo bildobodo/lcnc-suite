@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""23B and K206 native proof; ONLY under native-run + restore_lan ExecStopPost.
+"""23B/K206 and K225 native proof; ONLY under native-run + restore_lan ExecStopPost.
 
 Run by the operator, never by the offline gate. A patched commit descending
 from BASE is required. No second error_channel reader, no LinuxCNC launch
@@ -7,6 +7,7 @@ outside the existing native harness. Every setup MDI line is top-level.
 """
 from __future__ import annotations
 import argparse
+import json
 import math
 from pathlib import Path
 import queue
@@ -15,8 +16,8 @@ import sys
 import time
 import traceback
 
-BASE = 'a6b1c394ad0a0811edf36833feba3c547b9468a6'
-CASES = ('DEFINE', 'REPLACE', 'PLAN_ARMED', 'PLAN_UNARMED', 'PLAN_TARGET_CHANGED',
+BASE = '1d0294ce11770d4389bdb52cc2f3a134c6fe3851'
+CASES = ('GUIDE_CHAIN', 'READ_IN_PLANE', 'CAPTURE_CHAIN', 'DEFINE', 'REPLACE', 'PLAN_ARMED', 'PLAN_UNARMED', 'PLAN_TARGET_CHANGED',
          'COMMAND_JOINTS', 'ORIENT', 'G54_AFTER_ALIGN', 'ORIENT_FROM_TOP', 'ABORT_DURING_BC', 'RETRY_AFTER_ABORT')
 COLUMNS = (0, 1, 2, 14, 15, 16)
 SAME = 2e-5
@@ -24,6 +25,37 @@ FRACTIONAL_G54 = (-100.12345678, 140.23456789, -725.0123456)+(0.,)*7
 G54_KEYS = tuple(range(5221, 5231))
 # Independent native oracle: six-place save_parameters plus arithmetic.
 SAVED_G54_TOL = .000000501
+RECORD_KEYS = tuple(range(5231, 5237))
+
+
+def record_file(ctx):
+    paths = [line.split('=', 1)[1].split('#', 1)[0].strip() for line in ctx['ini'].read_text().splitlines()
+             if '=' in line and line.split('=', 1)[0].strip() == 'PARAMETER_FILE']
+    if len(paths) != 1:
+        raise RuntimeError('one parameter file required')
+    target = (ctx['ini'].parent/paths[0]).resolve()
+    if not target.is_relative_to(ctx['run'].resolve()):
+        raise RuntimeError('only the disposable native parameter file may be changed')
+    return target
+
+
+def record_rows(path):
+    return {int(words[0]): float(words[1]) for line in path.read_text().splitlines()
+            if len(words := line.split()) >= 2 and words[0].isdigit()}
+
+
+def prepare_record_rows(kind):
+    def step(ctx):
+        target = record_file(ctx)
+        values = record_rows(target)
+        values.update(dict(zip(RECORD_KEYS, (1., 0., 17., *FRACTIONAL_G54[:3]))))
+        removed = RECORD_KEYS if kind == 'none' else (5232,)
+        for key in removed:
+            values.pop(key, None)
+        target.write_text(''.join(f'{key}\t{value:.9f}\n' for key, value in sorted(values.items())))
+        ctx['report']['missing_records'] = {'kind': kind, 'removed': removed, 'before_start': record_rows(target)}
+        return []
+    return 'missing-records-before-start', step
 
 
 def set_fractional_g54(go):
@@ -114,7 +146,7 @@ def sampler(sv):
     sv.CFG += 'fff'
 
 
-def make_step(nr, sv):
+def make_step(nr, sv, missing_records=None):
     def step(ctx):
         import linuxcnc  # status ONLY; the gateway owns the message stream
         c, rows = ctx['client'], ctx.setdefault('rows', [])
@@ -131,8 +163,12 @@ def make_step(nr, sv):
             with c.record_lock:
                 shown = dict(c.status)
                 coordinate_basis = getattr(c, 'coord_basis', None)
+                plane_envelope = dict(getattr(c, 'plane_envelope', {}))
+                publication = getattr(c, 'status_number', 0)
             return {'t': time.monotonic(), 'joints': list(stat.joint_actual_position[:6]),
                     'published': shown, 'coord_basis': coordinate_basis,
+                    'wire': {'data': shown, 'coord_basis': coordinate_basis, **plane_envelope},
+                    'publication': publication, 'settings': getattr(c, 'settings', None),
                     'commanded': list(stat.joint_position[:6]), 'task_mode': stat.task_mode,
                     'interp_state': stat.interp_state, 'echo_serial_number': stat.echo_serial_number,
                     'inpos': bool(stat.inpos), 'shown_commanded': shown.get('joint_commanded_pos'),
@@ -179,7 +215,9 @@ def make_step(nr, sv):
                 if reply.get('req_id') == rid:
                     if abort_bc and not aborted:
                         raise RuntimeError('Orient ended without a measured B/C move: no abort evidence')
-                    events.append({'cmd': cmd, 'fields': fields, 'before': start, 'reply': reply, 'after_reply': snapshot()})
+                    after = snapshot()
+                    events.append({'cmd': cmd, 'fields': fields, 'before': start, 'reply': reply, 'after_reply': after,
+                                   'elapsed_seconds': after['t']-start['t'], 'coord_read': reply.get('coord_read')})
                     nr.write_json(ctx['run']/'command-events.json', events)
                     return reply
             raise RuntimeError(f'no reply for {rid}')
@@ -206,6 +244,34 @@ def make_step(nr, sv):
             if not passed:
                 raise RuntimeError(case+' failed; no further case')
 
+        def after_reply():
+            after = events[-1]['after_reply']['publication']
+            deadline = time.monotonic()+5
+            while time.monotonic() < deadline:
+                picture = snapshot()
+                data = picture['published']
+                if picture['publication'] > after and data.get('interp_state') == 1 and data.get('inpos') is True:
+                    return picture
+                time.sleep(.01)
+            raise RuntimeError('No publication after the correlated reply')
+
+        def guide_row(name, picture, event=None):
+            return {'name': name, 'wire': picture['wire'], 'publication': picture['publication'],
+                    'settings': picture['settings'], 'fresh': True, **({'event': event} if event else {})}
+
+        def guide_event(kind, **fields):
+            command = events[-1]
+            return {'type': kind, **fields, 'after': command['after_reply']['publication'],
+                    'connection': {'session': c.session, 'planeSession': command['before']['published'].get('plane_session')}}
+
+        def evaluate_guide(name, trace):
+            source, result = ctx['run']/(name+'-trace.json'), ctx['run']/(name+'-ts.json')
+            nr.write_json(source, trace)
+            process = subprocess.run(['node', str(ctx['tree']/'scripts/plane_guide_readback.cjs'), str(source), str(result)],
+                                     capture_output=True, text=True)
+            (ctx['run']/(name+'-ts.log')).write_text(process.stdout+process.stderr)
+            return process.returncode == 0 and result.is_file() and json.loads(result.read_text()).get('ready') is True
+
         c.prepare(6)
         c.request('home_all')
         nr._wait(c, lambda s: s.get('homed') and (all(s['homed'][:6]) if isinstance(s['homed'], list) else True), 60, 'homed')
@@ -213,8 +279,11 @@ def make_step(nr, sv):
         for line in ('G21', 'G90', 'G94', 'G92.1', 'M428', 'G69', 'G53 G0 Z0', 'G53 G0 B0 C0 A0'):
             go(line)
         set_fractional_g54(go)
-        go('T99 M6', declared=(99,))
-        go('G43 H99')
+        nr._save_section(c, 'probe', {**((c.settings or {}).get('probe') or {}), 'probeTool': 99})
+        nr._wait(c, lambda _s: ((c.settings or {}).get('probe') or {}).get('probeTool') == 99, 5, 'probe tool setting')
+        go('G10 L1 P5 Z50 R3')
+        go('T5 M6', declared=(5,))
+        go('G43 H5')
         if not g54_matches(nr, c, stat):
             raise RuntimeError('Fractional G54 not confirmed')
         ctx['report']['plane_setup_schema'] = {'base': BASE, 'joint_columns': COLUMNS,
@@ -222,6 +291,66 @@ def make_step(nr, sv):
             'rotation_oracle': r, 'g54_expected': FRACTIONAL_G54, 'nutation': nu,
             'tolerances': {'standstill': SAME, 'matrix': 2e-8}}
         try:
+            if missing_records:
+                before = snapshot()
+                reply, samples = measured('MISSING_RECORD_ROWS', lambda: raw('coord_read'))
+                after = after_reply()
+                saved = record_rows(record_file(ctx))
+                expected_open = missing_records == 'partial'
+                record('MISSING_RECORD_ROWS', reply.get('confirmed') is True
+                       and after['published']['wcs_prov_open'][0] is expected_open
+                       and all(key in saved for key in RECORD_KEYS)
+                       and (not expected_open or saved[5232] == -1.) and motion(samples, range(6)) < SAME,
+                       kind=missing_records, before=before, reply=reply, after=after,
+                       saved={key: saved.get(key) for key in RECORD_KEYS})
+                return rows
+
+            trace = {'way': 'angles', 'session': c.session, 'records': [guide_row('fresh-start', snapshot())]}
+            kept, samples = measured('GUIDE_KEEP_ZERO', lambda: raw('coord_read'))
+            if kept.get('confirmed') is not True or motion(samples, range(6)) >= SAME:
+                record('GUIDE_CHAIN', False, keep_reply=kept)
+            trace['records'].append(guide_row('keep-zero', after_reply(), guide_event('readDatum', keep=True)))
+            defined, _ = measured('GUIDE_DEFINE', lambda: raw('twp_define_angles', **definition))
+            if defined.get('ok') is not True:
+                record('GUIDE_CHAIN', False, define_reply=defined)
+            trace['records'].append(guide_row('define', after_reply(), guide_event('definition', expected=defined['plane'])))
+            preview = raw('twp_orient_plan', expected_plane=defined['plane'])
+            if preview.get('ok') is not True:
+                record('GUIDE_CHAIN', False, preview=preview)
+            oriented, _ = measured('GUIDE_ORIENT', lambda: raw('twp_orient', expected_plane=defined['plane'], expected_target=preview['target']))
+            trace['records'].append(guide_row('orient', after_reply()))
+            record('GUIDE_CHAIN', oriented.get('ok') is True and evaluate_guide('GUIDE_CHAIN', trace),
+                   keep_reply=kept, define_reply=defined, orient_reply=oriented,
+                   ts_trace='GUIDE_CHAIN-trace.json', ts_result='GUIDE_CHAIN-ts.json')
+
+            go('G90')  # a foreign MDI opens the ledger, without changing the frame
+            nr._wait(c, lambda _s: (c.coord_basis or {}).get('state') == 'unconfirmed', 5, 'foreign MDI opened the basis')
+            before = snapshot()
+            read, samples = measured('READ_IN_PLANE', lambda: raw('coord_read'))
+            after = after_reply()
+            fields = ('twp_plane', 'twp_datum', 'g5x_index', 'kins_type', 'twp_active', 'twp_defined',
+                      'twp_pose_a', 'twp_pose_b', 'twp_pose_c')
+            record('READ_IN_PLANE', read.get('confirmed') is True and aligned_g54_picture(after)
+                   and before['coord_basis'].get('state') != 'confirmed'
+                   and all(before['published'].get(k) == after['published'].get(k) for k in fields)
+                   and before['tool_offset'] == after['tool_offset'] and before['g5x_offset'] == after['g5x_offset']
+                   and motion(samples, range(6)) < SAME, before=before, after=after, reply=read)
+
+            go('G69')
+            capture_before = snapshot()
+            captured, samples = measured('CAPTURE_CHAIN', lambda: raw('twp_capture'))
+            capture_after = after_reply()
+            capture_trace = {'way': 'head', 'session': c.session, 'records': [guide_row('before-capture', capture_before),
+                guide_row('capture', capture_after, guide_event('definition', expected=captured.get('plane')))]}
+            record('CAPTURE_CHAIN', captured.get('ok') is True and motion(samples, range(6)) < SAME
+                   and evaluate_guide('CAPTURE_CHAIN', capture_trace), reply=captured, after=capture_after,
+                   ts_trace='CAPTURE_CHAIN-trace.json', ts_result='CAPTURE_CHAIN-ts.json')
+            for line in ('G69', 'G53 G0 B0 C0'):
+                go(line)
+            reset_datum = raw('set_wcs', target='G54', **dict(zip(('x', 'y', 'z'), FRACTIONAL_G54)))
+            if reset_datum.get('ok') is not True:
+                raise RuntimeError(f'G54 setup not restored: {reset_datum}')
+            set_fractional_g54(go)
             go('G20 G91')  # the API's origin stays mm; the caller's modes return
             reply, samples = measured('DEFINE', lambda: raw('twp_define_angles', **definition))
             record('DEFINE', reply.get('ok') is True and same_plane(reply.get('plane'), False)
@@ -328,6 +457,7 @@ def main():
     ap.add_argument('--scripts', type=Path, required=True)
     ap.add_argument('--run-dir', type=Path, required=True)
     ap.add_argument('--commit', required=True, help='commit containing the 23B patch, descended from BASE')
+    ap.add_argument('--missing-records', choices=('none', 'partial'), help='separate fresh native copy with missing G54 record rows')
     args = ap.parse_args()
     root = args.scripts.resolve()
     if subprocess.run(['git', '-C', str(root), 'merge-base', '--is-ancestor', BASE, args.commit]).returncode:
@@ -344,8 +474,10 @@ def main():
     nr.FRAME_KEYS = tuple(nr.FRAME_KEYS)+('permissions', 'permission_reasons', 'kins_type', 'twp_defined', 'twp_active', 'joint_commanded_pos')
     profile = '6axis_twp_xyzabc'
     nr.PROFILES[profile] = ('lcnc_suite_sim_6axis_twp_xyzabc.ini', 6)
-    steps = [nr.make_tree(args.commit, profile), nr.make_copy(profile), nr.start_copy(), nr.connect_client(),
-             nr.servo_device(), make_step(nr, sv)]
+    steps = [nr.make_tree(args.commit, profile), nr.make_copy(profile)]
+    if args.missing_records:
+        steps.append(prepare_record_rows(args.missing_records))
+    steps += [nr.start_copy(), nr.connect_client(), nr.servo_device(), make_step(nr, sv, args.missing_records)]
     with heavy_lock('twp-setup-23B', wait=None):
         try:
             report = nr.run(SystemHost(), steps, args.run_dir)
@@ -354,7 +486,8 @@ def main():
             return 2
     nr.write_json(args.run_dir/'report.json', report)
     statuses = {row['case']: row['status'] for row in report.get('rows', [])}
-    return int(bool(report.get('error')) or any(statuses.get(case) != 'PASS' for case in (*CASES, 'CLEANUP')))
+    cases = ('MISSING_RECORD_ROWS',) if args.missing_records else CASES
+    return int(bool(report.get('error')) or any(statuses.get(case) != 'PASS' for case in (*cases, 'CLEANUP')))
 
 
 if __name__ == '__main__':

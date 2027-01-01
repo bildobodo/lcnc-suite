@@ -31,13 +31,38 @@ commanded motion, not on encoder jitter. LinuxCNC's MAX_JOINTS tuple is read
 as its first six XYZABC entries, like plane_motion.commanded_joints; trailing
 unconfigured slots do not invalidate the preview. The display still draws actual ABC.
 
-The adapter requires the complete G54 row (XYZABCUVWR). Under G54 it uses
-the polled offsets; otherwise only the confirmed cached G54 row. A positive
+The adapter requires the coordinate ledger to confirm G54 and the complete
+G54 row (XYZABCUVWR). Under G54 it then uses the polled offsets; otherwise
+the confirmed cached G54 row. Live offsets alone are not a full read. A positive
 same-storage-frame comparison of the datum is mandatory, using the shared
 TWP_PROV_A_EPS (0.01°) for a recorded near-zero table angle. Unknown provenance
 is not equality and `!twpDatumStale` is not a substitute. Parameter-file
 precision uses 0.000000501, definition read-back 2e-6 mm and 2e-8 matrix
 entries, rotary state the existing `TWP_POSE_EPS_DEG`.
+
+If G54 is unread, Keep Zero performs one deliberate `coord_read`; an
+existing plane instead offers Read G54. Both use `parameterRead`, including
+its arm and AUTO restrictions. A proved Keep Zero remains a local choice
+without arm or any command. The ACK does not check the step: a later fresh,
+settled publication on the same connection must contain the full proof.
+An explicit press can retry an error. An unavailable reader or a detector
+path names its reason without offering a read that cannot prove G54.
+
+On machines with A, the command first proves the angle record through the
+existing parameter-file path. Missing rows must not become known zeroes
+through Python parameter lookup. The full coordinate read is last; its
+adopted rows update the WCS cache in the same synchronous adoption. A file
+record failure has a separate `record` reason and does not invalidate a
+successful numeric read. Unknown or tilted provenance still closes the guide.
+
+Define, Orient, Capture and result commit finish with a non-deliberate full
+read. Define/Orient/commit reuse their final file save for the angle record;
+Capture reads it after setting G54. A stopped or failed final read retains
+the already confirmed plane/head effect and reports G54 as unproved, with
+no rollback. Replies include `coord_read` with confirmation, reason and
+elapsed seconds. A standalone Read preserves unchanged contacts, results,
+recovery and plane_session; a newly proven different G54 invalidates their
+basis. Neither opening the guide nor the status cycle initiates a read.
 
 ## Completion and navigation
 

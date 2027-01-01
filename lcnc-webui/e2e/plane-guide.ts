@@ -17,22 +17,32 @@ export async function openPlane(p: Page, way: 'Known Angles' | 'Current Head' | 
   await openLayout(p, PROFILES[2]!, viewport);
   await viewerBuilt(p);
   await ctl({ op: 'setKins', kins: { ...PROFILES[2]!.kins, params: { nut_angle: 30 } } });
-  await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { probe: { probeTool: 99 } } } });
+  await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { probe: { probeTool: null } } } });
   await ctl({ op: 'status_delta', data: { plane_session: 'published-source-1', reader_fresh: true,
     inpos: true, current_vel: 0, controller_error: false, twp_defined: false, twp_active: false,
     twp_plane: null, twp_datum: null, twp_pose_a: -1e9, twp_pose_b: -1e9, twp_pose_c: -1e9,
     joint_commanded_pos: [0, 0, -20, 0, 0, 0, ...Array(10).fill(0)], rotary_abc: [0, 0, 0], g5x_index: 1, kins_type: 0,
     g5x_offset: [...P.datum, 0, 0, 0, 0, 0, 0], g92_offset: Array(9).fill(0), rotation_xy: 0,
     wcs_table: [{ x: 10, y: 20, z: -30, a: 0, b: 0, c: 0, u: 0, v: 0, w: 0, r: 0 }],
-    wcs_prov_a: [null], wcs_prov_open: [false], tool_number: 99, tool_table_z: 50,
-    tool_offset: [0, 0, 50, 0, 0, 0, 0, 0, 0], gcodes: [430, 900],
-  }, envelope: { plane_points: { valid: false, applied: false, invalid_reason: null },
-    plane_results: { valid: false, applied: false, invalid_reason: null, recovery: null }, coord_basis: 'default' } });
+    wcs_prov_a: Array(9).fill(null), wcs_prov_open: Array(9).fill(true), tool_number: 0, tool_table_z: null,
+    tool_offset: Array(9).fill(0), gcodes: [490, 900],
+  }, envelope_nulls: ['plane_points', 'plane_results'], envelope: { coord_basis: { state: 'unconfirmed', path: 'python',
+    capability: 'untried', reason: 'Coordinate basis not confirmed', open_rows: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    index_open: true, findings: {}, read: null } } });
   await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: PLAN });
   await p.locator('[data-strip="setup"]').getByRole('button', { name: 'Plane Setup', exact: true }).click();
   if (way) await btn(p, way).click();
   await expect(guide(p)).toBeVisible();
   await ctl({ op: 'clearCmds' });
+}
+/** Explicit prepared-machine fixture for layout and unrelated regressions.
+ * Fresh-start / read tests use openPlane and publish their proof themselves. */
+export async function openProvenPlane(p: Page, way: 'Known Angles' | 'Current Head' | null = 'Known Angles',
+                                      viewport: LayoutViewport = VIEWPORTS[0]!) {
+  await openPlane(p, way, viewport);
+  await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { probe: { probeTool: 99 } } } });
+  await ctl({ op: 'status_delta', data: { wcs_prov_a: [null], wcs_prov_open: [false], tool_number: 99, tool_table_z: 50,
+    tool_offset: [0, 0, 50, 0, 0, 0, 0, 0, 0], gcodes: [430, 900] }, envelope: { coord_basis: 'default' } });
 }
 export async function plane(p: Page, active = false, over: Record<string, unknown> = {}) {
   await ctl({ op: 'status_delta', data: { twp_defined: true, twp_active: active,

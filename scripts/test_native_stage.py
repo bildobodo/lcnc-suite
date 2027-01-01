@@ -9635,3 +9635,81 @@ def test_k215_client_keeps_coordinate_basis_with_its_status_arrival():
     client.take({'type': 'status_delta', 'data': {'g5x_index': 1}, 'coord_basis': {'state': 'unconfirmed', 'open_rows': [1]}})
     assert seen[0] == ({'g5x_index': 6}, first)
     assert seen[1] == ({'g5x_index': 1}, {'state': 'unconfirmed', 'open_rows': [1]})
+
+
+def test_k225_client_retains_explicit_plane_envelopes_and_counts_publications():
+    from test_support.live_session import SimulatorClient
+    client = SimulatorClient('', auto_confirm=False)
+    assert client.plane_envelope == {} and client.status_number == 0
+    client.take({'type': 'status', 'data': {}, 'plane_points': None, 'plane_results': None})
+    assert client.plane_envelope == {'plane_points': None, 'plane_results': None}
+    client.take({'type': 'reply', 'cmd': 'coord_read', 'ok': True})
+    assert client.status_number == 1
+    saved = {'recovery': {'restore_id': 'r'}}
+    client.take({'type': 'status_delta', 'data': {}, 'plane_results': saved})
+    assert client.status_number == 2 and client.plane_envelope['plane_results'] is saved
+
+
+def test_k225_native_guide_replay_uses_the_actual_typescript(tmp_path):
+    import copy
+    import json
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    datum = [10., 20., 30.]
+    plane = {'origin': [0., 0., 0.], 'datum': datum, 'rotation': [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]}
+    connection = {'session': 'native-test', 'planeSession': 'reader'}
+    data = dict(plane_session='reader', reader_fresh=True, twp_defined=False, twp_active=False, twp_plane=None,
+                twp_datum=None, twp_pose_a=-1e9, twp_pose_b=-1e9, twp_pose_c=-1e9,
+                rotary_abc=[0., 0., 0.], g5x_index=1, kins_type=0, g5x_offset=[*datum, 0., 0., 0., 0., 0., 0.],
+                rotation_xy=0., wcs_table=[dict(zip('xyzabcuvwr', [*datum, 0., 0., 0., 0., 0., 0., 0.]))],
+                wcs_prov_open=[False], wcs_prov_a=[None], tool_number=5, tool_table_z=50.,
+                tool_offset=[0., 0., 50., 0., 0., 0., 0., 0., 0.], gcodes=[430, 900],
+                interp_state=1, inpos=True, current_vel=0., controller_error=False, permissions={'probe': True})
+    def row(name, publication, state, event=None):
+        return {'name': name, 'publication': publication, 'fresh': True, 'settings': {'probe': {'probeTool': 99}},
+                'wire': {'data': state, 'coord_basis': {'state': 'confirmed', 'open_rows': []},
+                         'plane_points': None, 'plane_results': None}, **({'event': event} if event else {})}
+    first = row('fresh', 1, data)
+    first['wire']['coord_basis'] = {'state': 'unconfirmed', 'open_rows': [1], 'reason': 'Coordinate basis not confirmed'}
+    defined = {**data, 'twp_defined': True, 'twp_plane': [*datum, 0., 0., 1., 1., 0., 0.], 'twp_datum': datum}
+    aligned = {**defined, 'twp_active': True, 'kins_type': 2, 'g5x_index': 6, 'twp_pose_a': 0., 'twp_pose_b': 0., 'twp_pose_c': 0.}
+    trace = {'way': 'angles', 'session': 'native-test', 'records': [first,
+        row('read', 3, data, {'type': 'readDatum', 'keep': True, 'after': 2, 'connection': connection}),
+        row('define', 5, defined, {'type': 'definition', 'expected': plane, 'after': 4, 'connection': connection}),
+        row('orient', 7, aligned)]}
+    for case in ('valid', 'open-after-align', 'reply-only', 'probe-in-spindle', 'missing-probe-setting'):
+        candidate = copy.deepcopy(trace)
+        if case == 'open-after-align':
+            candidate['records'][-1]['wire']['coord_basis'] = first['wire']['coord_basis']
+        elif case == 'reply-only':
+            candidate['records'][1]['event']['after'] = 3
+        elif case == 'probe-in-spindle':
+            candidate['records'][-1]['wire']['data']['tool_number'] = 99
+        elif case == 'missing-probe-setting':
+            candidate['records'][-1]['settings'] = {}
+        source, result = tmp_path/(case+'.json'), tmp_path/(case+'-result.json')
+        source.write_text(json.dumps(candidate))
+        process = subprocess.run(['node', str(root/'scripts/plane_guide_readback.cjs'), str(source), str(result)],
+                                 capture_output=True, text=True)
+        assert process.returncode == (0 if case == 'valid' else 1), process.stdout+process.stderr
+        replay = json.loads(result.read_text())
+        assert replay['ready'] is (case == 'valid')
+        assert replay['records'][0]['view']['marks']['datum'] == 'unknown'
+
+
+@pytest.mark.parametrize('kind, missing', [('none', set(range(5231, 5237))), ('partial', {5232})])
+def test_k225_missing_records_are_prepared_only_in_the_disposable_copy(tmp_path, kind, missing):
+    from twp_setup_native import prepare_record_rows, record_rows
+    config = tmp_path/'configs'
+    config.mkdir()
+    ini, parameters = config/'machine.ini', config/'machine.var'
+    ini.write_text('[RS274NGC]\nPARAMETER_FILE = machine.var\n')
+    parameters.write_text('5221 10\n5231 1\n5232 0\n5233 17\n5234 10\n5235 20\n5236 30\n')
+    ctx = {'ini': ini, 'run': tmp_path, 'report': {}}
+    prepare_record_rows(kind)[1](ctx)
+    saved = record_rows(parameters)
+    assert not missing.intersection(saved)
+    assert saved[5221] == 10
+    ini.write_text('[RS274NGC]\nPARAMETER_FILE = ../../outside.var\n')
+    with pytest.raises(RuntimeError, match='disposable'):
+        prepare_record_rows(kind)[1](ctx)

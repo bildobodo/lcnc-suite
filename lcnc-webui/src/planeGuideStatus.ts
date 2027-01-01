@@ -58,24 +58,38 @@ export interface PlaneStatusContext {
 
 /** A known G54 value alone cannot bind the guide's later plane datum.
  * The stored row must have been established in the table-zero frame. */
+function ledgerWhy(raw: unknown): string | null {
+  const cb = object(object(raw)?.coord_basis), findings = object(cb?.findings);
+  return text(findings?.row1) ?? (cb?.state === 'confirmed' && Array.isArray(cb.open_rows) && !cb.open_rows.includes(1)
+    ? null : text(cb?.reason) ?? 'Coordinate basis not confirmed');
+}
+
+/** A deliberate retry may recover an error, never an unavailable reader. */
+export function planeReadAvailable(raw: unknown): boolean {
+  const cb = object(object(raw)?.coord_basis);
+  return ledgerWhy(raw) !== null && cb?.path === 'python'
+    && ['untried', 'ok', 'failed', 'error'].includes(String(cb.capability));
+}
+
 export function planeDatumWhy(raw: unknown): string | null {
+  const why = ledgerWhy(raw);
+  if (why) return why;
   const d = object(object(raw)?.data);
   if (!Array.isArray(d?.wcs_prov_open) || d.wcs_prov_open[0] !== false || !Array.isArray(d.wcs_prov_a))
-    return 'G54 pose not read — wait for a fresh status';
+    return 'G54 pose unknown — set it again with table at 0';
   const stamp = d.wcs_prov_a[0];
   if (stamp === null) return null;
-  if (finite(stamp) === null) return 'G54 pose not read — wait for a fresh status';
+  if (finite(stamp) === null) return 'G54 pose unknown — set it again with table at 0';
   return Math.abs(stamp as number) <= TWP_PROV_A_EPS ? null : 'G54 was set tilted — set it again with table at 0';
 }
 
 export function planeStatusOf(raw: unknown, c: PlaneStatusContext): PlaneStatus {
-  const msg = object(raw) ?? {}, d = object(msg.data) ?? {}, cb = object(msg.coord_basis);
+  const msg = object(raw) ?? {}, d = object(msg.data) ?? {};
   const fixture = finite(d.g5x_index), active = bool(d.twp_active), plane = livePlane(d);
   const row = Array.isArray(d.wcs_table) ? object(d.wcs_table[0]) : null;
   const cached = row && numbers(['x', 'y', 'z', 'a', 'b', 'c', 'u', 'v', 'w', 'r'].map(k => row[k]), 10);
   const offset = numbers(d.g5x_offset, 9), r = finite(d.rotation_xy);
-  const g54 = fixture === 1 && offset && r !== null ? [...offset, r]
-    : cb?.state === 'confirmed' && Array.isArray(cb.open_rows) && !cb.open_rows.includes(1) ? cached : null;
+  const g54 = ledgerWhy(raw) !== null ? null : fixture === 1 && offset && r !== null ? [...offset, r] : cached;
   const planeSession = text(d.plane_session);
   const connection = c.session && planeSession ? { session: c.session, planeSession } : null;
   const comparable = planeDatumWhy(raw) === null;
@@ -86,7 +100,7 @@ export function planeStatusOf(raw: unknown, c: PlaneStatusContext): PlaneStatus 
   return { publication: c.publication, fresh: c.fresh && d.reader_fresh === true,
     settled: d.interp_state === undefined || bool(d.inpos) === null || finite(d.current_vel) === null ? null
       : d.interp_state === INTERP_IDLE && d.inpos === true && d.current_vel === 0 && d.controller_error === false,
-    connection, g54, plane, datumMatches, active,
+    connection, g54, datumWhy: planeDatumWhy(raw), plane, datumMatches, active,
     frame: d.kins_type === 0 ? 'identity' : d.kins_type === 1 ? 'tcp' : d.kins_type === 2 ? 'plane' : null,
     fixture, abc: numbers(d.rotary_abc, 3), orientedAt: numbers([d.twp_pose_a, d.twp_pose_b, d.twp_pose_c], 3),
     tool: finite(d.tool_number), probeTool: c.probeTool,

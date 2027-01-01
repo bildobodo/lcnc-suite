@@ -45,6 +45,7 @@ export interface PlaneStatus {
   settled: boolean | null;
   connection: PlaneConnection | null;
   g54: readonly number[] | null;
+  datumWhy: string | null;
   plane: PlaneDefinition | null | undefined;
   /** Positive comparison of live G54 and the plane's saved datum in the
    * SAME storage frame. Never `!twpDatumStale`: that also returns false when
@@ -155,6 +156,7 @@ export function observePlaneGuide(m: PlaneGuideMemory, s: PlaneStatus): PlaneGui
  * `zero` binds the committed plane; KEEP is explicitly different from measured. */
 export type PlaneGuideEvent =
   | { type: "keepDatum" }
+  | ({ type: "readDatum"; keep: boolean } & PlaneReadback)
   | { type: "useExisting"; expected: PlaneDefinition }
   | { type: "keepPlaneZero"; expected: PlaneDefinition }
   | ({ type: "definition"; expected: PlaneDefinition } & PlaneReadback)
@@ -166,8 +168,11 @@ interface PlaneReadback { after: number; connection: PlaneConnection }
 export function updatePlaneGuide(m: PlaneGuideMemory, s: PlaneStatus, event: PlaneGuideEvent): PlaneGuideMemory {
   const n = observePlaneGuide(m, s), b = basis(s);
   if (event.type === "failed") return { ...n, failure: { step: event.step, reason: event.invalidReason || event.error } };
-  if (!b || s.settled !== true) return n;
+  if (!b || s.settled !== true || s.datumWhy !== null) return n;
   if (event.type === "keepDatum") return s.fixture === 1 && s.frame === "identity"
+    ? { ...n, keptDatum: b, failure: null } : n;
+  if (event.type === 'readDatum') return Number.isSafeInteger(event.after) && Number.isSafeInteger(s.publication) && s.publication > event.after
+    && sameConnection(event.connection, s.connection) && event.keep && s.fixture === 1 && s.frame === 'identity'
     ? { ...n, keptDatum: b, failure: null } : n;
   // A reply cannot retire a right which the publication still shows open.
   // An absent field is unknown, not proof that no restore is pending.
@@ -218,7 +223,7 @@ export interface PlaneGuideView {
 export function planeGuideView(memory: PlaneGuideMemory, s: PlaneStatus): PlaneGuideView {
   const m = observePlaneGuide(memory, s), steps = PLANE_STEPS[m.way];
   const marks: Record<PlaneStep, PlaneMark> = { datum: "todo", angles: "todo", head: "todo", face: "todo", align: "todo", zero: "todo", tool: "todo", ready: "todo" };
-  const proof = basis(s) !== null && s.settled === true;
+  const proof = basis(s) !== null && s.settled === true && s.datumWhy === null;
   const defined = proof && s.datumMatches === true && matches(m.definition, s), zero = defined && matches(m.zero, s);
   const poseKnown = vector(s.abc, 3) && vector(s.orientedAt, 3)
     && s.orientedAt.every(v => v > TWP_POSE_NONE_BELOW);
@@ -269,8 +274,8 @@ export function planeGuideView(memory: PlaneGuideMemory, s: PlaneStatus): PlaneG
     if (!steps.includes(start)) start = definitionStep(m.way);
     reason = s.recovery.reason ?? "Restore the saved plane, or probe the face again";
   }
-  if (inputUnknown && !s.recovery?.reason) reason = "Machine state not read — wait for a fresh status";
-  const motionWhy = !proof ? "Machine state not read — wait for a fresh status"
+  if (inputUnknown && !s.recovery?.reason) reason = s.fresh && s.settled === true ? s.datumWhy ?? "Machine state not read — wait for a fresh status" : "Machine state not read — wait for a fresh status";
+  const motionWhy = !proof ? reason ?? "Machine state not read — wait for a fresh status"
     : s.motionWhy === undefined ? "Motion permission not read" : s.motionWhy;
   const alignWhy = motionWhy ?? (!(s.fixture === 1 || s.fixture === 6 && frame) ? "Select G54 first"
     : !defined ? "Define the plane first" : null);

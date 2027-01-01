@@ -905,6 +905,12 @@
      ]
     },
     {
+     "id": "control:PlaneGuide.vue|MachineBtn:{datumWhy && readAvailable ? 'coordRead' : 'guideNext'}|@click=keep"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:coordRead|@click=readG54"
+    },
+    {
      "id": "control:PlaneGuide.vue|MachineBtn:guideNext|"
     },
     {
@@ -927,9 +933,6 @@
     },
     {
      "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'tools')"
-    },
-    {
-     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=keep"
     },
     {
      "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=reviewAgain"

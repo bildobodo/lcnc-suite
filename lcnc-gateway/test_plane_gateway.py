@@ -19,6 +19,8 @@ import gateway  # noqa: E402
 import gw_plane  # noqa: E402
 import gw_state  # noqa: E402
 import gw_link  # noqa: E402
+import gw_zeros  # noqa: E402
+import gw_coords  # noqa: E402
 import command_policy as cp  # noqa: E402
 import plane_setup  # noqa: E402
 from link_fixture import current  # noqa: E402
@@ -37,6 +39,56 @@ FACTS = {"declaration": {"module": "xyzacb_trsrn", "identity_first": False}, "id
 
 
 class TestPlaneGateway(_Base):
+    def test_k225_full_read_is_last_after_define_and_orient(self):
+        for cmd in (DEFINE, self.orient_msg()):
+            with self.subTest(cmd=cmd['cmd']):
+                self.g54_reads = 0
+                seen = []
+                async def read(owner, rows, deliberate, why, admit=None, *, publish_rows=False):
+                    self.assertIs(owner, gw_link.link())
+                    self.assertEqual(list(rows), [1])
+                    self.assertFalse(deliberate)
+                    self.assertTrue(publish_rows)
+                    self.assertIsNone(admit())
+                    self.assertEqual(self.g54_reads, 2)
+                    seen.append(list(self.cmd.calls))
+                    return True, None
+                if cmd['cmd'] == 'twp_define_angles':
+                    self.pins.update(twp_defined=0, twp_active=0)
+                    self.publish()
+                else:
+                    cmd = self.orient_msg()
+                with mock.patch.object(gw_zeros, '_coord_read_safe', read), \
+                        mock.patch.object(gw_coords, 'coordinate_basis_reason', return_value=None):
+                    answer = self._send(cmd)
+                self.assertEqual(len(seen), 1, answer)
+                self.assertTrue(answer['ok'], answer)
+                self.assertEqual(self.cmd.calls, seen[0], 'no write may reopen the final proof')
+                self.assertTrue(answer['coord_read']['confirmed'])
+
+    def test_k225_failed_final_read_keeps_the_confirmed_plane_effect(self):
+        with mock.patch.object(gw_zeros, '_coord_read_safe', return_value=(False, 'Full coordinate read failed — no reply')):
+            answer = self._send(DEFINE)
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(answer['last_confirmed'], 'defined')
+        self.assertEqual(answer['plane_state'], 'defined')
+        self.assertFalse(answer['coord_read']['confirmed'])
+        self.assertIn('G54 not confirmed', answer['error'])
+        self.assertEqual(sum(line == 'G69' for line in self._mdi_lines()), 0)
+
+    def test_k225_abort_in_final_read_does_not_finish_or_undo_the_plane(self):
+        seen = []
+        async def stopped(*args, **kwargs):
+            seen.extend(self.cmd.calls)
+            raise asyncio.CancelledError
+        with mock.patch.object(gw_zeros, '_coord_read_safe', stopped):
+            answer = self._send(DEFINE)
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(answer['last_confirmed'], 'defined')
+        self.assertEqual(answer['plane_state'], 'defined')
+        self.assertEqual(self.cmd.calls, seen)
+        self.assertFalse(answer['coord_read']['confirmed'])
+
     def test_k215_define_does_not_require_the_ui_g54_pose_provenance(self):
         # The command proves the numeric G54 save, not its UI pose stamp.
         # The page must explain its stronger read-back prerequisite BEFORE
@@ -200,6 +252,10 @@ class TestPlaneGateway(_Base):
         self.enterContext(mock.patch.object(gw_plane, "_plane_facts", lambda: copy.deepcopy(FACTS)))
         self.enterContext(mock.patch.object(gw_state, "_reader_request", self.rpc))
         self.enterContext(mock.patch.object(gw_plane._PlaneRun, "read_g54", self.g54_read))
+        # This fixture models plane/remap geometry, not the Python plugin.
+        # The real generated read and ledger adoption run in test_coord_gateway.
+        self.enterContext(mock.patch.object(gw_zeros, '_coord_read_safe', return_value=(True, None)))
+        self.enterContext(mock.patch.object(gw_coords, 'coordinate_basis_reason', return_value=None))
 
     async def g54_read(self):
         self.g54_reads += 1
@@ -647,6 +703,32 @@ class TestPlaneGateway(_Base):
             self.assertTrue(answer['g54_unchanged'])
             self.assertEqual(self._names().count('task_plan_synch'), 2)
             self.assertEqual(path.read_text(), text)
+
+    def test_k225_final_existing_save_reads_the_new_record_without_an_extra_synch(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        import gw_facts
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'linuxcnc.var'
+            numeric = ''.join(f'{n} 0\n' for n in range(5221, 5231))
+            def text(angle):
+                return numeric + f'5231 1\n5232 0\n5233 {angle}\n5234 0\n5235 0\n5236 0\n'
+            path.write_text(text(17))
+            def synch():
+                self.cmd.calls.append(('task_plan_synch', (), {}))
+                new = path.with_suffix('.new')
+                new.write_text(text(0 if self._names().count('task_plan_synch') == 2 else 17))
+                os.replace(new, path)
+            self.cmd.task_plan_synch = synch
+            with mock.patch.object(gw_state, '_resolve_var_file_path', return_value=str(path)), \
+                    mock.patch.object(gw_zeros, '_records_an_angle', return_value=True), \
+                    mock.patch.object(gw_plane._PlaneRun, 'read_g54', REAL_G54_READ):
+                answer = self._send(dict(DEFINE))
+            self.assertTrue(answer['ok'], answer)
+            self.assertEqual(self._names().count('task_plan_synch'), 2)
+            self.assertEqual(gw_facts._session.prov[1]['a'], 0.)
+            self.assertNotIn('record', answer)
 
     def test_shipped_trsrn_has_no_identityfirst_flag_or_generic_joint_map(self):
         import configparser

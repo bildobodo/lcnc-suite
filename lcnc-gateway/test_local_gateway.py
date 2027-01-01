@@ -20,6 +20,8 @@ import gw_points  # noqa: E402
 import gw_local  # noqa: E402
 import gw_cal  # noqa: E402
 import gw_tools  # noqa: E402
+import gw_zeros  # noqa: E402
+import gw_coords  # noqa: E402
 from link_fixture import current  # noqa: E402
 from test_admission_fields import _Base  # noqa: E402
 from reader_fixture import COMP_OFF  # noqa: E402
@@ -36,6 +38,45 @@ LOCAL = dict(cmd='twp_plane_measure', kind='z', search_mm=20., lift_mm=2.,
 
 
 class LocalGatewayTests(_Base):
+    def test_k225_read_keeps_local_results_and_recovery_when_g54_is_unchanged(self):
+        from plane_read_fixture import read_current
+        self.assertTrue(self._send(self.message())['ok'])
+        results = gw_local._local_book.results
+        before = copy.deepcopy(gw_local._local_book.wire)
+        read_current(self, self.live_g54, self.recovery_status)
+        self.assertIs(gw_local._local_book.results, results)
+        self.assertEqual(gw_local._local_book.wire, before)
+
+    def test_k225_read_preserves_an_open_restore_right(self):
+        from plane_read_fixture import read_current
+        failed = self.stopped_commit()
+        recovery = gw_local._local_book.recovery
+        read_current(self, self.live_g54, self.recovery_status)
+        self.assertIs(gw_local._local_book.recovery, recovery)
+        self.assertEqual(self.recovery_status()['recovery']['restore_id'], failed['restore_id'])
+        self.assertTrue(self.recovery_status()['recovery']['possible'])
+
+    def test_k225_read_changed_g54_under_g59_invalidates_local_results(self):
+        from plane_read_fixture import read_current
+        self.assertTrue(self._send(self.message())['ok'])
+        results = gw_local._local_book.results
+        changed = (self.live_g54[0]+1., *self.live_g54[1:])
+        read_current(self, changed, self.recovery_status)
+        self.assertTrue(results.invalid_reason)
+        self.assertFalse(gw_local._local_book.wire['valid'])
+
+    def test_k225_failed_post_commit_read_retains_the_restore_right(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        with mock.patch.object(gw_zeros, '_coord_read_safe', return_value=(False, 'Full coordinate read failed — no reply')):
+            reply = self._send(self.commit_message())
+        self.assertFalse(reply['ok'], reply)
+        self.assertEqual(reply['last_confirmed'], 'committed')
+        self.assertIsNotNone(reply['plane'])
+        self.assertIsNotNone(reply['restore_id'])
+        self.assertIsNotNone(reply['old_definition'])
+        self.assertEqual(gw_local._local_book.recovery['restore_id'], reply['restore_id'])
+        self.assertFalse(reply['coord_read']['confirmed'])
+
     def stopped_commit(self):
         self.assertTrue(self._send(self.message())['ok'])
         self.fail_line = lambda line: line.startswith('G68.2')
@@ -356,6 +397,8 @@ class LocalGatewayTests(_Base):
         self.enterContext(mock.patch.object(gw_points, '_points', None))
         self.enterContext(mock.patch.object(gw_plane, '_plane_facts', lambda: copy.deepcopy(FACTS)))
         self.enterContext(mock.patch.object(gw_plane._PlaneRun, 'read_g54', self.g54))
+        self.enterContext(mock.patch.object(gw_zeros, '_coord_read_safe', return_value=(True, None)))
+        self.enterContext(mock.patch.object(gw_coords, 'coordinate_basis_reason', return_value=None))
         self.enterContext(mock.patch.object(gw_plane._PlaneRun, 'read_parameters', self.params))
         self.enterContext(mock.patch.object(gateway, '_routine_facts', lambda *_: (frozenset(), False)))
         self.enterContext(mock.patch.object(gw_cal, '_cal_record', lambda *_: {'state': 'active', 'unit': 'mm', 'rev': 1, 'value': 0.}))

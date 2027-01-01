@@ -10,12 +10,12 @@ import PlaneScene from './PlaneScene.vue';
 import PlaneMotionScene from './PlaneMotionScene.vue';
 import { fmtCoord, fmtUnit, NO_VALUE } from './format';
 import { PLANE_LABELS, type PlaneDefinition, type PlaneStep, type PlaneWay } from './planeGuide';
-import { planeDatumWhy, planeExpectation, planePlanKey, finite, numbers } from './planeGuideStatus';
+import { planeDatumWhy, planeReadAvailable, planeExpectation, planePlanKey, finite, numbers } from './planeGuideStatus';
 import { rotatedPlaneAngles } from './planeAngles';
 import { headDirection } from './planeGraphic';
 import { acceptPlanePlan, beginPlanePlan, newPlanePlanRead } from './planePlan';
 import { choosePlaneMethod, planeBusy, planeChoice, planeFacts as facts, planeMemory as memory, planeMethodChosen,
-  planeReadbackPending, planeView as view, runPlaneAction } from './planeGuideStore';
+  planeReadbackPending, planeReadError, readPlaneDatum, planeView as view, runPlaneAction } from './planeGuideStore';
 import { request, status, viewerInit } from './lcncWs';
 import { useFire, usePermissions, usePermissionReasons, type Permissions } from './permissions';
 import { tabIds } from './tabIds';
@@ -92,7 +92,13 @@ function openStep(next: PlaneStep) {
   focusedField = null; step.value = next; emit('navigate');
   void nextTick(() => { const body = root.value?.querySelector('.guideBody'); if (body) body.scrollTop = 0; });
 }
-function keep() { if (keepWhy.value) return; planeChoice({ type: 'keepDatum' }); if (view.value.marks.datum === 'done') step.value = 'angles'; }
+async function keep() {
+  if (keepWhy.value) return;
+  if (datumWhy.value) await readPlaneDatum(fire, true);
+  else { planeChoice({ type: 'keepDatum' }); if (view.value.marks.datum === 'done') step.value = 'angles'; }
+}
+watch(() => memory.value.keptDatum, (now, before) => { if (now && now !== before && step.value === 'datum') step.value = 'angles'; });
+async function readG54() { if (!readWhy.value) await readPlaneDatum(fire, false); }
 function useExisting() { if (facts.value.plane) planeChoice({ type: 'useExisting', expected: facts.value.plane }); step.value = view.value.start; }
 function reviewAgain() { reviewingRecovery.value = recovery.value?.restoreId ?? null; choose('probe'); step.value = 'face'; }
 function beginReplacement() { replace.value = true; step.value = way.value === 'head' ? 'head' : 'angles'; }
@@ -136,9 +142,14 @@ const basicWhy = computed(() => !facts.value.fresh || !facts.value.connection ||
   || facts.value.plane === undefined || facts.value.active === null || facts.value.recovery === undefined
   ? 'Machine state not read — wait for a fresh status' : facts.value.settled !== true ? 'Wait for the machine to stand still' : null);
 const captureWhy = computed(() => basicWhy.value ?? (reading.value ? 'Waiting for the plane command' : facts.value.plane ? 'Clear the existing plane first' : null));
-const datumWhy = computed(() => !facts.value.g54 ? 'G54 not read — select G54 and check the work offset' : planeDatumWhy(status.value));
+const datumWhy = computed(() => planeDatumWhy(status.value) ?? (!facts.value.g54 ? 'G54 not read — check the work offset' : null));
+const readAvailable = computed(() => planeReadAvailable(status.value));
+const readWhy = computed(() => basicWhy.value ?? (reading.value ? 'Waiting for machine read-back'
+  : !can.value.parameterRead ? reasons.value.parameterRead ?? 'Read not available now' : null));
+const showRead = computed(() => readAvailable.value && step.value !== 'datum' && (way.value !== 'head' || !!facts.value.plane));
 const keepWhy = computed(() => basicWhy.value ?? (facts.value.fixture !== 1 || facts.value.frame !== 'identity'
-  ? 'Select G54 in the Machine frame first' : datumWhy.value));
+  ? 'Select G54 in the Machine frame first' : reading.value ? 'Waiting for machine read-back'
+    : datumWhy.value ? readAvailable.value ? readWhy.value : datumWhy.value : null));
 const defineWhy = computed(() => basicWhy.value ?? datumWhy.value ?? (reading.value ? 'Waiting for the plane command' : !draft.value ? 'Enter all angles and origin values'
   : way.value === 'angles' && view.value.marks.datum !== 'done' ? 'Keep G54 zero first' : existing.value ? 'Review the existing plane first' : null));
 const actionGate = computed<keyof Permissions | null>(() => showingRecovery.value ? 'planeResultCommit' : existing.value ? null
@@ -146,7 +157,8 @@ const actionGate = computed<keyof Permissions | null>(() => showingRecovery.valu
 const gateWhy = computed(() => actionGate.value && !can.value[actionGate.value] ? reasons.value[actionGate.value] ?? 'Not available now' : null);
 const note = computed(() => showingRecovery.value ? recovery.value?.reason ?? gateWhy.value ?? (facts.value.fresh && facts.value.settled === true
   ? 'Restore the saved plane, or probe the face again' : 'Machine state not read — wait for a fresh status')
-  : reading.value ? 'Waiting for machine read-back' : view.value.reason ?? gateWhy.value
+  : reading.value ? 'Waiting for machine read-back' : planeReadError.value
+    ?? ((showRead.value || step.value === 'datum' && readAvailable.value) ? readWhy.value : null) ?? view.value.reason ?? gateWhy.value
     ?? (needsAlign.value ? alignWhy.value : step.value === 'datum' ? keepWhy.value : step.value === 'angles' && !existing.value ? defineWhy.value : step.value === 'head' ? captureWhy.value : null));
 
 async function definePlane() {
@@ -246,6 +258,10 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
             <div class="planeActions"><MachineBtn type="guideNext" @click="reviewAgain">Probe Face Again</MachineBtn>
               <MachineBtn type="planeRestore" :disabled="!view.restoreId || reading" :reason="recovery?.reason ?? (reading ? 'Waiting for the plane command' : undefined)" @click="restorePlane">Restore Plane</MachineBtn></div>
           </template>
+          <template v-else-if="showRead">
+            <span class="text-muted">No axis moves.</span>
+            <MachineBtn type="coordRead" :disabled="readWhy !== null" :reason="readWhy ?? undefined" @click="readG54">Read G54</MachineBtn>
+          </template>
           <template v-else-if="existing">
             <span class="text-muted">Review the definition before using or replacing it.</span>
             <div class="planeActions"><MachineBtn type="guideNext" :disabled="facts.datumMatches !== true || basicWhy !== null" :reason="basicWhy ?? 'Check the plane and G54 first'" @click="useExisting">Use Existing Plane</MachineBtn>
@@ -253,7 +269,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
           </template>
           <template v-else-if="step === 'datum'">
             <div class="planeActions"><MachineBtn type="guideNext" @click="emit('openTab', 'offsets')">Work Offsets</MachineBtn>
-              <MachineBtn type="guideNext" variant="primary" :disabled="keepWhy !== null" :reason="keepWhy ?? undefined" @click="keep">Keep Zero</MachineBtn></div>
+              <MachineBtn :type="datumWhy && readAvailable ? 'coordRead' : 'guideNext'" variant="primary" :disabled="keepWhy !== null" :reason="keepWhy ?? undefined" @click="keep">Keep Zero</MachineBtn></div>
           </template>
           <template v-else-if="needsAlign">
             <span class="text-muted">X/Y jog clear first. Path not checked.</span>

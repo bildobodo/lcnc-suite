@@ -16,7 +16,7 @@ const publication = ref(0);
 const capable = computed(() => viewerInit.value?.kins?.type === 'xyzacb-trsrn');
 // No per-status parsing, probe settings or observation on other machines.
 const unavailable: PlaneStatus = { publication: 0, fresh: false, settled: null, connection: null,
-  g54: null, plane: undefined, datumMatches: null, active: null, frame: null, fixture: null,
+  g54: null, datumWhy: 'Coordinate basis not confirmed', plane: undefined, datumMatches: null, active: null, frame: null, fixture: null,
   abc: null, orientedAt: null, tool: null, probeTool: null, toolLengthKnown: null,
   points: undefined, results: undefined, recovery: undefined, motionWhy: undefined };
 watch(status, () => { if (capable.value) publication.value++; }, { flush: 'sync' });
@@ -33,16 +33,26 @@ export const planeFacts = computed(() => {
 });
 export const planeView = computed(() => planeGuideView(planeMemory.value, planeFacts.value));
 export const planeReadbackPending = ref(false);
+export const planeReadError = ref<string | null>(null);
 let waiting: Extract<PlaneGuideEvent, { type: 'definition' | 'restored' }> | null = null;
+let readingDatum: { after: number; connection: NonNullable<PlaneStatus['connection']>; keep: boolean } | null = null;
 let expiry: ReturnType<typeof setTimeout> | undefined;
 
-function stopWaiting() { clearTimeout(expiry); waiting = null; planeReadbackPending.value = false; }
+function stopWaiting() { clearTimeout(expiry); waiting = null; readingDatum = null; planeReadbackPending.value = false; }
 watch(capable, yes => {
   if (!yes) { stopWaiting(); planeMemory.value = newPlaneGuide(planeMemory.value.way); }
 }, { flush: 'sync' });
-watch(() => planeFacts.value, s => {
+watch(() => planeFacts.value, (s, previous) => {
   if (!capable.value) return;
+  if (s.fresh && s.datumWhy !== previous?.datumWhy) planeReadError.value = null;
   planeMemory.value = observePlaneGuide(planeMemory.value, s);
+  if (readingDatum && s.fresh && s.settled === true && s.g54 && s.datumWhy === null
+      && s.publication > readingDatum.after && s.connection?.session === readingDatum.connection.session
+      && s.connection?.planeSession === readingDatum.connection.planeSession) {
+    planeMemory.value = updatePlaneGuide(planeMemory.value, s, { type: 'readDatum', ...readingDatum });
+    planeReadError.value = null;
+    stopWaiting();
+  }
   if (!waiting) return;
   const n = updatePlaneGuide(planeMemory.value, s, waiting);
   if (n.definition && samePlane(n.definition.definition, waiting.expected) && n.definition !== planeMemory.value.definition) {
@@ -61,6 +71,28 @@ export function planeFailure(step: PlaneStep, error: string) {
   const s = planeFacts.value;
   planeMemory.value = updatePlaneGuide(planeMemory.value, s, { type: 'failed', step, error,
     invalidReason: s.results?.invalid_reason ?? s.points?.invalid_reason });
+}
+
+/** Explicit parameterRead only. An acknowledgement cannot keep the zero;
+ * the proof must arrive in a later publication from the same connection. */
+export async function readPlaneDatum(fire: FireFn, keep: boolean): Promise<boolean> {
+  if (planeBusy.value || planeReadbackPending.value) return false;
+  const connection = planeFacts.value.connection;
+  if (!connection) return false;
+  planeBusy.value = true; planeReadError.value = null;
+  try {
+    const command = { cmd: 'coord_read' } as const, id = fire(command, 'parameterRead');
+    if (id === null) { planeReadError.value = lastSendRefusal(command) ?? 'Read not sent — check the controls'; return false; }
+    const answer = await awaitReply(id, 120_000);
+    if (answer?.ok !== true || answer.confirmed !== true) {
+      planeReadError.value = typeof answer?.reason === 'string' ? answer.reason : answer?.error ?? 'G54 not read — read again';
+      return false;
+    }
+    readingDatum = { connection: { ...connection }, after: publication.value, keep };
+    planeReadbackPending.value = true;
+    expiry = setTimeout(() => { stopWaiting(); planeReadError.value = planeFacts.value.datumWhy ?? 'G54 read-back not confirmed — check machine state'; }, 5000);
+    return true;
+  } finally { planeBusy.value = false; }
 }
 
 /** Called only by an admitted MachineBtn. A reply never finishes a step:

@@ -20,7 +20,7 @@ import { awaitReply, status, connected, viewerInit } from './lcncWs';
 import { loadProbeDefaults } from './defaults';
 import { planeStatusOf } from './planeGuideStatus';
 import { observePlaneGuide } from './planeGuide';
-import { planeMemory, planeReadbackPending, planeFacts, planeChoice, planeView, runPlaneAction } from './planeGuideStore';
+import { planeMemory, planeReadbackPending, planeFacts, planeChoice, planeView, runPlaneAction, readPlaneDatum, planeReadError } from './planeGuideStore';
 const P = { origin: [0, 0, 0], datum: [10, 20, 30], rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
 function publish(over: Record<string, unknown> = {}, envelope: Record<string, unknown> = {}) {
   status.value = { data: { plane_session: 'reader-link-a', reader_fresh: true, twp_defined: true, twp_active: true,
@@ -28,13 +28,51 @@ function publish(over: Record<string, unknown> = {}, envelope: Record<string, un
     twp_pose_a: 0, twp_pose_b: 0, twp_pose_c: 0, g5x_index: 1, kins_type: 2, g5x_offset: [...P.datum, 0, 0, 0, 0, 0, 0],
     rotation_xy: 0, wcs_prov_a: [null], wcs_prov_open: [false], interp_state: 1, inpos: true, current_vel: 0,
     controller_error: false, permissions: { probe: true }, ...over }, plane_points: null, plane_results: null,
-    ...envelope } as unknown as WsStatus;
+    coord_basis: { state: 'confirmed', open_rows: [] }, ...envelope } as unknown as WsStatus;
 }
 const reply = vi.mocked(awaitReply), fire = vi.fn(() => 'request-1');
 beforeEach(() => { vi.useFakeTimers(); connected.value = true; planeMemory.value = newPlaneGuide('head');
   viewerInit.value = { kins: { type: 'xyzacb-trsrn' } } as never;
   publish(); reply.mockReset(); fire.mockClear(); });
 afterEach(() => { vi.runAllTimers(); vi.useRealTimers(); });
+it('K225: Keep Zero needs a successful read and a later proven publication', async () => {
+  planeMemory.value = newPlaneGuide('angles');
+  const empty = { twp_defined: false, twp_active: false, kins_type: 0 };
+  publish(empty, { coord_basis: { state: 'unconfirmed', open_rows: [1], reason: 'Coordinate basis not confirmed' } });
+  expect(planeView.value.reason).toBe('Coordinate basis not confirmed');
+  reply.mockResolvedValue({ ok: true, confirmed: true } as never);
+  await readPlaneDatum(fire, true);
+  expect(fire).toHaveBeenCalledWith({ cmd: 'coord_read' }, 'parameterRead');
+  expect(planeMemory.value.keptDatum).toBeNull();
+  publish({ ...empty, wcs_prov_open: [true] });
+  expect(planeMemory.value.keptDatum).toBeNull();
+  publish(empty);
+  expect(planeMemory.value.keptDatum?.g54.slice(0, 3)).toEqual(P.datum);
+  expect(planeReadbackPending.value).toBe(false);
+});
+it('K225: a read cannot keep a zero on a changed Reader or after an unconfirmed reply', async () => {
+  const empty = { twp_defined: false, twp_active: false, kins_type: 0 };
+  publish(empty);
+  reply.mockResolvedValue({ ok: true, confirmed: false, reason: 'No full read here' } as never);
+  expect(await readPlaneDatum(fire, true)).toBe(false);
+  expect(planeReadError.value).toBe('No full read here');
+  reply.mockResolvedValue({ ok: true, confirmed: true } as never);
+  await readPlaneDatum(fire, true);
+  publish({ ...empty, plane_session: 'another-reader' });
+  expect(planeMemory.value.keptDatum).toBeNull();
+});
+it('K225: a repeated unchanged Read suspends and then restores existing choices', async () => {
+  planeChoice({ type: 'useExisting', expected: P });
+  const held = planeMemory.value.definition;
+  publish({}, { coord_basis: { state: 'unconfirmed', open_rows: [1] } });
+  expect(planeMemory.value.definition).toBe(held);
+  reply.mockResolvedValue({ ok: true, confirmed: true } as never);
+  await readPlaneDatum(fire, false); publish();
+  expect(planeMemory.value.definition).toBe(held);
+  expect(planeReadbackPending.value).toBe(false);
+  publish({ g5x_offset: [11, 20, 30, 0, 0, 0, 0, 0, 0] });
+  expect(planeMemory.value.definition).toBeNull();
+});
 it('K215 H4: no plane parsing, defaults or observation on three-axis and unknown machines', () => {
   for (const init of [null, { kins: { type: 'trivkins' } }]) {
     viewerInit.value = init as never;

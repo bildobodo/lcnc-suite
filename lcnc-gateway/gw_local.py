@@ -222,6 +222,13 @@ def _local_step(owner: Optional[gw_link.Link], *, tool_geometry: Optional[tuple]
     try:
         if owner is None or results.basis.measurement.datum is None:
             raise ValueError(_LOCAL_BASIS)
+        # A deliberate full Read can reveal a changed stored G54 while
+        # G59 remains active. Compare only a positively known row; an open
+        # ledger suspends proof and must not discard unchanged contacts.
+        datum = _restore_g54_now(owner)
+        if datum is not None and datum is not _RESTORE_READING and max(abs(a-b) for a, b in zip(
+                finite_vector(datum, 10), results.basis.measurement.datum)) > PARAMETER_FILE_TOL:
+            raise ValueError(_LOCAL_BASIS)
         now = _local_current(owner, results.basis.measurement.datum, _local_context(owner), tool_geometry=tool_geometry)
         fixture = _local_fixture(owner)
     except (ValueError, TypeError, KeyError, gw_link.NotConnected):
@@ -655,13 +662,14 @@ class _ResultRun(gw_plane._PlaneRun):
             if self.original_modal != (2, 90):
                 units, distance = self.original_modal
                 await self.mdi(f'G{20 if units == 1 else 21} G{distance}', 'result_modal_restored', modal=(units, distance))
-            self.g54_unchanged = await self.read_g54() == self.g54
+            self.g54_unchanged = await self.read_g54_final() == self.g54
             if not self.g54_unchanged:
                 self.results.observe(None, None)
                 raise ValueError('G54 changed — check the work offset')
             why = self.admit_plane()
             if why:
                 raise ValueError(why)
+            await self.prove_g54()
         except asyncio.CancelledError:
             reason = 'Result commit stopped — review the remaining plane'
         except (ValueError, TypeError, KeyError, OSError, RuntimeError, gw_link.NotConnected) as exc:

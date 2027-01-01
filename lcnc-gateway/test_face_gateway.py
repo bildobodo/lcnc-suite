@@ -21,6 +21,8 @@ import gw_points  # noqa: E402
 import gw_local  # noqa: E402
 import gw_cal  # noqa: E402
 import gw_tools  # noqa: E402
+import gw_zeros  # noqa: E402
+import gw_coords  # noqa: E402
 from link_fixture import current  # noqa: E402
 from test_admission_fields import _Base  # noqa: E402
 from reader_fixture import COMP_OFF  # noqa: E402
@@ -36,6 +38,18 @@ POINT = dict(cmd='twp_face_point', slot=1, search_mm=20., lift_mm=2.,
 
 
 class FaceGatewayTests(_Base):
+    def test_k225_read_keeps_unchanged_face_points_and_the_plane_session(self):
+        from plane_read_fixture import read_current
+        self.assertTrue(self._send(POINT)['ok'])
+        row = gw_points._points
+        before = row.wire()
+        read_current(self, (*current().stat.g5x_offset, current().stat.rotation_xy),
+                     lambda: gw_points._points_step(gw_link.link()))
+        self.assertIs(gw_points._points, row)
+        self.assertEqual(row.wire(), before)
+        following = self._send(self.next_point(2))
+        self.assertTrue(following['ok'], following)
+
     def test_r911_z(self):
         from plane_write_fixture import before_write, change_place
         def move(line):
@@ -173,6 +187,8 @@ class FaceGatewayTests(_Base):
             self.enterContext(mock.patch.object(gw_points, name, value))
         self.enterContext(mock.patch.object(gw_plane, '_plane_facts', lambda: copy.deepcopy(FACTS)))
         self.enterContext(mock.patch.object(gw_plane._PlaneRun, 'read_g54', self.g54))
+        self.enterContext(mock.patch.object(gw_zeros, '_coord_read_safe', return_value=(True, None)))
+        self.enterContext(mock.patch.object(gw_coords, 'coordinate_basis_reason', return_value=None))
         self.enterContext(mock.patch.object(gw_plane._PlaneRun, 'read_parameters', self.params))
         self.enterContext(mock.patch.object(gateway, '_routine_facts', lambda *_: (frozenset(), False)))
         self.enterContext(mock.patch.object(gw_cal, '_cal_record', lambda *_: {'state': 'active', 'unit': 'mm', 'rev': 1, 'value': 0.}))

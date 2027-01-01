@@ -1,10 +1,10 @@
 import { test, expect } from './test';
 import { ctl, MOCK } from './ctl';
 import { installHoldClock } from './holdClock';
-import { P, openPlane, guide, btn, step, chosen, cmds, plane, adoptPlane, hold } from './plane-guide';
+import { P, openProvenPlane, guide, btn, step, chosen, cmds, plane, adoptPlane, hold } from './plane-guide';
 
 test('K197 B2: replacing Current Head offers the existing held, ready-gated Clear plane', async ({ page }) => {
-  await installHoldClock(page); await openPlane(page, 'Current Head'); await plane(page);
+  await installHoldClock(page); await openProvenPlane(page, 'Current Head'); await plane(page);
   await btn(page, 'Define Another Plane').click();
   await expect(guide(page).getByRole('status')).toContainText('Clear the existing plane first');
   await expect(btn(page, 'Capture Plane')).toBeDisabled();
@@ -24,7 +24,7 @@ test('K197 B2: replacing Current Head offers the existing held, ready-gated Clea
 });
 
 test('Current Head captures without moving and waits for the actual plane', async ({ page }) => {
-  await installHoldClock(page); await openPlane(page, 'Current Head');
+  await installHoldClock(page); await openProvenPlane(page, 'Current Head');
   await ctl({ op: 'replyFor', cmd: 'twp_capture', reply: { ok: true, plane: P } });
   await btn(page, 'Capture Plane').click(); expect(await cmds('twp_capture')).toEqual([]);
   await hold(page, 'Capture Plane');
@@ -36,7 +36,7 @@ test('Current Head captures without moving and waits for the actual plane', asyn
   expect(await cmds('mdi', 'twp_orient')).toEqual([]);
 });
 test('an abort with identity kinematics and the plane still active is not complete', async ({ page }) => {
-  await openPlane(page, 'Current Head'); await adoptPlane(page, true);
+  await openProvenPlane(page, 'Current Head'); await adoptPlane(page, true);
   await ctl({ op: 'status_delta', data: { kins_type: 0, twp_active: true } });
   await step(page, 'Head').click();
   await expect(step(page, 'Head').getByRole('img', { name: 'done', exact: true })).toHaveCount(0);
@@ -45,7 +45,7 @@ test('an abort with identity kinematics and the plane still active is not comple
   await expect(page.locator('.bannerAbortSlot').getByRole('button')).toBeEnabled();
 });
 test('a failed capture shows the collection reason, keeps the step open, and sends no reset', async ({ page }) => {
-  await installHoldClock(page); await openPlane(page, 'Current Head');
+  await installHoldClock(page); await openProvenPlane(page, 'Current Head');
   await ctl({ op: 'status_delta', envelope: { plane_points: { valid: false, applied: false, invalid_reason: 'Measurement basis changed — start a new collection' } } });
   await ctl({ op: 'replyFor', cmd: 'twp_capture', reply: { ok: false, error: 'Plane command failed' } });
   await hold(page, 'Capture Plane');
@@ -54,7 +54,7 @@ test('a failed capture shows the collection reason, keeps the step open, and sen
   expect(await cmds('twp_results_reset', 'mdi')).toEqual([]);
 });
 test('saved recovery reaches a second page and reload; only the gateway verdict enables Restore', async ({ page, context }) => {
-  await openPlane(page, 'Current Head');
+  await openProvenPlane(page, 'Current Head');
   const results = { valid: false, applied: false, invalid_reason: 'Commit stopped', old_definition: P,
     recovery: { restore_id: 'saved-1', possible: true, reason: null as string | null } };
   await ctl({ op: 'status_delta', envelope: { plane_results: results } });

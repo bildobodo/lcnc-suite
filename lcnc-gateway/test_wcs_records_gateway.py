@@ -28,6 +28,7 @@ import gw_state
 import gw_lane
 import gw_params
 import gw_zeros
+import gw_coords
 import gw_preview
 import link_fixture
 from command_policy import WCS_RECORD_REFUTED, WCS_RECORD_UNKNOWN
@@ -839,6 +840,33 @@ class TestAForeignG10(_Machine):
 
 class TestTheRowsInTheFile(_Machine):
 
+    def test_k225_deliberate_read_distinguishes_absent_and_damaged_record_rows(self):
+        for missing, known in [(tuple(P1), True), (('kins',), False)]:
+            with self.subTest(missing=missing):
+                self.stamp(1, AT30)
+                self.lose(*missing)
+                self.linuxcnc_ends_and_starts()
+                self.gateway_starts()
+                current().stat.task_mode = linuxcnc.MODE_MANUAL
+                seen = []
+                original_mdi = self.cmd.mdi
+                def mdi(line):
+                    self.assertEqual(current().stat.task_mode, linuxcnc.MODE_MDI)
+                    return original_mdi(line)
+                async def full(*args, **kwargs):
+                    with open(self.var) as source:
+                        saved = dict(line.split()[:2] for line in source if len(line.split()) >= 2)
+                    self.assertTrue(all(str(n) in saved for n in P1.values()))
+                    seen.append(gw_zeros._wcs_angle_shown(1))
+                    return True, None
+                with mock.patch.object(self.cmd, 'mdi', mdi), mock.patch.object(gw_zeros, '_coord_read', full):
+                    answer = self._send({'cmd': 'coord_read'}, task_mode=linuxcnc.MODE_MANUAL)
+                self.assertTrue(answer['ok'], answer)
+                self.assertEqual(seen, [known])
+                if not known:
+                    self.assertIn('G54', answer['record'])
+                    self.assertEqual(self.params[P1['kins']], -1.)
+
     def test_one_missing_row_does_not_bring_the_old_angle_back(self):
         """Codex R766 MT766-01: without #5232 the "unknown" is not saved, and
         the gap reads 0 — A30 valid — after the next start."""
@@ -937,6 +965,8 @@ class TestPlane(_Machine):
 
     def setUp(self):
         super().setUp()
+        self.enterContext(mock.patch.object(gw_zeros, '_coord_read_safe', return_value=(True, None)))
+        self.enterContext(mock.patch.object(gw_coords, 'coordinate_basis_reason', return_value=None))
         self._switchable(twp=True)
         self.pins = {"kins_type": 2, "twp_defined": True, "twp_active": True, "z_eoffset_enable": False,
                      "twp_pose_a": 0.0, "twp_pose_b": 0.0, "twp_pose_c": 0.0,
@@ -1113,8 +1143,26 @@ class TestPlane(_Machine):
         return r
 
     def test_a_capture_records_its_touch_off(self):
-        self.assertEqual(self._capture(), {"ok": True, "plane": None})
+        result = self._capture()
+        self.assertTrue(result['ok'], result)
+        self.assertIsNone(result['plane'])
+        self.assertTrue(result['coord_read']['confirmed'])
         self.assertReturnsTo(0.0)
+
+    def test_k225_capture_reads_the_new_datum_before_its_final_full_read(self):
+        seen = []
+        async def read(owner, rows, deliberate, why, admit=None, *, publish_rows=False):
+            self.assertFalse(deliberate)
+            self.assertTrue(publish_rows)
+            self.assertTrue(gw_zeros._wcs_angle_shown(1))
+            seen.append(tuple(self.params[k] for k in (5221, 5222, 5223)))
+            return True, None
+        with mock.patch.object(gw_zeros, '_coord_read_safe', read), \
+                mock.patch.object(gw_coords, 'coordinate_basis_reason', return_value=None):
+            answer = self._capture()
+        self.assertEqual(len(seen), 1, answer)
+        self.assertTrue(answer['ok'], answer)
+        self.assertTrue(answer['coord_read']['confirmed'])
 
     def test_capture_returns_one_complete_definition_for_the_guides_later_readback(self):
         self.pins.update(twp_pox=4., twp_poy=5., twp_poz=6.,
@@ -1170,7 +1218,9 @@ class TestPlane(_Machine):
         """Q767-4: G68.3 takes A=0 for it, the flow of a probing routine."""
         self.params[5221] = 7.0
         self._show()
-        self.assertEqual(self._capture(), {"ok": True, "plane": None})
+        reply = self._capture()
+        self.assertTrue(reply['ok'], reply)
+        self.assertIsNone(reply['plane'])
 
     def test_a_capture_whose_link_is_replaced_while_the_datum_settles(self):
         """MT-I240: captured, and the loss said — no success."""

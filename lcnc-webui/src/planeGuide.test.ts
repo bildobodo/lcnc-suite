@@ -8,7 +8,7 @@ const C = { session: "ws-1", planeSession: "opaque-11" };
 const G54 = [10, 20, 30, 0, 0, 0, 0, 0, 0, 0];
 const readback = { after: 1, connection: C };
 const status = (over: Partial<PlaneStatus> = {}): PlaneStatus => ({ publication: 2, fresh: true, settled: true,
-  connection: C, g54: G54, plane: null, datumMatches: true, active: false, frame: "identity", fixture: 1, abc: [0, 0, 0], orientedAt: [-1e9, -1e9, -1e9],
+  connection: C, g54: G54, datumWhy: null, plane: null, datumMatches: true, active: false, frame: "identity", fixture: 1, abc: [0, 0, 0], orientedAt: [-1e9, -1e9, -1e9],
   tool: 99, probeTool: 99, toolLengthKnown: true, points: null, results: null, recovery: null, motionWhy: null, ...over });
 const aligned = (over: Partial<PlaneStatus> = {}) => status({ plane: P, active: true, frame: "plane", fixture: 6,
   abc: [0, 20, 90], orientedAt: [0, 20, 90], ...over });
@@ -32,6 +32,14 @@ const row = (m: PlaneGuideMemory, s: PlaneStatus) => {
 };
 
 describe("Known Angles — complete step table", () => {
+  it('K225: a read binds only a later proved picture of its own connection', () => {
+    const event = { type: 'readDatum' as const, keep: true, after: 2, connection: C };
+    const m = newPlaneGuide('angles');
+    for (const over of [{ publication: 2 }, { publication: 1 }, { g54: null },
+      { datumWhy: 'G54 pose unknown' }, { connection: { ...C, planeSession: 'new' } }])
+      expect(updatePlaneGuide(m, status({ publication: 3, ...over }), event).keptDatum).toBeNull();
+    expect(updatePlaneGuide(m, status({ publication: 3 }), event).keptDatum?.g54).toEqual(G54);
+  });
   it('K197 F3: a newly defined plane has sentinel stamps and Align is still to do', () => {
     const { m, s } = setup('angles', 'defined');
     expect(s).toMatchObject({ active: false, orientedAt: [-1e9, -1e9, -1e9] });

@@ -931,6 +931,8 @@ ctlWss.on("connection", (ws) => {
         else if (k === "coord_basis" && v === "default") envelope[k] = COORD_CONFIRMED;   // the pristine verdict again
         else envelope[k] = v;
       }
+      // Unlike removal above, an explicit null proves an absent collection.
+      for (const key of m.envelope_nulls ?? []) envelope[key] = null;
       broadcast(withEnvelope({ type: "status_delta", armed: state.armed, data: m.data ?? {},
         ...("tool_meta" in m ? { tool_meta: m.tool_meta } : {}),
         ...(m.visEpoch !== undefined ? { __visEpoch: m.visEpoch } : {}) }));

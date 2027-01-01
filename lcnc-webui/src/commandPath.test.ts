@@ -89,10 +89,6 @@ const DOM_GATED_ONLY = new Set([
   // (parameterRead / g30Capture / g30Write) and the gateway refuses the same
   // classes — found once the guard read request() too (package 3c).
   "read_g30", "capture_g30", "set_g30",
-  // F-G5X step 1: Offsets → Read from LinuxCNC — request() with ITS reply
-  // shown inline where it began; the button self-gates (parameterRead) and
-  // the gateway refuses the same class.
-  "coord_read",
   // The probe calibration's decisions (P5, ProbePanel): request() with ITS
   // reply shown in the row it began in; Apply / Discard self-gate (armed),
   // Reset (probe, its confirm too), the gateway admits each at its commit.
@@ -117,6 +113,7 @@ const DOM_GATED_ONLY = new Set([
  */
 const VARIABLE_SENDS: Record<string, { path: "raw" | "fired" | "relay" | "transport"; cmds: string[] }> = {
   "planeGuideStore.ts|fire(command, gate)": { path: "fired", cmds: ["twp_define_angles", "twp_capture", "twp_orient", "twp_restore_plane"] }, // typed union; fire re-checks gate + busy latch
+  "planeGuideStore.ts|fire(command, 'parameterRead')": { path: "fired", cmds: ["coord_read"] }, // literal const command; explicit read, same arm/mode gate as Offsets
   "App.vue|send(payload)": { path: "transport", cmds: [] },                      // inside fire()
   "confirmedSaves.ts|send(s.key, p.data, p.base)": { path: "transport", cmds: [] }, // its host is lcncWs.saveSettings
   "lcncWs.ts|send(obj)": { path: "transport", cmds: [] },                        // inside request()

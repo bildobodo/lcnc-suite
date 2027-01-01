@@ -9444,12 +9444,15 @@ async def _cmds_files_and_probing(cmd: str, msg: Dict[str, Any], armed: bool,
     if cmd == "coord_read":
         require_armed(armed)
         conn = gw_link.link()
-        ok, why = await gw_zeros._coord_read(conn, range(1, 10), deliberate=True, why="offsets")
+        admit = gw_state._gate_admit(COMMAND_GATES[cmd], armed)
+        record = await gw_zeros._coord_records_before(conn, range(1, 10), admit)
+        ok, why = await gw_zeros._coord_read(conn, range(1, 10), deliberate=True, why="offsets", admit=admit, publish_rows=True)
         need = _cb.need_display()
         confirmed = ok and gw_coords.coordinate_basis_reason(need) is None
         if ok and not confirmed and why is None:
             why = "Work position checked here — no full read"   # the DETECTOR's agreement (v4 §3.2)
         return {"ok": ok, "confirmed": confirmed, "reason": why if not confirmed else None,
+                **({"record": record} if record else {}),
                 **({"error": why or "Coordinates not read"} if not ok else {})}
 
     # G30's stored position (operator P4): one sequence, three commands.
@@ -10188,13 +10191,28 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                                  file_at=await gw_state._beside(gw_state._status_runtime.var_file_time)):
             return {"ok": False, "error": CAPTURE_TXT_LINK_CHANGED}
         _trace.emit("twp.capture", level="info", tip=tip)
+        # Capture writes G54 itself. Read its NEW file record first; the
+        # full coordinate proof must be the last write in this sequence.
+        proof = {"confirmed": False, "reason": "G54 read stopped", "seconds": 0.0}
+        record = None
+        read_began = time.monotonic()
+        try:
+            assert step_link is not None
+            record = await gw_zeros._coord_records_before(step_link, [1], goes_on)
+            proof = await gw_zeros._plane_coord_proof(step_link, goes_on, "twp_capture")
+        except asyncio.CancelledError:
+            pass  # The independent stop owns the machine; no rollback.
+        finally:
+            proof['seconds'] = time.monotonic() - read_began
         # The guide still waits for a later settled status of this definition.
         # Return the one reader picture, never assemble a matrix pin by pin.
         try:
             captured_plane = gw_plane._plane_view(gw_state._reader_fresh_snapshot())
         except (ValueError, TypeError):
             captured_plane = None
-        return {"ok": True, "plane": captured_plane, **gw_zeros._wcs_record_note([1])}
+        return {"ok": proof['confirmed'], "plane": captured_plane, "last_confirmed": "captured", "coord_read": proof,
+                **({"error": f"Plane captured — G54 not confirmed: {proof['reason']}"} if not proof['confirmed'] else {}),
+                **({"record": record} if record else gw_zeros._wcs_record_note([1]))}
 
     if cmd == "set_wcs":
         require_armed(armed)

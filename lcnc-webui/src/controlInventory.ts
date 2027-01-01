@@ -61,8 +61,8 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["local", "opens the replacement draft; only Define sends the separate gated command"],
   "PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'offsets')":
     ["nav", "opens Work Offsets; no automatic touch-off or fixture selection"],
-  "PlaneGuide.vue|MachineBtn:guideNext|@click=keep":
-    ["local", "keeps the shown G54 for this guide; writes no datum"],
+  "PlaneGuide.vue|MachineBtn:{datumWhy && readAvailable ? 'coordRead' : 'guideNext'}|@click=keep":
+    ["dynamicGate", "proved G54 is a local choice; an unread datum uses coordRead/parameterRead with arm, rechecked by fire and the gateway"],
   "PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'tools')":
     ["nav", "opens Tools without changing or measuring a tool"],
   "PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'gcode')":
