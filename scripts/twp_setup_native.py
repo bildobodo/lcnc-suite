@@ -573,7 +573,7 @@ def make_step(nr, sv, missing_records=None, after_program=False):
                 raise RuntimeError('T1 needs a known physical length in the disposable simulation')
             go('T99 M6', declared=(99,))
             go('G43 H99')
-            nr._save_toolsetter(ctx, c, {**ts_saved, 3005: nr.M600_SLOW, 3106: 0, 3108: 1})
+            nr._save_toolsetter(ctx, c, {**ts_saved, 3005: nr.M600_SLOW, 3006: 6000, 3106: 0, 3108: 1})
             before = snapshot()
             try:
                 result, samples = measured('TOOL_MEASURE', lambda: nr._job_routine(c, 'tool_measure', {'tool': 1}, declared=[1]))

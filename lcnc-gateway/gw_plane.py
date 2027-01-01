@@ -30,6 +30,9 @@ _PLANE_STOP = "Plane setup stopped — review position and retry"
 _PLANE_G54 = "G54 not confirmed — check the work offset"
 _PLANE_TOP = "Z height not confirmed — check position and retry"
 _PLANE_LINK = "Connection changed — reconnect and review the plane"
+# Existing commanded Z-top proof tolerance, shared by plan and motion.
+# This ignores arithmetic roundoff at machine Z0, not feedback settling.
+PLANE_TOP_TOL_MM = 2e-6
 # A bounded allowance after OUR completed motion, not a looser admission:
 # 0.5 s leaves 0.3 s beyond the 0.2 s settling regression. No minimum delay;
 # abort is checked on each poll, separated by 10 ms cooperative sleeps.
@@ -319,7 +322,7 @@ class _PlaneRun:
                 commanded_z = now['joints'][2]
                 if abs(z-commanded_z) > LINEAR_FOLLOW_TOL_MM:
                     return _PLANE_TOP
-                if (self.retract and commanded_z >= 0) or (self.top_required and commanded_z < -2e-6):
+                if (self.retract and commanded_z >= 0) or (self.top_required and commanded_z < -PLANE_TOP_TOL_MM):
                     return _PLANE_TOP
         except (ValueError, TypeError, gw_link.NotConnected) as exc:
             return str(exc)
@@ -577,7 +580,7 @@ class _PlaneRun:
         ended = await self.mdi("M68 E2 Q1", "plane_inactive")
         self.expected = await self.snapshot(ended, lambda view, snap: _plane_equal(inactive, view) and snap.get("kins_type") == 0)
         z = await self.height()
-        if z < 0:
+        if z < -PLANE_TOP_TOL_MM:
             self.retract = True
             try:
                 await self.mdi("G53 G0 Z0", "retracted")
@@ -589,7 +592,7 @@ class _PlaneRun:
             finally:
                 self.retract = False
         # Also required when the move was skipped: a second, fresh proof.
-        if await self.height() < -2e-6:
+        if await self.height() < -PLANE_TOP_TOL_MM:
             raise ValueError(_PLANE_TOP)
         self.top_required = True
         self.last_confirmed = "z_confirmed"
@@ -773,6 +776,6 @@ async def _plane_plan(msg: dict) -> dict:
             raise ValueError(why)
         joints = run.basis['joints']
         return {'ok': True, 'target': dict(zip(('b', 'c'), target)),
-                'retract': joints[2] < 0, 'from': {'b': joints[4], 'c': joints[5]}}
+                'retract': joints[2] < -PLANE_TOP_TOL_MM, 'from': {'b': joints[4], 'c': joints[5]}}
     except (ValueError, TypeError, OSError, RuntimeError, gw_link.NotConnected) as exc:
         return _plane_error(str(exc))

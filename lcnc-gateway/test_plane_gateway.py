@@ -39,6 +39,53 @@ FACTS = {"declaration": {"module": "xyzacb_trsrn", "identity_first": False}, "id
 
 
 class TestPlaneGateway(_Base):
+    def _k299_top_msg(self, cmd, z):
+        msg = self.upright_msg() if cmd == 'twp_upright' else self.orient_msg()
+        st = current().stat
+        st.joint_position = st.joint_actual_position = (*st.joint_position[:2], z, *st.joint_position[3:])
+        self.publish()
+        gw_state._shared_status = _payload(kins_type=0, twp_defined=True,
+                                          twp_active=bool(self.pins['twp_active']), inpos=True, current_vel=0.)
+        return msg
+
+    def _k299_top_move(self, cmd, z, retract):
+        msg = self._k299_top_msg(cmd, z)
+        with mock.patch.object(gw_plane._PlaneRun, 'height', autospec=True, side_effect=gw_plane._PlaneRun.height) as height:
+            answer = self._send(msg)
+        self.assertTrue(answer['ok'], answer)
+        self.assertEqual('G53 G0 Z0' in self._mdi_lines(), retract)
+        self.assertEqual(height.call_count, 2)
+
+    def test_k299_orient_plan_ignores_roundoff_at_confirmed_top(self):
+        msg = self._k299_top_msg('twp_orient', -2e-13)
+        answer = self.plan(msg['expected_plane'])
+        self.assertTrue(answer['ok'], answer)
+        self.assertFalse(answer['retract'])
+        self.assertEqual(self.cmd.calls, [])
+
+    def test_k299_upright_plan_ignores_roundoff_at_confirmed_top(self):
+        msg = self._k299_top_msg('twp_upright', -2e-13)
+        answer = self.plan(msg['expected_plane'], cmd='twp_upright_plan')
+        self.assertTrue(answer['ok'], answer)
+        self.assertFalse(answer['retract'])
+        self.assertEqual(self.cmd.calls, [])
+
+    def test_k299_orient_skips_roundoff_move_but_proves_height_twice(self):
+        self._k299_top_move('twp_orient', -2e-13, False)
+
+    def test_k299_upright_skips_roundoff_move_but_proves_height_twice(self):
+        self._k299_top_move('twp_upright', -2e-13, False)
+
+    def test_k299_orient_retracts_below_top_tolerance(self):
+        msg = self._k299_top_msg('twp_orient', -1e-5)
+        self.assertTrue(self.plan(msg['expected_plane'])['retract'])
+        self._k299_top_move('twp_orient', -1e-5, True)
+
+    def test_k299_upright_retracts_below_top_tolerance(self):
+        msg = self._k299_top_msg('twp_upright', -1e-5)
+        self.assertTrue(self.plan(msg['expected_plane'], cmd='twp_upright_plan')['retract'])
+        self._k299_top_move('twp_upright', -1e-5, True)
+
     def upright_msg(self, active=True):
         st = current().stat
         st.joint_position = st.joint_actual_position = (10., 20., -10., 0., 30., 70.)
