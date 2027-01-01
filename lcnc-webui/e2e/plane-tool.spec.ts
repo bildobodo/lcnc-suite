@@ -9,6 +9,19 @@ import { TRAJ_MODE_TELEOP } from '../src/lcnc';
 
 const drawnPlane = (page: import('@playwright/test').Page) => page.evaluate(() => window.__viewerDiag?.getPlane?.());
 for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
+  for (const zoom of [1, 1.5]) test(`A28.9: Finish names the last action, Ready the step ${viewport.name} ${zoom}`, async ({ page }, info) => {
+    await openTool(page, { ...viewport, touch: true }, 'light', { choose: null, spindle: 5 });
+    await btn(page, 'Use Current Cutter').click();
+    await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+    await settleLayout(page); await page.screenshot({ path: info.outputPath('finish.png') });
+    const finish = btn(page, 'Finish');
+    expect.soft(await finish.count()).toBe(1); expect.soft(await btn(page, 'Ready').count()).toBe(0);
+    await expect(step(page, 'Ready')).toHaveCount(1);
+    if (await finish.count()) { await finish.click(); await expect(step(page, 'Ready')).toHaveAttribute('aria-selected', 'true'); }
+    expect(await cmds('twp_upright', 'twp_orient', 'tool_measure', 'mdi')).toEqual([]);
+  });
+
+for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
   for (const zoom of [1, 1.5]) test(`A28.6: Jog names its active plane frame ${viewport.name} ${zoom}`, async ({ page }, info) => {
     await openTool(page, { ...viewport, touch: true });
     await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
@@ -217,8 +230,8 @@ test('25D: tool start ACK cannot finish the step; later selected tool and length
 test('25D: current cutter is an explicit no-motion choice and Ready closes on lost length or freshness', async ({ page }) => {
   await openTool(page); await cutterPicture(page, 5);
   await btn(page, 'Use Current Cutter').click();
-  await expect(btn(page, 'Ready')).toBeEnabled();
-  await btn(page, 'Ready').click();
+  await expect(btn(page, 'Finish')).toBeEnabled();
+  await btn(page, 'Finish').click();
   expect(await cmds('twp_upright', 'tool_measure', 'twp_orient')).toEqual([]);
   await cutterPicture(page, 5, { gcodes: [490, 900] });
   await expect(step(page, 'Ready').locator('[data-mark]')).not.toHaveAttribute('data-mark', 'done');
@@ -232,7 +245,7 @@ test('K295: the selected measured cutter can be confirmed without upright, even 
   await expect(btn(page, 'Move Upright')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('matching-cutter.png') });
   await btn(page, 'Use Current Cutter').click();
-  await expect(btn(page, 'Ready')).toBeEnabled();
+  await expect(btn(page, 'Finish')).toBeEnabled();
   expect(await cmds('twp_upright', 'tool_measure', 'twp_orient')).toEqual([]);
 });
 

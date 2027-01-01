@@ -406,7 +406,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
               <MachineBtn v-if="needsUpright" type="planeUpright" :disabled="uprightWhy !== null" :reason="uprightWhy ?? undefined" :hold-key="`${plan.serial}:${plan.key ?? 'unread'}`" @click="uprightHead">Move Upright</MachineBtn>
               <MachineBtn v-else-if="toolPhase === 'change'" type="toolMeasure" :disabled="measureWhy !== null" :reason="measureWhy ?? undefined" :hold-key="`${facts.connection?.planeSession}:${selectedTool}`" @click="measureTool">Change and Measure Cutter</MachineBtn>
               <MachineBtn v-else-if="needsAlign" type="planeAlign" :disabled="alignWhy !== null" :reason="alignWhy ?? undefined" :hold-key="`${plan.serial}:${plan.key ?? 'unread'}`" @click="alignPlane">Align Head Again</MachineBtn>
-              <MachineBtn v-else-if="toolPhase === 'done'" type="guideNext" @click="openStep('ready')">Ready</MachineBtn>
+              <MachineBtn v-else-if="toolPhase === 'done'" type="guideNext" @click="openStep('ready')">Finish</MachineBtn>
             </div>
           </template>
           <template v-else-if="showingAligned">

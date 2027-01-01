@@ -71,7 +71,7 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
       await uprightPicture(page);
       await cutterPicture(page); await btn(page, 'Use Current Cutter').click();
       await expect(btn(page, 'Align Head Again')).toBeEnabled(); await shot('03-align-again');
-      await alignedPicture(page); await btn(page, 'Ready').click(); await shot('04-ready');
+      await alignedPicture(page); await btn(page, 'Finish').click(); await shot('04-ready');
       await info.attach('tool-layout-proof', { body: JSON.stringify(measurements, null, 2), contentType: 'application/json' });
     });
   }
