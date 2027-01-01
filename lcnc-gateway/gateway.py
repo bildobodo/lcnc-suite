@@ -863,10 +863,11 @@ def _estop_holds_hal(at: str) -> None:
 _heartbeat_task: Optional[asyncio.Task] = None
 
 
-def _owed_beat() -> None:
+def _owed_beat(heartbeat: "Optional[asyncio.Task[Any]]") -> None:
     """The edge an open order held back (HalChain.tells), now that LinuxCNC
-    answered it — on the loop, so it too says that the loop runs."""
-    if _hb_life.beating:
+    answered it — on the loop, so it too says that the loop runs. None behind
+    a `heartbeat` that ended: the shutdown's last frame stays the last."""
+    if _hb_life.beating and not (heartbeat is not None and heartbeat.done()):
         gw_state._hal_send(_chain.beat())
 
 
@@ -882,11 +883,11 @@ async def _heartbeat_loop():
     per-client cmd_worker → handle_command) so a stuck status_loop does not
     block safety controls.
     """
-    _loop = asyncio.get_running_loop()
+    _loop, _me = asyncio.get_running_loop(), asyncio.current_task()
 
     def _owes() -> None:
         with contextlib.suppress(RuntimeError):     # the loop has closed: nothing beats any more
-            _loop.call_soon_threadsafe(_owed_beat)
+            _loop.call_soon_threadsafe(_owed_beat, _me)
     _chain.tells(_owes)
     _hb_expected = 1.0 / POLL_HZ
     _hb_last = time.monotonic()
