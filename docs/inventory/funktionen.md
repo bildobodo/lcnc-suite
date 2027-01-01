@@ -4,7 +4,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1354 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1355 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
 - **Familien mit offenen Varianten:** 52 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
@@ -224,7 +224,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige** `F-COORD` | — | 2 | 6 | 6 | 0 |
 | **Kinematik-Modus umschalten: Machine, TCP, Plane** `F-KINS` | Leiste › Jog | 3 | 1 | 1 | 0 |
 | **Geschwenkte Ebene (TWP): erfassen, aufheben, neu ausrichten** `F-TWP` | Leiste › Setup | 31 | 3 | 3 | 0 |
-| **Geführte Ebene: Winkel definieren und Kopf ausrichten** `F-PLANE-SETUP` | Leiste › Setup, Leiste › Setup › Plane Setup | 23 | 7 | 7 | 0 |
+| **Geführte Ebene: Winkel definieren und Kopf ausrichten** `F-PLANE-SETUP` | Leiste › Setup, Leiste › Setup › Plane Setup | 24 | 7 | 7 | 0 |
 
 ### Antippen (Touch-off) und Nullen je Achse
 

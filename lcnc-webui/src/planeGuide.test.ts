@@ -32,10 +32,35 @@ const row = (m: PlaneGuideMemory, s: PlaneStatus) => {
 };
 
 describe("Known Angles — complete step table", () => {
+  it('K197 F3: a newly defined plane has sentinel stamps and Align is still to do', () => {
+    const { m, s } = setup('angles', 'defined');
+    expect(s).toMatchObject({ active: false, orientedAt: [-1e9, -1e9, -1e9] });
+    expect(planeGuideView(m, s)).toMatchObject({ marks: { align: 'todo' }, reason: null });
+    expect(planeGuideView(m, { ...s, active: true }).marks.align).toBe('unknown');
+  });
+  it('K197 F3: matching stamps without an active frame mean unfinished, not moved', () => {
+    const { m, s } = setup('angles', 'aligned');
+    expect(planeGuideView(m, { ...s, active: false, frame: 'identity', fixture: 1 }).marks.align).toBe('todo');
+    expect(planeGuideView(m, { ...s, active: false, abc: [.1, 20, 90] }).marks.align).toBe('bad');
+  });
+  it.each(['angles', 'head'] as const)('K197 F3 failure reply: %s keeps the actual alignment mark and the refusal text', way => {
+    const { m, s } = setup(way, 'defined'), step = way === 'head' ? 'head' : 'align';
+    const failed = updatePlaneGuide(m, s, { type: 'failed', step, error: 'Head target changed — check it again' });
+    expect(planeGuideView(failed, s)).toMatchObject({ marks: { [step]: 'todo' }, reason: 'Head target changed — check it again' });
+    expect(planeGuideView(failed, { ...s, active: true, orientedAt: null }).marks[step]).toBe('unknown');
+  });
+  it.each([
+    [[.1, 20, 90], 'Table turned — align the head again'],
+    [[0, 20.1, 90], 'Head turned — align the head again'],
+    [[0, 20, 90.1], 'Head turned — align the head again'],
+  ])('K197 F4: moved pose %j explains how to continue', (abc, reason) => {
+    const { m, s } = setup('angles', 'aligned');
+    expect(planeGuideView(m, { ...s, abc: abc as number[] })).toMatchObject({ marks: { align: 'bad' }, reason });
+  });
   it.each([
     ["empty", "datum", "todo,todo,todo,todo"],
     ["kept", "angles", "done,todo,todo,todo"],
-    ["defined", "align", "done,done,unknown,todo"],
+    ["defined", "align", "done,done,todo,todo"],
     ["aligned", "ready", "done,done,done,todo"],
     ["ready", "ready", "done,done,done,done"],
   ] as const)("%s", (phase, start, marks) => { const { m, s } = setup("angles", phase); expect(row(m, s)).toEqual([start, marks]); });
@@ -58,13 +83,13 @@ describe("Known Angles — complete step table", () => {
 
 describe("Current Head — capture and interruptions", () => {
   it.each([
-    ["empty", "head", "todo,todo"], ["defined", "head", "unknown,todo"],
+    ["empty", "head", "todo,todo"], ["defined", "head", "todo,todo"],
     ["aligned", "ready", "done,todo"], ["ready", "ready", "done,done"],
   ] as const)("%s", (phase, start, marks) => { const { m, s } = setup("head", phase); expect(row(m, s)).toEqual([start, marks]); });
   it("capture is not finished by a definition with identity kinematics", () => {
     const { m, s } = setup("head", "ready");
-    expect(row(m, { ...s, frame: "identity" })).toEqual(["head", "bad,todo"]);
-    expect(row(m, { ...s, active: false })).toEqual(["head", "bad,todo"]);
+    expect(row(m, { ...s, frame: "identity" })).toEqual(["head", "todo,todo"]);
+    expect(row(m, { ...s, active: false })).toEqual(["head", "todo,todo"]);
   });
   it("a table or head move returns to Head, without erasing the stored plane", () => {
     for (const abc of [[.1, 20, 90], [0, 20.1, 90], [0, 20, 90.1]]) {
@@ -78,7 +103,7 @@ describe("Current Head — capture and interruptions", () => {
 describe("Probe Face — Face, Align, Zero, Tool, Ready", () => {
   it.each([
     ["empty", "face", "todo,todo,todo,todo,todo"],
-    ["defined", "align", "done,unknown,todo,todo,todo"],
+    ["defined", "align", "done,todo,todo,todo,todo"],
     ["aligned", "zero", "done,done,todo,todo,todo"],
     ["zero", "tool", "done,done,done,todo,todo"],
     ["ready", "ready", "done,done,done,done,done"],
@@ -254,7 +279,8 @@ describe("commit stopped → restore, one gateway judgment for every page", () =
     expect(v.oldDefinition).toEqual(P); expect(v.restoreId).toBe("right-1");
     expect(v.resetResultsWhy).not.toBeNull(); expect(v.steps).toContain(v.start);
   });
-  it.each(["Reader changed", "Link changed", "Position changed"])("gateway refusal: %s leaves the definition for review", reason => {
+  it.each(["Measurement basis changed — start new results", "Position changed — review before restoring the plane",
+    "G54 not confirmed — check the work offset", "Restore definition missing — review the saved result"])("gateway refusal: %s leaves the definition for review", reason => {
     const { m, s } = stopped(), refused = { ...s, recovery: { ...s.recovery!, possible: false, reason } };
     expect(planeGuideView(m, refused)).toMatchObject({ start: "face", restoreId: null, oldDefinition: P, reason });
     expect(planeGuideView(m, refused).resetResultsWhy).not.toBeNull();
@@ -272,9 +298,9 @@ describe("commit stopped → restore, one gateway judgment for every page", () =
   });
   it.each([false, true])("refusal with plane present=%s returns to Face / Align and says why", present => {
     const { m, s } = stopped(), current = { ...s, plane: present ? P : null };
-    current.recovery = { ...s.recovery!, possible: false, reason: "Pose changed — start again" };
+    current.recovery = { ...s.recovery!, possible: false, reason: "Position changed — review before restoring the plane" };
     expect(planeGuideView(m, current)).toMatchObject({ start: present ? "align" : "face", restoreId: null,
-      oldDefinition: P, reason: "Pose changed — start again" });
+      oldDefinition: P, reason: "Position changed — review before restoring the plane" });
   });
   it("ack cannot dismiss the published recovery; a confirmed restore binds only its later read-back", () => {
     const { m, s } = stopped();

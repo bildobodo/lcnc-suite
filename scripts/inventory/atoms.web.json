@@ -950,6 +950,9 @@
      "id": "control:PlaneGuide.vue|MachineBtn:twpCapture|@click=capturePlane"
     },
     {
+     "id": "control:PlaneGuide.vue|MachineBtn:twpClear|@click=emit('clearPlane')"
+    },
+    {
      "id": "control:PlaneGuide.vue|MachineInput:planeDraft|v-model.number=angles[i]",
      "family": [
       "(axis, i) in ['X', 'Y', 'Z']"

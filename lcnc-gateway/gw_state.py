@@ -197,12 +197,14 @@ def _reader_fresh_snapshot_now() -> Optional[Mapping[str, Any]]:
 _plane_session_key = os.urandom(32)
 
 
-def _plane_publication_snapshot(stat: Any) -> Optional[Tuple[str, Mapping[str, Any]]]:
+def _plane_publication_snapshot(stat: Any) -> Optional[Tuple[Optional[str], Mapping[str, Any]]]:
     """One plane picture and its source, captured together for this poll.
 
     A later reader arrival must not relabel this picture. The poller already
     drops a whole publication when its controller Link changes; here a change
-    during the capture closes the plane instead of mixing generations.
+    during the capture closes the session instead of mixing generations.
+    The last picture still owns the display frame through a reader outage;
+    losing its session must never turn TCP/Plane coordinates into joints.
     """
     try:
         owner = gw_link.link()
@@ -213,12 +215,14 @@ def _plane_publication_snapshot(stat: Any) -> Optional[Tuple[str, Mapping[str, A
     bridge = _hal_bridge
     generation = bridge.reader_connection
     cur = _reader_current_now()
-    if (cur is None or time.monotonic() - cur[1] > bridge.stale_sec
-            or bridge is not _hal_bridge or generation != bridge.reader_connection
-            or gw_link._link is not owner):
+    picture = cur if cur is not None else bridge.reader_state()
+    if picture is None or gw_link._link is not owner:
         return None
-    token = hmac.digest(_plane_session_key, f"{owner.seq}:{generation}".encode(), "sha256").hex()
-    return token, cur[0]
+    token = None
+    if (cur is not None and time.monotonic() - cur[1] <= bridge.stale_sec
+            and bridge is _hal_bridge and generation == bridge.reader_connection):
+        token = hmac.digest(_plane_session_key, f"{owner.seq}:{generation}".encode(), "sha256").hex()
+    return token, picture[0]
 
 
 _shared_status: Optional["StatusPayload"] = None

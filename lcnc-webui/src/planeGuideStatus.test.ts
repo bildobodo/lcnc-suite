@@ -70,8 +70,8 @@ describe('gateway recovery', () => {
     expect(planeGuideView(newPlaneGuide('head'), s)).toMatchObject({ oldDefinition: P, restoreId: 'restore-1' });
   });
   it('the exact refusal survives even when G54 is unread; reset closes too', () => {
-    const w = raw(false, 'Reader changed — review the plane'); w.coord_basis.state = 'unconfirmed';
-    expect(planeGuideView(newPlaneGuide('head'), state(w))).toMatchObject({ reason: 'Reader changed — review the plane', restoreId: null, oldDefinition: P });
+    const w = raw(false, 'Measurement basis changed — start new results'); w.coord_basis.state = 'unconfirmed';
+    expect(planeGuideView(newPlaneGuide('head'), state(w))).toMatchObject({ reason: 'Measurement basis changed — start new results', restoreId: null, oldDefinition: P });
     expect(state({ ...w, plane_results: null }).recovery).toBeNull();
   });
   it('malformed / absent fields cannot stand in for a positive verdict', () => {
@@ -82,6 +82,15 @@ describe('gateway recovery', () => {
   });
 });
 describe('the preview request identity', () => {
+  it('K197 F2: rechecks changed twpOrient permission or refusal, without a pose change', () => {
+    const key = (allowed: boolean, reason: string | null) => {
+      const w = { ...wire(), data: { ...wire().data, permissions: { twpOrient: allowed }, permission_reasons: { twpOrient: reason } } };
+      return planePlanKey(w, state(w));
+    };
+    expect(key(false, 'Machine is off')).not.toBeNull();
+    expect(key(true, null)).not.toBe(key(false, 'Machine is off'));
+    expect(key(false, 'Program running')).not.toBe(key(false, 'Machine is off'));
+  });
   it('reads the six-axis chain from LinuxCNC MAX_JOINTS, ignoring only the tail', () => {
     const w = wire(), before = planePlanKey(w, state(w));
     expect(before).not.toBeNull();

@@ -902,7 +902,7 @@ class StatusRuntime:
         get_joint_jog_before_homing: Callable[[], bool] = lambda: False,
         get_table_axes: Callable[[], FrozenSet[str]] = frozenset,
         get_reader_fresh: Callable[[], bool] = lambda: False,
-        get_plane_snapshot: Optional[Callable[[Any], Optional[Tuple[str, Mapping[str, Any]]]]] = None,
+        get_plane_snapshot: Optional[Callable[[Any], Optional[Tuple[Optional[str], Mapping[str, Any]]]]] = None,
         get_home_axes: Callable[[], Optional[List[Dict[str, Any]]]] = lambda: None,
         get_soft_limit: Callable[[Any], Tuple[Optional[List[Dict[str, Any]]], Optional[List[str]]]] = lambda _p: ([], None),
         get_prov_a: Callable[[], Optional[List[Optional[float]]]] = lambda: None,

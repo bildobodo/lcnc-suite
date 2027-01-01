@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { acceptPlanePlan, beginPlanePlan, newPlanePlanRead } from './planePlan';
 const answer = { ok: true, target: { b: -28.4, c: 100.2 }, from: { b: 0, c: 0 }, retract: true };
 describe('only the current request may supply the shown path', () => {
+  it('K197 F2: only a missing reply permits a delayed retry', () => {
+    const now = beginPlanePlan(newPlanePlanRead(), 'asked');
+    expect(acceptPlanePlan(now, now, null)).toMatchObject({ retryable: true, value: null });
+    for (const reply of [{ ok: false, error: 'Machine is off' }, {}, answer]) {
+      expect(acceptPlanePlan(now, now, reply)).toMatchObject({ retryable: false });
+    }
+    expect(beginPlanePlan(acceptPlanePlan(now, now, null), 'next')).toMatchObject({ retryable: false });
+  });
   it('closes immediately on a move; ignores the delayed old answer', () => {
     const first = beginPlanePlan(newPlanePlanRead(), 'first');
     const moving = beginPlanePlan(first, null);

@@ -2,7 +2,7 @@ import { test, expect, type Page } from './test';
 import { ctl } from './ctl';
 import { settleLayout } from './layout-fixtures';
 import { measureLayout, sidewaysOverflow } from './layout-audit';
-import { P, openPlane, guide, btn, step, adoptPlane } from './plane-guide';
+import { P, openPlane, guide, btn, step, adoptPlane, plane } from './plane-guide';
 
 // Offline oracle: plane_setup.matrix_from_angles(20,0,0), then
 // plane_head.head_solution(normal,0,0,0,30,[-360,360],[-360,360]).
@@ -88,8 +88,18 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
         recovery: { restore_id: 'saved-plane', possible: true, reason: null } } } });
     await shot('07-recovery');
     await ctl({ op: 'status_delta', envelope: { plane_results: { valid: false, applied: false, old_definition: TILT,
-      recovery: { restore_id: 'saved-plane', possible: false, reason: 'Reader changed — review the plane' } } } });
+      recovery: { restore_id: 'saved-plane', possible: false, reason: 'Measurement basis changed — start new results' } } } });
     await shot('08-recovery-refused');
+    // A fresh entry with an existing plane, not the preceding interrupted
+    // update's page-local failure. The Clear action has its own scenario.
+    await openPlane(page, 'Current Head', { ...viewport, touch: true });
+    await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { display: { theme }, probe: { probeTool: 99 } } } });
+    await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+    await plane(page, false, { twp_plane: TILT_PINS });
+    await btn(page, 'Define Another Plane').click();
+    await expect(btn(page, 'Clear plane')).toBeEnabled();
+    await expect(btn(page, 'Capture Plane')).toBeDisabled();
+    await shot('09-head-existing');
     await info.attach('plane-layout', { body: JSON.stringify(shots, null, 2), contentType: 'application/json' });
   });
 }

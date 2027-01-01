@@ -8,7 +8,7 @@ import HelpIcon from './HelpIcon.vue';
 import TabNav from './TabNav.vue';
 import PlaneScene from './PlaneScene.vue';
 import PlaneMotionScene from './PlaneMotionScene.vue';
-import { fmtCoord, fmtNum, fmtUnit, NO_VALUE } from './format';
+import { fmtCoord, fmtUnit, NO_VALUE } from './format';
 import { PLANE_LABELS, type PlaneDefinition, type PlaneStep, type PlaneWay } from './planeGuide';
 import { planeExpectation, planePlanKey, finite, numbers } from './planeGuideStatus';
 import { rotatedPlaneAngles } from './planeAngles';
@@ -21,7 +21,7 @@ import { useFire, usePermissions, usePermissionReasons, type Permissions } from 
 import { tabIds } from './tabIds';
 import { keypadState } from './useNumberKeypad';
 
-const emit = defineEmits<{ (e: 'close'): void; (e: 'openTab', tab: 'offsets' | 'tools' | 'gcode'): void; (e: 'navigate'): void }>();
+const emit = defineEmits<{ (e: 'close'): void; (e: 'openTab', tab: 'offsets' | 'tools' | 'gcode'): void; (e: 'navigate'): void; (e: 'clearPlane'): void }>();
 const props = defineProps<{ narrow: boolean }>();
 const fire = useFire(), root = useTemplateRef<HTMLElement>('root');
 const can = usePermissions(), reasons = usePermissionReasons();
@@ -58,6 +58,9 @@ const step = ref<PlaneStep>(view.value.start), angles = ref<(number | string | n
 const replace = ref(false), reviewingRecovery = ref<string | null>(null);
 const way = computed(() => memory.value.way);
 const methods = [{ id: 'angles', label: 'Known Angles' }, { id: 'head', label: 'Current Head' }, { id: 'probe', label: 'Probe Face' }] as const;
+// Entry pictures explain the methods, not the current machine pose.
+const examplePlane: PlaneDefinition = { origin: [0, 0, 35], datum: [0, 0, 0], rotation: rotatedPlaneAngles([20, 0, 0]) };
+const exampleNormal = [0, -Math.sin(Math.PI / 9), Math.cos(Math.PI / 9)] as const;
 const steps = computed(() => view.value.steps.map(id => ({ id, label: PLANE_LABELS[id] })));
 const reading = computed(() => planeBusy.value || planeReadbackPending.value);
 const recovery = computed(() => facts.value.recovery);
@@ -104,6 +107,15 @@ async function readPlan() {
   plan.value = acceptPlanePlan(plan.value, ticket, answer);
 }
 watch(() => planKey.value, () => { void readPlan(); }, { immediate: true, flush: 'sync' });
+watch(plan, (current, _previous, cleanup) => {
+  if (!current.retryable || current.key === null) return;
+  // Retry a lost answer, never a gateway refusal. Replacing the request or
+  // unmounting this view cancels the timer; a move closes its key at once.
+  const timer = setTimeout(() => {
+    if (plan.value.serial === current.serial && planKey.value === current.key) void readPlan();
+  }, 5_000);
+  cleanup(() => clearTimeout(timer));
+}, { flush: 'sync' });
 const targetNormal = computed(() => plan.value.value && nu.value !== null
   ? headDirection(plan.value.value.target.b, plan.value.value.target.c, nu.value) : null);
 const fromNormal = computed(() => plan.value.value && nu.value !== null
@@ -172,8 +184,9 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
     </div>
     <div v-if="!planeMethodChosen && !recovery" class="methodCards stack-controls scroll-thin">
       <div v-for="method in methods" :key="method.id" class="methodCard">
-        <div class="picture"><PlaneScene :label="method.label" :plane="draft" :table-a="facts.abc?.[0] ?? null" :draft="true"
-          :tool="method.id === 'probe' ? 'probe' : tool" :head-normal="normal" /></div>
+        <div class="picture"><PlaneScene :label="method.label" :example="method.id" :plane="examplePlane" :table-a="0"
+          :tool="method.id === 'angles' ? null : method.id === 'head' ? 'mill' : 'probe'"
+          :head-normal="method.id === 'head' ? exampleNormal : [0, 0, 1]" /></div>
         <MachineBtn type="guideNext" block :disabled="method.id === 'probe'" reason="Probe Face is not available"
           @click="choose(method.id)">{{ method.label }}</MachineBtn>
       </div>
@@ -208,7 +221,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
           </div>
           <div v-else-if="needsAlign && !existing" class="fields">
             <div class="stack-tight"><span class="text-muted">Machine Z top</span><b>{{ plan.value ? plan.value.retract ? fmtUnit(fmtCoord(0), 'mm') : 'Already at top' : NO_VALUE }}</b></div>
-            <div v-for="axis in ['b', 'c'] as const" :key="axis" class="stack-tight"><span class="text-muted">{{ axis.toUpperCase() }}</span><b>{{ fmtNum(plan.value?.from[axis], 3) }} → {{ fmtUnit(fmtNum(plan.value?.target[axis], 3), '°') }}</b></div>
+            <div v-for="axis in ['b', 'c'] as const" :key="axis" class="stack-tight"><span class="text-muted">{{ axis.toUpperCase() }}</span><b>{{ fmtCoord(plan.value?.from[axis], axis.toUpperCase()) }} → {{ fmtCoord(plan.value?.target[axis], axis.toUpperCase()) }}</b></div>
           </div>
           <div v-else-if="step === 'head'" class="fields"><div v-for="(axis, i) in ['A', 'B', 'C']" :key="axis" class="stack-tight"><span class="text-muted">{{ axis }}</span><b>{{ fmtCoord(facts.abc?.[i], axis) }}</b></div></div>
         </div>
@@ -238,7 +251,10 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
           </template>
           <template v-else-if="step === 'head'">
             <span class="text-muted">Capture sets G54 at the tip. No axis moves.</span>
-            <MachineBtn type="twpCapture" :disabled="captureWhy !== null" :reason="captureWhy ?? undefined" @click="capturePlane">Capture Plane</MachineBtn>
+            <div class="planeActions">
+              <MachineBtn v-if="facts.plane" type="twpClear" @click="emit('clearPlane')">Clear plane</MachineBtn>
+              <MachineBtn type="twpCapture" :disabled="captureWhy !== null" :reason="captureWhy ?? undefined" @click="capturePlane">Capture Plane</MachineBtn>
+            </div>
           </template>
           <div v-else-if="step === 'ready'" class="planeActions"><MachineBtn type="guideNext" @click="emit('openTab', 'tools')">Choose Tool</MachineBtn><MachineBtn type="guideNext" @click="emit('openTab', 'gcode')">Open Program</MachineBtn></div>
           <MachineBtn v-else type="guideNext" disabled reason="Probe Face is not available">Probe Face</MachineBtn>
@@ -258,7 +274,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
 .guideActions { flex: none; }
 .picture { min-height: 140px; flex: 1 0 140px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); overflow: hidden; }
 .pictureAfter { order: 1; }
-.pictureMotion { min-height: 190px; flex-basis: 190px; }
+.pictureMotion { min-height: 160px; flex-basis: 160px; }
 .guideBody > .formGrid, .guideBody > .fields { flex: none; }
 .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap-controls); }
 .planeActions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--gap-controls); }

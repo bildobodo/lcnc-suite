@@ -517,7 +517,7 @@ function closePlaneGuide() {
   stopJogOnNavigation(); planeGuideOpen.value = false;
   void nextTick(() => contentTabPanel.value?.focusNavigation());
 }
-function planeGuideTab(tab: 'offsets' | 'tools' | 'gcode') { closePlaneGuide(); requestTab(tab); }
+function planeGuideTab(tab: 'offsets' | 'tools' | 'gcode') { requestTab(tab); }
 /** The held tab's note: what went off, and that it closes once left. */
 const heldTabNote = computed(() => heldTab.value === "macros" ? featureHeldNote("macros")
   : heldTab.value === "probe" ? featureHeldNote("probing") : null);
@@ -559,6 +559,7 @@ watch(simulationOn, on => {
 const macrosPanelRef = ref<InstanceType<typeof MacrosPanel> | null>(null);
 const tabLeaveAsk = ref<{ what: string; to: string } | null>(null);
 function requestTab(to: string) {
+  if (planeGuideOpen.value) closePlaneGuide();
   if (to === activeTab.value) return;
   const what = activeTab.value === "macros" ? macrosPanelRef.value?.unsavedDraft() : null;
   if (what) { tabLeaveAsk.value = { what, to }; return; }
@@ -2527,7 +2528,7 @@ watch(viewerGcode, (newGcode) => {
       <!-- ══ Right pane — Program / Probing tabs ══ -->
       <div ref="sidePaneEl" class="sidePane bordered-panel" :class="{ narrow: sideNarrow }">
         <DisplayPart name="Side panel">
-        <PlaneGuide v-if="planeGuideOpen" ref="planeGuidePanel" :narrow="sideNarrow" @close="closePlaneGuide" @openTab="planeGuideTab" @navigate="stopJogOnNavigation" />
+        <PlaneGuide v-if="planeGuideOpen" ref="planeGuidePanel" :narrow="sideNarrow" @close="closePlaneGuide" @openTab="planeGuideTab" @navigate="stopJogOnNavigation" @clearPlane="twpClear" />
         <TabPanel v-show="!planeGuideOpen" ref="contentTabPanel" :tabs="contentTabs" :modelValue="activeTab" label="Side panel" variant="main" :narrow="sideNarrow"
                   @update:modelValue="requestTab($event)">
           <template #bar>

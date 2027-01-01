@@ -1,4 +1,5 @@
 """The guide's equality token belongs to the plane actually published."""
+import json
 import time
 from unittest import mock
 
@@ -8,6 +9,7 @@ import gw_link  # noqa: E402
 import gw_state  # noqa: E402
 from link_fixture import use, using  # noqa: E402
 from test_admission_fields import _Base  # noqa: E402
+from test_status_runtime import _runtime  # noqa: E402
 
 
 class TestPlanePublication(_Base):
@@ -34,16 +36,59 @@ class TestPlanePublication(_Base):
             self.assertEqual(first[0], second[0])
             self.assertEqual(first[1]['twp_active'], 0)
 
-    def test_loss_stale_wrong_status_and_racing_reader_are_unknown(self):
+    def test_loss_stale_and_racing_reader_keep_the_picture_without_its_session(self):
         self.assertIsNone(gw_state._plane_publication_snapshot(object()))
+        self.reader.snapshot(twp_defined=1)
         self.reader.lose()
-        self.assertIsNone(self.picture())
+        self.assertEqual(self.picture(), (None, self.reader.state()[0]))
         self.reader.snapshot(twp_defined=1, age=gw_state._hal_bridge.stale_sec + 1)
-        self.assertIsNone(self.picture())
+        self.assertEqual(self.picture(), (None, self.reader.state()[0]))
         self.reader.snapshot(twp_defined=1)
         with mock.patch.object(type(gw_state._hal_bridge), 'reader_connection', new_callable=mock.PropertyMock) as gen:
             gen.side_effect = [17, 18]
-            self.assertIsNone(self.picture())
+            self.assertEqual(self.picture(), (None, self.reader.state()[0]))
+
+    def _f1_display_matches_the_previous_reader_get(self, state):
+        stat = gw_link.link().stat
+        stat.axis_mask, stat.joints = 63, 6
+        stat.actual_position = (100., 200., 300., 4., 5., 6., 0., 0., 0.)
+        stat.joint_actual_position = (10., 20., 30., 40., 50., 60.)
+        stat.g5x_offset = (1., 2., 3., 0., 0., 0., 0., 0., 0.)
+        stat.g92_offset = (0.,) * 9
+        stat.tool_offset = (0.,) * 9
+        for mode in (1, 2):
+            with self.subTest(state=state, mode=mode):
+                pins = {'kins_type': mode, 'twp_defined': 1, 'twp_active': 1,
+                        'kins_pre_rot': .3, 'kins_primary_angle': 20., 'kins_secondary_angle': 30.,
+                        'twp_ox': 10., 'twp_oy': 20., 'twp_oz': 30.,
+                        'twp_pox': 1., 'twp_poy': 2., 'twp_poz': 3.,
+                        'twp_zx': 0., 'twp_zy': 0., 'twp_zz': 1.,
+                        'twp_xx': 1., 'twp_xy': 0., 'twp_xz': 0.,
+                        'twp_pose_a': 4., 'twp_pose_b': 5., 'twp_pose_c': 6.}
+                self.reader.snapshot(age=self.reader.stale_sec + 1 if state == 'stale' else 0, **pins)
+                if state == 'disconnected':
+                    self.reader.lose()
+                if state == 'reconnected':
+                    self.reader.reconnect()
+                options = dict(stat=stat, snapshot=pins, reader_fresh=not self.reader.is_stale())
+                _, previous = _runtime(**options).poll_and_serialize()
+                _, current = _runtime(**options, get_plane_snapshot=gw_state._plane_publication_snapshot).poll_and_serialize()
+                self.assertEqual(previous['work_pos'][:3], [99., 198., 297.])
+                def displayed(data):
+                    fields = {k: v for k, v in data.items() if k.startswith(('twp_', 'kins_'))
+                              or k in ('machine_pos', 'work_pos', 'reader_fresh')}
+                    return json.dumps(fields, sort_keys=True, separators=(',', ':')).encode()
+                self.assertEqual(displayed(current), displayed(previous))
+                self.assertIsNone(current['plane_session'])
+
+    def test_f1_stale_reader_preserves_tcp_and_plane_display(self):
+        self._f1_display_matches_the_previous_reader_get('stale')
+
+    def test_f1_disconnected_reader_preserves_tcp_and_plane_display(self):
+        self._f1_display_matches_the_previous_reader_get('disconnected')
+
+    def test_f1_reconnected_reader_preserves_tcp_and_plane_display(self):
+        self._f1_display_matches_the_previous_reader_get('reconnected')
 
     def test_capture_waits_for_nothing_and_rejects_link_rebind(self):
         owner = gw_link.link()

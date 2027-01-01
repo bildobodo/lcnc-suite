@@ -224,6 +224,10 @@ export function planeGuideView(memory: PlaneGuideMemory, s: PlaneStatus): PlaneG
     && s.orientedAt.every(v => v > TWP_POSE_NONE_BELOW);
   const aligned = defined && poseKnown && s.abc!.every((v, i) => Math.abs(rotaryDeltaDeg(v, s.orientedAt![i]!)) <= TWP_POSE_EPS_DEG);
   const frame = s.active === true && s.frame === "plane" && s.fixture === 6;
+  const neverOriented = vector(s.orientedAt, 3) && s.orientedAt.every(v => v <= TWP_POSE_NONE_BELOW);
+  const alignment: PlaneMark = !defined ? "todo" : s.frame === null || s.active === null || s.fixture === null ? "unknown"
+    : s.active === false && neverOriented ? "todo" : !poseKnown ? "unknown"
+      : !aligned ? "bad" : frame ? "done" : "todo";
   const cutterKnown = Number.isInteger(s.tool) && s.tool! > 0 && Number.isInteger(s.probeTool) && s.probeTool! > 0;
   const cutter = cutterKnown && s.tool !== s.probeTool && s.toolLengthKnown === true;
   const datumKept = sameBasis(m.keptDatum, basis(s));
@@ -235,14 +239,17 @@ export function planeGuideView(memory: PlaneGuideMemory, s: PlaneStatus): PlaneG
   else {
     marks.datum = datumKept ? "done" : "todo";
     marks[definitionStep(m.way)] = defined ? "done" : "todo";
-    if (m.way === "head" && defined) marks.head = !poseKnown || s.frame === null || s.active === null || s.fixture === null
-      ? "unknown" : aligned && frame ? "done" : "bad";
-    marks.align = !defined ? "todo" : !poseKnown || s.frame === null || s.active === null || s.fixture === null ? "unknown"
-      : aligned && frame ? "done" : "bad";
+    if (m.way === "head" && defined) marks.head = alignment;
+    marks.align = alignment;
+    if (alignment === "bad" && reason === null) reason = Math.abs(rotaryDeltaDeg(s.abc![0]!, s.orientedAt![0]!)) > TWP_POSE_EPS_DEG
+      ? "Table turned — align the head again" : "Head turned — align the head again";
     marks.zero = zero ? "done" : "todo";
     marks.tool = !zero ? "todo" : s.toolLengthKnown === null || !cutterKnown ? "unknown" : cutter && aligned && frame ? "done" : "todo";
     marks.ready = ready ? "done" : "todo";
-    if (m.failure && steps.includes(m.failure.step) && marks[m.failure.step] !== "done") marks[m.failure.step] = "bad";
+    // A refused Align explains the failure, but does not prove a moved
+    // pose. Its mark still comes only from the frame and orientation stamp.
+    if (m.failure && steps.includes(m.failure.step) && marks[m.failure.step] !== "done"
+      && m.failure.step !== "align" && !(m.failure.step === "head" && defined)) marks[m.failure.step] = "bad";
     if (readable(s.plane) && s.datumMatches === false) {
       marks[first(m.way)] = "bad"; reason = "G54 changed — review the plane definition";
     }

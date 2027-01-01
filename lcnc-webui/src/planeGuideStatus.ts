@@ -100,5 +100,6 @@ export function planePlanKey(raw: unknown, s: PlaneStatus): string | null {
   // first six; trailing unconfigured joint slots are not a new head pose.
   const j = Array.isArray(joints) ? numbers(joints.slice(0, 6), 6) : null;
   return s.fresh && s.settled === true && s.connection && j && p
-    ? JSON.stringify([s.connection, p, j, d?.tool_number, d?.tool_offset]) : null;
+    ? JSON.stringify([s.connection, p, j, d?.tool_number, d?.tool_offset,
+      object(d?.permissions)?.twpOrient, object(d?.permission_reasons)?.twpOrient]) : null;
 }

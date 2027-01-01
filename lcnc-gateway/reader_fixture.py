@@ -41,9 +41,10 @@ class ReaderStandIn:
             p = mock.patch.object(held, name, fn)
             p.start()
             test.addCleanup(p.stop)
-        p = mock.patch.object(gw_state._hal_bridge, "reader_current", self.current)
-        p.start()
-        test.addCleanup(p.stop)
+        for name, fn in (("reader_current", self.current), ("reader_state", self.state)):
+            p = mock.patch.object(gw_state._hal_bridge, name, fn)
+            p.start()
+            test.addCleanup(p.stop)
         if pins is not None:
             self.snapshot(age=age, **pins)
 

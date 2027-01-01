@@ -18,8 +18,12 @@ ONE reader snapshot bound to the Link whose STAT it polled. The opaque
 `plane_session` travels with that picture. Reader or Link replacement changes
 it. The page compares equality only, together with the WS connection that
 adopted the frame; it never interprets the token or receives epoch numbers.
-A missing, stale or raced reader picture is unread. No saved snapshot is
-paired with a newly sampled source identity.
+The last available picture still supplies the display if the reader is
+stale or disconnected. In TCP/Plane the DRO therefore keeps world
+coordinates and the kinematic frame, as before the guide was added.
+`reader_fresh` and the existing banner say that it is stale; `plane_session`
+is null, so it proves no guide action. No saved snapshot is paired with a
+newly sampled source identity. A missing picture or mismatched Link is unread.
 
 `joint_commanded_pos` comes from that STAT poll, only on TWP-capable machines;
 else it is null and STAT.joint_position is not read. The preview changes on
@@ -47,6 +51,9 @@ Current Head: **Head → Ready**. Capture uses the existing command and sets
 G54 at the tip. Its correlated answer returns a complete plane from one
 fresh reader picture (null if unread); the guide still waits for a later
 matching publication with active plane/G59 and matching actual pose stamp.
+When replacing an existing plane, Current Head offers the same held
+`twpClear` action and `ready` gate as the Setup strip, routed to its existing
+handler. Capture stays closed until the status actually shows no plane.
 
 A successful Define, Capture or Restore answer alone completes nothing.
 The store binds only a later fresh, settled publication of the expected
@@ -62,6 +69,14 @@ invalidate its alignment. Identity kinematics with active still true is
 never the plane frame. Align requires G54 or active Plane/G59; G55–G58 say
 Select G54 first. Collection invalid_reason precedes generic command errors.
 Stops retain the page's existing ungated controls.
+Immediately after Define, inactive with the remap's −1e9 pose stamps means
+Align is still to do. An active plane without readable stamps is unknown.
+Only a mismatch to readable orientation stamps marks alignment as moved;
+the note names Table or Head and asks to align again. A refused Align keeps
+its reason visible without changing unfinished or unread into a moved pose.
+Every tab request,
+including a request for the tab already selected behind the guide, closes
+the guide before selecting it.
 
 ## Free preview, held motion
 
@@ -73,7 +88,11 @@ movement still performs its existing fresh proof. A running program yields
 no preview target. The free read is documented in controlInventory.
 
 The page asks again after changes to the plane, commanded joints, tool or
-plane_session, only at rest. Targets are unread and Align closed until the
+plane_session, or the published `twpOrient` permission/reason, only at rest.
+A missing reply allows another read after five seconds, while the same
+view and request basis remain current. Closing the view or changing that
+basis cancels the retry; an actual gateway refusal is not polled repeatedly.
+Targets are unread and Align closed until the
 current request answers. A late answer cannot reopen an older target, even
 after returning to identical numbers. The hold is tied to that request key.
 It sends `expected_target {b,c}` beside expected_plane; Orient solves again
@@ -104,10 +123,19 @@ details and corner/two-hole choices follow in 25C. KEEP remains distinct
 from measured zero. Tool's sequence is upright, change/measure, align again;
 it needs table zero and the spindle tool's own applied G43 length. Its
 controls and the draft plane in the large viewer follow in 25D.
+Known Angles and Current Head need the same upright → change/measure →
+realign sequence when Ready still has a probe or no cutter. That addition
+belongs to 25D; this follow-up does not implement it.
 
 The two new picture components reuse ToolGlyph, semantic axis/font tokens
 and the guide's arrow dimensions. They show explanatory stock, not a loaded
 collision model or a clearance proof. Labels remain outside drawing lines.
+The entry uses fixed examples: a 20° plane and angle arc, a head normal to
+that face with its tip at zero, and a vertical probe with three numbered
+contacts. Only the button repeats the method name visibly. Step pictures
+continue to draw the actual spindle tool. Head and Align use the same
+rotary coordinate formatter. Recovery examples use the gateway's exact
+`_restore_refusal` and `_LOCAL_BASIS` texts.
 
 The measured pane width and height choose the method tabs or the existing
 MachineSelect in the header. At 150% the inner picture/field area may scroll;
