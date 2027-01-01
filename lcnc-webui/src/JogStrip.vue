@@ -77,6 +77,8 @@ const props = defineProps<{
   twpOriented?: boolean;
   /** Display-only known upright state; never changes the Plane radio gate. */
   twpHeadUpright?: boolean;
+  /** Positive live TELEOP + active Plane frame; display only. */
+  twpJogPlane?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -132,7 +134,7 @@ const planeNote = computed(() => {
   if (props.twpHeadUpright) return "Plane · head upright";
   if (props.twpStale) return "Plane stale — press Orient";
   if (!props.twpOriented) return props.twpDefined ? "Plane: head not aligned — Orient" : "Plane: none defined";
-  return "";
+  return props.twpJogPlane ? "XYZ follow the plane" : "";
 });
 
 const isDisabled = computed(() => !can.value[INPUT_DEFS.jogWheel.gate] || props.jogDisabled);

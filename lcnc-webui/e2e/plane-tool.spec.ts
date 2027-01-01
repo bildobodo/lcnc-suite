@@ -5,8 +5,42 @@ import { publishPlane, renderedPlanePlan } from './plane-publication';
 import { installHoldClock, onPageClock } from './holdClock';
 import { openTool, uprightPicture, cutterPicture, alignedPicture, TOOL_PLANE, TOOL_TARGET } from './plane-tool';
 import { settleLayout } from './layout-fixtures';
+import { TRAJ_MODE_TELEOP } from '../src/lcnc';
 
 const drawnPlane = (page: import('@playwright/test').Page) => page.evaluate(() => window.__viewerDiag?.getPlane?.());
+for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
+  for (const zoom of [1, 1.5]) test(`A28.6: Jog names its active plane frame ${viewport.name} ${zoom}`, async ({ page }, info) => {
+    await openTool(page, { ...viewport, touch: true });
+    await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+    await publishPlane(page, { op: 'status_delta', data: { motion_mode: TRAJ_MODE_TELEOP } });
+    const note = page.locator('[data-strip="jog"] .choiceNote');
+    await note.scrollIntoViewIfNeeded();
+    await settleLayout(page); await page.screenshot({ path: info.outputPath('plane-jog.png') });
+    await expect(note).toHaveText('XYZ follow the plane'); await expect(note).toHaveClass(/text-muted/);
+    const strip = await page.locator('[data-strip="jog"]').boundingBox();
+    await publishPlane(page, { op: 'status_delta', data: { motion_mode: null } });
+    await expect(note).not.toHaveText('XYZ follow the plane');
+    const unread = await page.locator('[data-strip="jog"]').boundingBox();
+    expect(unread?.width).toBe(strip?.width); expect(unread?.height).toBe(strip?.height);
+    expect(await cmds('jog', 'set_kins_mode', 'mdi')).toEqual([]);
+  });
+
+test('A28.6: unread and different motion modes never claim plane jogging', async ({ page }) => {
+  await openTool(page);
+  const base = (await ctl({ op: 'snapshot' })).snapshot.connect.status.data;
+  const note = page.locator('[data-strip="jog"] .choiceNote');
+  for (const change of [{ motion_mode: null }, { motion_mode: 1 }, { motion_mode: 2 }, { motion_mode: 99 },
+    { kins_type: null }, { kins_type: 0 }, { kins_type: 1 }, { twp_active: false }, { twp_active: null },
+    { twp_defined: false }, { twp_defined: null }, { reader_fresh: false }, { rotary_abc: [.1, TOOL_TARGET.b, TOOL_TARGET.c] }]) {
+    await publishPlane(page, { op: 'status_delta', data: { ...base, motion_mode: TRAJ_MODE_TELEOP, ...change } });
+    await expect(note.filter({ hasText: /^XYZ follow the plane$/ }), JSON.stringify(change)).toHaveCount(0);
+  }
+  await publishPlane(page, { op: 'status_delta', data: { ...base, motion_mode: TRAJ_MODE_TELEOP } });
+  await expect(note).toHaveText('XYZ follow the plane'); await btn(page, '‹ Back').click();
+  await expect(note).toHaveText('XYZ follow the plane');
+  expect(await cmds('jog', 'set_kins_mode', 'mdi')).toEqual([]);
+});
+
 for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
   for (const zoom of [1, 1.5]) test(`A28.5: confirmed tool-change route ${viewport.name} ${zoom}`, async ({ page }, info) => {
     await openTool(page, { ...viewport, touch: true }); await uprightPicture(page);

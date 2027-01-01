@@ -1124,6 +1124,9 @@ function twpClear() {
   fire({ cmd: "mdi", text: "G69" }, "ready");
 }
 const isTeleop = computed(() => motionMode.value === TRAJ_MODE_TELEOP);
+const twpJogPlane = computed(() => twpCapable.value && connected.value && statusFresh.value
+  && st.value.reader_fresh === true && st.value.twp_defined === true && st.value.twp_active === true
+  && kinsMode.value === 2 && isTeleop.value);
 
 const interpState = computed(() => st.value.interp_state ?? INTERP_IDLE);
 const isPaused = computed(() => st.value.paused ?? interpState.value === INTERP_PAUSED);
@@ -3103,6 +3106,7 @@ watch(viewerGcode, (newGcode) => {
         :twpOriented="twpOriented"
         :frameAct="setKinsMode"
         :twpHeadUpright="twpHeadUpright"
+        :twpJogPlane="twpJogPlane"
         :jogDisabled="!permissions.jog"
         :taskMode="taskMode"
         :jointJog="jointJog"
