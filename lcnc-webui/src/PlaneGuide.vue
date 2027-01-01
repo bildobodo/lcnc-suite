@@ -25,6 +25,13 @@ import { keypadState } from './useNumberKeypad';
 const emit = defineEmits<{ (e: 'close'): void; (e: 'openTab', tab: 'offsets' | 'tools' | 'gcode'): void; (e: 'navigate'): void; (e: 'clearPlane'): void }>();
 const props = defineProps<{ narrow: boolean }>();
 const fire = useFire(), root = useTemplateRef<HTMLElement>('root');
+// A rendered-publication marker for diagnosis. Keep the changing generation
+// out of the template: observing it must not cause another component render.
+watch([() => status.value?.trip_basis?.gen, root], ([gen, element]) => {
+  if (!element) return;
+  if (Number.isSafeInteger(gen)) element.dataset.planePublication = String(gen);
+  else delete element.dataset.planePublication;
+}, { flush: 'post', immediate: true });
 const can = usePermissions(), reasons = usePermissionReasons();
 const paneHeight = ref(600), paneWidth = ref(600);
 let sizeObserver: ResizeObserver | null = null;
@@ -209,7 +216,8 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
 </script>
 
 <template>
-  <div ref="root" class="planeGuide stack-controls" data-plane-guide aria-label="Plane Setup">
+  <div ref="root" class="planeGuide stack-controls" data-plane-guide aria-label="Plane Setup"
+    :data-plane-plan="JSON.stringify(plan)">
     <div class="row-controls guideHeading">
       <MachineBtn type="guideNext" @click="emit('close')">‹ Back</MachineBtn>
       <MachineSelect v-if="compact && (planeMethodChosen || recovery)" gate="tabSelect" class="methodPick" aria-label="Plane method"

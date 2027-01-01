@@ -1,3 +1,4 @@
+import { publishPlane, sendPlanePublication, renderedPlanePublication, setPlanePlan, renderedPlanePlan, publishPlaneReply } from './plane-publication';
 import { test, expect } from './test';
 import { encode } from '@msgpack/msgpack';
 import { ctl } from './ctl';
@@ -37,21 +38,22 @@ test('K215 H1: refusal retries without flicker, changed fixture waits for the on
   test.setTimeout(35_000);
   await openProvenPlane(page);
   const reason = 'Controller read failed';
-  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: { ok: false, error: reason } });
+  await setPlanePlan(page, { ok: false, error: reason });
   await adoptPlane(page);
   await expect(guide(page).getByRole('status')).toContainText(reason);
   expect((await cmds('twp_orient_plan')).length).toBe(1);
-  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: 'silent' });
+  await setPlanePlan(page, 'silent');
   await expect.poll(async () => (await cmds('twp_orient_plan')).length, { timeout: 8_000 }).toBe(2);
   await expect(guide(page).getByRole('status')).toContainText(reason);
   const pending = (await cmds('twp_orient_plan'))[1]!;
-  await ctl({ op: 'status_delta', data: { g5x_index: 2 } });
+  await publishPlane(page, { op: 'status_delta', data: { g5x_index: 2 } });
   await expect(guide(page).getByRole('status')).toContainText('Select G54 first');
   expect((await cmds('twp_orient_plan')).length).toBe(2);
-  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: PLAN });
-  await ctl({ op: 'raw', frame: { type: 'reply', cmd: 'twp_orient_plan', req_id: pending.req_id, ...PLAN } });
+  await setPlanePlan(page, PLAN);
+  await publishPlaneReply(page, { type: 'reply', cmd: 'twp_orient_plan', req_id: pending.req_id, ...PLAN });
   await expect.poll(async () => (await cmds('twp_orient_plan')).length).toBe(3);
-  await ctl({ op: 'status_delta', data: { g5x_index: 1 } });
+  await publishPlane(page, { op: 'status_delta', data: { g5x_index: 1 } });
+  await renderedPlanePlan(page);
   await expect(btn(page, 'Align Head')).toBeEnabled();
   expect((await cmds('twp_orient_plan')).length).toBe(4);
   await page.waitForTimeout(5_200);
@@ -61,7 +63,7 @@ test('K215 H1: refusal retries without flicker, changed fixture waits for the on
 
 test('K215 H1: closing the guide cancels a refused preview retry', async ({ page }) => {
   await openProvenPlane(page);
-  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: { ok: false, error: 'Controller read failed' } });
+  await setPlanePlan(page, { ok: false, error: 'Controller read failed' });
   await adoptPlane(page);
   await expect(guide(page).getByRole('status')).toContainText('Controller read failed');
   await btn(page, '‹ Back').click();
@@ -74,14 +76,14 @@ for (const [stamp, open, reason] of [
   [17, false, 'G54 was set tilted — set it again with table at 0'],
 ] as const) test(`K215 H2: Keep Zero explains ${reason}`, async ({ page }) => {
   await openProvenPlane(page);
-  await ctl({ op: 'status_delta', data: { wcs_prov_a: [stamp], wcs_prov_open: [open] } });
+  await publishPlane(page, { op: 'status_delta', data: { wcs_prov_a: [stamp], wcs_prov_open: [open] } });
   if (open) await expect(btn(page, 'Keep Zero')).toBeEnabled();
   else await expect(btn(page, 'Keep Zero')).toBeDisabled();
   await expect(guide(page).getByRole('status')).toContainText(reason);
-  await ctl({ op: 'status_delta', data: { wcs_prov_a: [0], wcs_prov_open: [false] } });
+  await publishPlane(page, { op: 'status_delta', data: { wcs_prov_a: [0], wcs_prov_open: [false] } });
   await btn(page, 'Keep Zero').click();
   await expect(btn(page, 'Define Plane')).toBeEnabled();
-  await ctl({ op: 'status_delta', data: { wcs_prov_a: [stamp], wcs_prov_open: [open] } });
+  await publishPlane(page, { op: 'status_delta', data: { wcs_prov_a: [stamp], wcs_prov_open: [open] } });
   if (open) {
     await expect(btn(page, 'Define Plane')).toHaveCount(0);
     await expect(btn(page, 'Read G54')).toBeEnabled();
@@ -106,7 +108,7 @@ test('K197 B1: entry pictures are distinct fixed examples, independent of live p
   }
   const pictures = () => cards.locator('svg').evaluateAll(es => es.map(e => e.innerHTML));
   const before = await pictures();
-  await ctl({ op: 'status_delta', data: { rotary_abc: [17, 40, 100], tool_number: 0,
+  await publishPlane(page, { op: 'status_delta', data: { rotary_abc: [17, 40, 100], tool_number: 0,
     work_pos: [1.111, 2.222, 3.333, 17, 40, 100] } });
   await expect(page.getByText('17.00°', { exact: true }).first()).toBeVisible();
   await expect.poll(pictures).toEqual(before);
@@ -121,15 +123,16 @@ test('K197 B1: entry pictures are distinct fixed examples, independent of live p
 test('K197 F2: Power on refreshes a refused Align preview at the same pose', async ({ page }) => {
   await openProvenPlane(page);
   const data = (await ctl({ op: 'snapshot' })).snapshot.connect.status.data;
-  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: { ok: false, error: 'Machine is off' } });
-  await ctl({ op: 'status_delta', data: { enabled: false, is_enabled: false,
+  await setPlanePlan(page, { ok: false, error: 'Machine is off' });
+  await publishPlane(page, { op: 'status_delta', data: { enabled: false, is_enabled: false,
     permissions: { ...data.permissions, twpOrient: false }, permission_reasons: { ...data.permission_reasons, twpOrient: 'Machine is off' } } });
   await adoptPlane(page);
   await expect(guide(page).getByRole('status')).toContainText('Machine is off');
   await expect.poll(async () => (await cmds('twp_orient_plan')).length).toBe(1);
-  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: PLAN });
-  await ctl({ op: 'status_delta', data: { enabled: true, is_enabled: true,
+  await setPlanePlan(page, PLAN);
+  await publishPlane(page, { op: 'status_delta', data: { enabled: true, is_enabled: true,
     permissions: data.permissions, permission_reasons: data.permission_reasons } });
+  await renderedPlanePlan(page);
   await expect(btn(page, 'Align Head')).toBeEnabled();
   expect((await cmds('twp_orient_plan')).length).toBe(2);
   expect(await cmds('twp_orient', 'mdi')).toEqual([]);
@@ -137,11 +140,12 @@ test('K197 F2: Power on refreshes a refused Align preview at the same pose', asy
 test('K197 F2: a missing answer retries after five seconds, while Align stays open', async ({ page }) => {
   test.setTimeout(45_000);
   await openProvenPlane(page);
-  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: 'silent' });
+  await setPlanePlan(page, 'silent');
   await adoptPlane(page);
   await expect(guide(page).getByRole('status')).toContainText('Head target not read', { timeout: 15_000 });
   expect((await cmds('twp_orient_plan')).length).toBe(1);
-  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: PLAN });
+  await setPlanePlan(page, PLAN);
+  await renderedPlanePlan(page);
   await expect(btn(page, 'Align Head')).toBeEnabled({ timeout: 8_000 });
   expect((await cmds('twp_orient_plan')).length).toBe(2);
   expect(await cmds('twp_orient', 'mdi')).toEqual([]);
@@ -169,7 +173,7 @@ for (const [abc, reason] of [
   [[0, .1, 0], 'Head turned — align the head again'],
 ] as const) test(`K197 F4: ${reason}`, async ({ page }) => {
   await openProvenPlane(page); await adoptPlane(page, true);
-  await ctl({ op: 'status_delta', data: { rotary_abc: abc, joint_commanded_pos: [0, 0, -20, ...abc] } });
+  await publishPlane(page, { op: 'status_delta', data: { rotary_abc: abc, joint_commanded_pos: [0, 0, -20, ...abc] } });
   await expect(step(page, 'Align').getByRole('img', { name: 'needs attention', exact: true })).toBeVisible();
   await expect(guide(page).getByRole('status')).toContainText(reason);
 });
@@ -179,7 +183,7 @@ test('K197 F5: the scrub Sim link closes the guide, including a repeated tab req
   await page.route(/\/preview(\?|$)/, r => fulfillPreview(r, { contentType: 'application/octet-stream', body: preview }));
   await openProvenPlane(page);
   await routeText(page, '(tab navigation)\nG0 X0\nG1 X10 F100\nM2\n');
-  await ctl({ op: 'status_delta', data: { active_file: '/A.ngc' } });
+  await publishPlane(page, { op: 'status_delta', data: { active_file: '/A.ngc' } });
   await publishFile('/A.ngc', 901);
   const simLink = page.getByRole('button', { name: 'Open the Sim tab', exact: true });
   await expect(simLink).toBeVisible();
@@ -212,15 +216,16 @@ test('Known Angles draws the actual spindle tool; unknown or empty means no glyp
   await openProvenPlane(page); await btn(page, 'Keep Zero').click();
   const tool = guide(page).locator('.guideBody .toolGlyph');
   await expect(tool.locator('.ball')).toBeVisible();
-  await ctl({ op: 'status_delta', data: { tool_number: 5 } });
+  await publishPlane(page, { op: 'status_delta', data: { tool_number: 5 } });
   await expect(tool).toHaveCount(1); await expect(tool.locator('.ball')).toHaveCount(0);
   for (const tool_number of [0, null]) {
-    await ctl({ op: 'status_delta', data: { tool_number } }); await expect(tool).toHaveCount(0);
+    await publishPlane(page, { op: 'status_delta', data: { tool_number } }); await expect(tool).toHaveCount(0);
   }
-  await ctl({ op: 'status_delta', data: { tool_number: 99 } }); await expect(tool.locator('.ball')).toBeVisible();
+  await publishPlane(page, { op: 'status_delta', data: { tool_number: 99 } }); await expect(tool.locator('.ball')).toBeVisible();
 });
 test('Align: a tap does nothing; a hold sends exactly the read target and plane', async ({ page }) => {
   await installHoldClock(page); await openProvenPlane(page); await adoptPlane(page);
+  await renderedPlanePlan(page);
   await expect(btn(page, 'Align Head')).toBeEnabled();
   await expect(guide(page)).toContainText('0.00° → 30.00°');
   await btn(page, 'Align Head').click(); expect(await cmds('twp_orient')).toEqual([]);
@@ -234,45 +239,50 @@ test('Align: a tap does nothing; a hold sends exactly the read target and plane'
 test('Align closes under G55–G58; free preview cannot open a disarmed action', async ({ page }) => {
   await openProvenPlane(page); await adoptPlane(page);
   for (const g5x_index of [2, 3, 4, 5]) {
-    await ctl({ op: 'status_delta', data: { g5x_index } });
+    await publishPlane(page, { op: 'status_delta', data: { g5x_index } });
     await expect(btn(page, 'Align Head')).toBeDisabled();
     await expect(guide(page).getByRole('status')).toContainText('Select G54 first');
   }
-  await ctl({ op: 'status_delta', armed: false, data: { g5x_index: 1, joint_commanded_pos: [0, 0, -20, 0, 1, 0] } });
+  await publishPlane(page, { op: 'status_delta', armed: false, data: { g5x_index: 1, joint_commanded_pos: [0, 0, -20, 0, 1, 0] } });
   await expect(btn(page, 'Align Head')).toBeDisabled();
   await expect.poll(async () => (await cmds('twp_orient_plan')).length).toBeGreaterThanOrEqual(2);
   expect(await cmds('twp_orient', 'mdi')).toEqual([]);
 });
 test('a near-zero G54 stamp stays comparable; a tilted stored datum closes Align', async ({ page }) => {
   await openProvenPlane(page);
-  await ctl({ op: 'status_delta', data: { wcs_prov_a: [.0005] } });
-  await adoptPlane(page); await expect(btn(page, 'Align Head')).toBeEnabled();
-  await ctl({ op: 'status_delta', data: { wcs_prov_a: [.02] } });
+  await publishPlane(page, { op: 'status_delta', data: { wcs_prov_a: [.0005] } });
+  await adoptPlane(page); await renderedPlanePlan(page);
+  await expect(btn(page, 'Align Head')).toBeEnabled();
+  await publishPlane(page, { op: 'status_delta', data: { wcs_prov_a: [.02] } });
   await expect(btn(page, 'Align Head')).toBeDisabled();
   expect(await cmds('twp_orient', 'mdi')).toEqual([]);
 });
 test('a preview closes through motion; a late old answer cannot reopen it', async ({ page }) => {
   await openProvenPlane(page); await adoptPlane(page);
+  await renderedPlanePlan(page);
   await expect(btn(page, 'Align Head')).toBeEnabled();
-  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: 'silent' });
-  await ctl({ op: 'status_delta', data: { joint_commanded_pos: [0, 0, -20, 0, 10, 0] } });
+  await setPlanePlan(page, 'silent');
+  await publishPlane(page, { op: 'status_delta', data: { joint_commanded_pos: [0, 0, -20, 0, 10, 0] } });
   await expect.poll(async () => (await cmds('twp_orient_plan')).length).toBe(2);
   const old = (await cmds('twp_orient_plan'))[1]!;
   await expect(btn(page, 'Align Head')).toBeDisabled();
-  await ctl({ op: 'status_delta', data: { inpos: false, current_vel: 1, joint_commanded_pos: [0, 0, -20, 0, 11, 0] } });
-  await ctl({ op: 'raw', frame: { type: 'reply', cmd: 'twp_orient_plan', req_id: old.req_id, ...PLAN } });
+  await publishPlane(page, { op: 'status_delta', data: { inpos: false, current_vel: 1, joint_commanded_pos: [0, 0, -20, 0, 11, 0] } });
+  await publishPlaneReply(page, { type: 'reply', cmd: 'twp_orient_plan', req_id: old.req_id, ...PLAN });
+  await renderedPlanePlan(page, 'silent');
   await expect(btn(page, 'Align Head')).toBeDisabled();
   expect((await cmds('twp_orient_plan')).length).toBe(2);
-  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: { ...PLAN, target: { b: 40, c: 60 } } });
-  await ctl({ op: 'status_delta', data: { inpos: true, current_vel: 0 } });
+  await setPlanePlan(page, { ...PLAN, target: { b: 40, c: 60 } });
+  await publishPlane(page, { op: 'status_delta', data: { inpos: true, current_vel: 0 } });
+  await renderedPlanePlan(page);
   await expect(btn(page, 'Align Head')).toBeEnabled();
   await expect(guide(page)).toContainText('0.00° → 40.00°');
 });
 test('Reader or Link changes revoke kept choices even while the view is closed', async ({ page }) => {
   await openProvenPlane(page); await btn(page, 'Keep Zero').click();
   await btn(page, '‹ Back').click();
-  await ctl({ op: 'status_delta', data: { plane_session: 'new-reader-or-link' } });
+  const changed = await sendPlanePublication({ op: 'status_delta', data: { plane_session: 'new-reader-or-link' } });
   await page.locator('[data-strip="setup"]').getByRole('button', { name: 'Plane Setup', exact: true }).click();
+  await renderedPlanePublication(page, changed);
   await expect(step(page, 'Zero').getByRole('img', { name: 'done', exact: true })).toHaveCount(0);
   await expect(chosen(page)).toContainText('Zero');
   await expect(guide(page)).toContainText('Measurement basis changed');

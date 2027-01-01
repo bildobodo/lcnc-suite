@@ -65,17 +65,79 @@ class LocalGatewayTests(_Base):
         self.assertTrue(results.invalid_reason)
         self.assertFalse(gw_local._local_book.wire['valid'])
 
-    def test_k225_failed_post_commit_read_retains_the_restore_right(self):
-        self.assertTrue(self._send(self.message())['ok'])
-        with mock.patch.object(gw_zeros, '_coord_read_safe', return_value=(False, 'Full coordinate read failed — no reply')):
-            reply = self._send(self.commit_message())
+    def post_result_read_failure(self, restore, failure):
+        if restore:
+            stopped = self.stopped_commit()
+            command = dict(cmd='twp_restore_plane', restore_id=stopped['restore_id'], expected_state='none')
+        else:
+            self.assertTrue(self._send(self.message())['ok'])
+            command = self.commit_message()
+        joints, datum, moves = current().stat.joint_position, self.g54_values, len(self.moves)
+        proven = {}
+        original = gw_local._ResultRun.read_g54_final
+
+        async def final_file(run):
+            result = await original(run)
+            proven['plane'] = copy.deepcopy(gw_plane._plane_view(self.pins))
+            self.assertTrue(proven['plane']['active'])
+            self.assertEqual(self.pins['kins_type'], 2)
+            self.assertEqual(current().stat.g5x_index, 6)
+            if failure == 'refusal':
+                # The real permission judgment changes only AFTER the
+                # plane/frame and unchanged numeric G54 were read back.
+                run.armed_at_entry = False
+                proven['refusal'] = run.admit_plane()
+                self.assertIsNotNone(proven['refusal'])
+            return result
+
+        async def failed_read(*_args, **_kwargs):
+            if failure == 'abort':
+                raise asyncio.CancelledError
+            return False, 'Full coordinate read failed — no reply'
+
+        with (mock.patch.object(gw_local._ResultRun, 'read_g54_final', final_file),
+              mock.patch.object(gw_zeros, '_coord_read_safe', failed_read)):
+            reply = self._send(command)
+        self.assertTrue(proven, 'the fault must be after positive plane read-back')
         self.assertFalse(reply['ok'], reply)
-        self.assertEqual(reply['last_confirmed'], 'committed')
-        self.assertIsNotNone(reply['plane'])
-        self.assertIsNotNone(reply['restore_id'])
-        self.assertIsNotNone(reply['old_definition'])
-        self.assertEqual(gw_local._local_book.recovery['restore_id'], reply['restore_id'])
+        self.assertEqual(reply['last_confirmed'], 'restored' if restore else 'committed')
+        self.assertEqual(reply['plane'], proven['plane'])
+        self.assertEqual(reply['frame'], 'plane')
+        self.assertTrue(reply['g54_unchanged'])
+        self.assertEqual(current().stat.g5x_index, 6)
+        self.assertEqual(current().stat.joint_position, joints)
+        self.assertEqual(self.g54_values, datum)
+        self.assertEqual(len(self.moves), moves)
+        row = self.recovery_status()
+        self.assertTrue(row['applied'])
+        self.assertIsNone(row['invalid_reason'])
+        self.assertIsNone(row['recovery'])
+        self.assertIsNone(row['old_definition'])
+        self.assertIsNone(reply['restore_id'])
+        self.assertIsNone(gw_local._local_book.recovery)
+        self.assertEqual(reply['error'], 'Plane set — G54 not confirmed')
         self.assertFalse(reply['coord_read']['confirmed'])
+        self.assertTrue(reply['coord_read']['reason'])
+        if failure == 'refusal':
+            self.assertEqual(reply['coord_read']['reason'], proven['refusal'])
+
+    def test_k261_commit_read_error_keeps_the_confirmed_result(self):
+        self.post_result_read_failure(False, 'error')
+
+    def test_k261_commit_read_abort_keeps_the_confirmed_result(self):
+        self.post_result_read_failure(False, 'abort')
+
+    def test_k261_commit_read_refusal_keeps_the_confirmed_result(self):
+        self.post_result_read_failure(False, 'refusal')
+
+    def test_k261_restore_read_error_keeps_the_confirmed_result(self):
+        self.post_result_read_failure(True, 'error')
+
+    def test_k261_restore_read_abort_keeps_the_confirmed_result(self):
+        self.post_result_read_failure(True, 'abort')
+
+    def test_k261_restore_read_refusal_keeps_the_confirmed_result(self):
+        self.post_result_read_failure(True, 'refusal')
 
     def stopped_commit(self):
         self.assertTrue(self._send(self.message())['ok'])

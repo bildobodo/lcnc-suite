@@ -627,6 +627,7 @@ class _ResultRun(gw_plane._PlaneRun):
 
     async def run_result(self) -> dict:
         reason = None
+        completed = False
         try:
             why = self.admit_plane()
             if why:
@@ -666,6 +667,11 @@ class _ResultRun(gw_plane._PlaneRun):
             if not self.g54_unchanged:
                 self.results.observe(None, None)
                 raise ValueError('G54 changed — check the work offset')
+            # Definition, active frame/G59 and unchanged numeric G54 are
+            # positively read back. A failure of the remaining full ledger
+            # proof cannot turn that completed effect into an old-plane
+            # recovery (K261). Admission of the read remains just as strict.
+            completed = True
             why = self.admit_plane()
             if why:
                 raise ValueError(why)
@@ -674,12 +680,16 @@ class _ResultRun(gw_plane._PlaneRun):
             reason = 'Result commit stopped — review the remaining plane'
         except (ValueError, TypeError, KeyError, OSError, RuntimeError, gw_link.NotConnected) as exc:
             reason = str(exc)
+        if completed and reason is not None:
+            if self.coord_read is None:
+                self.coord_read = {'confirmed': False, 'reason': reason, 'seconds': 0.0}
+            reason = 'Plane set — G54 not confirmed'
         if _local_book.results is self.results and (reason is None or self.plane_change_started):
-            self.results.used(reason is None)
-        if reason is None:
+            self.results.used(completed)
+        if completed:
             _local_book.restored()
         _local_book.refresh()
-        saved = self.saved_recovery if self.plane_change_started or self.recovery is not None else None
+        saved = self.saved_recovery if not completed and (self.plane_change_started or self.recovery is not None) else None
         return {**self.reply(reason), 'old_definition': saved['old_definition'] if saved else None,
                 'restore_id': saved['restore_id'] if saved and reason is not None else None,
                 'measurement_basis': asdict(self.measured_basis), 'results': _local_book.wire}

@@ -35,6 +35,22 @@ beforeEach(() => { vi.useFakeTimers(); connected.value = true; planeMemory.value
   viewerInit.value = { kins: { type: 'xyzacb-trsrn' } } as never;
   publish(); reply.mockReset(); fire.mockClear(); });
 afterEach(() => { vi.runAllTimers(); vi.useRealTimers(); });
+it.each(['committed', 'result_modal_restored'])('K261: an applied result names its missing full proof after %s, without completing a step from the reply', async last_confirmed => {
+  const unconfirmed = { state: 'unconfirmed', open_rows: [1], reason: 'Coordinate read incomplete' };
+  publish({ g5x_index: 6 }, { coord_basis: unconfirmed });
+  reply.mockResolvedValue({ ok: false, error: 'Plane set — G54 not confirmed', last_confirmed,
+    plane: P, frame: 'plane', g54_unchanged: true, restore_id: null, results: { applied: true },
+    coord_read: { confirmed: false, reason: 'Read stopped', seconds: .2 } } as never);
+  expect(await runPlaneAction(fire, { cmd: 'twp_result_commit', result_id: 'r', expected_revision: 2,
+    source: 'z', choices: { x: 'KEEP', y: 'KEEP', z: 'measured', yaw: 'KEEP' }, expected_plane: planeExpectation(planeFacts.value)! },
+  'planeResultCommit', 'zero')).toBe(false);
+  expect(planeReadError.value).toBe('Plane set — G54 not confirmed');
+  expect(planeMemory.value.zero).toBeNull();
+  publish({ g5x_index: 6 }, { coord_basis: { ...unconfirmed, reason: 'Read must be repeated' } });
+  expect(planeReadError.value).toBe('Plane set — G54 not confirmed');
+  publish({ g5x_index: 6 });
+  expect(planeReadError.value).toBeNull();
+});
 it('K225: Keep Zero needs a successful read and a later proven publication', async () => {
   planeMemory.value = newPlaneGuide('angles');
   const empty = { twp_defined: false, twp_active: false, kins_type: 0 };

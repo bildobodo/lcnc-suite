@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, toRefs, watch } from 'vue';
 import MachineBtn from './MachineBtn.vue';
 import MachineSelect from './MachineSelect.vue';
 import MachineToggle from './MachineToggle.vue';
@@ -10,10 +10,10 @@ import { confirmedSection } from './defaults';
 import { status } from './lcncWs';
 import { useFire, usePermissions, usePermissionReasons } from './permissions';
 import { facePoints, localMeasurements, probeBookWhy, probeMotion, FACE_SLOTS,
-  type FaceSlot, type LocalKey, type PlaneCorner, type ZeroSource } from './planeProbe';
+  type FaceSlot, type LocalKey, type ZeroSource } from './planeProbe';
 import { finite, numbers, object, planeExpectation } from './planeGuideStatus';
 import { planeBusy, planeChoice, planeFacts as facts, planeMemory, planeReadbackPending,
-  planeView as view, runPlaneAction, runPlaneProbeAction } from './planeGuideStore';
+  planeView as view, runPlaneAction, runPlaneProbeAction, planeProbeDraft, openPlaneProbeDraft } from './planeGuideStore';
 import type { WsCommand } from './lcnc';
 
 const props = defineProps<{ stage: 'face' | 'zero'; shallow: boolean; wide: boolean; replace: boolean;
@@ -25,11 +25,9 @@ const points = computed(() => facePoints(object(status.value)?.plane_points));
 const results = computed(() => localMeasurements(object(status.value)?.plane_results));
 const book = computed(() => face.value ? points.value : results.value);
 const busy = computed(() => planeBusy.value || planeReadbackPending.value);
-const mode = ref<'corner' | 'holes'>('corner'), corner = ref<PlaneCorner>('front_left'), check = ref(false);
-const drawing = ref<(number | string | null)[][]>([[null, null], [null, null]]);
-const lower = ref<number | string | null>(null), upper = ref<number | string | null>(null), exit = ref<number | string | null>(null);
+const { mode, corner, check, drawing, lower, upper, exit, keepZ, keepXY } = toRefs(planeProbeDraft);
+watch([face, results], () => { if (!face.value) openPlaneProbeDraft(); }, { immediate: true });
 const selectedFace = ref<FaceSlot | null>(null), selectedLocal = ref<LocalKey | null>(null), repeat = ref(false);
-const keepZ = ref(false), keepXY = ref(false);
 const source = computed<ZeroSource>(() => keepXY.value ? 'z' : mode.value);
 const localKeys = computed<LocalKey[]>(() => mode.value === 'corner'
   ? ['corner_x_1', 'corner_x_2', 'corner_y_1', 'corner_y_2'] : ['hole_1', 'hole_2']);
@@ -45,12 +43,15 @@ function localDone(key: LocalKey): boolean {
   }
   return true;
 }
-const faceSlot = computed<FaceSlot>(() => selectedFace.value ?? FACE_SLOTS.find(s => (s < 4 || check.value) && !faceDone(s)) ?? 3);
+const faceSlot = computed<FaceSlot>(() => selectedFace.value ?? points.value?.candidate?.remeasure
+  ?? FACE_SLOTS.find(s => (s < 4 || check.value) && !faceDone(s)) ?? 3);
 const localKey = computed<LocalKey>(() => selectedLocal.value ?? (!keepZ.value && !localDone('z') ? 'z'
   : !keepXY.value ? localKeys.value.find(k => !localDone(k)) ?? localKeys.value[0]! : 'z'));
 const zFirst = computed(() => !face.value && localKey.value === 'z');
 const currentExists = computed(() => face.value ? !!points.value?.points[faceSlot.value]
   : !!results.value?.measurements[localKey.value]);
+const needsReplacement = computed(() => currentExists.value && (face.value ? points.value?.points[faceSlot.value]?.mark
+  : results.value?.measurements[localKey.value]?.mark) !== 'failed');
 const done = computed(() => face.value ? FACE_SLOTS.map(faceDone) : localKeys.value.map(localDone));
 const next = computed(() => face.value ? faceSlot.value - 1 : Math.max(0, localKeys.value.indexOf(localKey.value)));
 function localLabel(key: LocalKey) {
@@ -86,7 +87,7 @@ const pointWhy = computed(() => basisWhy.value ?? probeBookWhy(book.value)
   ?? (!face.value && !zFirst.value && !keepZ.value && !localDone('z') ? 'Measure or keep Z first' : null)
   ?? (!can.value[pointGate.value] ? reasons.value[pointGate.value] ?? 'Probing not available' : null)
   ?? (!motion.value ? 'Probe settings not read or invalid — check Probing settings' : holeWhy.value)
-  ?? (currentExists.value && !repeat.value ? 'Choose Replace Point to measure this contact again' : null));
+  ?? (needsReplacement.value && !repeat.value ? 'Choose Replace Point to measure this contact again' : null));
 const candidate = computed(() => face.value ? null : results.value?.candidates[source.value] ?? null);
 const choices = computed(() => ({ x: keepXY.value ? 'KEEP' as const : 'measured' as const,
   y: keepXY.value ? 'KEEP' as const : 'measured' as const, z: keepZ.value ? 'KEEP' as const : 'measured' as const,
@@ -112,10 +113,10 @@ const instruction = computed(() => face.value ? `Jog above point ${faceSlot.valu
     : `Jog beside edge ${localKey.value.split('_')[1]!.toUpperCase()}, at the next point.`);
 const note = computed(() => (ready.value ? finishWhy.value : pointWhy.value)
   ?? (planeMemory.value.failure?.step === props.stage ? planeMemory.value.failure.reason : null));
-// These are only local choices. A known plane/source change revokes KEEP and
-// replacement consent; published measurements themselves are never copied.
+// The Store revokes the source/plane-bound draft, including KEEP. Consent
+// to overwrite a valid point and manual navigation stay local to this panel.
 watch(() => `${facts.value.connection?.session}:${facts.value.connection?.planeSession}:${JSON.stringify(facts.value.plane)}`, () => {
-  keepZ.value = keepXY.value = repeat.value = false; selectedFace.value = selectedLocal.value = null;
+  repeat.value = false; selectedFace.value = selectedLocal.value = null;
 });
 watch([mode, corner, check, selectedFace, selectedLocal], () => { repeat.value = false; });
 watch(mode, () => { selectedLocal.value = null; });
@@ -182,14 +183,15 @@ const actionKey = computed(() => JSON.stringify([props.stage, book.value?.id, bo
         </MachineSelect>
         </template>
       </PlaneProbePicture>
-      <div v-if="currentExists || !face" class="row-controls recordChoices">
-        <MachineToggle v-if="currentExists" gate="planeDraft" :disabled="busy" v-model="repeat" label="Replace Point" />
+      <div v-if="needsReplacement || !face" class="row-controls recordChoices">
+        <MachineToggle v-if="needsReplacement" gate="planeDraft" :disabled="busy" v-model="repeat" label="Replace Point" />
         <template v-if="!face"><MachineToggle gate="planeDraft" :disabled="busy" v-model="keepZ" label="Keep Existing Z" />
           <MachineToggle gate="planeDraft" :disabled="busy" v-model="keepXY" label="Keep Existing XY + Direction" /></template>
       </div>
       <div v-if="face && points?.candidate" class="row-controls recordValues">
         <span v-if="points.candidate.reason" class="warn">{{ points.candidate.reason }}</span>
         <span v-if="points.candidate.remeasure">Repeat Point {{ points.candidate.remeasure }}</span>
+        <span v-if="points.candidate.tilt !== null">Tilt · {{ fmtCoord(points.candidate.tilt, 'A') }}</span>
         <span v-if="points.candidate.fourthDistance !== null">Point 4 distance · {{ fmtUnit(fmtCoord(points.candidate.fourthDistance), 'mm') }}</span>
       </div>
       <div v-else-if="!face && (candidate || keepZ || keepXY)" class="resultValues">

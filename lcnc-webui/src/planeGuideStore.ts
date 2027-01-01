@@ -1,18 +1,45 @@
 // Page-local choices outlive the panel. Observe EVERY adopted status, even
 // when another tab is open. The saved recovery is never kept here.
-import { computed, ref, shallowRef, watch } from "vue";
+import { computed, reactive, ref, shallowRef, watch } from "vue";
 import { armed, awaitReply, connected, lastSendRefusal, status, statusAdoptionOf, statusFresh, viewerInit } from "./lcncWs";
 import { loadProbeDefaults, serverSettingsReady, settingsVersion } from "./defaults";
 import { newPlaneGuide, observePlaneGuide, planeGuideView, sameBasis, samePlane, selectPlaneWay, updatePlaneGuide,
   type PlaneDefinition, type PlaneGuideEvent, type PlaneStatus, type PlaneStep, type PlaneWay } from "./planeGuide";
 import { object, planeStatusOf, readPlane } from "./planeGuideStatus";
-import { facePoints, localMeasurements } from "./planeProbe";
+import { facePoints, localMeasurements, type PlaneCorner } from "./planeProbe";
 import type { WsCommand } from "./lcnc";
 import type { FireFn, Permissions } from "./permissions";
 
 export const planeMemory = shallowRef(newPlaneGuide('angles'));
 export const planeMethodChosen = ref(false);
 export const planeBusy = ref(false);
+function newProbeDraft() {
+  return { mode: 'corner' as 'corner' | 'holes', corner: 'front_left' as PlaneCorner, check: false,
+    drawing: [[null, null], [null, null]] as (number | string | null)[][],
+    lower: null as number | string | null, upper: null as number | string | null, exit: null as number | string | null,
+    keepZ: false, keepXY: false };
+}
+// A page-local input draft, never a measurement or a permission. The same
+// object survives panel unmounts; a source/plane change discards its values.
+export const planeProbeDraft = reactive(newProbeDraft());
+let probeDraftOpened = false;
+function resetProbeDraft() { Object.assign(planeProbeDraft, newProbeDraft()); probeDraftOpened = false; }
+export function openPlaneProbeDraft() {
+  if (probeDraftOpened) return;
+  const book = localMeasurements(object(status.value)?.plane_results);
+  if (book === undefined) return;
+  probeDraftOpened = true;
+  if (!book || !(book.valid || book.applied) || book.reason) return;
+  const xy = Object.values(book.measurements).filter(row => row?.mark === 'complete' && (row.corner || row.drawing))
+    .sort((a, b) => (b?.run ?? 0) - (a?.run ?? 0));
+  const last = xy[0];
+  if (last?.corner) { planeProbeDraft.mode = 'corner'; planeProbeDraft.corner = last.corner; }
+  else if (last?.drawing) {
+    planeProbeDraft.mode = 'holes';
+    planeProbeDraft.drawing = [book.measurements.hole_1?.drawing, book.measurements.hole_2?.drawing]
+      .map(row => row ? [...row] : [null, null]);
+  }
+}
 const publication = ref(0);
 const capable = computed(() => viewerInit.value?.kins?.type === 'xyzacb-trsrn');
 // No per-status parsing, probe settings or observation on other machines.
@@ -35,10 +62,11 @@ export const planeFacts = computed(() => {
 export const planeView = computed(() => planeGuideView(planeMemory.value, planeFacts.value));
 export const planeReadbackPending = ref(false);
 export const planeReadError = ref<string | null>(null);
-// Only the presentation of the last failed provenance read. It proves no
-// datum or step, and must survive that read's own next ledger publication.
-const recordProblem = ref<'unknown' | 'file' | null>(null);
-export const planeReadNeedsReset = computed(() => recordProblem.value === 'unknown');
+// Only the presentation of a failed read, including the full proof after
+// an applied plane. It proves no datum or step, and survives that read's
+// own next ledger publication until the datum is confirmed or replaced.
+const readProblem = ref<'unknown' | 'file' | 'completion' | null>(null);
+export const planeReadNeedsReset = computed(() => readProblem.value === 'unknown');
 let waiting: Extract<PlaneGuideEvent, { type: 'definition' | 'restored' | 'zero' }> | null = null;
 let waitingBook: { key: 'plane_points' | 'plane_results'; id: string | null; revision: number;
   after: number; connection: NonNullable<PlaneStatus['connection']>; step: PlaneStep } | null = null;
@@ -47,16 +75,17 @@ let expiry: ReturnType<typeof setTimeout> | undefined;
 
 function stopWaiting() { clearTimeout(expiry); waiting = null; waitingBook = null; readingDatum = null; planeReadbackPending.value = false; }
 watch(capable, yes => {
-  if (!yes) { stopWaiting(); planeMemory.value = newPlaneGuide(planeMemory.value.way); }
+  if (!yes) { stopWaiting(); resetProbeDraft(); planeMemory.value = newPlaneGuide(planeMemory.value.way); }
 }, { flush: 'sync' });
 watch(() => planeFacts.value, (s, previous) => {
   if (!capable.value) return;
   const sourceChanged = s.connection?.session !== previous?.connection?.session
     || s.connection?.planeSession !== previous?.connection?.planeSession;
-  const datumChanged = recordProblem.value && s.g54 && s.connection && previous?.g54 && previous.connection
+  if (sourceChanged || s.plane !== previous?.plane && !samePlane(s.plane, previous?.plane)) resetProbeDraft();
+  const datumChanged = readProblem.value && s.g54 && s.connection && previous?.g54 && previous.connection
     && !sameBasis({ g54: s.g54, connection: s.connection }, { g54: previous.g54, connection: previous.connection });
-  if (sourceChanged || s.fresh && (s.datumWhy === null || datumChanged || !recordProblem.value && s.datumWhy !== previous?.datumWhy)) {
-    planeReadError.value = null; recordProblem.value = null;
+  if (sourceChanged || s.fresh && (s.datumWhy === null || datumChanged || !readProblem.value && s.datumWhy !== previous?.datumWhy)) {
+    planeReadError.value = null; readProblem.value = null;
   }
   if (sourceChanged) stopWaiting();
   planeMemory.value = observePlaneGuide(planeMemory.value, s);
@@ -111,7 +140,7 @@ export async function readPlaneDatum(fire: FireFn, keep: boolean): Promise<boole
   if (planeBusy.value || planeReadbackPending.value) return false;
   const connection = planeFacts.value.connection;
   if (!connection) return false;
-  planeBusy.value = true; planeReadError.value = null; recordProblem.value = null;
+  planeBusy.value = true; planeReadError.value = null; readProblem.value = null;
   try {
     const command = { cmd: 'coord_read' } as const, id = fire(command, 'parameterRead');
     if (id === null) { planeReadError.value = lastSendRefusal(command) ?? 'Read not sent — check the controls'; return false; }
@@ -126,7 +155,7 @@ export async function readPlaneDatum(fire: FireFn, keep: boolean): Promise<boole
       const rows = Array.isArray(answer.record_rows) && answer.record_rows.every((v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 && v <= 9)
         ? answer.record_rows : null;
       if (rows === null || rows.includes(1)) {
-        recordProblem.value = rows === null ? 'file' : 'unknown';
+        readProblem.value = rows === null ? 'file' : 'unknown';
         planeReadError.value = rows === null ? answer.record : 'G54 pose unknown — set it again with table at 0';
         return false;
       }
@@ -153,7 +182,16 @@ export async function runPlaneAction(fire: FireFn,
     if (id === null) { planeFailure(step, lastSendRefusal(command) ?? 'Command not sent — check the controls'); return false; }
     const reply = await awaitReply(id, 120_000);
     if (!sameSource(connection)) return false;
-    if (reply?.ok !== true) { planeFailure(step, reply?.error ?? 'No reply — check machine state'); return false; }
+    if (reply?.ok !== true) {
+      planeFailure(step, reply?.error ?? 'No reply — check machine state');
+      if (reply && (command.cmd === 'twp_result_commit' || command.cmd === 'twp_restore_plane')
+          && object(reply.results)?.applied === true
+          && reply.frame === 'plane' && reply.g54_unchanged === true && readPlane(reply.plane)
+          && object(reply.coord_read)?.confirmed === false && reply.restore_id === null) {
+        readProblem.value = 'completion'; planeReadError.value = 'Plane set — G54 not confirmed';
+      }
+      return false;
+    }
     const kind = command.cmd === 'twp_restore_plane' ? 'restored'
       : command.cmd === 'twp_result_commit' ? 'zero'
         : command.cmd === 'twp_define_angles' || command.cmd === 'twp_define_points' || command.cmd === 'twp_capture' ? 'definition' : null;

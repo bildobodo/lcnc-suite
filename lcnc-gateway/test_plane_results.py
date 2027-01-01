@@ -11,6 +11,16 @@ from test_plane_points import basis
 
 
 class LocalResultTests(unittest.TestCase):
+    def test_k261_confirmed_restore_retires_the_old_stopped_result_reason(self):
+        results = LocalResults('id', basis(), (0.,)*10)
+        results.used(False)
+        self.assertIsNotNone(results.wire()['invalid_reason'])
+        results.used(True)
+        row = results.wire()
+        self.assertTrue(row['applied'])
+        self.assertIsNone(row['invalid_reason'])
+        self.assertFalse(row['valid'], 'completed measurements must not be reused')
+
     def test_both_routines_guard_full_start_before_first_motion(self):
         # Interpreter boundary: all three work coordinates are supplied,
         # including transverse axes. GT retains its exact 2e-6 threshold;

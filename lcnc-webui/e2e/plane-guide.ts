@@ -1,3 +1,4 @@
+import { publishPlane, sendPlanePublication, renderedPlanePublication, setPlanePlan, currentPlanePlan, renderedPlanePlan } from './plane-publication';
 import { expect, type Page } from './test';
 import { ctl } from './ctl';
 import { PROFILES, VIEWPORTS, openLayout, type LayoutViewport } from './layout-fixtures';
@@ -18,7 +19,7 @@ export async function openPlane(p: Page, way: 'Known Angles' | 'Current Head' | 
   await viewerBuilt(p);
   await ctl({ op: 'setKins', kins: { ...PROFILES[2]!.kins, params: { nut_angle: 30 } } });
   await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { probe: { probeTool: null } } } });
-  await ctl({ op: 'status_delta', data: { plane_session: 'published-source-1', reader_fresh: true,
+  const initial = await sendPlanePublication({ op: 'status_delta', data: { plane_session: 'published-source-1', reader_fresh: true,
     inpos: true, current_vel: 0, controller_error: false, twp_defined: false, twp_active: false,
     twp_plane: null, twp_datum: null, twp_pose_a: -1e9, twp_pose_b: -1e9, twp_pose_c: -1e9,
     joint_commanded_pos: [0, 0, -20, 0, 0, 0, ...Array(10).fill(0)], rotary_abc: [0, 0, 0], g5x_index: 1, kins_type: 0,
@@ -29,10 +30,11 @@ export async function openPlane(p: Page, way: 'Known Angles' | 'Current Head' | 
   }, envelope_nulls: ['plane_points', 'plane_results'], envelope: { coord_basis: { state: 'unconfirmed', path: 'python',
     capability: 'untried', reason: 'Coordinate basis not confirmed', open_rows: [1, 2, 3, 4, 5, 6, 7, 8, 9],
     index_open: true, findings: {}, read: null } } });
-  await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: PLAN });
+  await setPlanePlan(p, PLAN);
   await p.locator('[data-strip="setup"]').getByRole('button', { name: 'Plane Setup', exact: true }).click();
   if (way) await btn(p, way).click();
   await expect(guide(p)).toBeVisible();
+  await renderedPlanePublication(p, initial);
   await ctl({ op: 'clearCmds' });
 }
 /** Explicit prepared-machine fixture for layout and unrelated regressions.
@@ -41,11 +43,11 @@ export async function openProvenPlane(p: Page, way: 'Known Angles' | 'Current He
                                       viewport: LayoutViewport = VIEWPORTS[0]!) {
   await openPlane(p, way, viewport);
   await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { probe: { probeTool: 99 } } } });
-  await ctl({ op: 'status_delta', data: { wcs_prov_a: [null], wcs_prov_open: [false], tool_number: 99, tool_table_z: 50,
+  await publishPlane(p, { op: 'status_delta', data: { wcs_prov_a: [null], wcs_prov_open: [false], tool_number: 99, tool_table_z: 50,
     tool_offset: [0, 0, 50, 0, 0, 0, 0, 0, 0], gcodes: [430, 900] }, envelope: { coord_basis: 'default' } });
 }
 export async function plane(p: Page, active = false, over: Record<string, unknown> = {}) {
-  await ctl({ op: 'status_delta', data: { twp_defined: true, twp_active: active,
+  await publishPlane(p, { op: 'status_delta', data: { twp_defined: true, twp_active: active,
     twp_plane: [...P.datum, 0, 0, 1, 1, 0, 0], twp_datum: P.datum,
     twp_pose_a: active ? 0 : -1e9, twp_pose_b: active ? 0 : -1e9, twp_pose_c: active ? 0 : -1e9,
     g5x_index: active ? 6 : 1, kins_type: active ? 2 : 0, ...over } });
@@ -54,8 +56,10 @@ export async function plane(p: Page, active = false, over: Record<string, unknow
 export async function adoptPlane(p: Page, active = false) {
   await plane(p, active);
   await btn(p, 'Use Existing Plane').click();
+  await currentPlanePlan(p);
 }
 export async function hold(p: Page, name: string) {
+  if (name === 'Align Head') await renderedPlanePlan(p);
   const b = btn(p, name); await expect(b).toBeEnabled();
   const at = (await b.boundingBox())!; await p.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
   await holdMouse(p, 700);

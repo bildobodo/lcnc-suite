@@ -161,6 +161,9 @@ revision. No automatic move connects the points. Three complete points
 permit Define; an optional fourth reports its distance without a new
 client-side pass threshold. All fitting and candidate values come from the
 gateway. The illustration's example geometry supplies no command values.
+The measured tilt uses the normal angle formatter, without a new limit.
+A rejected fit preselects the gateway's remeasure_slot in the picture,
+contact selector and instruction.
 
 Zero starts with a local Z measurement or explicit Keep Existing Z, followed
 by four contacts at the chosen outside corner or two holes. The picture
@@ -170,13 +173,25 @@ height start empty. Search, lift and feeds come only from confirmed probing
 settings; form defaults cannot authorize a stroke. A changed corner or
 drawing cannot reuse earlier contacts as matching new measurements.
 
-An existing contact, including a failed one, needs explicit Replace Point.
+A complete contact needs explicit Replace Point. A failed contact can be
+probed again directly; that command still carries replace=true and the
+current record ID/revision. An unread or incomplete record grants nothing.
+Opening Zero adopts the corner or hole drawing from published measurements;
+the remaining input draft survives step and tab changes. Source or plane
+changes discard it, including diameter bounds, exit height and KEEP choices.
 Each commit component is measured or KEEP; all KEEP is only a local choice.
 A mixed commit waits for the returned full plane in a later settled
 Plane/G59 publication. Reset is held, bound to the record revision and
 closed while recovery is open. Gateway invalid_reason takes precedence.
 Changing source or commanded pose cancels a held stroke, and a late old
 reply cannot confirm the new source.
+
+Once a commit or restore has positively confirmed its definition, active
+Plane/G59 frame and unchanged numeric G54, a failure of the final full G54
+proof leaves that result applied. It cannot reopen recovery to the old
+plane. The missing proof remains in coord_read and the coordinate ledger;
+the guide says **Plane set — G54 not confirmed** and offers Read G54.
+A stop before positive confirmation retains the existing recovery behavior.
 
 The inner picture/input area may scroll at 150 percent; the main step rail,
 action and refusal stay visible. At 100 percent the tested Full HD and

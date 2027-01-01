@@ -1,3 +1,4 @@
+import { publishPlane } from './plane-publication';
 import { test, expect } from './test';
 import { ctl } from './ctl';
 import { openProvenPlane, P, btn, step, guide, plane } from './plane-guide';
@@ -10,17 +11,17 @@ async function openPlane(...args: Parameters<typeof openProvenPlane>) {
   await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { probe: PROBE_SETTINGS } } });
 }
 
-async function publishPoints(count: number) {
-  await ctl({ op: 'status_delta', data: {}, envelope: { plane_points: {
+async function publishPoints(page: import("@playwright/test").Page, count: number) {
+  await publishPlane(page, { op: 'status_delta', data: {}, envelope: { plane_points: {
     id: 'face-layout', revision: 2 * count, valid: true, applied: false, invalid_reason: null, measuring: null,
     point_reference: 'ball_center', frame: 'table_relative_G54', basis: { measurement: { datum: [...P.datum, 0, 0, 0, 0, 0, 0, 0] } },
     points: Object.fromEntries(Array.from({ length: count }, (_, i) => [String(i + 1), { state: 'complete', run: i + 1, reason: null, center: [10 * i, i === 2 ? 20 : 0, 0] }])),
     candidate: count >= 3 ? { ok: true, plane: { origin: P.origin, rotation: P.rotation }, fourth_distance_mm: null } : null,
   } } });
 }
-async function publishZero(kind: string) {
+async function publishZero(page: import("@playwright/test").Page, kind: string) {
   const row = { state: 'complete', run_id: 1, error: null };
-  await ctl({ op: 'status_delta', data: {}, envelope: { plane_results: { result_id: 'zero-layout', revision: 4,
+  await publishPlane(page, { op: 'status_delta', data: {}, envelope: { plane_results: { result_id: 'zero-layout', revision: 4,
     valid: true, applied: false, invalid_reason: null, measuring: null, recovery: null, old_definition: null,
     measurements: { z: { ...row, value: { z_mm: .25 } }, ...(kind === 'corner' ? { corner_x_1: { ...row,
       value: { center: [10, 0, -6], corner: 'front_left', edge: 'x', slot: 1 } } } : { hole_1: { ...row,
@@ -105,7 +106,7 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
           for (const [label, value] of [['Hole 1 X', '-50'], ['Hole 1 Y', '12'], ['Hole 2 X', '-10'], ['Hole 2 Y', '12'], ['Ø min', '11.9'], ['Ø max', '12.1'], ['Exit Z', '15']])
             await probeEntry(page, label!, value!);
         }
-        await publishZero(kind);
+        await publishZero(page, kind);
         await guide(page).locator('.guideBody').evaluate(e => { e.scrollTop = 0; });
         await settleLayout(page);
         await expect(guide(page).locator('.drawingArea')).toBeVisible();
@@ -155,13 +156,13 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
       await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { display: { theme }, probe: PROBE_SETTINGS } } });
       await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
       await btn(page, 'Probe Face').click();
-      await publishPoints(1);
+      await publishPoints(page, 1);
       await settleLayout(page);
       await expect(btn(page, 'Probe Point')).toBeVisible();
       await page.screenshot({ path: info.outputPath('face.png') });
       await faceClearance(page);
       await guide(page).getByRole('checkbox', { name: 'Check point 4', exact: true }).check();
-      await publishPoints(3);
+      await publishPoints(page, 3);
       await settleLayout(page);
       await page.screenshot({ path: info.outputPath('face-check-settings.png') });
       // Checking the low checkbox scrolls the picture. Record that real

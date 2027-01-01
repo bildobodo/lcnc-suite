@@ -879,6 +879,9 @@ test("a held jog key keeps its stop when the key map changes on another client (
   await expect(settings.locator("tr").filter({ hasText: "Jog X+" }).locator(".kbKeyCell"), "the new map arrived").toHaveText(/^q$/i);
   await settings.getByRole("button", { name: "Close settings", exact: true }).click();
   await expect(settings).toHaveCount(0);
+  // Closing the dialog also returns focus. The guard stays up until that
+  // transition lands; a key pressed meanwhile correctly starts no jog.
+  await expect.poll(() => page.evaluate(() => (window as any).__modalRegistry.open())).toBe(false);
   await focusBody(page);
   // the new map: "q" starts a jog of its own and stops it
   await recordKeys(page);

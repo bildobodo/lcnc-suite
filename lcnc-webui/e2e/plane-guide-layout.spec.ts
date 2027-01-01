@@ -1,3 +1,4 @@
+import { publishPlane, setPlanePlan } from './plane-publication';
 import { test, expect, type Page } from './test';
 import { ctl } from './ctl';
 import { settleLayout } from './layout-fixtures';
@@ -117,12 +118,12 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
     }), { message: 'focused field AND label wholly inside the inner body' }).toBe(true);
     await z.focus(); await fieldInside(); await z.press('Enter'); await expect(page.locator('.nkStrip')).toBeVisible(); await fieldInside();
     await page.locator('.nkStrip').getByRole('button', { name: 'Discard', exact: true }).click();
-    await ctl({ op: 'replyFor', cmd: 'twp_orient_plan', reply: { ok: true, from: { b: 0, c: 0 }, target: TARGET, retract: true } });
+    await setPlanePlan(page, { ok: true, from: { b: 0, c: 0 }, target: TARGET, retract: true });
     await adoptPlane(page);
-    await ctl({ op: 'status_delta', data: { twp_plane: TILT_PINS } });
+    await publishPlane(page, { op: 'status_delta', data: { twp_plane: TILT_PINS } });
     await btn(page, 'Use Existing Plane').click();
     await expect(btn(page, 'Align Head')).toBeEnabled(); await shot('03-align');
-    await ctl({ op: 'status_delta', data: { twp_active: true, kins_type: 2, g5x_index: 6,
+    await publishPlane(page, { op: 'status_delta', data: { twp_active: true, kins_type: 2, g5x_index: 6,
       rotary_abc: [0, TARGET.b, TARGET.c], joint_commanded_pos: [0, 0, 0, 0, TARGET.b, TARGET.c],
       twp_pose_a: 0, twp_pose_b: TARGET.b, twp_pose_c: TARGET.c, tool_number: 5 } });
     await step(page, 'Ready').click(); await shot('04-ready');
@@ -130,14 +131,14 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
     if (await choice.count()) await choice.selectOption('head');
     else await guide(page).getByRole('tab', { name: 'Current Head', exact: true }).click();
     await step(page, 'Head').click(); await shot('05-head');
-    await ctl({ op: 'status_delta', data: { rotary_abc: [17, TARGET.b, TARGET.c],
+    await publishPlane(page, { op: 'status_delta', data: { rotary_abc: [17, TARGET.b, TARGET.c],
       joint_commanded_pos: [0, 0, 0, 17, TARGET.b, TARGET.c] } });
     await step(page, 'Head').click(); await shot('06-table-moved');
-    await ctl({ op: 'status_delta', data: { twp_defined: false, twp_active: false, kins_type: 0, g5x_index: 1, tool_number: 99 },
+    await publishPlane(page, { op: 'status_delta', data: { twp_defined: false, twp_active: false, kins_type: 0, g5x_index: 1, tool_number: 99 },
       envelope: { plane_results: { valid: false, applied: false, invalid_reason: 'Commit stopped', old_definition: TILT,
         recovery: { restore_id: 'saved-plane', possible: true, reason: null } } } });
     await shot('07-recovery');
-    await ctl({ op: 'status_delta', envelope: { plane_results: { valid: false, applied: false, old_definition: TILT,
+    await publishPlane(page, { op: 'status_delta', envelope: { plane_results: { valid: false, applied: false, old_definition: TILT,
       recovery: { restore_id: 'saved-plane', possible: false, reason: 'Measurement basis changed — start new results' } } } });
     await shot('08-recovery-refused');
     // A fresh entry with an existing plane, not the preceding interrupted

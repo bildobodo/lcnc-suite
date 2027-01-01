@@ -70,8 +70,7 @@ class LocalResults:
 
     def used(self, success: bool) -> None:
         self.applied = success
-        if not success:
-            self.invalid_reason = 'Commit stopped — review the remaining plane'
+        self.invalid_reason = None if success else 'Commit stopped — review the remaining plane'
         self.revision += 1
 
     def value(self, key: str) -> Optional[dict]:

@@ -509,14 +509,21 @@ function sendTo(ws, frame, tick = false) {
   const whole = ws.missedStatus && f.type === "status_delta" ? { ...f, type: "status", data: state.data } : f;
   ws.missedStatus = false;
   // the number of this status: a leased jog names the one its page shows (S4b)
-  ws.send(JSON.stringify({ ...whole, vis_epoch: epoch, trip_basis: { gen: (ws.statusNumber = (ws.statusNumber ?? 0) + 1), ...whole.trip_basis } }));
+  const sent = { ...whole, vis_epoch: epoch, trip_basis: { gen: (ws.statusNumber = (ws.statusNumber ?? 0) + 1), ...whole.trip_basis } };
+  ws.send(JSON.stringify(sent));
+  return sent.trip_basis.gen;
 }
 // A status_error stands until the next status a spec (or an echo) sends: the
 // gateway sends no status while LinuxCNC does not answer.
 let errorStands = false;
 function broadcast(frame) {
   if (frame?.type === "status_error") errorStands = true;
-  for (const client of wss.clients) sendTo(client, frame);
+  const publications = [];
+  for (const client of wss.clients) {
+    const gen = sendTo(client, frame);
+    if (gen !== undefined && client.session !== undefined) publications.push({ session: client.session, gen });
+  }
+  return publications;
 }
 // The gateway's idle cadence: a status every 200 ms, changed or not — the page
 // judges a status by its age (status truth S2: 2 s, 1 s under a jog), and the
@@ -918,7 +925,7 @@ wss.on("connection", (ws, req) => {
 ctlWss.on("connection", (ws) => {
   ws.on("error", () => {}); // spec closes the ctl socket right after the reply
   ws.on("message", (buf) => {
-    let m;
+    let m, publications;
     try { m = JSON.parse(String(buf)); } catch { ws.send(JSON.stringify({ ok: false, error: "bad json" })); return; }
     replay({ kind: "ctl", op: typeof m?.op === "string" ? m.op : null });   // the control channel, never product traffic
     if (m.op === "status_delta") {
@@ -934,7 +941,7 @@ ctlWss.on("connection", (ws) => {
       }
       // Unlike removal above, an explicit null proves an absent collection.
       for (const key of m.envelope_nulls ?? []) envelope[key] = null;
-      broadcast(withEnvelope({ type: "status_delta", armed: state.armed, data: m.data ?? {},
+      publications = broadcast(withEnvelope({ type: "status_delta", armed: state.armed, data: m.data ?? {},
         ...("tool_meta" in m ? { tool_meta: m.tool_meta } : {}),
         ...(m.visEpoch !== undefined ? { __visEpoch: m.visEpoch } : {}) }));
     } else if (m.op === "quiet") {
@@ -1176,7 +1183,10 @@ ctlWss.on("connection", (ws) => {
       ws.send(JSON.stringify({ ok: false, error: `unknown op ${m.op}` }));
       return;
     }
-    ws.send(JSON.stringify({ ok: true, op: m.op }));
+    // A publication receipt, not merely the ctl socket's acknowledgement.
+    // Tests can wait for this generation to be rendered in the owning page;
+    // another page's older counter cannot satisfy that barrier.
+    ws.send(JSON.stringify({ ok: true, op: m.op, ...(publications !== undefined ? { publications } : {}) }));
   });
 });
 
