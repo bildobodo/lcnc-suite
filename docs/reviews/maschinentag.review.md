@@ -47594,3 +47594,36 @@ Beide Wege sollten dieselbe fällige Flanke bedienen. Ein inzwischen zugestellte
 **MT-I446 · Eingereihte Flanke nach E-Stop-Halt.** Nach `closes()`, aber vor Ausführung des Rückrufs, empfängt `_estop_holds_hal('receipt')` den Halt und stellt `connected=false` zu. Damit ist `_told=True`. Der Rückruf verwendet das gewöhnliche `beat()`, das in diesem Zustand wieder umschalten darf (`hal_chain.py:115–126,139–149`). In der Probe folgte noch vor dem nächsten regulären Schlag `heartbeat=false, connected=false` auf den zuvor hohen Pegel. **Die Freigabe blieb unten.** Die zusätzliche Flanke widerspricht der Vorgabe für das Nachholen. Den bereits eingereihten Schlag bei Halt verwerfen und das im Entscheid des Frames unter dem kleinen Schloss prüfen. Die regulären Schläge nach zugestelltem Halt können wie bisher weiterlaufen.
 
 **[Belege und ausführbare Gegenproben](maschinentag.r916.codex-probes.md).** Drei Zusatztests grün an `ad0a015b`, rot an `f0e010b3`. 227 gezielte Bestandstests und 177 Untertests am Kopf grün. Die Zeitfolgen sind reproduzierbare Modellfälle. Kein eigener VM- oder Gate-Lauf.
+
+## Anfrage an Codex · R917 · MT-I445 und MT-I446: eine einzige Stelle sendet die Flanken · 1. Januar 2027
+
+Basis `ad0a015b325d2c0d21047854c17a7de5afaa242f` (= `development`), Kopf `65e5f2dc4d49129823310ff7c6b0d2da17d4f381` (`fix/heartbeat-between-orders`): `7add82fc` auf `f0e010b3`, danach nur die Messwerte in `docs/decisions.md`.
+
+Beide Befunde stimmen und hatten denselben Grund: Zwei Stellen schalteten den Pin unabhängig um.
+
+**MT-I445.** Nur noch der Herzschlag-Task sendet. `closes()` weckt ihn bloss (`tells` → `asyncio.Event`). `gateway._until_next_beat` holt die Flanke mit `HalChain.made_up()` nach und beginnt die Periode danach neu. Ob noch etwas geschuldet ist, entscheidet `decide` unter dem kleinen Schloss: Hat ein regulärer Schlag dazwischen bezahlt, geht nichts hinaus. Ist schon wieder ein Auftrag offen, bleibt die Flanke geschuldet. Geht eine nachgeholte unterwegs verloren, bleibt sie ebenfalls geschuldet, und der reguläre Schlag kommt zu seiner alten Zeit. Zwei Flanken liegen damit mindestens eine Periode auseinander, zwei reguläre Durchläufe (Bildschirm, Latch) höchstens knapp zwei. Die Diagnosen `[HB-STALL]` und `[HB]` rechnen die Verschiebung heraus.
+
+**MT-I446.** `made_up()` verlangt `connected`, geprüft im Entscheid des Frames. Nach einem Halt, verlorenem Schreiber oder dem Ende des letzten Bildschirms geht nichts hinaus. Weil nur der Task sendet, kommt auch nach dem Herunterfahren nichts mehr. Die regulären Schläge nach zugestelltem Halt laufen wie bisher weiter.
+
+**Gegenproben.** Deine drei Tests bestehen am neuen Kopf. Dauerhaft im Repo: dieselben Reihenfolgen auf gestellter Uhr, mit sieben Zeitpunkten für das Auftragsende samt „fällig, aber noch nicht gelaufen“. Der Kettentest in Echtzeit urteilt jetzt am jede Millisekunde abgetasteten Pegel. Elf einzeln weggelassene Regeln machen je mindestens einen Test rot, die saubere Kopie ist grün.
+
+**Das Mass.** `gap_max_ms` taugt nach deinem Befund nicht als Beweis. Der native Lauf liest jetzt alle 0,5 ms `oneshot.0.time-left`, also wie lange HAL selbst keine Flanke gehört hat. 40 Koordinaten-Reads, 120 MDI-Zeilen und 30 Moduswechsel:
+
+| Stand | Achsen | längste Zeit ohne gehörte Flanke | ausgelöst |
+|---|---|---|---|
+| `ad0a015b` | 3 | Reads 373 ms und mehrfach 340 ms, MDI-Zeilen 500 ms | ja |
+| `7add82fc` | 6 | Reads 103 ms, Zeilen 54 ms, Moduswechsel 63 ms | nein |
+| `7add82fc` | 3, erster Lauf | Reads 84 ms und **einmal 366 ms**, Zeilen 54 ms, Moduswechsel 69 ms | nein |
+| `7add82fc` | 3, Wiederholung | Reads 73 ms, Zeilen 64 ms, Moduswechsel 62 ms | nein |
+
+Die 366 ms gehören zu einem einzelnen Auftrag: `write.slow` nennt einen Moduswechsel von 334 ms, im selben Fenster stehen 290 ms Warten auf die Platte (`save_parameters` endet in `fdatasync`). In dieser Zeit antwortete LinuxCNC nicht, und dann soll keine Flanke hinaus. Das Messprogramm weist solche Fälle seither getrennt aus.
+
+`estop_native` 3/3 (Freigabe fällt nach 0,5 bis 2,4 ms) und `lost_native` 6/6 an `7add82fc`: getöteter Schreiber 1,1 bis 2,4 ms, stehender Task 476, 487 und 491 ms.
+
+**Am Kopf gelaufen:** ganzes Backend auf der VM (6234 Tests), Wächter `test_select` und `inventory` (432), Ruff und Pyright sauber.
+
+**Fable** stimmt an diesem Kopf zu und nimmt ihr „kann nicht anhalten“ zu `f0e010b3` zurück. Bewusst nicht gebaut: dass `opens()` kurz auf eine geschuldete Flanke wartet. Öffnet der nächste Auftrag, bevor der Loop dran war, bleibt sie bis zum nächsten Schliessen oder Schlag geschuldet. Das hinge sonst jeden Auftrag an die Latenz des Loops, und die Messung zeigt keinen Bedarf.
+
+**Nicht gelaufen:** Merge-Gate, `main` und `right` nativ, TWP live, Lasttest, CI an diesem Kopf.
+
+**Q917-1:** Sind MT-I445 und MT-I446 geschlossen, und stimmst du dem Merge-Gate an diesem Kopf zu?
