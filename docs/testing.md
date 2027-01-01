@@ -1452,6 +1452,14 @@ they are not a substitute for the full acceptance record.
 
 ## The tilted plane's commands (guided setup)
 
+The `test_recovery_*` cases in `test_local_gateway.py` cover the recovery
+status for a second page/reload, reader restart, Link replacement, a 1 mm
+jog, changed/unread G54, reset, and the common status/write judgment. A test
+makes any new file, settings, tool-table, controller-poll or reader-RPC read
+from this status path fail. Another prevents the first plane-changing write
+before the command's fresh G54 save was read. This is an offline dispatcher
+proof; it does not operate a native controller.
+
 Without a machine: `test_plane_setup.py`, `test_plane_head.py`, `test_plane_gateway.py`, `test_plane_points.py`, `test_face_gateway.py`, `test_plane_results.py`, `test_local_gateway.py`, and `test_sim_twp_contact.py`, which compares the contact body's C arithmetic with a second one in Python (`scripts/test_support/twp_contact_oracle.py`).
 
 R911's seven counterexamples are permanent `test_r911_*` cases in the three gateway modules. Further cases block a stroke until the actual Abort releases it (both measurement kinds, pending write without serial, idle proof, repeated cancellation, Link replacement), change the frame and all six commanded joints at the last writer, invalidate G54 at the end, and retire a real partial commit's restore token on reset. `test_plane_results.py` holds the interpreter start guards before every motion; `test_long_stroke_call_preserves_arguments_inside_mdi_limit` checks 22 arguments, large signed coordinates and the exact file tolerance within 254 bytes. Run the gateway modules again with `TWP_FINE_FIXTURE=1`.

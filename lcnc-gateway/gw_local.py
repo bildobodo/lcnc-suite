@@ -12,7 +12,9 @@ from command_policy import MachineLimits, validate_payload
 from plane_setup import Plane, Vec3, definition_command
 from plane_points import PointBasis, finite_vector
 from plane_results import LocalResults, hole_from_centers, local_message
-from plane_motion import commanded_xyz, PARAMETER_FILE_TOL
+from plane_motion import commanded_joints, commanded_xyz, PARAMETER_FILE_TOL
+import coord_basis
+import gw_coords
 import gw_link
 import gw_state
 import gw_facts
@@ -26,6 +28,11 @@ _LOCAL_ROUTINE = 'plane_local_stroke'
 _LOCAL_BASIS = 'Measurement basis changed — start new results'
 _LOCAL_CODES = {1: 'Probe already triggered — check clearance', 2: 'No contact — check search distance',
                 3: 'Probe still triggered — check clearance', 4: 'Stroke direction changed — check position'}
+_RESTORE_UNREAD = 'Restore not checked — wait for current status'
+# The command may obtain its fresh parameter save before it has that save.
+# This sentinel is only for admitting that preparation, never a status verdict
+# or the first plane-changing line (plane_began requires the completed read).
+_RESTORE_READING = object()
 
 
 class _LocalKnownRefusal(ValueError):
@@ -78,11 +85,16 @@ class _LocalBook:
         self.running = owner
         self.refresh()
 
-    def refresh(self) -> None:
-        self.wire = None if self.results is None else self.results.wire()
-        if self.wire is not None:
-            self.wire['measuring'] = None if self.running is None else {
+    def refresh(self, recovery_reason: Optional[str] = _RESTORE_UNREAD) -> None:
+        wire = None if self.results is None else self.results.wire()
+        if wire is not None:
+            wire['measuring'] = None if self.running is None else {
                 'run_id': self.running.run_id, 'step': self.running.step, 'phase': self.running.phase}
+            saved = self.recovery
+            wire['recovery'] = None if saved is None else {
+                'restore_id': saved['restore_id'], 'possible': recovery_reason is None, 'reason': recovery_reason}
+            wire['old_definition'] = None if saved is None else saved['old_definition']
+        self.wire = wire
 
     def reserved(self, number: int) -> None:
         self.last_reserved = number
@@ -96,6 +108,68 @@ class _LocalBook:
 
 
 _local_book = _LocalBook()
+
+
+def _restore_refusal(saved: Optional[dict], ident: str, results: Optional[LocalResults],
+                     now: PointBasis, joints: tuple[float, ...], datum) -> Optional[str]:
+    """ONE recovery-basis judgment for the display and command admission.
+
+    No reads, polls, waits or effects. The page gets the judgment, not epochs.
+    The command separately keeps its existing policy, expected-plane and
+    fresh-save checks, and rechecks at each write. possible grants nothing.
+    """
+    if saved is None or saved['restore_id'] != ident or saved['results'] is not results:
+        return 'Restore definition missing — review the saved result'
+    before = saved['basis']
+    normalized = replace(now, measurement=replace(now.measurement,
+        plane=before.measurement.plane, frame=before.measurement.frame), plane_signature=before.plane_signature)
+    if normalized != before:
+        return _LOCAL_BASIS
+    if max(abs(a-b) for a, b in zip(joints, saved['joints'])) > 2e-6:
+        return 'Position changed — review before restoring the plane'
+    if datum is not _RESTORE_READING:
+        if datum is None:
+            return gw_plane._PLANE_G54
+        if max(abs(a-b) for a, b in zip(finite_vector(datum, 10), before.measurement.datum)) > PARAMETER_FILE_TOL:
+            return gw_plane._PLANE_G54
+    return None
+
+
+def _restore_g54_now(owner: gw_link.Link) -> Optional[tuple[float, ...]]:
+    """G54 of this poll, or the confirmed stored row; no new read request."""
+    if getattr(owner.stat, 'g5x_index', None) == 1:
+        return _local_fixture(owner)
+    snap = gw_coords._coord_ledger.snapshot()
+    if coord_basis.classify(snap, frozenset((coord_basis.row(1),)), owner.seq) != coord_basis.CONFIRMED:
+        return None
+    return None if snap.values is None else snap.values.rows.get(1)
+
+
+def _local_recovery_step(owner: Optional[gw_link.Link], *, tool_geometry: Optional[tuple]) -> None:
+    """Publish for every page, including one which never received the error.
+
+    Only cached calibration and this poll's tool row: never settings, INI,
+    tool-table, file or reader RPC reads. Unread stays closed.
+    """
+    saved, results = _local_book.recovery, _local_book.results
+    if saved is None or results is None:
+        return
+    revision = results.revision
+    reason: Optional[str] = _RESTORE_UNREAD
+    try:
+        if owner is not None and not _local_book.committing and tool_geometry is not None:
+            key, record = gw_cal._cal_record_read
+            if key == (gw_settings._settings_store.version, gw_facts._ini_of(owner)):
+                now = gw_points._points_basis(owner, gw_state._reader_fresh_snapshot(), record,
+                    local_plane=True, datum=saved['basis'].measurement.datum, commit_frame=True,
+                    tool_geometry=tool_geometry)
+                reason = _restore_refusal(saved, saved['restore_id'], results, now,
+                                          commanded_joints(owner.stat), _restore_g54_now(owner))
+    except (ValueError, TypeError, KeyError, gw_link.NotConnected) as exc:
+        reason = str(exc)
+    with _local_book.lock:
+        if _local_book.recovery is saved and _local_book.results is results and results.revision == revision:
+            _local_book.refresh(_RESTORE_UNREAD if _local_book.committing else reason)
 
 
 def _local_fixture(owner: gw_link.Link) -> tuple[float, ...]:
@@ -129,8 +203,15 @@ def _local_current(owner: gw_link.Link, datum: tuple[float, ...], context: dict,
 
 
 def _local_step(owner: Optional[gw_link.Link], *, tool_geometry: Optional[tuple] = None) -> bool:
+    _local_recovery_step(owner, tool_geometry=tool_geometry)
     results = _local_book.results
     if results is None or results.applied or _local_book.committing:
+        return False
+    if results.invalid_reason:
+        running = _local_book.running
+        if running is not None and not running.stop_requested:
+            running.request_stop()
+            return True
         return False
     try:
         if owner is None or results.basis.measurement.datum is None:
@@ -488,10 +569,13 @@ class _ResultRun(gw_plane._PlaneRun):
         self.source_fixture = source_fixture
         self.saved_recovery: Optional[dict] = None
         self.results, self.revision = results, results.revision
+        self.restore_datum = None
 
     def plane_began(self) -> Optional[str]:
         # Only from here are changes our own: until then the status cycle
         # keeps watching the measurement basis (R912).
+        if self.recovery is not None and self.restore_datum is None:
+            return gw_plane._PLANE_G54
         return _local_book.begin_change(self.results, self.revision, self.saved_recovery)
 
     def admit_plane(self) -> Optional[str]:
@@ -513,6 +597,10 @@ class _ResultRun(gw_plane._PlaneRun):
             now = _local_current(self.owner, self.g54, context, commit=changing_frame)
             if not changing_frame and now != self.measured_basis:
                 return _LOCAL_BASIS
+            if self.recovery is not None:
+                datum = _local_fixture(self.owner) if getattr(self.owner.stat, 'g5x_index', None) == 1 else self.restore_datum
+                return _restore_refusal(_local_book.recovery, self.recovery['restore_id'], _local_book.results,
+                    now, self.stat_basis()['joints'], _RESTORE_READING if datum is None else datum)
             # Only the definition/frame change owned by this exact turn is
             # permitted. _PlaneRun compares the complete expected snapshot.
             normalized = replace(now, measurement=replace(now.measurement,
@@ -520,10 +608,6 @@ class _ResultRun(gw_plane._PlaneRun):
                 plane_signature=self.measured_basis.plane_signature)
             if normalized != self.measured_basis:
                 return _LOCAL_BASIS
-            if self.recovery is not None:
-                actual = self.stat_basis()['joints']
-                if max(abs(a-b) for a, b in zip(actual, self.recovery['joints'])) > 2e-6:
-                    return 'Position changed — review before restoring the plane'
         except (ValueError, TypeError, KeyError, gw_link.NotConnected) as exc:
             return str(exc)
         return None
@@ -542,7 +626,9 @@ class _ResultRun(gw_plane._PlaneRun):
             self.expected = view
             await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=self.admit_plane)
             assert self.g54 is not None
-            _local_check_g54(await self.read_g54(), self.g54, self.results)
+            read_datum = await self.read_g54()
+            _local_check_g54(read_datum, self.g54, self.results)
+            self.restore_datum = read_datum
             if self.recovery is None:
                 if not view['active']:
                     raise ValueError('Plane not active — orient before result commit')

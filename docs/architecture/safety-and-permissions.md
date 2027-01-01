@@ -2859,6 +2859,26 @@ Regression entry points: `test_plane_gateway.py`, `test_face_gateway.py`, `test_
 
 **R912: the basis is watched until the own change BEGINS.** The status cycle goes on judging the measured basis through a commit's and a define's preparation; only the `began` hook of the first own plane line suspends it (`plane_began`), never the start of the command. Every write of these sequences also asks whether the bound set still has the revision it was accepted with: a change the cycle saw and that was gone again before the write refuses with the set's own reason, and no plane line goes out. Asking for that revision a last time and suspending the watch are ONE step at the write's begin, under the lock that booking a status picture and replacing the set take too (R913): a loss booked first refuses there, unwritten and without a way back to publish; a picture still being computed when the own line begins lapses.
 
+**Recovery in status (25B, K173):** `plane_results` carries `recovery: null`
+or `{restore_id, possible, reason}`, and `old_definition` beside it. A newly
+opened or second page sees the same saved definition and judgment without
+having received the failed command's reply. The gateway's `_restore_refusal`
+judges the exact results object, reader/link/reference and measurement basis,
+commanded joints, and G54 for both status and restore. It grants no admission:
+arm, controller rest, the expected remaining plane, the fresh parameter save
+and each last writer keep their existing checks. `possible` can become false
+between display and command; the command must still be refused.
+
+The status path uses only the already polled tool row, the current reader
+frame, the versioned calibration cache and G54 from active STAT or a confirmed
+coordinate-ledger row. It never reads a file, polls STAT, asks the reader or
+loads settings. Missing proof closes the display; it never substitutes the
+old measurement's G54 for a current read. A command's preparation can obtain
+its fresh parameter save, but cannot begin its first plane-changing line
+without that completed read. Changing/resetting the results retires the
+right; a successful restore/commit removes it. No current connection epochs
+are added to the status and the page does not reproduce this comparison.
+
 ## Rotary axes off zero: probing and measuring (operator 2026-12-27)
 
 - **A tool is measured** (`toolMeasure`) with every configured rotary axis at 0 alone; `tool_touch_off.ngc` asks the

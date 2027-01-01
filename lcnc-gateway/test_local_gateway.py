@@ -36,6 +36,153 @@ LOCAL = dict(cmd='twp_plane_measure', kind='z', search_mm=20., lift_mm=2.,
 
 
 class LocalGatewayTests(_Base):
+    def stopped_commit(self):
+        self.assertTrue(self._send(self.message())['ok'])
+        self.fail_line = lambda line: line.startswith('G68.2')
+        failed = self._send(self.commit_message())
+        self.assertFalse(failed['ok'], failed)
+        self.assertTrue(failed['restore_id'], failed)
+        self.fail_line = None
+        self.cmd.calls.clear()
+        return failed
+
+    def recovery_status(self):
+        # Simulate the calibration cache already filled by the poller's
+        # earlier calibration step. The new status path must not fill it.
+        import gw_settings
+        import gw_facts
+        key = (gw_settings._settings_store.version, gw_facts._ini_of(gw_link.link()))
+        with mock.patch.object(gw_cal, '_cal_record_read', (key, {'state': 'active', 'unit': 'mm', 'rev': 1, 'value': 0.})):
+            gw_local._local_step(gw_link.current_link(), tool_geometry=(99, 80., 4.))
+        return copy.deepcopy(gw_local._local_book.wire)
+
+    def test_recovery_is_in_status_for_reload_and_second_page(self):
+        from ws_fanout import build_status_envelope
+        failed = self.stopped_commit()
+        row = self.recovery_status()
+        self.assertEqual(row['recovery'], {'restore_id': failed['restore_id'], 'possible': True, 'reason': None})
+        self.assertEqual(row['old_definition'], failed['old_definition'])
+        # No error reply or caller identity enters either envelope.
+        pages = [build_status_envelope(status_data={}, errors=[], clients_list=[], armed=armed,
+                 plane_results=gw_local._local_book.wire) for armed in (True, False)]
+        for page in pages:
+            seen = json.loads(json.dumps(page))['plane_results']
+            self.assertEqual(seen['recovery'], row['recovery'])
+            self.assertEqual(seen['old_definition'], json.loads(json.dumps(failed['old_definition'])))
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_recovery_status_and_command_share_the_same_judgment(self):
+        failed = self.stopped_commit()
+        real = gw_local._restore_refusal
+        with mock.patch.object(gw_local, '_restore_refusal', return_value='basis test refuses') as judge:
+            self.assertEqual(self.recovery_status()['recovery']['reason'], 'basis test refuses')
+            self.assertGreater(judge.call_count, 0)
+            judge.reset_mock()
+            refused = self._send(dict(cmd='twp_restore_plane', restore_id=failed['restore_id'], expected_state='none'))
+            self.assertFalse(refused['ok'], refused)
+            self.assertEqual(refused['error'], 'basis test refuses')
+            self.assertGreater(judge.call_count, 0)
+        self.assertEqual(self._mdi_lines(), [])
+        self.assertIs(gw_local._restore_refusal, real)
+
+    def test_recovery_status_never_performs_a_waiting_read(self):
+        self.stopped_commit()
+        def waiting(*_a, **_kw):
+            raise AssertionError('waiting read from recovery status')
+        with (mock.patch.object(gw_local, '_local_context', waiting),
+              mock.patch.object(gw_cal, '_cal_record', waiting),
+              mock.patch.object(gw_tools, '_stat_tool_table', waiting),
+              mock.patch.object(gw_state, '_reader_request', waiting),
+              mock.patch.object(gw_state, '_controller_read', waiting),
+              mock.patch.object(current().stat, 'poll', waiting),
+              mock.patch('builtins.open', waiting)):
+            self.assertTrue(self.recovery_status()['recovery']['possible'])
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_recovery_status_reader_restart_and_link_change_refuse(self):
+        from link_fixture import using
+        failed = self.stopped_commit()
+        with mock.patch.object(type(gw_state._hal_bridge), 'reader_connection', new_callable=mock.PropertyMock,
+                               return_value=gw_state._hal_bridge.reader_connection+1):
+            self.publish()
+            row = self.recovery_status()
+            self.assertFalse(row['recovery']['possible'])
+            reply = self._send(dict(cmd='twp_restore_plane', restore_id=failed['restore_id'], expected_state='none'))
+            self.assertFalse(reply['ok'], reply)
+            self.assertEqual(reply['error'], row['recovery']['reason'])
+            self.assertEqual(row['old_definition'], failed['old_definition'])
+        with using():
+            row = self.recovery_status()
+            self.assertFalse(row['recovery']['possible'])
+            self.assertIsNotNone(row['recovery']['reason'])
+            self.assertEqual(row['old_definition'], failed['old_definition'])
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_recovery_status_one_mm_jog_and_g54_change_refuse(self):
+        from plane_write_fixture import change_place
+        failed = self.stopped_commit()
+        change_place(0, 1.)
+        self.publish()
+        row = self.recovery_status()
+        self.assertFalse(row['recovery']['possible'])
+        self.assertIn('Position changed', row['recovery']['reason'])
+        refused = self._send(dict(cmd='twp_restore_plane', restore_id=failed['restore_id'], expected_state='none'))
+        self.assertFalse(refused['ok'], refused)
+        self.assertEqual(refused['error'], row['recovery']['reason'])
+        change_place(0, -1.)
+        current().stat.g5x_offset = (current().stat.g5x_offset[0]+1., *current().stat.g5x_offset[1:])
+        self.publish()
+        row = self.recovery_status()
+        self.assertFalse(row['recovery']['possible'])
+        self.assertEqual(row['recovery']['reason'], gw_plane._PLANE_G54)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_recovery_status_reset_clears_the_right_for_every_page(self):
+        failed = self.stopped_commit()
+        row = self.recovery_status()
+        self.assertTrue(row['recovery']['possible'])
+        self.assertTrue(self._send(dict(cmd='twp_results_reset', result_id=row['result_id'],
+                                       expected_revision=row['revision']))['ok'])
+        gw_local._local_step(gw_link.current_link(), tool_geometry=(99, 80., 4.))
+        self.assertIsNone(gw_local._local_book.wire)
+        self.assertIsNone(gw_local._local_book.recovery)
+        refused = self._send(dict(cmd='twp_restore_plane', restore_id=failed['restore_id'], expected_state='none'))
+        self.assertFalse(refused['ok'], refused)
+        self.assertEqual(self._mdi_lines(), [])
+
+    def test_recovery_status_cache_or_reader_unread_never_opens(self):
+        self.stopped_commit()
+        with mock.patch.object(gw_cal, '_cal_record_read', (None, None)):
+            gw_local._local_step(gw_link.current_link(), tool_geometry=(99, 80., 4.))
+        self.assertFalse(gw_local._local_book.wire['recovery']['possible'])
+        self.reader.lose()
+        self.assertFalse(self.recovery_status()['recovery']['possible'])
+        self.assertIsNotNone(gw_local._local_book.wire['old_definition'])
+
+    def test_recovery_status_unknown_stored_g54_stays_closed(self):
+        import coord_basis
+        self.stopped_commit()
+        # G59 itself is no reading of G54. Without a confirmed stored row,
+        # the status must not substitute the old measurement's datum.
+        self.pins.update(kins_type=2, twp_defined=1, twp_active=1)
+        self.pins.update(dict(zip(('twp_ox', 'twp_oy', 'twp_oz'), self.live_g54[:3])))
+        current().stat.g5x_index, current().stat.g5x_offset = 6, self.live_g59[:9]
+        self.publish()
+        with mock.patch.object(gw_local.gw_coords, '_coord_ledger', coord_basis.Ledger()):
+            row = self.recovery_status()
+        self.assertFalse(row['recovery']['possible'])
+        self.assertEqual(row['recovery']['reason'], gw_plane._PLANE_G54)
+
+    def test_recovery_cannot_begin_a_plane_write_before_fresh_g54_read(self):
+        self.stopped_commit()
+        saved = gw_local._local_book.recovery
+        run = gw_local._ResultRun(True, target=gw_local.Plane(saved['old_definition']['origin'], saved['old_definition']['rotation']),
+            measured_basis=saved['basis'], asked_plane={'defined': False, 'active': False},
+            results=saved['results'], recovery=saved)
+        self.assertEqual(run.plane_began(), gw_plane._PLANE_G54)
+        self.assertFalse(gw_local._local_book.committing)
+        self.assertEqual(self._mdi_lines(), [])
+
     def test_long_stroke_call_preserves_arguments_inside_mdi_limit(self):
         from command_policy import mdi_line_refusal
         run = gw_local._LocalRun(True, expected_plane=gw_plane._plane_view(self.pins), kind='z',
