@@ -189,6 +189,9 @@ export const BUTTON_TYPES = {
   planeDefine:   { gate: 'twpDefine', variant: 'primary', size: 'md' },
   planeAlign:    { gate: 'twpOrient', variant: 'primary', size: 'md', hold: true },
   planeRestore:  { gate: 'planeResultCommit', variant: 'primary', size: 'md' },
+  planeFaceProbe: { gate: 'probeCycle', variant: 'primary', size: 'md', whileProbing: true, hold: true },
+  planeProbe:    { gate: 'planeProbeCycle', variant: 'primary', size: 'md', whileProbing: true, hold: true },
+  planeMeasureReset: { gate: 'armed', variant: 'default', size: 'md', hold: true },
 
   // Zero / touchoff — the `touchoff` command (gateway-routed G10 L20 or the
   // Plane-mode remap; needs homed + !eoffset + the kins-mode × fixture rule).

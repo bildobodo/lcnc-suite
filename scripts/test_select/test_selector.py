@@ -37,6 +37,13 @@ def spec_names() -> set[str]:
 
 
 # ── Both directions ──────────────────────────────────────────────────────
+@pytest.mark.parametrize('name', ['planeProbe.ts', 'PlaneProbe.vue', 'PlaneProbePicture.vue', 'planeGuideStore.ts'])
+def test_plane_probing_selects_behavior_layout_and_firefox(name):
+    selected = decide('lcnc-webui/src/' + name)
+    assert {'plane-probe', 'plane-probe-layout', 'plane-read'} <= set(selected.browser)
+    assert selected.firefox
+
+
 def test_every_spec_is_named_by_a_rule_or_owned_by_the_full_run():
     named = set().union(*(set(r.browser) for r in RULES if r.browser != FULL))
     assert sorted(spec_names() - named - set(FULL_ONLY)) == []

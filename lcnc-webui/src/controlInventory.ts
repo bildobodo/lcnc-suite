@@ -68,7 +68,9 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
   "PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'gcode')":
     ["nav", "opens Program; never starts a program"],
   "PlaneGuide.vue|MachineBtn:guideNext|":
-    ["nav", "unavailable Face action in the staged guide; no handler or machine command"],
+    ["nav", "unavailable Tool action in the staged guide; no handler or machine command"],
+  "PlaneProbe.vue|MachineBtn:{face ? 'planeDefine' : keepZ && keepXY ? 'guideNext' : 'planeRestore'}|@click=finish":
+    ["dynamicGate", "all KEEP binds only the already confirmed plane; define/commit use the existing backend gates, and require later complete read-back"],
   // ── App.vue ──
   "App.vue|MachineBtn:abort|@click=fire({ cmd: 'abort' }, 'abort')":
     ["stop", "a stop: open without arm (BG-08 / BG-18); the backend's state decides"],

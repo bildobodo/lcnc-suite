@@ -5,7 +5,8 @@ import { armed, awaitReply, connected, lastSendRefusal, status, statusAdoptionOf
 import { loadProbeDefaults, serverSettingsReady, settingsVersion } from "./defaults";
 import { newPlaneGuide, observePlaneGuide, planeGuideView, sameBasis, samePlane, selectPlaneWay, updatePlaneGuide,
   type PlaneDefinition, type PlaneGuideEvent, type PlaneStatus, type PlaneStep, type PlaneWay } from "./planeGuide";
-import { planeStatusOf, readPlane } from "./planeGuideStatus";
+import { object, planeStatusOf, readPlane } from "./planeGuideStatus";
+import { facePoints, localMeasurements } from "./planeProbe";
 import type { WsCommand } from "./lcnc";
 import type { FireFn, Permissions } from "./permissions";
 
@@ -38,11 +39,13 @@ export const planeReadError = ref<string | null>(null);
 // datum or step, and must survive that read's own next ledger publication.
 const recordProblem = ref<'unknown' | 'file' | null>(null);
 export const planeReadNeedsReset = computed(() => recordProblem.value === 'unknown');
-let waiting: Extract<PlaneGuideEvent, { type: 'definition' | 'restored' }> | null = null;
+let waiting: Extract<PlaneGuideEvent, { type: 'definition' | 'restored' | 'zero' }> | null = null;
+let waitingBook: { key: 'plane_points' | 'plane_results'; id: string | null; revision: number;
+  after: number; connection: NonNullable<PlaneStatus['connection']>; step: PlaneStep } | null = null;
 let readingDatum: { after: number; connection: NonNullable<PlaneStatus['connection']>; keep: boolean } | null = null;
 let expiry: ReturnType<typeof setTimeout> | undefined;
 
-function stopWaiting() { clearTimeout(expiry); waiting = null; readingDatum = null; planeReadbackPending.value = false; }
+function stopWaiting() { clearTimeout(expiry); waiting = null; waitingBook = null; readingDatum = null; planeReadbackPending.value = false; }
 watch(capable, yes => {
   if (!yes) { stopWaiting(); planeMemory.value = newPlaneGuide(planeMemory.value.way); }
 }, { flush: 'sync' });
@@ -55,6 +58,7 @@ watch(() => planeFacts.value, (s, previous) => {
   if (sourceChanged || s.fresh && (s.datumWhy === null || datumChanged || !recordProblem.value && s.datumWhy !== previous?.datumWhy)) {
     planeReadError.value = null; recordProblem.value = null;
   }
+  if (sourceChanged) stopWaiting();
   planeMemory.value = observePlaneGuide(planeMemory.value, s);
   if (readingDatum && s.fresh && s.settled === true && s.g54 && s.datumWhy === null
       && s.publication > readingDatum.after && s.connection?.session === readingDatum.connection.session
@@ -63,12 +67,30 @@ watch(() => planeFacts.value, (s, previous) => {
     planeReadError.value = null;
     stopWaiting();
   }
+  if (waitingBook && s.fresh && s.settled === true && s.publication > waitingBook.after
+      && sameSource(waitingBook.connection)) {
+    const raw = object(status.value)?.[waitingBook.key];
+    const book = waitingBook.key === 'plane_points' ? facePoints(raw) : localMeasurements(raw);
+    if (waitingBook.id === null ? book === null : book && book.id === waitingBook.id
+        && book.revision >= waitingBook.revision && book.running === false) {
+      if ((!book || book.valid) && planeMemory.value.failure?.step === waitingBook.step)
+        planeMemory.value = { ...planeMemory.value, failure: null };
+      stopWaiting();
+    }
+  }
   if (!waiting) return;
   const n = updatePlaneGuide(planeMemory.value, s, waiting);
-  if (n.definition && samePlane(n.definition.definition, waiting.expected) && n.definition !== planeMemory.value.definition) {
+  const binding = waiting.type === 'zero' ? n.zero : n.definition;
+  const prior = waiting.type === 'zero' ? planeMemory.value.zero : planeMemory.value.definition;
+  if (binding && samePlane(binding.definition, waiting.expected) && binding !== prior) {
     planeMemory.value = n; stopWaiting();
   }
 }, { flush: 'sync' });
+
+function sameSource(connection: NonNullable<PlaneStatus['connection']>) {
+  const current = planeFacts.value.connection;
+  return current?.session === connection.session && current?.planeSession === connection.planeSession;
+}
 
 export function choosePlaneMethod(way: PlaneWay) {
   planeMethodChosen.value = true;
@@ -119,10 +141,10 @@ export async function readPlaneDatum(fire: FireFn, keep: boolean): Promise<boole
 /** Called only by an admitted MachineBtn. A reply never finishes a step:
  * one later settled publication must match the expected complete matrix. */
 export async function runPlaneAction(fire: FireFn,
-                                     command: Extract<WsCommand, { cmd: 'twp_define_angles' | 'twp_capture' | 'twp_orient' | 'twp_restore_plane' }>,
+                                     command: Extract<WsCommand, { cmd: 'twp_define_angles' | 'twp_define_points' | 'twp_result_commit' | 'twp_capture' | 'twp_orient' | 'twp_restore_plane' }>,
                                      gate: keyof Permissions, step: PlaneStep,
                                      expected?: PlaneDefinition): Promise<boolean> {
-  if (planeBusy.value) return false;
+  if (planeBusy.value || planeReadbackPending.value) return false;
   const connection = planeFacts.value.connection;
   if (!connection) { planeFailure(step, 'Machine state not read — wait for a fresh status'); return false; }
   stopWaiting(); planeBusy.value = true;
@@ -130,16 +152,49 @@ export async function runPlaneAction(fire: FireFn,
     const id = fire(command, gate);
     if (id === null) { planeFailure(step, lastSendRefusal(command) ?? 'Command not sent — check the controls'); return false; }
     const reply = await awaitReply(id, 120_000);
+    if (!sameSource(connection)) return false;
     if (reply?.ok !== true) { planeFailure(step, reply?.error ?? 'No reply — check machine state'); return false; }
     const kind = command.cmd === 'twp_restore_plane' ? 'restored'
-      : command.cmd === 'twp_define_angles' || command.cmd === 'twp_capture' ? 'definition' : null;
+      : command.cmd === 'twp_result_commit' ? 'zero'
+        : command.cmd === 'twp_define_angles' || command.cmd === 'twp_define_points' || command.cmd === 'twp_capture' ? 'definition' : null;
     if (kind) {
       const got = readPlane(reply.plane), wanted = expected ?? got;
       if (!got || !wanted || !samePlane(got, wanted)) { planeFailure(step, 'Plane read-back not confirmed — check it again'); return false; }
-      waiting = { type: kind, expected: wanted, after: publication.value, connection: { ...connection } };
+      const readback = { expected: wanted, after: publication.value, connection: { ...connection } };
+      waiting = kind === 'zero' && command.cmd === 'twp_result_commit'
+        ? { type: 'zero', ...readback, kind: Object.values(command.choices).every(v => v === 'measured') ? 'measured'
+          : Object.values(command.choices).every(v => v === 'KEEP') ? 'kept' : 'mixed' }
+        : { type: kind as 'definition' | 'restored', ...readback };
       planeReadbackPending.value = true;
       expiry = setTimeout(() => { stopWaiting(); planeFailure(step, 'Plane read-back not confirmed — check it again'); }, 5000);
     }
+    return true;
+  } finally { planeBusy.value = false; }
+}
+
+/** One explicit point, hole or reset. Records are always read from status;
+ * the reply only binds the later publication that releases the next action. */
+export async function runPlaneProbeAction(fire: FireFn,
+  command: Extract<WsCommand, { cmd: 'twp_face_point' | 'twp_plane_measure' | 'twp_points_reset' | 'twp_results_reset' }>): Promise<boolean> {
+  if (planeBusy.value || planeReadbackPending.value) return false;
+  const face = command.cmd === 'twp_face_point' || command.cmd === 'twp_points_reset';
+  const reset = command.cmd === 'twp_points_reset' || command.cmd === 'twp_results_reset';
+  const step = face ? 'face' : 'zero', connection = planeFacts.value.connection;
+  if (!connection) { planeFailure(step, 'Machine state not read — wait for a fresh status'); return false; }
+  planeBusy.value = true;
+  try {
+    const id = fire(command, reset ? 'armed' : face ? 'probeCycle' : 'planeProbeCycle');
+    if (id === null) { planeFailure(step, lastSendRefusal(command) ?? 'Command not sent — check the controls'); return false; }
+    const reply = await awaitReply(id, 120_000);
+    if (!sameSource(connection)) return false;
+    if (reply?.ok !== true) { planeFailure(step, reply?.error ?? 'No reply — check machine state'); return false; }
+    const raw = reply[face ? 'collection' : 'results'];
+    const book = face ? facePoints(raw) : localMeasurements(raw);
+    if (reset ? book !== null : !book) { planeFailure(step, 'Measurement read-back not confirmed — check it again'); return false; }
+    waitingBook = { key: face ? 'plane_points' : 'plane_results', id: book?.id ?? null, revision: book?.revision ?? 0,
+      after: publication.value, connection: { ...connection }, step };
+    planeReadbackPending.value = true;
+    expiry = setTimeout(() => { stopWaiting(); planeFailure(step, 'Measurement read-back not confirmed — check it again'); }, 5000);
     return true;
   } finally { planeBusy.value = false; }
 }

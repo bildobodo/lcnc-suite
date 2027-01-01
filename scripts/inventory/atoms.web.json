@@ -974,6 +974,55 @@
      "id": "control:PlaneGuide.vue|MachineSelect:tabSelect|@update:model-value=chooseSelected"
     },
     {
+     "id": "control:PlaneProbe.vue|MachineBtn:{face ? 'planeDefine' : keepZ && keepXY ? 'guideNext' : 'planeRestore'}|@click=finish"
+    },
+    {
+     "id": "control:PlaneProbe.vue|MachineBtn:{face ? 'planeFaceProbe' : 'planeProbe'}|@click=probe"
+    },
+    {
+     "id": "control:PlaneProbe.vue|MachineBtn:planeMeasureReset|@click=reset"
+    },
+    {
+     "id": "control:PlaneProbe.vue|MachineSelect:planeDraft|@update:model-value=selectPoint"
+    },
+    {
+     "id": "control:PlaneProbe.vue|MachineToggle:planeDraft|v-model=keepXY"
+    },
+    {
+     "id": "control:PlaneProbe.vue|MachineToggle:planeDraft|v-model=keepZ"
+    },
+    {
+     "id": "control:PlaneProbe.vue|MachineToggle:planeDraft|v-model=repeat"
+    },
+    {
+     "id": "control:PlaneProbePicture.vue|ChoiceGroup:Outside corner|@choose=corner = $event as PlaneCorner"
+    },
+    {
+     "id": "control:PlaneProbePicture.vue|MachineInput:planeDraft|v-model.number=exit"
+    },
+    {
+     "id": "control:PlaneProbePicture.vue|MachineInput:planeDraft|v-model.number=lower"
+    },
+    {
+     "id": "control:PlaneProbePicture.vue|MachineInput:planeDraft|v-model.number=point[i]",
+     "family": [
+      "(point, n) in drawing",
+      "(axis, i) in ['X', 'Y']"
+     ]
+    },
+    {
+     "id": "control:PlaneProbePicture.vue|MachineInput:planeDraft|v-model.number=upper"
+    },
+    {
+     "id": "control:PlaneProbePicture.vue|MachineSelect:planeDraft|v-model=mode"
+    },
+    {
+     "id": "control:PlaneProbePicture.vue|MachineSelect:planeDraft|v-model=mode#2"
+    },
+    {
+     "id": "control:PlaneProbePicture.vue|MachineToggle:planeDraft|v-model=check"
+    },
+    {
      "id": "control:ProbePanel.vue|ChoiceGroup:Compensation method| :act=methodAct"
     },
     {
@@ -2046,6 +2095,11 @@
      "expr": "method in methods"
     },
     {
+     "file": "PlaneProbePicture.vue",
+     "form": "v-for family",
+     "expr": "(axis, i) in ['X', 'Y']"
+    },
+    {
      "file": "ProbePanel.vue",
      "form": "v-for family",
      "expr": "op in angleGrid"
@@ -2413,6 +2467,15 @@
     },
     {
      "id": "buttonType:planeDefine"
+    },
+    {
+     "id": "buttonType:planeFaceProbe"
+    },
+    {
+     "id": "buttonType:planeMeasureReset"
+    },
+    {
+     "id": "buttonType:planeProbe"
     },
     {
      "id": "buttonType:planeRestore"

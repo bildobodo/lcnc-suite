@@ -112,8 +112,9 @@ const DOM_GATED_ONLY = new Set([
  * gone fails as stale.
  */
 const VARIABLE_SENDS: Record<string, { path: "raw" | "fired" | "relay" | "transport"; cmds: string[] }> = {
-  "planeGuideStore.ts|fire(command, gate)": { path: "fired", cmds: ["twp_define_angles", "twp_capture", "twp_orient", "twp_restore_plane"] }, // typed union; fire re-checks gate + busy latch
+  "planeGuideStore.ts|fire(command, gate)": { path: "fired", cmds: ["twp_define_angles", "twp_define_points", "twp_result_commit", "twp_capture", "twp_orient", "twp_restore_plane"] }, // typed union; fire re-checks gate + busy latch
   "planeGuideStore.ts|fire(command, 'parameterRead')": { path: "fired", cmds: ["coord_read"] }, // literal const command; explicit read, same arm/mode gate as Offsets
+  "planeGuideStore.ts|fire(command, reset ? 'armed' : face ? 'probeCycle' : 'planeProbeCycle')": { path: "fired", cmds: ["twp_face_point", "twp_plane_measure", "twp_points_reset", "twp_results_reset"] }, // typed union; one held stroke or revision-bound reset, exact backend gate
   "App.vue|send(payload)": { path: "transport", cmds: [] },                      // inside fire()
   "confirmedSaves.ts|send(s.key, p.data, p.base)": { path: "transport", cmds: [] }, // its host is lcncWs.saveSettings
   "lcncWs.ts|send(obj)": { path: "transport", cmds: [] },                        // inside request()

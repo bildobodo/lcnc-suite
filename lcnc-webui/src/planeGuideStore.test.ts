@@ -18,9 +18,9 @@ vi.mock('./planeGuide', async original => {
 });
 import { awaitReply, status, connected, viewerInit } from './lcncWs';
 import { loadProbeDefaults } from './defaults';
-import { planeStatusOf } from './planeGuideStatus';
+import { planeStatusOf, planeExpectation } from './planeGuideStatus';
 import { observePlaneGuide } from './planeGuide';
-import { planeMemory, planeReadbackPending, planeFacts, planeChoice, planeView, runPlaneAction, readPlaneDatum, planeReadError, planeReadNeedsReset } from './planeGuideStore';
+import { planeMemory, planeReadbackPending, planeFacts, planeChoice, planeView, runPlaneAction, runPlaneProbeAction, readPlaneDatum, planeReadError, planeReadNeedsReset } from './planeGuideStore';
 const P = { origin: [0, 0, 0], datum: [10, 20, 30], rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
 function publish(over: Record<string, unknown> = {}, envelope: Record<string, unknown> = {}) {
   status.value = { data: { plane_session: 'reader-link-a', reader_fresh: true, twp_defined: true, twp_active: true,
@@ -202,4 +202,100 @@ it.each(['Reader', 'WebSocket'] as const)('K233: a known new %s retires an old r
   expect(planeReadError.value).toBeNull();
   expect(planeReadNeedsReset.value).toBe(false);
   expect(planeMemory.value.keptDatum).toBeNull();
+});
+
+it('25C: a points definition is adopted only after a later full published plane', async () => {
+  planeMemory.value = newPlaneGuide('probe');
+  publish({ twp_defined: false, twp_active: false, kins_type: 0 });
+  reply.mockResolvedValue({ ok: true, plane: P } as never);
+  await runPlaneAction(fire, { cmd: 'twp_define_points', collection_id: 'face', expected_revision: 6 } as never, 'twpDefine', 'face', P);
+  expect(planeMemory.value.definition).toBeNull();
+  expect(planeReadbackPending.value).toBe(true);
+  publish({ twp_active: false, kins_type: 0 });
+  expect(planeMemory.value.definition?.definition).toEqual(P);
+  expect(planeReadbackPending.value).toBe(false);
+});
+
+it('25C: mixed measured and KEEP commit waits through the identity intermediate frame', async () => {
+  planeMemory.value = newPlaneGuide('probe');
+  planeChoice({ type: 'useExisting', expected: P });
+  reply.mockResolvedValue({ ok: true, plane: P } as never);
+  await runPlaneAction(fire, { cmd: 'twp_result_commit', result_id: 'zero', expected_revision: 10,
+    source: 'corner', choices: { x: 'measured', y: 'measured', z: 'KEEP', yaw: 'measured' },
+    expected_plane: { ...P, defined: true, active: true } } as never, 'planeResultCommit', 'zero');
+  expect(planeMemory.value.zero).toBeNull();
+  const wcs = [{ x: 10, y: 20, z: 30, a: 0, b: 0, c: 0, u: 0, v: 0, w: 0, r: 0 }];
+  publish({ g5x_index: 6, kins_type: 0, wcs_table: wcs });
+  expect(planeMemory.value.zero).toBeNull();
+  publish({ g5x_index: 6, wcs_table: wcs });
+  expect(planeMemory.value.zero?.kind).toBe('mixed');
+  expect(planeReadbackPending.value).toBe(false);
+});
+
+it('25C: a late refused definition does not put its error on the new source', async () => {
+  planeMemory.value = newPlaneGuide('probe');
+  reply.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve({ ok: false, error: 'Old collection refused' } as never), 100)));
+  const done = runPlaneAction(fire, { cmd: 'twp_define_points', collection_id: 'old', expected_revision: 6 } as never, 'twpDefine', 'face', P);
+  publish({ plane_session: 'new-source' });
+  await vi.advanceTimersByTimeAsync(100); await done;
+  expect(planeMemory.value.definition).toBeNull();
+  expect(planeMemory.value.failure).toBeNull();
+});
+
+const measuredFace = { id: 'face-1', revision: 2, valid: true, applied: false, invalid_reason: null, measuring: null,
+  point_reference: 'ball_center', frame: 'table_relative_G54', points: { '1': { state: 'complete', run: 1, reason: null, center: [0, 0, 0] } } };
+const onePoint = { cmd: 'twp_face_point', slot: 1, search_mm: 10, lift_mm: 2, fast_mm_min: 200, slow_mm_min: 50, return_mm_min: 1000 } as const;
+it('25C: a point reply cannot release the next command until the same later published collection', async () => {
+  reply.mockResolvedValue({ ok: true, collection: measuredFace } as never);
+  expect(await runPlaneProbeAction(fire, onePoint)).toBe(true);
+  expect(fire).toHaveBeenLastCalledWith(onePoint, 'probeCycle');
+  expect(planeReadbackPending.value).toBe(true);
+  expect((status.value as unknown as { plane_points: unknown }).plane_points).toBeNull();
+  expect(await runPlaneProbeAction(fire, onePoint)).toBe(false);
+  expect(fire).toHaveBeenCalledTimes(1);
+  for (const collection of [{ ...measuredFace, id: 'other' }, { ...measuredFace, revision: 1 },
+    { ...measuredFace, measuring: { run_id: 1 } }, undefined]) {
+    publish({}, { plane_points: collection }); expect(planeReadbackPending.value).toBe(true);
+  }
+  publish({ inpos: false }, { plane_points: measuredFace }); expect(planeReadbackPending.value).toBe(true);
+  publish({}, { plane_points: measuredFace }); expect(planeReadbackPending.value).toBe(false);
+  expect(fire).toHaveBeenCalledTimes(1); // No automatic second point.
+});
+it('25C: reset waits for published absence, not a missing field', async () => {
+  planeMemory.value = { ...newPlaneGuide('probe'), failure: { step: 'face', reason: 'Old measurement failed' } };
+  publish({}, { plane_points: measuredFace });
+  reply.mockResolvedValue({ ok: true, collection: null } as never);
+  await runPlaneProbeAction(fire, { cmd: 'twp_points_reset', collection_id: 'face-1', expected_revision: 2 });
+  expect(fire).toHaveBeenLastCalledWith(expect.objectContaining({ cmd: 'twp_points_reset' }), 'armed');
+  expect(planeReadbackPending.value).toBe(true);
+  publish({}, { plane_points: undefined }); expect(planeReadbackPending.value).toBe(true);
+  publish(); expect(planeReadbackPending.value).toBe(false);
+  expect(planeMemory.value.failure).toBeNull();
+});
+it('25C: a read-back timeout cannot be carried into a new Reader', async () => {
+  reply.mockResolvedValue({ ok: true, collection: measuredFace } as never);
+  await runPlaneProbeAction(fire, onePoint);
+  publish({ plane_session: 'new-reader' });
+  expect(planeReadbackPending.value).toBe(false);
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(planeMemory.value.failure).toBeNull();
+});
+it('25C: a failed point keeps the gateway reason and sends no following point', async () => {
+  publish({}, { plane_points: { ...measuredFace, valid: false, invalid_reason: 'Jog changed measurement basis' } });
+  reply.mockResolvedValue({ ok: false, error: 'Point failed' } as never);
+  expect(await runPlaneProbeAction(fire, onePoint)).toBe(false);
+  expect(planeMemory.value.failure?.reason).toBe('Jog changed measurement basis');
+  expect(planeReadbackPending.value).toBe(false);
+  expect(fire).toHaveBeenCalledTimes(1);
+});
+it('25C: local probing uses its own narrow gate and waits for its result ID', async () => {
+  const result = { result_id: 'local-1', revision: 2, valid: true, applied: false, invalid_reason: null, measuring: null,
+    measurements: { z: { state: 'complete', run_id: 1, error: null, value: { z_mm: 0 } } },
+    candidates: { z: { values: { x: null, y: null, z: 0, yaw: null } } } };
+  reply.mockResolvedValue({ ok: true, results: result } as never);
+  const command = { ...onePoint, cmd: 'twp_plane_measure' as const, kind: 'z' as const, expected_plane: planeExpectation(planeFacts.value)! };
+  await runPlaneProbeAction(fire, command);
+  expect(fire).toHaveBeenLastCalledWith(command, 'planeProbeCycle');
+  publish({}, { plane_points: measuredFace }); expect(planeReadbackPending.value).toBe(true);
+  publish({}, { plane_results: result }); expect(planeReadbackPending.value).toBe(false);
 });

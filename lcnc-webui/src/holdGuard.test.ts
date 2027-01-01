@@ -14,7 +14,7 @@ import { BUTTON_TYPES, type ButtonDef } from "./machineControls";
 const MOTION_GATES = new Set([
   "run", "step", "resume", "ready", "machineFrame", "probeCycle", "toolMeasure", "goZero", "zero", "probe",
   "surfaceComp", "surfaceScan", "spindleManual", "jog", "touchoff", "touchoffRotary", "twpCapture",
-  "toolChangeConfirm", "compAnswer", "idle", "twpOrient",
+  "toolChangeConfirm", "compAnswer", "idle", "twpOrient", "planeProbeCycle",
 ]);
 
 // The gates that admit nothing that starts motion — each with its reason. A

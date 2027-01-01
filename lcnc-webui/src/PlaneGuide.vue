@@ -8,6 +8,7 @@ import HelpIcon from './HelpIcon.vue';
 import TabNav from './TabNav.vue';
 import PlaneScene from './PlaneScene.vue';
 import PlaneMotionScene from './PlaneMotionScene.vue';
+import PlaneProbe from './PlaneProbe.vue';
 import { fmtCoord, fmtUnit, NO_VALUE } from './format';
 import { PLANE_LABELS, type PlaneDefinition, type PlaneStep, type PlaneWay } from './planeGuide';
 import { planeDatumWhy, planeReadAvailable, planeExpectation, planePlanKey, finite, numbers } from './planeGuideStatus';
@@ -25,16 +26,17 @@ const emit = defineEmits<{ (e: 'close'): void; (e: 'openTab', tab: 'offsets' | '
 const props = defineProps<{ narrow: boolean }>();
 const fire = useFire(), root = useTemplateRef<HTMLElement>('root');
 const can = usePermissions(), reasons = usePermissionReasons();
-const paneHeight = ref(600);
+const paneHeight = ref(600), paneWidth = ref(600);
 let sizeObserver: ResizeObserver | null = null;
 onMounted(() => { sizeObserver = new ResizeObserver(([e]) => {
-  if (e) paneHeight.value = e.contentRect.height;
+  if (e) { paneHeight.value = e.contentRect.height; paneWidth.value = e.contentRect.width; }
   void nextTick(revealField);
 }); sizeObserver.observe(root.value!); });
 onBeforeUnmount(() => sizeObserver?.disconnect());
 // The existing narrow-pane choice pattern also saves a navigation row in a
 // shallow pane. Observe the pane, not the viewport or a hard-coded zoom.
-const compact = computed(() => props.narrow || paneHeight.value < 480);
+const compact = computed(() => props.narrow || paneHeight.value < 480
+  || memory.value.way === 'probe' && paneHeight.value < 620);
 let focusedField: HTMLElement | null = null;
 function revealField() {
   const body = root.value?.querySelector<HTMLElement>('.guideBody');
@@ -101,7 +103,7 @@ watch(() => memory.value.keptDatum, (now, before) => { if (now && now !== before
 async function readG54() { if (!readWhy.value) await readPlaneDatum(fire, false); }
 function useExisting() { if (facts.value.plane) planeChoice({ type: 'useExisting', expected: facts.value.plane }); step.value = view.value.start; }
 function reviewAgain() { reviewingRecovery.value = recovery.value?.restoreId ?? null; choose('probe'); step.value = 'face'; }
-function beginReplacement() { replace.value = true; step.value = way.value === 'head' ? 'head' : 'angles'; }
+function beginReplacement() { replace.value = true; step.value = way.value === 'probe' ? 'face' : way.value === 'head' ? 'head' : 'angles'; }
 
 const plan = shallowRef(newPlanePlanRead());
 const planKey = computed(() => needsAlign.value && !showingRecovery.value ? planePlanKey(status.value, facts.value) : null);
@@ -147,6 +149,9 @@ const readAvailable = computed(() => planeReadAvailable(status.value));
 const readWhy = computed(() => basicWhy.value ?? (reading.value ? 'Waiting for machine read-back'
   : !can.value.parameterRead ? reasons.value.parameterRead ?? 'Read not available now' : null));
 const showRead = computed(() => readAvailable.value && step.value !== 'datum' && (way.value !== 'head' || !!facts.value.plane));
+const showingProbe = computed(() => way.value === 'probe' && (step.value === 'face' || step.value === 'zero')
+  && !showingRecovery.value && !existing.value && !showRead.value);
+const probeStage = computed(() => step.value === 'zero' ? 'zero' as const : 'face' as const);
 const keepWhy = computed(() => basicWhy.value ?? (facts.value.fixture !== 1 || facts.value.frame !== 'identity'
   ? 'Select G54 in the Machine frame first' : reading.value ? 'Waiting for machine read-back'
     : planeReadNeedsReset.value ? planeReadError.value
@@ -184,6 +189,9 @@ async function restorePlane() {
 watch(() => memory.value.definition, (now, before) => {
   if (now && now !== before) { replace.value = false; step.value = view.value.start; }
 });
+watch(() => memory.value.zero, (now, before) => {
+  if (now && now !== before && step.value === 'zero') step.value = view.value.start;
+});
 // A lost foundation returns to its owning step. A completed step never fires
 // the next one. The operator may still inspect any step by its tab.
 watch([() => view.value.start, () => view.value.reason], () => {
@@ -214,7 +222,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
         <div class="picture"><PlaneScene :label="method.label" :example="method.id" :plane="examplePlane" :table-a="0"
           :tool="method.id === 'angles' ? null : method.id === 'head' ? 'mill' : 'probe'"
           :head-normal="method.id === 'head' ? exampleNormal : [0, 0, 1]" /></div>
-        <MachineBtn type="guideNext" block :disabled="method.id === 'probe'" reason="Probe Face is not available"
+        <MachineBtn type="guideNext" block
           @click="choose(method.id)">{{ method.label }}</MachineBtn>
       </div>
     </div>
@@ -222,11 +230,14 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
       <TabNav v-if="!compact" :model-value="way" :tabs="methods" label="Plane method" id-base="plane-method" :columns="3" @update:model-value="choose" />
       <div :id="tabIds('plane-method', way).panel" role="tabpanel" :aria-labelledby="compact ? undefined : tabIds('plane-method', way).tab"
         :aria-label="compact ? methods.find(m => m.id === way)?.label : undefined" class="guidePanel stack-controls">
-        <TabNav :model-value="step" :tabs="steps" label="Plane steps" id-base="plane-steps" :columns="steps.length" @update:model-value="openStep">
+        <TabNav :model-value="step" :tabs="steps" label="Plane steps" id-base="plane-steps" :columns="steps.length"
+          :class="{ tightSteps: way === 'probe' && paneWidth < 300 }" @update:model-value="openStep">
           <template #default="{ tab }"><span class="stepFace"><span class="stepMark" role="img" :aria-label="view.marks[tab.id] === 'done' ? 'done' : view.marks[tab.id] === 'bad' ? 'needs attention' : view.marks[tab.id] === 'unknown' ? 'unread' : 'to do'" :data-mark="view.marks[tab.id]">{{ view.marks[tab.id] === 'done' ? '✓' : view.marks[tab.id] === 'bad' ? '!' : view.marks[tab.id] === 'unknown' ? '?' : '○' }}</span>{{ tab.label }}</span></template>
         </TabNav>
-        <div class="row-controls guideHeading"><b class="sub">{{ title }}</b><HelpIcon :label="title">{{ help }}</HelpIcon></div>
-        <div :id="tabIds('plane-steps', step).panel" role="tabpanel" :aria-labelledby="tabIds('plane-steps', step).tab" class="guideBody stack-controls scroll-thin" @focusin="focusField">
+        <div v-if="!showingProbe" class="row-controls guideHeading"><b class="sub">{{ title }}</b><HelpIcon :label="title">{{ help }}</HelpIcon></div>
+        <PlaneProbe v-if="showingProbe" :id="tabIds('plane-steps', step).panel" role="tabpanel" :aria-labelledby="tabIds('plane-steps', step).tab"
+          :stage="probeStage" :shallow="paneHeight < 480" :wide="paneWidth >= 450" :replace="replace" :tool="tool" @focusin="focusField" />
+        <div v-else :id="tabIds('plane-steps', step).panel" role="tabpanel" :aria-labelledby="tabIds('plane-steps', step).tab" class="guideBody stack-controls scroll-thin" @focusin="focusField">
           <div class="picture" :class="{ pictureAfter: compact && step === 'angles' && !existing, pictureMotion: needsAlign && !showingRecovery && !existing }">
             <PlaneMotionScene v-if="needsAlign && !showingRecovery && !existing" :tool="tool" :from="fromNormal" :to="targetNormal" :retract="plan.value?.retract ?? null" />
             <PlaneScene v-else :label="pictureLabel" :plane="shown" :datum="step === 'datum'" :table-a="facts.abc?.[0] ?? null"
@@ -252,7 +263,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
           </div>
           <div v-else-if="step === 'head'" class="fields"><div v-for="(axis, i) in ['A', 'B', 'C']" :key="axis" class="stack-tight"><span class="text-muted">{{ axis }}</span><b>{{ fmtCoord(facts.abc?.[i], axis) }}</b></div></div>
         </div>
-        <div class="guideActions stack-tight">
+        <div v-if="!showingProbe" class="guideActions stack-tight">
           <div v-if="note" class="statusNote warn" role="status">{{ note }}</div>
           <template v-if="showingRecovery">
             <span class="text-muted">No axis moves.</span>
@@ -289,7 +300,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
             </div>
           </template>
           <div v-else-if="step === 'ready'" class="planeActions"><MachineBtn type="guideNext" @click="emit('openTab', 'tools')">Choose Tool</MachineBtn><MachineBtn type="guideNext" @click="emit('openTab', 'gcode')">Open Program</MachineBtn></div>
-          <MachineBtn v-else type="guideNext" disabled reason="Probe Face is not available">Probe Face</MachineBtn>
+          <MachineBtn v-else type="guideNext" disabled reason="Tool changes in the guide are not available yet">Choose Tool</MachineBtn>
         </div>
       </div>
     </template>
@@ -310,9 +321,10 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
 .guideBody > .formGrid, .guideBody > .fields { flex: none; }
 .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap-controls); }
 .planeActions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--gap-controls); }
-.methodCards { overflow-y: auto; min-height: 0; flex: 1; }
-.methodCard { display: grid; grid-template-columns: 3fr minmax(max-content, 2fr); align-items: center; gap: var(--gap-controls); flex: 1 0 140px; min-height: 140px; }
+.methodCards { display: grid; grid-template-columns: minmax(0, 3fr) minmax(max-content, 2fr); grid-auto-rows: minmax(140px, 1fr); overflow-y: auto; min-height: 0; flex: 1; gap: var(--gap-controls); }
+.methodCard { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; gap: var(--gap-controls); min-height: 140px; }
 .methodCard .picture { height: 100%; min-height: 140px; flex: none; }
 .stepFace { position: relative; display: grid; justify-items: center; }
 .stepMark { font-size: var(--fs-base); }
+.tightSteps { gap: var(--gap-micro); }
 </style>

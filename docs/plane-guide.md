@@ -2,8 +2,8 @@
 
 Setup → Plane Setup opens the guide in the existing side pane. Capture,
 Orient and Clear remain in the Setup strip. Known Angles and Current Head
-are connected in 25B. The pure state already covers Probe Face, its local
-zero and tool-change stages; those controls follow in 25C/D. No screen
+are connected in 25B; Probe Face and its local zero are connected in 25C.
+The tool-change and full Ready controls follow in 25D. No screen
 constructs G-code. Opening a method or step never starts a machine action.
 
 `planeGuide.ts` is the pure kernel. `planeGuideStatus.ts` translates one
@@ -153,11 +153,40 @@ reset. Restore completion also requires recovery to disappear and the later
 plane/G59 frame to match. Refusal keeps the old definition visible, names
 the gateway reason, and offers neutral navigation to Face.
 
+## Probe Face and local zero
+
+Probe Face: **Face → Align → Zero → Tool → Ready**. Each point needs its
+own held Probe Point action and a later matching published collection
+revision. No automatic move connects the points. Three complete points
+permit Define; an optional fourth reports its distance without a new
+client-side pass threshold. All fitting and candidate values come from the
+gateway. The illustration's example geometry supplies no command values.
+
+Zero starts with a local Z measurement or explicit Keep Existing Z, followed
+by four contacts at the chosen outside corner or two holes. The picture
+selects the corner and shows completed, next and open contacts. All four
+drawing coordinates remain visible together. Hole diameter bounds and exit
+height start empty. Search, lift and feeds come only from confirmed probing
+settings; form defaults cannot authorize a stroke. A changed corner or
+drawing cannot reuse earlier contacts as matching new measurements.
+
+An existing contact, including a failed one, needs explicit Replace Point.
+Each commit component is measured or KEEP; all KEEP is only a local choice.
+A mixed commit waits for the returned full plane in a later settled
+Plane/G59 publication. Reset is held, bound to the record revision and
+closed while recovery is open. Gateway invalid_reason takes precedence.
+Changing source or commanded pose cancels a held stroke, and a late old
+reply cannot confirm the new source.
+
+The inner picture/input area may scroll at 150 percent; the main step rail,
+action and refusal stay visible. At 100 percent the tested Full HD and
+portrait forms fit without inner scrolling. Probe, stock and contact marks
+share their scale; label fonts keep their token size. The next action uses
+primary and Reset stays neutral.
+
 ## Remaining stages
 
-Probe Face: **Face → Align → Zero → Tool → Ready**. Point/measurement
-details and corner/two-hole choices follow in 25C. KEEP remains distinct
-from measured zero. Tool's sequence is upright, change/measure, align again;
+Tool's sequence is upright, change/measure, align again;
 it needs table zero and the spindle tool's own applied G43 length. Its
 controls and the draft plane in the large viewer follow in 25D.
 Known Angles and Current Head need the same upright → change/measure →

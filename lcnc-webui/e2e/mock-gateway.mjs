@@ -407,6 +407,7 @@ const state = {
       resume: false, step: true, abort: true, spindleStop: true, toolChangeConfirm: false, compAnswer: false,
       probe: true, zero: true,
       touchoff: true, touchoffRotary: true, twpCapture: true,
+      twpDefine: true, twpOrient: true, planeProbeCycle: true, planeResultCommit: true,
       surfaceComp: true, surfaceScan: true, safety: true, setup: true, sourceWrite: true, toolTableWrite: true,
       // button gates D: load, the task mode per target, the G30 read / save,
       // the manual spindle, the recovery (no trip: arming and Reset open)
