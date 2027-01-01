@@ -18,6 +18,8 @@ import { shownPreviewInvalid } from "./previewValidity";
 import { statusCurrent } from "./ws/statusStore";
 import { viewerInit, viewerGcode, status, statusFresh, statusReceiptOf, emitTelemetry, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewDecodeFailure, gcodeRevision, connected, coordBasis, surfaceMap, type ViewerInit, type ViewerGcode } from "./lcncWs";
 import { planeHeadUpright } from "./planeGuideStatus";
+import type { PlaneDefinition } from "./planeGuide";
+import { draftPlaneFrame } from "./viewer/draftPlane";
 import { droLine } from "./coordBasisView";
 
 import { loadViewerDefaults, ALL_LAYERS, ON_TOP_FALLBACK, ON_TOP_LAYERS, settingsVersion, deviceSettingsBlock, type OnTopLayer, type TrackMode, type Vec3, type Layer } from "./defaults";
@@ -207,6 +209,7 @@ type ViewerState = {
 const props = defineProps<{
   g5xLabel?: string;
   linearUnit?: string;
+  planeDraft?: PlaneDefinition | null;
   /** What the camera follows (this device's setting, App). */
   trackMode: TrackMode;
   active?: boolean;
@@ -617,6 +620,10 @@ let twpGridMat: THREE.LineBasicMaterial | null = null;
 // contrast (R2 on its drawn colour) and the state's pattern (dashed = stale).
 let twpEdgeMat: THREE.LineDashedMaterial | null = null;
 let _twpLayerOn = true;
+// Only a drawing from the open guide. Kept outside the status plane, path,
+// collision bodies and machineMeshes (also the camera's fit input).
+let _draftGroup: THREE.Group | null = null;
+let _draftEdge: THREE.LineBasicMaterial | null = null;
 // The plane's colours are the viewer palette's plane roles (viewer contrast
 // plan, V4): --viewer-plane-active / -defined / -stale per theme.
 
@@ -789,6 +796,7 @@ interface AxesLabel { label: Text; frame: THREE.Object3D; len: number }
 let _workZeroAxes: AxesLabel | null = null;
 let _ghostAxesLabel: AxesLabel | null = null;
 let _planeAxesLabel: AxesLabel | null = null;
+let _draftAxesLabel: AxesLabel | null = null;
 const AXES_LABEL_GAP_PX = 6;
 const _axO = new THREE.Vector3(), _axW = new THREE.Vector3(), _axS = new THREE.Vector3();
 const _axTipW = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
@@ -887,7 +895,7 @@ function _placeLabels(el: HTMLCanvasElement, fresh: boolean) {
   const pins: Partial<Record<LabelKind, PointMarker | null>> = {
     toolsetter: toolsetterMarker, toolChange: toolChangeMarker, controlPoint: controlPointMarker };
   const axes: Partial<Record<LabelKind, AxesLabel | null>> = {
-    programZeroGhost: _ghostAxesLabel, workZero: _workZeroAxes, workPlane: _planeAxesLabel };
+    programZeroGhost: _ghostAxesLabel, workZero: _workZeroAxes, workPlane: _planeAxesLabel, planeDraft: _draftAxesLabel };
   // a label shows only its CURRENT layout (LP-I01) — the one writer of a
   // label's own visibility (its layer and marker switch its parents)
   for (const t of _billboardLabels) { ensurePlate(t); t.visible = labelCurrent(t); }
@@ -1077,7 +1085,7 @@ function _probeFrame() {
     if (o?.visible) scales.push({ name: o.name || "pin", factor: o.scale.x / worldPerPixel(cam, o, h) });
   }
   // the axes labels sit in scaled, rotated groups: their WORLD scale
-  for (const a of [_workZeroAxes, _ghostAxesLabel, _planeAxesLabel]) {
+  for (const a of [_workZeroAxes, _ghostAxesLabel, _planeAxesLabel, _draftAxesLabel]) {
     if (!a || !_axesLabelScreen(a, el)) continue;
     a.label.getWorldScale(_axS);
     scales.push({ name: `${labelKindOf(a.label)}Label`, factor: _axS.x / worldPerPixel(cam, a.frame, h) });
@@ -1441,7 +1449,28 @@ let _scrubPlane: number[] | null = null;
 // without the scrub chain that derives it from the program (kins spec,
 // frames, WCS epochs) — undefined = no such override.
 let _diagSimulatedPlane: number[] | null | undefined = undefined;
+const draftFrame = computed(() => draftPlaneFrame(props.planeDraft, viewerInit.value?.linear_unit));
+let _draftSig = '';
+const _draftMatrix = new THREE.Matrix4(), _draftX = new THREE.Vector3(), _draftY = new THREE.Vector3(), _draftZ = new THREE.Vector3();
+function _draftRefresh() {
+  if (!_draftGroup) return;
+  const p = _twpLayerOn && !simMode.value && !_scrubJoints && _diagSimulatedPlane === undefined ? draftFrame.value : null;
+  const sig = JSON.stringify([p, palette.planeDefined]);
+  if (sig === _draftSig) return;
+  _draftSig = sig;
+  _draftGroup.visible = p !== null;
+  if (p) {
+    _draftX.fromArray(p, 6); _draftZ.fromArray(p, 3); _draftY.crossVectors(_draftZ, _draftX);
+    _draftMatrix.makeBasis(_draftX, _draftY, _draftZ);
+    _draftGroup.quaternion.setFromRotationMatrix(_draftMatrix);
+    _draftGroup.position.fromArray(p);
+    _draftEdge?.color.set(palette.planeDefined);
+  }
+  requestRender();
+}
+watch(draftFrame, _draftRefresh);
 function _twpRefresh() {
+  _draftRefresh();
   const d: any = status.value?.data;
   if (simMode.value || _scrubJoints || _diagSimulatedPlane !== undefined) {
     // Simulating: the model shows the PROGRAM, so the overlay must too.
@@ -1671,7 +1700,10 @@ function setLayerOnTop(layer: OnTopLayer, on: boolean) {
       applyOnTop(workAxesGroup, on, ON_TOP_ORDER.marker);
       applyOnTop(ghostGroup, on, ON_TOP_ORDER.marker);
       break;
-    case "workplane": applyOnTop(twpPlaneGroup, on, ON_TOP_ORDER.workplane); break;
+    case "workplane":
+      applyOnTop(twpPlaneGroup, on, ON_TOP_ORDER.workplane);
+      applyOnTop(_draftGroup, on, ON_TOP_ORDER.workplane);
+      break;
     case "toolsetter": applyOnTop(toolsetterMarker, on, ON_TOP_ORDER.marker); break;
     case "toolChange": applyOnTop(toolChangeMarker, on, ON_TOP_ORDER.marker); break;
   }
@@ -1790,6 +1822,7 @@ function ensureCoreGroups(init: ViewerInit) {
   machineBoundsMesh = null;
   _machineTypeLabel = _programTypeLabel = null;   // disposed with the scene
   _workZeroAxes = _ghostAxesLabel = _planeAxesLabel = null;   // their labels freed above
+  _draftGroup = null; _draftEdge = null; _draftAxesLabel = null; _draftSig = '';
   reachRoomMesh = reachPartMesh = null;   // disposed with the scene; rebuilt from _reachData
   twpNormalArrow = null;
   twpEdgeMat = null;
@@ -2013,6 +2046,25 @@ function ensureCoreGroups(init: ViewerInit) {
     _workGrp!.add(twpPlaneGroup);
     _twpSig = "";
     _twpRefresh();
+  }
+
+  // Draft has an outline, no status fill/grid. Its last-priority label yields
+  // to the actual plane and all other existing labels. Same table parent.
+  if (machineCapsOf(init).plane) {
+    _draftGroup = new THREE.Group(); _draftGroup.name = 'planeDraft'; _draftGroup.visible = false;
+    const half = 150 * _unitScale, len = 48 * _unitScale;
+    const edge = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-half, -half, 0), new THREE.Vector3(half, -half, 0),
+      new THREE.Vector3(half, half, 0), new THREE.Vector3(-half, half, 0),
+    ]);
+    _draftEdge = new THREE.LineBasicMaterial({ color: palette.planeDefined, depthWrite: false });
+    _draftGroup.add(new THREE.LineLoop(edge, _draftEdge));
+    for (const [direction, color] of [[new THREE.Vector3(1, 0, 0), AXIS_HEX.x],
+      [new THREE.Vector3(0, 1, 0), AXIS_HEX.y], [new THREE.Vector3(0, 0, 1), AXIS_HEX.z]] as const)
+      _draftGroup.add(new THREE.ArrowHelper(direction, new THREE.Vector3(), len, color, len * .15, len * .08));
+    const label = mkSceneLabel('Draft', 'planeDraft'); _draftGroup.add(label);
+    _draftAxesLabel = { label, frame: _draftGroup, len };
+    _workGrp.add(_draftGroup); _draftRefresh();
   }
 
   // ---- Backplot line (tool history in WORK coordinates) ----
@@ -2503,6 +2555,17 @@ async function buildFromInit(init: ViewerInit) {
         // Draw a plane as a simulation would (null = sim with no plane there,
         // undefined = back to live) — the seam past the scrub chain.
         simulatePlane: (plane: number[] | null | undefined) => { _diagSimulatedPlane = plane; _twpSig = ""; _twpRefresh(); },
+        getDraftPlane: () => {
+          if (!_draftGroup) return null;
+          let visible = _draftGroup.visible;
+          for (let p = _draftGroup.parent; p; p = p.parent) visible &&= p.visible;
+          _draftGroup.updateWorldMatrix(true, false);
+          return { visible, label: _draftAxesLabel?.label.text ?? null,
+            position: _draftGroup.position.toArray(), world: _draftGroup.getWorldPosition(new THREE.Vector3()).toArray(),
+            normal: new THREE.Vector3(0, 0, 1).applyQuaternion(_draftGroup.quaternion).toArray(),
+            edge: _draftEdge ? '#' + _draftEdge.color.getHexString() : null,
+            children: _draftGroup.children.length };
+        },
         getLabels: () => {
           let total = 0, laidOut = 0;
           const labels: { text: string; kind: string; color: string; outline: number | string; plate: string | null;
@@ -2538,7 +2601,7 @@ async function buildFromInit(init: ViewerInit) {
           const lost = renderer.getContext().isContextLost();
           const rect = renderer.domElement.getBoundingClientRect();
           const v = new THREE.Vector3();
-          const axes = [_workZeroAxes, _ghostAxesLabel, _planeAxesLabel];
+          const axes = [_workZeroAxes, _ghostAxesLabel, _planeAxesLabel, _draftAxesLabel];
           for (const t of _billboardLabels) {
             let shown = true;
             for (let p: THREE.Object3D | null = t; p && shown; p = p.parent) shown = p.visible;

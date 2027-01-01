@@ -30,6 +30,8 @@ interface ContactsDiag {
   held: { generation: number; rows: { episodes: number; intervals: number; gaps: number } | null } | null;
 }
 interface ViewerDiag {
+  getDraftPlane?: () => { visible: boolean; label: string | null; position: number[]; world: number[];
+    normal: number[]; edge: string | null; children: number } | null;
   ready: boolean;
   meshCount?: number;
   boundsValid?: boolean;

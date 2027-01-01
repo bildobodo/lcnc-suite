@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, toRefs, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, toRefs, watch } from 'vue';
 import MachineBtn from './MachineBtn.vue';
 import MachineSelect from './MachineSelect.vue';
 import MachineToggle from './MachineToggle.vue';
@@ -15,10 +15,11 @@ import { finite, numbers, object, planeExpectation } from './planeGuideStatus';
 import { planeBusy, planeChoice, planeFacts as facts, planeMemory, planeReadbackPending,
   planeView as view, runPlaneAction, runPlaneProbeAction, planeProbeDraft, openPlaneProbeDraft } from './planeGuideStore';
 import type { WsCommand } from './lcnc';
+import type { PlaneDefinition } from './planeGuide';
 
 const props = defineProps<{ stage: 'face' | 'zero'; shallow: boolean; wide: boolean; replace: boolean;
   tool: 'probe' | 'mill' | null }>();
-const emit = defineEmits<{ (e: 'focusin', event: FocusEvent): void }>();
+const emit = defineEmits<{ (e: 'focusin', event: FocusEvent): void; (e: 'draft', plane: PlaneDefinition | null): void }>();
 const fire = useFire(), can = usePermissions(), reasons = usePermissionReasons();
 const face = computed(() => props.stage === 'face');
 const points = computed(() => facePoints(object(status.value)?.plane_points));
@@ -101,6 +102,9 @@ const commitWhy = computed(() => basisWhy.value ?? (keepZ.value && keepXY.value 
         ? 'Measured values not read — wait for a fresh status' : null))));
 const defineWhy = computed(() => commonWhy.value ?? probeBookWhy(points.value)
   ?? (!faceReady.value ? points.value?.candidate?.reason ?? 'Measure three spread-out points first' : null));
+const viewerDraft = computed(() => face.value && defineWhy.value === null && faceReady.value ? points.value?.candidate?.plane ?? null : null);
+watch(() => JSON.stringify(viewerDraft.value), () => emit('draft', viewerDraft.value), { immediate: true });
+onBeforeUnmount(() => emit('draft', null));
 const finishWhy = computed(() => (face.value ? defineWhy.value : commitWhy.value)
   ?? (face.value ? !can.value.twpDefine ? reasons.value.twpDefine ?? 'Definition not available' : null
     : keepZ.value && keepXY.value ? null : !can.value.planeResultCommit ? reasons.value.planeResultCommit ?? 'Commit not available' : null));

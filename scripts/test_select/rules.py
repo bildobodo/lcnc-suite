@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 FULL = "full"
 
 PLANE = ("plane-known-angles", "plane-current-head", "plane-guide-layout", "plane-read",
-         "plane-probe", "plane-probe-layout", "plane-tool", "plane-tool-layout", "select-writes")
+         "plane-probe", "plane-probe-layout", "plane-tool", "plane-tool-layout", "plane-draft.viewer", "select-writes")
 
 # The eight heavy unit files: 88 % of the unit CPU time (2019 of 2291 s at
 # 9d152d4e). Exact paths, checked to exist; test_select also checks that no
@@ -187,7 +187,7 @@ UI_SWEEP = ("layout", "layout-audit", "contrast", "visual", "dialogs", "help-ico
 VIEWER = ("hud-tool", "bake-hold.viewer", "checks-through.viewer", "collisions.viewer", "fatpaths.viewer", "findings.viewer", "simulation-off.viewer", "display-live.viewer",
           "rapids.viewer", "reach-late-reply.viewer", "reach-teardown.viewer", "reach.viewer", "scenes.viewer", "scrub-start.viewer", "sim-panel.viewer",
           "start-believed.viewer", "program-header.viewer", "idle-load.viewer",
-          "tool-shape-sim.viewer", "toolsetter.viewer", "labels.viewer", "viewcube.viewer", "viewer", "frames", "status-truth")
+          "tool-shape-sim.viewer", "toolsetter.viewer", "labels.viewer", "plane-draft.viewer", "viewcube.viewer", "viewer", "frames", "status-truth")
 PROGRAM = ("editor-guards", "run-hold", "safety-during-edit", "input-session",
            "keyboard-guards", "feedback-channels", "disarmed", "tabs", "select-writes",
            "sim-panel.viewer", "scrub-start.viewer", "strip-actions", "program-identity", "start-ask",

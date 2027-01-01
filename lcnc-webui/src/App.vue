@@ -35,6 +35,7 @@ import JogStrip from "./JogStrip.vue";
 import StatsDonut from "./StatsDonut.vue";
 import SetupStrip from "./SetupStrip.vue";
 import PlaneGuide from "./PlaneGuide.vue";
+import type { PlaneDefinition } from "./planeGuide";
 import { planeHeadUpright } from "./planeGuideStatus";
 import TextKeypadStrip from "./TextKeypadStrip.vue";
 import SpeedsStrip from "./SpeedsStrip.vue";
@@ -509,12 +510,14 @@ const contentTabs = computed(() => [
 
 const activeTab = ref("gcode");
 const planeGuideOpen = ref(false);
+const planeDraft = shallowRef<PlaneDefinition | null>(null);
 const planeGuidePanel = ref<InstanceType<typeof PlaneGuide> | null>(null);
 function openPlaneGuide() {
   stopJogOnNavigation(); planeGuideOpen.value = true;
   void nextTick(() => planeGuidePanel.value?.focusNavigation());
 }
 function closePlaneGuide() {
+  planeDraft.value = null;
   stopJogOnNavigation(); planeGuideOpen.value = false;
   void nextTick(() => contentTabPanel.value?.focusNavigation());
 }
@@ -2515,6 +2518,7 @@ watch(viewerGcode, (newGcode) => {
           :active="true"
           :g5xLabel="g5xLabel"
           :linearUnit="linearUnit"
+          :planeDraft="planeDraft"
           :activeFile="activeFile"
           :spindleActual="spindleActual"
           :spindleDirection="spindleDirection"
@@ -2539,7 +2543,7 @@ watch(viewerGcode, (newGcode) => {
       <!-- ══ Right pane — Program / Probing tabs ══ -->
       <div ref="sidePaneEl" class="sidePane bordered-panel" :class="{ narrow: sideNarrow }">
         <DisplayPart name="Side panel">
-        <PlaneGuide v-if="planeGuideOpen" ref="planeGuidePanel" :narrow="sideNarrow" @close="closePlaneGuide" @openTab="planeGuideTab" @navigate="stopJogOnNavigation" @clearPlane="twpClear" />
+        <PlaneGuide v-if="planeGuideOpen" ref="planeGuidePanel" :narrow="sideNarrow" @draft="planeDraft = $event" @close="closePlaneGuide" @openTab="planeGuideTab" @navigate="stopJogOnNavigation" @clearPlane="twpClear" />
         <TabPanel v-show="!planeGuideOpen" ref="contentTabPanel" :tabs="contentTabs" :modelValue="activeTab" label="Side panel" variant="main" :narrow="sideNarrow"
                   @update:modelValue="requestTab($event)">
           <template #bar>

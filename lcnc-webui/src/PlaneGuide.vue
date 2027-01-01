@@ -26,7 +26,7 @@ import { useFire, usePermissions, usePermissionReasons, type Permissions } from 
 import { tabIds } from './tabIds';
 import { keypadState } from './useNumberKeypad';
 
-const emit = defineEmits<{ (e: 'close'): void; (e: 'openTab', tab: 'offsets' | 'tools' | 'gcode'): void; (e: 'navigate'): void; (e: 'clearPlane'): void }>();
+const emit = defineEmits<{ (e: 'close'): void; (e: 'openTab', tab: 'offsets' | 'tools' | 'gcode'): void; (e: 'navigate'): void; (e: 'clearPlane'): void; (e: 'draft', plane: PlaneDefinition | null): void }>();
 const props = defineProps<{ narrow: boolean }>();
 const fire = useFire(), root = useTemplateRef<HTMLElement>('root');
 // A rendered-publication marker for diagnosis. Keep the changing generation
@@ -209,6 +209,15 @@ const showRead = computed(() => readAvailable.value && step.value !== 'datum' &&
 const showingProbe = computed(() => way.value === 'probe' && (step.value === 'face' || step.value === 'zero')
   && !showingRecovery.value && !existing.value && !showRead.value);
 const probeStage = computed(() => step.value === 'zero' ? 'zero' as const : 'face' as const);
+// A display-only candidate, owned by this open view. No controller state or
+// guide completion is inferred from it. The Face child owns its existing fit.
+const faceDraft = shallowRef<PlaneDefinition | null>(null);
+const viewerDraft = computed(() => !facts.value.fresh || !facts.value.connection || datumWhy.value !== null
+  || viewerInit.value?.linear_unit !== 'mm' || showingRecovery.value ? null
+  : showingProbe.value && probeStage.value === 'face' ? faceDraft.value
+    : step.value === 'angles' && !existing.value && view.value.marks.datum === 'done' ? draft.value : null);
+watch(() => JSON.stringify(viewerDraft.value), () => emit('draft', viewerDraft.value), { immediate: true });
+onBeforeUnmount(() => emit('draft', null));
 const keepWhy = computed(() => basicWhy.value ?? (facts.value.fixture !== 1 || facts.value.frame !== 'identity'
   ? 'Select G54 in the Machine frame first' : reading.value ? 'Waiting for machine read-back'
     : planeReadNeedsReset.value ? planeReadError.value
@@ -332,7 +341,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
         </TabNav>
         <div v-if="!showingProbe" class="row-controls guideHeading"><b class="sub">{{ title }}</b><HelpIcon :label="title">{{ help }}</HelpIcon></div>
         <PlaneProbe v-if="showingProbe" :id="tabIds('plane-steps', step).panel" role="tabpanel" :aria-labelledby="tabIds('plane-steps', step).tab"
-          :stage="probeStage" :shallow="paneHeight < 480" :wide="paneWidth >= 450" :replace="replace" :tool="tool" @focusin="focusField" />
+          :stage="probeStage" :shallow="paneHeight < 480" :wide="paneWidth >= 450" :replace="replace" :tool="tool" @draft="faceDraft = $event" @focusin="focusField" />
         <div v-else :id="tabIds('plane-steps', step).panel" role="tabpanel" :aria-labelledby="tabIds('plane-steps', step).tab" class="guideBody stack-controls scroll-thin" @focusin="focusField">
           <div class="picture" :class="{ pictureAfter: compact && !existing && (step === 'angles' || showingTool || step === 'ready'), pictureMotion: (needsAlign || showingTool) && !showingRecovery && !existing }">
             <PlaneMotionScene v-if="needsUpright" :tool="tool" :from="fromNormal" :to="targetNormal" :retract="plan.value?.retract ?? null" />

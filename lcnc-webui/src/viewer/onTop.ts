@@ -53,7 +53,7 @@ export function applyOnTop(root: THREE.Object3D | null | undefined, on: boolean,
 export const LABEL_BASE = 2;
 export const LABEL_RANK = {
   machineBounds: 0, programBounds: 1, workZero: 2, programZeroGhost: 3, workPlane: 4,
-  toolsetter: 5, toolChange: 6, controlPoint: 7,
+  toolsetter: 5, toolChange: 6, controlPoint: 7, planeDraft: 8,
 } as const;
 export type LabelKind = keyof typeof LABEL_RANK;
 export const labelOrder = (k: LabelKind): number => LABEL_BASE + LABEL_RANK[k] / 10;
