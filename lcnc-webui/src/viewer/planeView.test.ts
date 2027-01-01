@@ -8,6 +8,13 @@ import { planeView } from "./planeView";
 const live = { simulated: false, active: false, headMoved: false, datumMoved: false };
 
 describe("planeView", () => {
+  it('A28.2: a positively known upright head is quietly defined; simulation and datum warnings keep priority', () => {
+    const upright = { ...live, headMoved: true, headUpright: true };
+    expect(planeView(upright)).toEqual({ role: 'planeDefined', label: 'Plane · head upright', hudWord: 'plane head upright', dashed: false, arrowStale: false });
+    expect(planeView({ ...upright, simulated: true }).label).toBe('Plane · simulated');
+    expect(planeView({ ...upright, datumMoved: true }).role).toBe('planeStale');
+    expect(planeView({ ...upright, active: true }).role).toBe('planeStale');
+  });
   it("active and defined: a solid edge, the state named on the object and in the HUD", () => {
     expect(planeView({ ...live, active: true })).toEqual({ role: "planeActive", label: "Plane · active",
       hudWord: "plane active", dashed: false, arrowStale: false });

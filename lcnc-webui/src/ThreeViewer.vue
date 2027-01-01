@@ -16,7 +16,8 @@ import { failedParts, loadMachineAssets, getCachedGeometry, getToolMeta, setTool
 
 import { shownPreviewInvalid } from "./previewValidity";
 import { statusCurrent } from "./ws/statusStore";
-import { viewerInit, viewerGcode, status, statusReceiptOf, emitTelemetry, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewDecodeFailure, gcodeRevision, connected, coordBasis, surfaceMap, type ViewerInit, type ViewerGcode } from "./lcncWs";
+import { viewerInit, viewerGcode, status, statusFresh, statusReceiptOf, emitTelemetry, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewDecodeFailure, gcodeRevision, connected, coordBasis, surfaceMap, type ViewerInit, type ViewerGcode } from "./lcncWs";
+import { planeHeadUpright } from "./planeGuideStatus";
 import { droLine } from "./coordBasisView";
 
 import { loadViewerDefaults, ALL_LAYERS, ON_TOP_FALLBACK, ON_TOP_LAYERS, settingsVersion, deviceSettingsBlock, type OnTopLayer, type TrackMode, type Vec3, type Layer } from "./defaults";
@@ -1461,8 +1462,12 @@ function _twpRefresh() {
     active: !!d?.twp_active && k === 2,
     headMoved: twpPoseStale(poseAbcOf(d), d?.rotary_abc, d?.twp_defined),
     datumMoved: twpDatumStale(d?.wcs_table?.[0], d?.twp_datum, d?.twp_defined, stampAForFixture(d?.wcs_prov_a, d?.wcs_prov_open, 1)),
+    headUpright: viewerInit.value?.kins?.type === 'xyzacb-trsrn' && planeHeadUpright(status.value, connected.value && statusFresh.value),
   }));
 }
+
+// Freshness can expire without another publication; withdraw the quiet claim.
+watch([connected, statusFresh], () => _twpRefresh());
 
 function updateTwpPlane(plane: unknown, defined: boolean, view: PlaneView) {
   const shown = defined ? view : null;

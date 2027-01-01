@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INTERP_IDLE } from "./lcnc";
-import { planeDatumWhy, planeReadAvailable, planeExpectation, planePlanKey, planeStatusOf, readPlane, type PlaneStatusContext } from "./planeGuideStatus";
+import { planeDatumWhy, planeReadAvailable, planeExpectation, planePlanKey, planeStatusOf, planeHeadUpright, readPlane, type PlaneStatusContext } from "./planeGuideStatus";
 import { newPlaneGuide, planeGuideView } from "./planeGuide";
 
 const P = { origin: [4, 6, 8], datum: [10, 20, 30], rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
@@ -18,6 +18,38 @@ function wire() {
     coord_basis: { state: 'confirmed', open_rows: [] }, plane_points: null, plane_results: null };
 }
 const state = (raw: unknown) => planeStatusOf(raw, context);
+describe('A28.2: upright is a positive status-only display fact', () => {
+  const upright = () => ({ ...wire(), data: { ...wire().data, twp_active: false, kins_type: 0,
+    twp_pose_b: -40, twp_pose_c: 108 } });
+  it('accepts upright full turns and an unchanged nonzero table pose', () => {
+    const w = upright();
+    expect(planeHeadUpright(w, true)).toBe(true);
+    for (const a of [0, 17, 360]) {
+      w.data.twp_pose_a = a; w.data.rotary_abc = [a + .0005, 360, -720];
+      expect(planeHeadUpright(w, true)).toBe(true);
+    }
+  });
+  it.each([
+    { twp_active: true }, { kins_type: 1 }, { kins_type: 2 }, { twp_defined: false },
+    { rotary_abc: [.1, 0, 0] }, { rotary_abc: [0, .1, 0] }, { rotary_abc: [0, 0, .1] },
+    { reader_fresh: false }, { wcs_prov_open: [true] }, { wcs_prov_a: [17] },
+    { twp_pose_a: -1e9 }, { twp_pose_b: null }, { twp_pose_c: NaN },
+    { twp_datum: [11, 20, 30] }, { twp_plane: Array(9).fill(0) },
+  ])('withdraws upright for %j', over => {
+    const w = upright(); expect(planeHeadUpright({ ...w, data: { ...w.data, ...over } }, true)).toBe(false);
+  });
+  it.each(['plane_session', 'twp_active', 'twp_defined', 'kins_type', 'rotary_abc', 'reader_fresh',
+    'twp_pose_a', 'twp_pose_b', 'twp_pose_c', 'twp_plane', 'twp_datum', 'wcs_prov_open', 'wcs_prov_a'])('missing %s is no quiet claim', field => {
+    const w = upright(), data = { ...w.data } as Record<string, unknown>; delete data[field];
+    expect(planeHeadUpright({ ...w, data }, true)).toBe(false);
+  });
+  it('requires a fresh confirmed G54, using the live row when G54 is selected', () => {
+    const w = upright(); expect(planeHeadUpright(w, false)).toBe(false);
+    expect(planeHeadUpright({ ...w, coord_basis: { state: 'unconfirmed', open_rows: [1] } }, true)).toBe(false);
+    expect(planeHeadUpright({ ...w, data: { ...w.data, g5x_index: 1 } }, true)).toBe(false);
+    expect(planeHeadUpright({ ...w, data: { ...w.data, g5x_index: 1, g5x_offset: [10, 20, 30, 0, 0, 0, 0, 0, 0] } }, true)).toBe(true);
+  });
+});
 describe('one adopted plane status', () => {
   it('K233: a confirmed ledger with unread provenance still offers a Read, never a premature reset', () => {
     const w = { ...wire(), coord_basis: { state: 'confirmed', open_rows: [], path: 'python', capability: 'ok' } };

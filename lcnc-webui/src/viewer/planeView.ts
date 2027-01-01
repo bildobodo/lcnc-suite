@@ -26,6 +26,9 @@ export interface PlaneViewInput {
   headMoved: boolean;
   /** Live: G54 has left the datum the plane was defined on. */
   datumMoved: boolean;
+  /** Positive same-publication proof: inactive, identity, upright head,
+   * table unchanged and the saved G54 datum still confirmed. */
+  headUpright?: boolean;
 }
 
 export interface PlaneView {
@@ -43,6 +46,9 @@ export interface PlaneView {
 export function planeView(i: PlaneViewInput): PlaneView {
   if (i.simulated) {
     return { role: "planeActive", label: "Plane · simulated", hudWord: "plane simulated", dashed: false, arrowStale: false };
+  }
+  if (i.headUpright && !i.active && !i.datumMoved) {
+    return { role: "planeDefined", label: "Plane · head upright", hudWord: "plane head upright", dashed: false, arrowStale: false };
   }
   const reasons = [i.headMoved ? "head moved" : null, i.datumMoved ? "datum moved" : null].filter((r): r is string => r !== null);
   if (reasons.length) {

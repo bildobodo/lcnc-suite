@@ -3,7 +3,7 @@
 import { INTERP_IDLE, type PlaneExpectation } from "./lcnc";
 import { samePlane, type PlaneCollection, type PlaneDefinition, type PlaneRecovery, type PlaneStatus } from "./planeGuide";
 import { toolOffsetState } from "./viewer/toolOffsetState";
-import { TWP_PROV_A_EPS } from "./twpPose";
+import { TWP_PROV_A_EPS, TWP_POSE_EPS_DEG, twpPoseOriented, rotaryDeltaDeg } from "./twpPose";
 
 type Row = Record<string, unknown>;
 export const object = (v: unknown): Row | null => v !== null && typeof v === "object" && !Array.isArray(v) ? v as Row : null;
@@ -91,18 +91,39 @@ export function planeDatumWhy(raw: unknown): string | null {
   return pose;
 }
 
-export function planeStatusOf(raw: unknown, c: PlaneStatusContext): PlaneStatus {
-  const msg = object(raw) ?? {}, d = object(msg.data) ?? {};
-  const fixture = finite(d.g5x_index), active = bool(d.twp_active), plane = livePlane(d);
+function currentG54(raw: unknown, d: Row): number[] | null {
   const row = Array.isArray(d.wcs_table) ? object(d.wcs_table[0]) : null;
   const cached = row && numbers(['x', 'y', 'z', 'a', 'b', 'c', 'u', 'v', 'w', 'r'].map(k => row[k]), 10);
   const offset = numbers(d.g5x_offset, 9), r = finite(d.rotation_xy);
-  const g54 = ledgerWhy(raw) !== null ? null : fixture === 1 && offset && r !== null ? [...offset, r] : cached;
+  return ledgerWhy(raw) !== null ? null : d.g5x_index === 1 && offset && r !== null ? [...offset, r] : cached;
+}
+function matchesDatum(plane: PlaneDefinition | null | undefined, g54: readonly number[] | null, comparable: boolean): boolean | null {
+  return plane === null ? true : plane && g54 && comparable
+    ? plane.datum.every((v, i) => Math.abs(v - g54[i]!) <= .000000501) : null;
+}
+
+/** Display only, from one fresh publication, independent of guide choices.
+ * Positive table/datum proof is essential: !stale also means unread.
+ * The unchanged admission still requires the head to be aligned. */
+export function planeHeadUpright(raw: unknown, fresh: boolean): boolean {
+  const d = object(object(raw)?.data);
+  if (!fresh || !d || d.reader_fresh !== true || !text(d.plane_session)
+      || d.twp_active !== false || d.kins_type !== 0) return false;
+  const plane = livePlane(d), abc = numbers(d.rotary_abc, 3);
+  const pose = numbers([d.twp_pose_a, d.twp_pose_b, d.twp_pose_c], 3);
+  return !!plane && !!abc && !!pose && twpPoseOriented(pose, true)
+    && matchesDatum(plane, currentG54(raw, d), planeDatumWhy(raw) === null) === true
+    && Math.abs(rotaryDeltaDeg(abc[0]!, pose[0]!)) <= TWP_POSE_EPS_DEG
+    && abc.slice(1).every(v => Math.abs(rotaryDeltaDeg(v, 0)) <= TWP_POSE_EPS_DEG);
+}
+
+export function planeStatusOf(raw: unknown, c: PlaneStatusContext): PlaneStatus {
+  const msg = object(raw) ?? {}, d = object(msg.data) ?? {};
+  const fixture = finite(d.g5x_index), active = bool(d.twp_active), plane = livePlane(d), g54 = currentG54(raw, d);
   const planeSession = text(d.plane_session);
   const connection = c.session && planeSession ? { session: c.session, planeSession } : null;
   const comparable = planeDatumWhy(raw) === null;
-  const datumMatches = plane === null ? true : plane && g54 && comparable
-    ? plane.datum.every((v, i) => Math.abs(v - g54[i]!) <= .000000501) : null;
+  const datumMatches = matchesDatum(plane, g54, comparable);
   const offsetState = toolOffsetState({ tool_number: finite(d.tool_number), tool_table_z: finite(d.tool_table_z),
     tool_offset: numbers(d.tool_offset, 9), gcodes: Array.isArray(d.gcodes) ? d.gcodes as number[] : null });
   return { publication: c.publication, fresh: c.fresh && d.reader_fresh === true,

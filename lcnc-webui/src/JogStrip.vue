@@ -75,6 +75,8 @@ const props = defineProps<{
   // is only OFFERED then — a bare M430 before any orient jogs on whatever
   // frame the kins pins last held (the stale-pin trap).
   twpOriented?: boolean;
+  /** Display-only known upright state; never changes the Plane radio gate. */
+  twpHeadUpright?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -127,6 +129,7 @@ const frameOptions = computed<ChoiceOption<number>[]>(() => [
 // option label that moves the row): stale, not aligned, none defined.
 const planeNote = computed(() => {
   if (!props.twpCapable) return "";
+  if (props.twpHeadUpright) return "Plane · head upright";
   if (props.twpStale) return "Plane stale — press Orient";
   if (!props.twpOriented) return props.twpDefined ? "Plane: head not aligned — Orient" : "Plane: none defined";
   return "";
@@ -742,7 +745,7 @@ function stopAxisJog(axisIndex: number, dir: 1 | -1, e: PointerEvent) {
           <!-- The explanation is a tap-friendly help, not a hover title (UX-11). -->
           <span class="label-muted sectionHelp">Kinematics Frame <HelpIcon label="Kinematics Frame"><strong>Machine</strong> — machine axes<br><strong>TCP</strong> — the tip stays on the part as A turns<br><strong>Plane</strong> — tilted plane (G59); re-orient after A moves</HelpIcon></span>
           <ChoiceGroup label="Kinematics frame" :options="frameOptions" :modelValue="kinsMode" :act="frameAct" />
-          <span v-if="twpCapable" class="choiceNote" :class="{ 'text-warn': twpStale, 'text-muted': !twpStale }">{{ planeNote || '\u00a0' }}</span>
+          <span v-if="twpCapable" class="choiceNote" :class="{ 'text-warn': twpStale && !twpHeadUpright, 'text-muted': !twpStale || twpHeadUpright }">{{ planeNote || '\u00a0' }}</span>
         </div>
       </div>
     </div>

@@ -4,6 +4,42 @@ import { guide, btn, step, cmds, hold, openProvenPlane, adoptPlane } from './pla
 import { publishPlane, renderedPlanePlan } from './plane-publication';
 import { installHoldClock } from './holdClock';
 import { openTool, uprightPicture, cutterPicture, alignedPicture, TOOL_PLANE, TOOL_TARGET } from './plane-tool';
+import { settleLayout } from './layout-fixtures';
+
+const drawnPlane = (page: import('@playwright/test').Page) => page.evaluate(() => window.__viewerDiag?.getPlane?.());
+for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
+  for (const zoom of [1, 1.5]) test(`A28.2: upright status is quiet in viewer and Jog ${viewport.name} ${zoom}`, async ({ page }, info) => {
+    await openTool(page, { ...viewport, touch: true });
+    await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+    await uprightPicture(page); await settleLayout(page);
+    await page.screenshot({ path: info.outputPath('upright.png') });
+    await expect.poll(() => drawnPlane(page)).toMatchObject({ label: 'Plane · head upright', role: 'planeDefined', dashed: false, arrowStale: false });
+    const note = page.locator('[data-strip="jog"] .choiceNote');
+    await expect(note).toHaveText('Plane · head upright'); await expect(note).toHaveClass(/text-muted/);
+    await expect(note).not.toHaveClass(/text-warn/);
+    await btn(page, '‹ Back').click();
+    await expect(guide(page)).toHaveCount(0); await expect(note).toHaveText('Plane · head upright');
+    await expect.poll(() => drawnPlane(page)).toMatchObject({ label: 'Plane · head upright' });
+    expect(await cmds('twp_upright', 'twp_orient', 'set_kins_mode', 'mdi')).toEqual([]);
+  });
+
+test('A28.2: changed or unread table, datum and head never inherit the quiet upright claim', async ({ page }) => {
+  await openTool(page); await uprightPicture(page);
+  const base = (await ctl({ op: 'snapshot' })).snapshot.connect.status.data;
+  for (const data of [
+    { rotary_abc: [.1, 0, 0] }, { rotary_abc: [0, .1, 0] }, { rotary_abc: [0, 0, .1] },
+    { g5x_offset: [11, 20, -30, 0, 0, 0, 0, 0, 0], wcs_table: [{ ...base.wcs_table[0], x: 11 }] },
+    { reader_fresh: false }, { wcs_prov_open: [true] }, { twp_pose_c: null }, { twp_active: true },
+  ]) {
+    await publishPlane(page, { op: 'status_delta', data: { ...base, ...data } });
+    await expect.poll(() => drawnPlane(page)).not.toMatchObject({ label: 'Plane · head upright' });
+    await expect(page.locator('[data-strip="jog"] .choiceNote')).not.toHaveText('Plane · head upright');
+  }
+  await publishPlane(page, { op: 'status_delta', data: base,
+    envelope: { coord_basis: { state: 'unconfirmed', open_rows: [1], reason: 'Read G54' } } });
+  await expect.poll(() => drawnPlane(page)).not.toMatchObject({ label: 'Plane · head upright' });
+  expect(await cmds('twp_upright', 'twp_orient', 'set_kins_mode', 'mdi')).toEqual([]);
+});
 
 for (const spindle of [99, 0]) test(`K316: spindle T${spindle} nominates no cutter, upright remains available`, async ({ page }, info) => {
   await installHoldClock(page); await openTool(page, undefined, 'light', { choose: null, spindle });
