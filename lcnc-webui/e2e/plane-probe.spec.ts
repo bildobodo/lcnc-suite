@@ -190,6 +190,20 @@ test('K264: a new page adopts the published corner and keeps the remaining conta
   expect(await cmds('twp_plane_measure')).toEqual([]);
 });
 
+test('K293: an unread plane preserves diameter, exit height and KEEP until the next readable plane', async ({ page }) => {
+  await confirmedHoles(page);
+  for (const [label, value] of [['Ø min', '11.9'], ['Ø max', '12.1'], ['Exit Z', '15']]) await probeEntry(page, label!, value!);
+  await guide(page).getByLabel('Keep Existing Z', { exact: true }).check();
+  await publishPlane(page, { op: 'status_delta', data: { twp_plane: null } });
+  await expect(btn(page, 'Use Measured Zero')).toBeDisabled();
+  await plane(page, true);
+  await step(page, 'Zero').click();
+  for (const [label, value] of [['Ø min', '11.9'], ['Ø max', '12.1'], ['Exit Z', '15']])
+    await expect(guide(page).getByRole('textbox', { name: label!, exact: true })).toHaveValue(value!);
+  await expect(guide(page).getByLabel('Keep Existing Z', { exact: true })).toBeChecked();
+  expect(await cmds('twp_plane_measure', 'twp_result_commit')).toEqual([]);
+});
+
 test('K264: another source retires the saved probing draft', async ({ page }) => {
   await openProbe(page); await adoptPlane(page, true);
   await guide(page).getByRole('combobox', { name: 'Plane zero method', exact: true }).selectOption('holes');
@@ -244,6 +258,20 @@ for (const command of ['twp_result_commit', 'twp_restore_plane'] as const) {
     await expect(guide(page).getByRole('status')).toHaveText('Plane set — G54 not confirmed');
     expect(await cmds('coord_read', 'twp_results_reset', 'mdi')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`${command}-read-g54.png`), fullPage: true });
+    await onPageClock(page, async () => { await page.clock.runFor(20_000); });
+    await ctl({ op: 'replyFor', cmd: 'coord_read', reply: { ok: true, confirmed: true } });
+    await btn(page, 'Read G54').click();
+    await expect.poll(() => cmds('coord_read')).toHaveLength(1);
+    await publishPlane(page, { op: 'status_delta', data: {}, envelope: { coord_basis: 'default' } });
+    await expect(btn(page, 'Use Existing Plane')).toHaveCount(0);
+    await expect(step(page, 'Face').locator('[data-mark]')).toHaveAttribute('data-mark', 'done');
+    if (command === 'twp_result_commit') {
+      await expect(step(page, 'Zero').locator('[data-mark]')).toHaveAttribute('data-mark', 'done');
+      await expect(step(page, 'Tool')).toHaveAttribute('aria-selected', 'true');
+      await step(page, 'Ready').click();
+      await expect(guide(page).getByText('Measured + kept', { exact: true })).toBeVisible();
+    }
+    expect(await cmds('twp_results_reset', 'mdi')).toEqual([]);
   });
 }
 

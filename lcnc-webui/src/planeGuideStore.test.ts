@@ -20,7 +20,7 @@ import { awaitReply, status, connected, viewerInit } from './lcncWs';
 import { loadProbeDefaults } from './defaults';
 import { planeStatusOf, planeExpectation } from './planeGuideStatus';
 import { observePlaneGuide } from './planeGuide';
-import { planeMemory, planeReadbackPending, planeFacts, planeChoice, planeView, runPlaneAction, runPlaneProbeAction, readPlaneDatum, planeReadError, planeReadNeedsReset, runPlaneToolJob } from './planeGuideStore';
+import { planeMemory, planeReadbackPending, planeFacts, planeChoice, planeView, runPlaneAction, runPlaneProbeAction, readPlaneDatum, planeReadError, planeReadNeedsReset, runPlaneToolJob, planeProbeDraft } from './planeGuideStore';
 const P = { origin: [0, 0, 0], datum: [10, 20, 30], rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
 function publish(over: Record<string, unknown> = {}, envelope: Record<string, unknown> = {}) {
   status.value = { data: { plane_session: 'reader-link-a', reader_fresh: true, twp_defined: true, twp_active: true,
@@ -35,6 +35,74 @@ beforeEach(() => { vi.useFakeTimers(); connected.value = true; planeMemory.value
   viewerInit.value = { kins: { type: 'xyzacb-trsrn' } } as never;
   publish(); reply.mockReset(); fire.mockClear(); });
 afterEach(() => { vi.runAllTimers(); vi.useRealTimers(); });
+
+const COMMITTED = { ...P, origin: [1, 0, 0] };
+const committedPicture = (confirmed: boolean, extra: Record<string, unknown> = {}) => publish({
+  g5x_index: 6, twp_plane: [11, 20, 30, 0, 0, 1, 1, 0, 0],
+  wcs_table: [{ x: 10, y: 20, z: 30, a: 0, b: 0, c: 0, u: 0, v: 0, w: 0, r: 0 }], ...extra },
+{ coord_basis: confirmed ? { state: 'confirmed', open_rows: [] } : { state: 'unconfirmed', open_rows: [1], reason: 'Read stopped' },
+  plane_results: { applied: true, valid: true, invalid_reason: null, recovery: null } });
+async function completedButUnread(kind: 'twp_result_commit' | 'twp_restore_plane', zero: 'measured' | 'mixed' | 'kept' = 'measured') {
+  planeMemory.value = newPlaneGuide('probe');
+  planeChoice({ type: 'useExisting', expected: P });
+  reply.mockResolvedValue({ ok: false, error: 'Plane set — G54 not confirmed', plane: COMMITTED,
+    frame: 'plane', g54_unchanged: true, restore_id: null, results: { applied: true }, coord_read: { confirmed: false } } as never);
+  const choices = { x: zero === 'kept' ? 'KEEP' : 'measured', y: zero === 'kept' ? 'KEEP' : 'measured',
+    z: zero === 'measured' ? 'measured' : 'KEEP', yaw: zero === 'kept' ? 'KEEP' : 'measured' };
+  await runPlaneAction(fire, kind === 'twp_result_commit' ? { cmd: kind, result_id: 'r', expected_revision: 3, source: 'corner',
+    choices, expected_plane: planeExpectation(planeFacts.value)! } as never : { cmd: kind, restore_id: 'saved', expected_state: 'none' }, 'planeResultCommit', 'zero');
+  committedPicture(false);
+  expect(planeMemory.value.definition).toBeNull();
+}
+it.each(['measured', 'mixed', 'kept'] as const)('K293 F1: completed %s zero survives a delayed successful G54 read', async zero => {
+  await completedButUnread('twp_result_commit', zero);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(planeMemory.value.zero).toBeNull();
+  reply.mockResolvedValue({ ok: true, confirmed: true } as never);
+  expect(await readPlaneDatum(fire, false)).toBe(true);
+  expect(planeMemory.value.zero).toBeNull();
+  committedPicture(true);
+  expect(planeMemory.value.zero?.kind).toBe(zero);
+  expect(planeMemory.value.definition?.definition).toEqual(COMMITTED);
+  expect(planeReadError.value).toBeNull();
+});
+it('K293 F1: completed restore binds its definition only from the later proof', async () => {
+  await completedButUnread('twp_restore_plane');
+  await vi.advanceTimersByTimeAsync(30_000);
+  committedPicture(true);
+  expect(planeMemory.value.definition?.definition).toEqual(COMMITTED);
+  expect(planeMemory.value.zero).toBeNull();
+});
+it.each(['source', 'plane', 'no-plane'] as const)('K293 F1: a known %s loss permanently revokes completion', async loss => {
+  await completedButUnread('twp_result_commit');
+  committedPicture(false, loss === 'source' ? { plane_session: 'new' } : loss === 'plane'
+    ? { twp_plane: [12, 20, 30, 0, 0, 1, 1, 0, 0] } : { twp_defined: false });
+  committedPicture(true);
+  expect(planeMemory.value.zero).toBeNull();
+});
+it('K293 F1: unread frames and an unapplied result cannot confirm completion', async () => {
+  await completedButUnread('twp_result_commit');
+  committedPicture(true, { twp_plane: null });
+  expect(planeMemory.value.zero).toBeNull();
+  committedPicture(false); // restores the known plane, still not the datum
+  publish({ twp_plane: [11, 20, 30, 0, 0, 1, 1, 0, 0], g5x_index: 6,
+    wcs_table: [{ x: 10, y: 20, z: 30, a: 0, b: 0, c: 0, u: 0, v: 0, w: 0, r: 0 }] },
+    { plane_results: { applied: false, valid: true, recovery: null } });
+  expect(planeMemory.value.zero).toBeNull();
+  committedPicture(true);
+  expect(planeMemory.value.zero?.kind).toBe('measured');
+});
+it.each(['same', 'changed', 'none', 'source'] as const)('K293 F2: unread plane retains inputs, next read %s decides', next => {
+  planeMemory.value = newPlaneGuide('probe'); publish();
+  Object.assign(planeProbeDraft, { lower: 11.9, upper: 12.1, exit: 15, keepZ: true, keepXY: true });
+  const wanted = { lower: 11.9, upper: 12.1, exit: 15, keepZ: true, keepXY: true };
+  publish({ twp_plane: null });
+  expect(planeFacts.value.plane).toBeUndefined();
+  expect(planeProbeDraft).toMatchObject(wanted);
+  publish(next === 'changed' ? { twp_plane: [11, 20, 30, 0, 0, 1, 1, 0, 0] }
+    : next === 'none' ? { twp_defined: false } : next === 'source' ? { plane_session: 'another-source' } : {});
+  expect(planeProbeDraft).toMatchObject(next === 'same' ? wanted : { lower: null, upper: null, exit: null, keepZ: false, keepXY: false });
+});
 function toolPicture(tool = 99, extra: Record<string, unknown> = {}) {
   publish({ tool_number: tool, tool_table_z: 50, tool_offset: [0, 0, 50, 0, 0, 0, 0, 0, 0],
     gcodes: [430, 900], g5x_index: 6,

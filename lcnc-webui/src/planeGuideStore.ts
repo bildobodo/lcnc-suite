@@ -24,6 +24,9 @@ function newProbeDraft() {
 // object survives panel unmounts; a source/plane change discards its values.
 export const planeProbeDraft = reactive(newProbeDraft());
 let probeDraftOpened = false;
+// Missing/unread pictures suspend the controls; they do not replace the
+// last readable plane whose inputs the operator was editing.
+let lastProbePlane: PlaneStatus['plane'];
 function resetProbeDraft() { Object.assign(planeProbeDraft, newProbeDraft()); probeDraftOpened = false; }
 export function openPlaneProbeDraft() {
   if (probeDraftOpened) return;
@@ -69,6 +72,10 @@ export const planeReadError = ref<string | null>(null);
 const readProblem = ref<'unknown' | 'file' | 'completion' | null>(null);
 export const planeReadNeedsReset = computed(() => readProblem.value === 'unknown');
 let waiting: Extract<PlaneGuideEvent, { type: 'definition' | 'restored' | 'zero' }> | null = null;
+// A completed effect with only its final G54 proof missing. This does not
+// lock Read G54 and has no five-second expiry: a later explicit read may
+// confirm it. Source/known-plane loss or a new plane action revokes it.
+let completion: Extract<PlaneGuideEvent, { type: 'restored' | 'zero' }> | null = null;
 let waitingBook: { key: 'plane_points' | 'plane_results'; id: string | null; revision: number;
   after: number; connection: NonNullable<PlaneStatus['connection']>; step: PlaneStep } | null = null;
 let readingDatum: { after: number; connection: NonNullable<PlaneStatus['connection']>; keep: boolean } | null = null;
@@ -78,20 +85,33 @@ let expiry: ReturnType<typeof setTimeout> | undefined;
 
 function stopWaiting() { clearTimeout(expiry); waiting = null; waitingBook = null; readingDatum = null; waitingTool = null; planeReadbackPending.value = false; }
 watch(capable, yes => {
-  if (!yes) { stopWaiting(); resetProbeDraft(); planeMemory.value = newPlaneGuide(planeMemory.value.way); }
+  if (!yes) { stopWaiting(); completion = null; lastProbePlane = undefined; resetProbeDraft(); planeMemory.value = newPlaneGuide(planeMemory.value.way); }
 }, { flush: 'sync' });
 watch(() => planeFacts.value, (s, previous) => {
   if (!capable.value) return;
   const sourceChanged = s.connection?.session !== previous?.connection?.session
     || s.connection?.planeSession !== previous?.connection?.planeSession;
-  if (sourceChanged || s.plane !== previous?.plane && !samePlane(s.plane, previous?.plane)) resetProbeDraft();
+  if (sourceChanged) { resetProbeDraft(); lastProbePlane = undefined; }
+  if (s.fresh && s.plane !== undefined) {
+    if (lastProbePlane !== undefined && s.plane !== lastProbePlane && !samePlane(s.plane, lastProbePlane)) resetProbeDraft();
+    lastProbePlane = s.plane;
+  }
   const datumChanged = readProblem.value && s.g54 && s.connection && previous?.g54 && previous.connection
     && !sameBasis({ g54: s.g54, connection: s.connection }, { g54: previous.g54, connection: previous.connection });
   if (sourceChanged || s.fresh && (s.datumWhy === null || datumChanged || !readProblem.value && s.datumWhy !== previous?.datumWhy)) {
     planeReadError.value = null; readProblem.value = null;
   }
-  if (sourceChanged) stopWaiting();
+  if (sourceChanged) { stopWaiting(); completion = null; }
   planeMemory.value = observePlaneGuide(planeMemory.value, s);
+  if (completion && s.publication > completion.after && s.fresh) {
+    if (s.plane !== undefined && !samePlane(s.plane, completion.expected)) completion = null;
+    else if (s.results?.applied === true && s.datumWhy === null) {
+      const n = updatePlaneGuide(planeMemory.value, s, completion);
+      const bound = completion.type === 'zero' ? n.zero : n.definition;
+      const prior = completion.type === 'zero' ? planeMemory.value.zero : planeMemory.value.definition;
+      if (bound && bound !== prior && samePlane(bound.definition, completion.expected)) { planeMemory.value = n; completion = null; }
+    }
+  }
   if (waitingTool) {
     if (!planeMemory.value.tool) stopWaiting();
     else {
@@ -224,7 +244,7 @@ export async function runPlaneAction(fire: FireFn,
   if (planeBusy.value || planeReadbackPending.value) return false;
   const connection = planeFacts.value.connection;
   if (!connection) { planeFailure(step, 'Machine state not read — wait for a fresh status'); return false; }
-  stopWaiting(); planeBusy.value = true;
+  stopWaiting(); completion = null; planeBusy.value = true;
   try {
     const id = fire(command, gate);
     if (id === null) { planeFailure(step, lastSendRefusal(command) ?? 'Command not sent — check the controls'); return false; }
@@ -236,7 +256,13 @@ export async function runPlaneAction(fire: FireFn,
           && object(reply.results)?.applied === true
           && reply.frame === 'plane' && reply.g54_unchanged === true && readPlane(reply.plane)
           && object(reply.coord_read)?.confirmed === false && reply.restore_id === null) {
-        readProblem.value = 'completion'; planeReadError.value = 'Plane set — G54 not confirmed';
+        const got = readPlane(reply.plane)!, wanted = expected ?? got;
+        if (samePlane(got, wanted)) {
+          const readback = { expected: wanted, after: publication.value, connection: { ...connection } };
+          completion = command.cmd === 'twp_result_commit'
+            ? { type: 'zero', ...readback, kind: committedZeroKind(command) } : { type: 'restored', ...readback };
+          readProblem.value = 'completion'; planeReadError.value = 'Plane set — G54 not confirmed';
+        }
       }
       return false;
     }
@@ -248,14 +274,18 @@ export async function runPlaneAction(fire: FireFn,
       if (!got || !wanted || !samePlane(got, wanted)) { planeFailure(step, 'Plane read-back not confirmed — check it again'); return false; }
       const readback = { expected: wanted, after: publication.value, connection: { ...connection } };
       waiting = kind === 'zero' && command.cmd === 'twp_result_commit'
-        ? { type: 'zero', ...readback, kind: Object.values(command.choices).every(v => v === 'measured') ? 'measured'
-          : Object.values(command.choices).every(v => v === 'KEEP') ? 'kept' : 'mixed' }
+        ? { type: 'zero', ...readback, kind: committedZeroKind(command) }
         : { type: kind as 'definition' | 'restored', ...readback };
       planeReadbackPending.value = true;
       expiry = setTimeout(() => { stopWaiting(); planeFailure(step, 'Plane read-back not confirmed — check it again'); }, 5000);
     }
     return true;
   } finally { planeBusy.value = false; }
+}
+
+function committedZeroKind(command: Extract<WsCommand, { cmd: 'twp_result_commit' }>): 'measured' | 'kept' | 'mixed' {
+  return Object.values(command.choices).every(v => v === 'measured') ? 'measured'
+    : Object.values(command.choices).every(v => v === 'KEEP') ? 'kept' : 'mixed';
 }
 
 /** One explicit point, hole or reset. Records are always read from status;
