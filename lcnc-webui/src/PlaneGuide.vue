@@ -329,7 +329,8 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
           :stage="probeStage" :shallow="paneHeight < 480" :wide="paneWidth >= 450" :replace="replace" :tool="tool" @focusin="focusField" />
         <div v-else :id="tabIds('plane-steps', step).panel" role="tabpanel" :aria-labelledby="tabIds('plane-steps', step).tab" class="guideBody stack-controls scroll-thin" @focusin="focusField">
           <div class="picture" :class="{ pictureAfter: compact && !existing && (step === 'angles' || showingTool || step === 'ready'), pictureMotion: (needsAlign || showingTool) && !showingRecovery && !existing }">
-            <PlaneToolScene v-if="showingTool" :tool="tool" :normal="shown ? [shown.rotation[0]![2]!, shown.rotation[1]![2]!, shown.rotation[2]![2]!] : null" :phase="toolPhase" />
+            <PlaneMotionScene v-if="needsUpright" :tool="tool" :from="fromNormal" :to="targetNormal" :retract="plan.value?.retract ?? null" />
+            <PlaneToolScene v-else-if="showingTool" :tool="tool" :normal="shown ? [shown.rotation[0]![2]!, shown.rotation[1]![2]!, shown.rotation[2]![2]!] : null" :phase="toolPhase" />
             <PlaneMotionScene v-else-if="needsAlign && !showingRecovery && !existing" :tool="tool" :from="fromNormal" :to="targetNormal" :retract="plan.value?.retract ?? null" />
             <PlaneScene v-else :label="pictureLabel" :plane="shown" :datum="step === 'datum'" :table-a="facts.abc?.[0] ?? null"
               :draft="step === 'angles' && !existing" :tool="tool" :head-normal="normal" />
@@ -395,7 +396,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
               <MachineBtn :type="datumWhy && readAvailable ? 'coordRead' : 'guideNext'" variant="primary" :disabled="keepWhy !== null" :reason="keepWhy ?? undefined" @click="keep">Keep Zero</MachineBtn></div>
           </template>
           <template v-else-if="showingTool">
-            <span v-if="needsUpright || needsAlign" class="text-muted">X/Y jog clear first. Path not checked.</span>
+            <span v-if="needsUpright || needsAlign" class="text-muted">Jog X/Y clear, then hold. Path not checked.</span>
             <span v-else-if="toolPhase === 'change' && measureWhy === null" class="text-muted">Change by hand, then confirm in the tool-change dialog.</span>
             <div class="planeActions">
               <MachineBtn v-if="appliedCutter && toolPhase !== 'done' && (selectedTool !== facts.tool || !memory.tool?.confirmed || memory.tool.number !== facts.tool)" type="guideNext" :disabled="useToolWhy !== null" :reason="useToolWhy ?? undefined" @click="useCurrentTool">Use Current Cutter</MachineBtn>
@@ -409,7 +410,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
             <MachineBtn type="guideNext" @click="openStep(afterAlignment)">Continue</MachineBtn>
           </template>
           <template v-else-if="needsAlign">
-            <span class="text-muted">X/Y jog clear first. Path not checked.</span>
+            <span class="text-muted">Jog X/Y clear, then hold. Path not checked.</span>
             <MachineBtn type="planeAlign" :disabled="alignWhy !== null" :reason="alignWhy ?? undefined" :hold-key="`${plan.serial}:${plan.key ?? 'unread'}`" @click="alignPlane">Align Head</MachineBtn>
           </template>
           <template v-else-if="step === 'angles'">

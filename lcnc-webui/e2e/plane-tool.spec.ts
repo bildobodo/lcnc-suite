@@ -8,6 +8,35 @@ import { settleLayout } from './layout-fixtures';
 
 const drawnPlane = (page: import('@playwright/test').Page) => page.evaluate(() => window.__viewerDiag?.getPlane?.());
 for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
+  for (const zoom of [1, 1.5]) test(`A28.4: Upright starts tilted, lifts in machine Z, then rotates ${viewport.name} ${zoom}`, async ({ page }, info) => {
+    await openTool(page, { ...viewport, touch: true });
+    await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+    await settleLayout(page); await page.screenshot({ path: info.outputPath('upright-motion.png') });
+    const words = 'Jog X/Y clear, then hold. Path not checked.';
+    expect.soft(await guide(page).locator('.guideActions > .text-muted').allTextContents()).toContain(words);
+    const motion = guide(page).locator('[data-plane-motion]');
+    expect.soft(await motion.count()).toBe(1);
+    if (await motion.count()) {
+      const shapes = await motion.locator('svg').evaluate(svg => {
+        const groups = [...svg.querySelectorAll<SVGGElement>(':scope > g')];
+        const turns = groups.map(g => Number(g.getAttribute('transform')?.match(/rotate\(([-.\d]+)\)/)?.[1]));
+        const lift = svg.querySelector('path.motion')!.getAttribute('d')!.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+        return { turns, lift: lift.slice(0, 4), probeBalls: svg.querySelectorAll('.toolGlyph .ball').length };
+      });
+      expect(shapes.turns).toHaveLength(4); expect(Math.abs(shapes.turns[0]!)).toBeGreaterThan(5);
+      expect(shapes.turns[1]).toBe(shapes.turns[0]); expect(shapes.turns[2]).toBe(shapes.turns[0]);
+      expect(Math.abs(shapes.turns[3]!)).toBeLessThan(.0001);
+      expect(shapes.lift[0]).toBe(shapes.lift[2]); expect(shapes.lift[3]!).toBeLessThan(shapes.lift[1]!);
+      expect(shapes.probeBalls).toBe(4);
+    }
+    await uprightPicture(page); await cutterPicture(page); await btn(page, 'Use Current Cutter').click();
+    expect.soft(await guide(page).locator('.guideActions > .text-muted').allTextContents()).toContain(words);
+    await step(page, 'Align').click();
+    expect.soft(await guide(page).locator('.guideActions > .text-muted').allTextContents()).toContain(words);
+    expect(await cmds('twp_upright', 'twp_orient', 'mdi')).toEqual([]);
+  });
+
+for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
   for (const zoom of [1, 1.5]) test(`A28.2: upright status is quiet in viewer and Jog ${viewport.name} ${zoom}`, async ({ page }, info) => {
     await openTool(page, { ...viewport, touch: true });
     await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);

@@ -20,7 +20,7 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
           const pinned = ['[aria-label="Plane steps"]', '.guideActions'].map(q => {
             const r = el.querySelector(q)!.getBoundingClientRect(); return { top: r.top - outer.top, bottom: r.bottom - outer.bottom };
           });
-          const svg = el.querySelector<SVGSVGElement>('[data-plane-tool-scene] svg');
+          const svg = el.querySelector<SVGSVGElement>('[data-plane-tool-scene] svg, [data-plane-motion] svg');
           const shapes = svg ? [...svg.querySelectorAll<SVGGraphicsElement>('.toolGlyph, text')].map(e => {
             const r = e.getBoundingClientRect(), box = svg.getBoundingClientRect();
             return { left: r.left - box.left, right: r.right - box.right, top: r.top - box.top, bottom: r.bottom - box.bottom };
@@ -41,7 +41,7 @@ for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: '
         expect.soft(bounds.labels, `${name}: visible input keeps its label`).toEqual([]);
         expect.soft(bounds.visibleFields?.top, `${name}: fields first visible`).toBeGreaterThanOrEqual(-1);
         expect.soft(bounds.visibleFields?.bottom, `${name}: fields fully visible`).toBeLessThanOrEqual(1);
-        if (name !== '04-ready') expect.soft(bounds.inactive, `${name}: only drawings muted`).toEqual(['0.6', '0.6']);
+        if (!['04-ready', '00-unselected-upright', '01-upright'].includes(name)) expect.soft(bounds.inactive, `${name}: only drawings muted`).toEqual(['0.6', '0.6']);
         if (zoom === 1) expect.soft(bounds.bodyScroll, name).toBeLessThanOrEqual(1);
         for (const r of bounds.pinned) { expect.soft(r.top, name).toBeGreaterThanOrEqual(-1); expect.soft(r.bottom, name).toBeLessThanOrEqual(1); }
         for (const r of bounds.shapes) {
