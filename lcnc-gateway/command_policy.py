@@ -1202,6 +1202,7 @@ READ_ONLY_COMMANDS = frozenset({
     "get_wcs_table", "list_probe_macros",
     # what a load of the tool table file would change (TF-2): it sends nothing
     "tool_table_preview",
+    "twp_orient_plan",  # same solve / physical checks, no arm and no write
 })
 
 
@@ -1713,7 +1714,9 @@ COMMAND_SCHEMA: Dict[str, Dict[str, object]] = {
     "twp_define_angles": {"origin": _PLANE_VECTOR, "angles": _PLANE_VECTOR,
                           "convention": Choice(frozenset({"rotated"}), required=True),
                           "replace": Flag(), "expected_plane": Entry(_PLANE_EXPECT)},
-    "twp_orient": {"expected_plane": Entry(_PLANE_EXPECT, required=True)},
+    "twp_orient": {"expected_plane": Entry(_PLANE_EXPECT, required=True),
+                   "expected_target": Entry({"b": Num(required=True), "c": Num(required=True)})},
+    "twp_orient_plan": {"expected_plane": Entry(_PLANE_EXPECT, required=True)},
     "twp_face_point": {
         "collection_id": Text(max_len=32), "expected_revision": Num(lo=0, hi=SAFE_INT_MAX, integer=True),
         "slot": Num(lo=1, hi=4, integer=True, required=True), "replace": Flag(),
@@ -2116,7 +2119,7 @@ def validate_payload(cmd: str, msg: Mapping[str, JsonValue], limits: MachineLimi
         raise ValueError(f"{cmd}: unknown command")
     if cmd == "twp_define_angles" and msg.get("convention") != "rotated":
         raise ValueError(f"{cmd}: Invalid convention — use rotated")
-    if cmd in ("twp_define_angles", "twp_orient", "twp_face_point", "twp_define_points", "twp_points_reset",
+    if cmd in ("twp_define_angles", "twp_orient", "twp_orient_plan", "twp_face_point", "twp_define_points", "twp_points_reset",
                "twp_plane_measure", "twp_results_reset", "twp_result_commit", "twp_restore_plane"):
         try:
             return _check_object(cmd, "", msg, schema, limits)

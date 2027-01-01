@@ -711,6 +711,9 @@
      "id": "status:data.is_estop"
     },
     {
+     "id": "status:data.joint_commanded_pos"
+    },
+    {
      "id": "status:data.joint_limits"
     },
     {
@@ -765,6 +768,9 @@
      "id": "status:data.permissions"
     },
     {
+     "id": "status:data.plane_session"
+    },
+    {
      "id": "status:data.probe_input"
     },
     {
@@ -797,8 +803,7 @@
      "unread": true
     },
     {
-     "id": "status:data.reader_fresh",
-     "unread": true
+     "id": "status:data.reader_fresh"
     },
     {
      "id": "status:data.rotary_abc"
@@ -910,12 +915,10 @@
      "id": "status:errors"
     },
     {
-     "id": "status:plane_points",
-     "unread": true
+     "id": "status:plane_points"
     },
     {
-     "id": "status:plane_results",
-     "unread": true
+     "id": "status:plane_results"
     },
     {
      "id": "status:preview_failed"

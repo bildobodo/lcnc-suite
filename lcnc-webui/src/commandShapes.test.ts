@@ -65,6 +65,7 @@ const SERVER_ONLY: Record<string, string> = {
 };
 /** Commands the UI sends that have no gate entry — each with its reason. */
 const UNGATED: Record<string, string> = {
+  twp_orient_plan: "stateless solver preview: fresh controller read, no NML write, mode switch or synch (gw_plane._plane_plan)",
   get_settings: "a read: what the server holds, asked when a save got no answer (confirmedSaves.ts)",
   get_tool_table: "a read", list_probe_macros: "a read", get_probe_results: "a read",
   get_comp_grid: "a read", get_wcs_table: "a read", tool_table_preview: "a read: compares the tool table file with LinuxCNC's, sends nothing (TF-2)",
@@ -105,6 +106,7 @@ const TOOL_METADATA = ["description", "type", "flutes", "oal", "flute_length", "
 for (const c of ["save_tool", "add_tool", "renumber_tool"]) for (const f of TOOL_METADATA) UNBOUNDED[`${c}.${f}`] = "tool metadata, written as given";
 /** Maps: a path, its keys and values — the contract the replay checks. */
 const DATA_MAPS: Record<string, string> = {
+  "twp_orient.expected_target": "exactly {b,c}, finite bounded rotary angles (Entry); recomputed before the first effect, refused if either differs by more than 1e-6 degrees",
   "twp_result_commit.choices": "exactly x/y/z/yaw, each required measured|KEEP (Entry); an unmeasured chosen component is refused by LocalResults.target",
   "mdi.vars": "keys ^\\d+$, finite numbers, each declared in the var file (VarNumbers) — the generic parameter path",
   "set_params.sets": "purpose (features.PURPOSE_VARS) → VarNumbers; each set its purpose's own, a shared number one value — or refused whole (PurposeSets)",

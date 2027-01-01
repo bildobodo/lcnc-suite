@@ -24,7 +24,7 @@ import plane_setup  # noqa: E402
 from link_fixture import current  # noqa: E402
 from reader_fixture import COMP_OFF  # noqa: E402
 from test_admission_fields import _Base  # noqa: E402
-from test_command_dispatch import _payload  # noqa: E402
+from test_command_dispatch import _payload, _run  # noqa: E402
 import precision_fixture as precision  # noqa: E402
 
 CONTROLLER_RESTS = True
@@ -37,6 +37,86 @@ FACTS = {"declaration": {"module": "xyzacb_trsrn", "identity_first": False}, "id
 
 
 class TestPlaneGateway(_Base):
+    def plan(self, expected, armed=False):
+        return _run(gateway.handle_command(json.loads(json.dumps({'cmd': 'twp_orient_plan', 'expected_plane': expected})), armed))
+
+    def test_plan_is_free_read_no_mode_synch_mdi_or_reader_request(self):
+        expected = self.plane()
+        with mock.patch.object(gw_plane._PlaneRun, 'read_g54', side_effect=AssertionError('synch read')), \
+                mock.patch.object(gw_state, '_reader_request', side_effect=AssertionError('reader RPC')):
+            plan = self.plan(expected, armed=False)
+        self.assertTrue(plan['ok'], plan)
+        self.assertEqual(plan['from'], {'b': 0., 'c': 0.})
+        self.assertTrue(plan['retract'])
+        self.assertEqual(self.cmd.calls, [])
+        answer = self._send({'cmd': 'twp_orient', 'expected_plane': expected, 'expected_target': plan['target']})
+        self.assertTrue(answer['ok'], answer)
+        self.assertAlmostEqual(current().stat.joint_position[4], plan['target']['b'], places=6)
+        self.assertAlmostEqual(current().stat.joint_position[5], plan['target']['c'], places=6)
+
+    def test_plan_running_program_has_no_target_or_effect(self):
+        expected = self.plane()
+        current().stat.interp_state = linuxcnc.INTERP_READING
+        plan = self.plan(expected)
+        self.assertFalse(plan['ok'], plan)
+        self.assertNotIn('target', plan)
+        self.assertEqual(self.cmd.calls, [])
+
+    def test_plan_at_top_and_unknown_g54_file_do_not_synch(self):
+        expected = self.plane(active=True)
+        current().stat.g5x_index = 6
+        st = current().stat
+        st.joint_position = st.joint_actual_position = (10., 20., 0., 0., 0., 0.)
+        plan = self.plan(expected)
+        self.assertTrue(plan['ok'], plan)
+        self.assertFalse(plan['retract'])
+        self.assertEqual(self.g54_reads, 0)
+        self.assertEqual(self.cmd.calls, [])
+
+    def test_expected_target_change_refuses_before_even_set_mode(self):
+        for axis, change in [('b', .001), ('c', 360.)]:
+            with self.subTest(axis=axis):
+                expected = self.plane()
+                target = self.plan(expected)['target']
+                target[axis] += change
+                answer = self._send({'cmd': 'twp_orient', 'expected_plane': expected, 'expected_target': target})
+                self.assertFalse(answer['ok'], answer)
+                self.assertIn('Head target changed', answer['error'])
+                self.assertEqual(self.cmd.calls, [])
+
+    def test_second_head_solution_changes_after_the_preview(self):
+        expected = self.plane()
+        first = self.plan(expected)
+        st = current().stat
+        # Put the head near the opposite physical branch: the same normal,
+        # another bounded C move. The start must not silently take that path.
+        old = st.joint_position
+        st.joint_position = st.joint_actual_position = (*old[:4], -first['target']['b'], first['target']['c'] + 180.)
+        second = self.plan(expected)
+        self.assertTrue(second['ok'], second)
+        self.assertNotEqual(first['target'], second['target'])
+        answer = self._send({'cmd': 'twp_orient', 'expected_plane': expected, 'expected_target': first['target']})
+        self.assertFalse(answer['ok'], answer)
+        self.assertIn('Head target changed', answer['error'])
+        self.assertEqual(self.cmd.calls, [])
+
+    def test_jog_b_after_preview_returns_new_from_and_rechecks_start(self):
+        expected = self.plane()
+        first = self.plan(expected)
+        st = current().stat
+        old = st.joint_position
+        st.joint_position = st.joint_actual_position = (*old[:4], old[4] + 1., old[5])
+        second = self.plan(expected)
+        self.assertTrue(second['ok'], second)
+        self.assertEqual(second['from']['b'], 1.)
+        # If the shortest branch still agrees, start may use it, but only
+        # with the ordinary fresh admission (a jog still running refuses).
+        self.assertEqual(first['target'], second['target'])
+        st.inpos, st.current_vel = False, 1.
+        answer = self._send({'cmd': 'twp_orient', 'expected_plane': expected, 'expected_target': second['target']})
+        self.assertFalse(answer['ok'], answer)
+        self.assertEqual(self.cmd.calls, [])
+
     def test_r911_kin(self):
         from plane_write_fixture import before_write
         def switch(line):

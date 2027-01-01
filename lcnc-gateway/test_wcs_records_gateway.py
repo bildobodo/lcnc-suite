@@ -1113,8 +1113,19 @@ class TestPlane(_Machine):
         return r
 
     def test_a_capture_records_its_touch_off(self):
-        self.assertEqual(self._capture(), {"ok": True})
+        self.assertEqual(self._capture(), {"ok": True, "plane": None})
         self.assertReturnsTo(0.0)
+
+    def test_capture_returns_one_complete_definition_for_the_guides_later_readback(self):
+        self.pins.update(twp_pox=4., twp_poy=5., twp_poz=6.,
+                         twp_xx=1., twp_xy=0., twp_xz=0.,
+                         twp_zx=0., twp_zy=0., twp_zz=1.)
+        result = self._capture()
+        self.assertEqual(result['plane'], {
+            'origin': (4., 5., 6.), 'datum': tuple(self.params[k] for k in (5221, 5222, 5223)),
+            'rotation': ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.)),
+            'defined': True, 'active': True})
+        self.assertTrue(result['ok'])
 
     def test_a_capture_goes_on_only_while_nothing_is_in_z(self):
         """Codex R844 MT-I356: G69 was asked, the steps that build the plane and
@@ -1159,7 +1170,7 @@ class TestPlane(_Machine):
         """Q767-4: G68.3 takes A=0 for it, the flow of a probing routine."""
         self.params[5221] = 7.0
         self._show()
-        self.assertEqual(self._capture(), {"ok": True})
+        self.assertEqual(self._capture(), {"ok": True, "plane": None})
 
     def test_a_capture_whose_link_is_replaced_while_the_datum_settles(self):
         """MT-I240: captured, and the loss said — no success."""

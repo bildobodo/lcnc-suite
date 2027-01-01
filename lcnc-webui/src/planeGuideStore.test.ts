@@ -1,0 +1,68 @@
+import { beforeEach, afterEach, expect, it, vi } from 'vitest';
+import { shallowRef, ref } from 'vue';
+import type { WsStatus } from './lcncWs';
+import { newPlaneGuide } from './planeGuide';
+
+vi.mock('./lcncWs', () => ({ status: shallowRef(null), armed: ref(true), connected: ref(true), statusFresh: ref(true),
+  statusAdoptionOf: (s: { conn?: number }) => s ? { conn: s.conn ?? 1 } : null,
+  lastSendRefusal: () => null, awaitReply: vi.fn() }));
+vi.mock('./defaults', () => ({ settingsVersion: ref(1), serverSettingsReady: ref(true), loadProbeDefaults: () => ({ probeTool: 99 }) }));
+import { awaitReply, status, connected } from './lcncWs';
+import { planeMemory, planeReadbackPending, planeFacts, planeChoice, planeView, runPlaneAction } from './planeGuideStore';
+const P = { origin: [0, 0, 0], datum: [10, 20, 30], rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
+function publish(over: Record<string, unknown> = {}, envelope: Record<string, unknown> = {}) {
+  status.value = { data: { plane_session: 'reader-link-a', reader_fresh: true, twp_defined: true, twp_active: true,
+    twp_plane: [10, 20, 30, 0, 0, 1, 1, 0, 0], twp_datum: P.datum, rotary_abc: [0, 0, 0],
+    twp_pose_a: 0, twp_pose_b: 0, twp_pose_c: 0, g5x_index: 1, kins_type: 2, g5x_offset: [...P.datum, 0, 0, 0, 0, 0, 0],
+    rotation_xy: 0, wcs_prov_a: [null], wcs_prov_open: [false], interp_state: 1, inpos: true, current_vel: 0,
+    controller_error: false, permissions: { probe: true }, ...over }, plane_points: null, plane_results: null,
+    ...envelope } as unknown as WsStatus;
+}
+const reply = vi.mocked(awaitReply), fire = vi.fn(() => 'request-1');
+beforeEach(() => { vi.useFakeTimers(); connected.value = true; planeMemory.value = newPlaneGuide('head');
+  publish(); reply.mockReset(); fire.mockClear(); });
+afterEach(() => { vi.runAllTimers(); vi.useRealTimers(); });
+it('a successful capture reply alone binds nothing; only a later settled complete picture does', async () => {
+  reply.mockResolvedValue({ ok: true, plane: P } as never);
+  expect(await runPlaneAction(fire, { cmd: 'twp_capture' }, 'twpCapture', 'head')).toBe(true);
+  expect(planeMemory.value.definition).toBeNull(); expect(planeReadbackPending.value).toBe(true);
+  publish({ inpos: false }); expect(planeMemory.value.definition).toBeNull();
+  publish({ twp_plane: [10, 20, 30, 0, 0, 0, 0, 0, 0] }); expect(planeMemory.value.definition).toBeNull();
+  publish(); expect(planeMemory.value.definition?.definition).toEqual(P); expect(planeReadbackPending.value).toBe(false);
+});
+it('a reply without the capture matrix cannot use an unrelated later definition', async () => {
+  reply.mockResolvedValue({ ok: true } as never);
+  expect(await runPlaneAction(fire, { cmd: 'twp_capture' }, 'twpCapture', 'head')).toBe(false);
+  publish(); expect(planeMemory.value.definition).toBeNull();
+  expect(planeView.value.reason).toBe('Plane read-back not confirmed — check it again');
+});
+it('a complete reply from the old link never adopts the new link picture', async () => {
+  reply.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve({ ok: true, plane: P } as never), 100)));
+  const done = runPlaneAction(fire, { cmd: 'twp_capture' }, 'twpCapture', 'head');
+  publish({ plane_session: 'new-reader' }); await vi.advanceTimersByTimeAsync(100); await done;
+  publish({ plane_session: 'new-reader' }); expect(planeMemory.value.definition).toBeNull();
+  await vi.advanceTimersByTimeAsync(5000); expect(planeReadbackPending.value).toBe(false);
+});
+it('watches basis loss even when no Vue view is mounted, and never resurrects it', () => {
+  planeChoice({ type: 'useExisting', expected: P }); expect(planeMemory.value.definition).not.toBeNull();
+  publish({ g5x_offset: [11, 20, 30, 0, 0, 0, 0, 0, 0] }); publish();
+  expect(planeMemory.value.definition).toBeNull(); expect(planeView.value.reason).toContain('basis changed');
+});
+it('the collection reason wins over a generic failed command', async () => {
+  publish({}, { plane_points: { valid: false, applied: false, invalid_reason: 'Table moved — start again' } });
+  reply.mockResolvedValue({ ok: false, error: 'Plane command failed' } as never);
+  await runPlaneAction(fire, { cmd: 'twp_capture' }, 'twpCapture', 'head');
+  expect(planeView.value.reason).toBe('Table moved — start again');
+});
+it('restore needs the gateway right to disappear AND a later active plane frame', async () => {
+  const open = { recovery: { restore_id: 'r', possible: true, reason: null }, old_definition: P };
+  publish({}, { plane_results: open });
+  reply.mockResolvedValue({ ok: true, plane: P } as never);
+  await runPlaneAction(fire, { cmd: 'twp_restore_plane', restore_id: 'r', expected_state: 'none' }, 'planeResultCommit', 'head', P);
+  publish({ g5x_index: 6 }, { plane_results: open }); expect(planeMemory.value.definition).toBeNull();
+  const wcs = [{ x: 10, y: 20, z: 30, a: 0, b: 0, c: 0, u: 0, v: 0, w: 0, r: 0 }];
+  publish({ g5x_index: 6, kins_type: 0, wcs_table: wcs }, { coord_basis: { state: 'confirmed', open_rows: [] } });
+  expect(planeMemory.value.definition).toBeNull();
+  publish({ g5x_index: 6, wcs_table: wcs }, { coord_basis: { state: 'confirmed', open_rows: [] } });
+  expect(planeFacts.value.recovery).toBeNull(); expect(planeMemory.value.definition?.definition).toEqual(P);
+});

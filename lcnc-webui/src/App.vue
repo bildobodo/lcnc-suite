@@ -34,6 +34,7 @@ import MessagesDialog from "./MessagesDialog.vue";
 import JogStrip from "./JogStrip.vue";
 import StatsDonut from "./StatsDonut.vue";
 import SetupStrip from "./SetupStrip.vue";
+import PlaneGuide from "./PlaneGuide.vue";
 import TextKeypadStrip from "./TextKeypadStrip.vue";
 import SpeedsStrip from "./SpeedsStrip.vue";
 import { useOverrideRate } from "./overrideRate";
@@ -506,6 +507,17 @@ const contentTabs = computed(() => [
 ]);
 
 const activeTab = ref("gcode");
+const planeGuideOpen = ref(false);
+const planeGuidePanel = ref<InstanceType<typeof PlaneGuide> | null>(null);
+function openPlaneGuide() {
+  stopJogOnNavigation(); planeGuideOpen.value = true;
+  void nextTick(() => planeGuidePanel.value?.focusNavigation());
+}
+function closePlaneGuide() {
+  stopJogOnNavigation(); planeGuideOpen.value = false;
+  void nextTick(() => contentTabPanel.value?.focusNavigation());
+}
+function planeGuideTab(tab: 'offsets' | 'tools' | 'gcode') { closePlaneGuide(); requestTab(tab); }
 /** The held tab's note: what went off, and that it closes once left. */
 const heldTabNote = computed(() => heldTab.value === "macros" ? featureHeldNote("macros")
   : heldTab.value === "probe" ? featureHeldNote("probing") : null);
@@ -722,10 +734,10 @@ function stopJogOnNavigation() {
   // a stick or a D-pad key held is a lease alone: it counts too
   if (keyboardJogActive.value || activeJogKeys.size > 0 || liveLeaseIds().length > 0) stopAllJog();
 }
-watch(activeTab, (tab) => {
-  lockTextSessionIf(EDITOR_OWNER, tab !== "gcode");
-  lockTextSessionIf(MDI_OWNER, tab !== "mdi");
-  lockTextSessionIf(MACRO_EDITOR_OWNER, tab !== "macros");
+watch([activeTab, planeGuideOpen], ([tab, plane]) => {
+  lockTextSessionIf(EDITOR_OWNER, plane || tab !== "gcode");
+  lockTextSessionIf(MDI_OWNER, plane || tab !== "mdi");
+  lockTextSessionIf(MACRO_EDITOR_OWNER, plane || tab !== "macros");
   stopJogOnNavigation();
 });
 watch(probeView, stopJogOnNavigation);
@@ -2515,7 +2527,8 @@ watch(viewerGcode, (newGcode) => {
       <!-- ══ Right pane — Program / Probing tabs ══ -->
       <div ref="sidePaneEl" class="sidePane bordered-panel" :class="{ narrow: sideNarrow }">
         <DisplayPart name="Side panel">
-        <TabPanel ref="contentTabPanel" :tabs="contentTabs" :modelValue="activeTab" label="Side panel" variant="main" :narrow="sideNarrow"
+        <PlaneGuide v-if="planeGuideOpen" ref="planeGuidePanel" :narrow="sideNarrow" @close="closePlaneGuide" @openTab="planeGuideTab" @navigate="stopJogOnNavigation" />
+        <TabPanel v-show="!planeGuideOpen" ref="contentTabPanel" :tabs="contentTabs" :modelValue="activeTab" label="Side panel" variant="main" :narrow="sideNarrow"
                   @update:modelValue="requestTab($event)">
           <template #bar>
             <MachineSelect v-if="activeTab === 'probe'" gate="tabSelect" name="probe-view"
@@ -3113,6 +3126,8 @@ watch(viewerGcode, (newGcode) => {
         :kinsType="liveKinsType"
         :kinsMode="kinsMode"
         :twpCapable="twpCapable"
+        :planeGuideOpen="planeGuideOpen"
+        @planeSetup="openPlaneGuide"
         :twpActive="st.twp_active ?? null"
         :twpDefined="st.twp_defined ?? null"
         :twpStale="twpStale"

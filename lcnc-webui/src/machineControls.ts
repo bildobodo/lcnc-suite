@@ -186,6 +186,9 @@ export const BUTTON_TYPES = {
   // hold: like every other motion-initiating button (home, goTo, zero…) —
   // it sits next to the WCS radios on a touch-first strip.
   twpReorient:    { gate: 'probe',    variant: 'default', size: 'md', hold: true },
+  planeDefine:   { gate: 'twpDefine', variant: 'primary', size: 'md' },
+  planeAlign:    { gate: 'twpOrient', variant: 'primary', size: 'md', hold: true },
+  planeRestore:  { gate: 'planeResultCommit', variant: 'primary', size: 'md' },
 
   // Zero / touchoff — the `touchoff` command (gateway-routed G10 L20 or the
   // Plane-mode remap; needs homed + !eoffset + the kins-mode × fixture rule).
@@ -389,6 +392,7 @@ export const INPUT_DEFS = {
   // disarmed draft a later probe would carry).
   probeParam:      { gate: 'armed',    mono: true, align: 'right' },
   scanParam:       { gate: 'armed',    mono: true, align: 'right' },
+  planeDraft:      { gate: 'armed',    mono: true, align: 'right' },
   compMethod:      { gate: 'probe' },
 
   // Toolsetter parameters: the protected `toolsetter` section — armed.

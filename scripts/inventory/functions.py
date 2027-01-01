@@ -29,6 +29,7 @@ TABLE = ROOT / "docs/inventory/funktionen.md"
 # Where the operator meets a control, by its component (the table's
 # "Bedienort"); a component with controls and no place fails the guard.
 PLACES = {
+    "PlaneGuide.vue": "Leiste › Setup › Plane Setup",
     "App.vue": "Hauptfenster (Kopf, Banner, MDI, Dialoge)", "SafetyStrip.vue": "Leiste › Sicherheit",
     "SafetyInfo.vue": "Leiste › Sicherheit",
     "JogStrip.vue": "Leiste › Jog", "SetupStrip.vue": "Leiste › Setup", "SetupActions.vue": "Leiste › Setup",

@@ -2502,6 +2502,7 @@ gw_state._the_runtime_is(_status_runtime_mod.StatusRuntime(
     get_stat=lambda: gw_link._stat_now(),
     get_err=lambda: gw_link._err_now(),
     reader_get=gw_state._hal_bridge.reader_get,
+    get_plane_snapshot=lambda stat: gw_state._plane_publication_snapshot(stat),
     get_tool_tbl_path=lambda: gw_sources.get_tool_tbl_path(),
     load_tool_library=lambda: gw_tools.load_tool_library(),
     get_fb_scale=lambda: _fb_scale,
@@ -10187,7 +10188,13 @@ async def _cmds_work_offsets(cmd: str, msg: Dict[str, Any], armed: bool,
                                  file_at=await gw_state._beside(gw_state._status_runtime.var_file_time)):
             return {"ok": False, "error": CAPTURE_TXT_LINK_CHANGED}
         _trace.emit("twp.capture", level="info", tip=tip)
-        return {"ok": True, **gw_zeros._wcs_record_note([1])}
+        # The guide still waits for a later settled status of this definition.
+        # Return the one reader picture, never assemble a matrix pin by pin.
+        try:
+            captured_plane = gw_plane._plane_view(gw_state._reader_fresh_snapshot())
+        except (ValueError, TypeError):
+            captured_plane = None
+        return {"ok": True, "plane": captured_plane, **gw_zeros._wcs_record_note([1])}
 
     if cmd == "set_wcs":
         require_armed(armed)
@@ -10288,6 +10295,9 @@ async def _handle_command_impl(msg: Dict[str, Any], armed: bool, conn_key: Optio
 
     # ---- Read-only commands (no LinuxCNC connection or arming needed) ----
     try:
+        if cmd == "twp_orient_plan":
+            return await gw_plane._plane_plan(msg)
+
         if cmd == "get_tool_table":
             tbl_path = await gw_state._beside(gw_sources.get_tool_tbl_path)
             if not tbl_path:

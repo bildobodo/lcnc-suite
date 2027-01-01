@@ -191,6 +191,36 @@ def _reader_fresh_snapshot_now() -> Optional[Mapping[str, Any]]:
     return cur[0]
 
 
+# Equality only, never an admission credential. A process restart, a new
+# controller Link or a new reader gives another opaque value. No growing
+# session registry and no file / reader request in the publication path.
+_plane_session_key = os.urandom(32)
+
+
+def _plane_publication_snapshot(stat: Any) -> Optional[Tuple[str, Mapping[str, Any]]]:
+    """One plane picture and its source, captured together for this poll.
+
+    A later reader arrival must not relabel this picture. The poller already
+    drops a whole publication when its controller Link changes; here a change
+    during the capture closes the plane instead of mixing generations.
+    """
+    try:
+        owner = gw_link.link()
+    except gw_link.NotConnected:
+        return None
+    if owner.stat is not stat:
+        return None
+    bridge = _hal_bridge
+    generation = bridge.reader_connection
+    cur = _reader_current_now()
+    if (cur is None or time.monotonic() - cur[1] > bridge.stale_sec
+            or bridge is not _hal_bridge or generation != bridge.reader_connection
+            or gw_link._link is not owner):
+        return None
+    token = hmac.digest(_plane_session_key, f"{owner.seq}:{generation}".encode(), "sha256").hex()
+    return token, cur[0]
+
+
 _shared_status: Optional["StatusPayload"] = None
 
 

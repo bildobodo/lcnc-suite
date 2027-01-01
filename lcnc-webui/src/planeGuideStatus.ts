@@ -1,0 +1,104 @@
+// One adopted wire picture → the pure guide. Missing is unknown, including
+// an absent recovery field. No local reconstruction of the restore verdict.
+import { INTERP_IDLE, type PlaneExpectation } from "./lcnc";
+import { samePlane, type PlaneCollection, type PlaneDefinition, type PlaneRecovery, type PlaneStatus } from "./planeGuide";
+import { toolOffsetState } from "./viewer/toolOffsetState";
+import { TWP_PROV_A_EPS } from "./twpPose";
+
+type Row = Record<string, unknown>;
+export const object = (v: unknown): Row | null => v !== null && typeof v === "object" && !Array.isArray(v) ? v as Row : null;
+export const finite = (v: unknown): number | null => typeof v === "number" && Number.isFinite(v) ? v : null;
+const bool = (v: unknown): boolean | null => typeof v === "boolean" ? v : null;
+export const numbers = (v: unknown, n: number): number[] | null => Array.isArray(v) && v.length === n && v.every(x => finite(x) !== null) ? [...v] as number[] : null;
+const text = (v: unknown): string | null => typeof v === "string" && v.length > 0 ? v : null;
+
+export function readPlane(v: unknown): PlaneDefinition | null {
+  const r = object(v), origin = numbers(r?.origin, 3), datum = numbers(r?.datum, 3);
+  const rotation = Array.isArray(r?.rotation) && r.rotation.length === 3 ? r.rotation.map(row => numbers(row, 3)) : null;
+  if (!origin || !datum || !rotation || rotation.some(row => row === null)) return null;
+  const p = { origin, datum, rotation: rotation as number[][] };
+  return samePlane(p, p) ? p : null;
+}
+
+function livePlane(d: Row): PlaneDefinition | null | undefined {
+  if (d.twp_defined === false) return null;
+  if (d.twp_defined !== true) return undefined;
+  const p = numbers(d.twp_plane, 9), datum = numbers(d.twp_datum, 3);
+  if (!p || !datum) return undefined;
+  const x = p.slice(6), z = p.slice(3, 6);
+  const y = [z[1]! * x[2]! - z[2]! * x[1]!, z[2]! * x[0]! - z[0]! * x[2]!, z[0]! * x[1]! - z[1]! * x[0]!];
+  // Display origin is datum + relative origin, all in TABLE coordinates.
+  return readPlane({ origin: p.slice(0, 3).map((v, i) => v - datum[i]!), datum,
+    rotation: [0, 1, 2].map(i => [x[i]!, y[i]!, z[i]!]) }) ?? undefined;
+}
+
+function recovery(raw: unknown): PlaneRecovery | null | undefined {
+  if (raw === null) return null;
+  const results = object(raw);
+  if (results?.recovery === null) return null;
+  const r = object(results?.recovery), old = readPlane(results?.old_definition);
+  if (!r || !old || !text(r.restore_id) || bool(r.possible) === null || !(r.reason === null || text(r.reason))) return undefined;
+  return { oldDefinition: old, restoreId: r.restore_id as string, possible: r.possible === true, reason: text(r.reason) };
+}
+
+function collection(raw: unknown): PlaneCollection | null | undefined {
+  if (raw === null) return null;
+  const r = object(raw);
+  if (!r) return undefined;
+  return { valid: bool(r.valid), applied: bool(r.applied), invalid_reason: text(r.invalid_reason) };
+}
+
+export interface PlaneStatusContext {
+  fresh: boolean;
+  session: string | null;
+  publication: number;
+  probeTool: number | null;
+  motionWhy: string | null | undefined;
+}
+
+export function planeStatusOf(raw: unknown, c: PlaneStatusContext): PlaneStatus {
+  const msg = object(raw) ?? {}, d = object(msg.data) ?? {}, cb = object(msg.coord_basis);
+  const fixture = finite(d.g5x_index), active = bool(d.twp_active), plane = livePlane(d);
+  const row = Array.isArray(d.wcs_table) ? object(d.wcs_table[0]) : null;
+  const cached = row && numbers(['x', 'y', 'z', 'a', 'b', 'c', 'u', 'v', 'w', 'r'].map(k => row[k]), 10);
+  const offset = numbers(d.g5x_offset, 9), r = finite(d.rotation_xy);
+  const g54 = fixture === 1 && offset && r !== null ? [...offset, r]
+    : cb?.state === 'confirmed' && Array.isArray(cb.open_rows) && !cb.open_rows.includes(1) ? cached : null;
+  const planeSession = text(d.plane_session);
+  const connection = c.session && planeSession ? { session: c.session, planeSession } : null;
+  const stampKnown = Array.isArray(d.wcs_prov_open) && d.wcs_prov_open[0] === false && Array.isArray(d.wcs_prov_a);
+  const stamp = stampKnown && Array.isArray(d.wcs_prov_a) ? d.wcs_prov_a[0] : undefined;
+  const comparable = stampKnown && (stamp === null || finite(stamp) !== null && Math.abs(stamp as number) <= TWP_PROV_A_EPS);
+  const datumMatches = plane === null ? true : plane && g54 && comparable
+    ? plane.datum.every((v, i) => Math.abs(v - g54[i]!) <= .000000501) : null;
+  const offsetState = toolOffsetState({ tool_number: finite(d.tool_number), tool_table_z: finite(d.tool_table_z),
+    tool_offset: numbers(d.tool_offset, 9), gcodes: Array.isArray(d.gcodes) ? d.gcodes as number[] : null });
+  return { publication: c.publication, fresh: c.fresh && d.reader_fresh === true,
+    settled: d.interp_state === undefined || bool(d.inpos) === null || finite(d.current_vel) === null ? null
+      : d.interp_state === INTERP_IDLE && d.inpos === true && d.current_vel === 0 && d.controller_error === false,
+    connection, g54, plane, datumMatches, active,
+    frame: d.kins_type === 0 ? 'identity' : d.kins_type === 1 ? 'tcp' : d.kins_type === 2 ? 'plane' : null,
+    fixture, abc: numbers(d.rotary_abc, 3), orientedAt: numbers([d.twp_pose_a, d.twp_pose_b, d.twp_pose_c], 3),
+    tool: finite(d.tool_number), probeTool: c.probeTool,
+    toolLengthKnown: offsetState.kind === 'unknown' ? null : offsetState.kind === 'applied' && offsetState.mode === 'G43',
+    points: collection(msg.plane_points), results: collection(msg.plane_results), recovery: recovery(msg.plane_results),
+    motionWhy: c.motionWhy };
+}
+
+export function planeExpectation(s: PlaneStatus): PlaneExpectation | null {
+  if (!s.plane || s.active === null || !samePlane(s.plane, s.plane)) return null;
+  return { origin: [...s.plane.origin] as [number, number, number], datum: [...s.plane.datum] as [number, number, number],
+    rotation: s.plane.rotation.map(row => [...row]) as PlaneExpectation['rotation'], defined: true, active: s.active };
+}
+
+/** Invalidates the shown solve on a commanded move, not encoder jitter.
+ * A missing field closes it. The response's own `from` is what is drawn. */
+export function planePlanKey(raw: unknown, s: PlaneStatus): string | null {
+  const d = object(object(raw)?.data), joints = d?.joint_commanded_pos, p = planeExpectation(s);
+  // LinuxCNC 2.9.4 Stat_joint_position returns EMCMOT_MAX_JOINTS entries.
+  // Match plane_motion.commanded_joints: the supported XYZABC chain is the
+  // first six; trailing unconfigured joint slots are not a new head pose.
+  const j = Array.isArray(joints) ? numbers(joints.slice(0, 6), 6) : null;
+  return s.fresh && s.settled === true && s.connection && j && p
+    ? JSON.stringify([s.connection, p, j, d?.tool_number, d?.tool_offset]) : null;
+}

@@ -32,7 +32,7 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Optional, Sequence, Tuple, TypeVar
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple, TypeVar
 
 import linuxcnc
 
@@ -489,6 +489,12 @@ class StatusPayload:
     # last reading and the reader_stale banner says so (button gates BG-12).
     # False by default: a payload that does not say is stale.
     reader_fresh: bool = False
+    # Equality-only identity of this publication's plane reader + controller.
+    # None if its source was not captured. Never a restore permission.
+    plane_session: Optional[str] = None
+    # The planner's position in joint order, from this same STAT poll. The
+    # guide invalidates a shown solve on a commanded move, not encoder dither.
+    joint_commanded_pos: Optional[List[float]] = None
     # A joint is homing (STAT joint[i].homing, the configured joints). None =
     # unreadable — the task-mode gates refuse (button gates BG-04).
     homing_active: Optional[bool] = None
@@ -896,6 +902,7 @@ class StatusRuntime:
         get_joint_jog_before_homing: Callable[[], bool] = lambda: False,
         get_table_axes: Callable[[], FrozenSet[str]] = frozenset,
         get_reader_fresh: Callable[[], bool] = lambda: False,
+        get_plane_snapshot: Optional[Callable[[Any], Optional[Tuple[str, Mapping[str, Any]]]]] = None,
         get_home_axes: Callable[[], Optional[List[Dict[str, Any]]]] = lambda: None,
         get_soft_limit: Callable[[Any], Tuple[Optional[List[Dict[str, Any]]], Optional[List[str]]]] = lambda _p: ([], None),
         get_prov_a: Callable[[], Optional[List[Optional[float]]]] = lambda: None,
@@ -949,6 +956,7 @@ class StatusRuntime:
         # The reader's freshness at build time — the policy inputs it feeds
         # count only while it is fresh (BG-12). Default stale = closed.
         self._get_reader_fresh = get_reader_fresh
+        self._get_plane_snapshot = get_plane_snapshot
         self._get_home_axes = get_home_axes
         self._get_soft_limit = get_soft_limit
         self._get_prov_a = get_prov_a
@@ -1536,6 +1544,10 @@ class StatusRuntime:
         except Exception as e:
             raise PollFailed(f"{type(e).__name__}: {e}") from e
         _stat_dt_ms = (time.monotonic() - _stat_t0) * 1000
+        # The plane, frame and source are one reader image. The fanout carries
+        # this token as part of the payload; it never asks for a newer one.
+        plane_snapshot = self._get_plane_snapshot(stat) if self._get_plane_snapshot is not None else None
+        plane_get = (plane_snapshot[1] if plane_snapshot is not None else {}).get if self._get_plane_snapshot is not None else reader_get
         if self.on_poll is not None:
             with _cycle_parts.PARTS.part("spindle record's look"):
                 self.on_poll(stat)
@@ -1648,7 +1660,7 @@ class StatusRuntime:
         # encoder-live joint path (updates with the machine off). A missing
         # world position under kins != 0 leaves the DRO BLANK (None) — never
         # joint-frame numbers posing as plane coordinates.
-        _kt_raw = reader_get("kins_type")
+        _kt_raw = plane_get("kins_type")
         _kins_nonzero = _kt_raw is not None and int(round(float(_kt_raw))) != 0
         pos_src = machine_pos
         _work_origin = _machine_origin
@@ -1858,19 +1870,19 @@ class StatusRuntime:
             spindle_speed=spindle_speed,
             spindle_speed_actual=spindle_speed_actual,
             spindle_load=reader_get("spindle_load"),
-            kins_type=reader_get("kins_type"),
-            kins_pre_rot=reader_get("kins_pre_rot"),
-            kins_primary_angle=reader_get("kins_primary_angle"),
-            kins_secondary_angle=reader_get("kins_secondary_angle"),
-            twp_defined=(None if (_twpd := reader_get("twp_defined")) is None
+            kins_type=plane_get("kins_type"),
+            kins_pre_rot=plane_get("kins_pre_rot"),
+            kins_primary_angle=plane_get("kins_primary_angle"),
+            kins_secondary_angle=plane_get("kins_secondary_angle"),
+            twp_defined=(None if (_twpd := plane_get("twp_defined")) is None
                          else bool(_twpd)),
-            twp_active=(None if (_twpa := reader_get("twp_active")) is None
+            twp_active=(None if (_twpa := plane_get("twp_active")) is None
                         else bool(_twpa)),
-            twp_plane=assemble_twp_plane(reader_get),
-            twp_datum=assemble_twp_datum(reader_get),
-            twp_pose_a=reader_get("twp_pose_a"),
-            twp_pose_b=reader_get("twp_pose_b"),
-            twp_pose_c=reader_get("twp_pose_c"),
+            twp_plane=assemble_twp_plane(plane_get),
+            twp_datum=assemble_twp_datum(plane_get),
+            twp_pose_a=plane_get("twp_pose_a"),
+            twp_pose_b=plane_get("twp_pose_b"),
+            twp_pose_c=plane_get("twp_pose_c"),
             spindle_direction=spindle_direction,
             active_file=prog.loaded,
             program_unconfirmed=prog.unconfirmed,
@@ -1905,6 +1917,8 @@ class StatusRuntime:
             table_turned=False, can_tilt=True, tilt_refusal=None,
         )
         payload.reader_fresh = bool(self._get_reader_fresh())
+        payload.plane_session = plane_snapshot[0] if plane_snapshot is not None else None
+        payload.joint_commanded_pos = to_float_list(safe_get("joint_position", None)) if self._get_twp_capable() else None
         payload.homing_active = homing_active
         payload.controller_error = None if payload.state is None else payload.state == linuxcnc.RCS_ERROR
         # Backend-authoritative permissions from this very snapshot (issue #19).

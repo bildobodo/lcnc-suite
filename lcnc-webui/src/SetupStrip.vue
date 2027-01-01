@@ -55,6 +55,7 @@ const props = defineProps<{
   // _twp_capable): the Capture/Orient/Clear row and the reserved G59 rows
   // are TWP facts; switchability alone (kinsType) is not (TWP-08b).
   twpCapable?: boolean;
+  planeGuideOpen?: boolean;
   twpActive?: boolean | null;
   twpDefined?: boolean | null;
   // The A table has moved since G53.x oriented the head, so the TOOL is no
@@ -89,6 +90,7 @@ const emit = defineEmits<{
   (e: "goToZero"): void;
   (e: "twpOrient"): void;
   (e: "twpCapture"): void;
+  (e: "planeSetup"): void;
   (e: "twpClear"): void;
 }>();
 
@@ -281,7 +283,7 @@ const actionEvents = {
                 :title="kinsChip?.title">{{ kinsChip?.text ?? '\u00a0' }}<HelpIcon v-if="kinsChip?.help" label="Kinematics state">{{ kinsChip.help }}</HelpIcon></span>
         </div>
       </div>
-      <div class="wcsCol foldOnEntry">
+      <div class="wcsCol foldOnEntry stack-tight">
         <!-- The work offsets — operator point P7: a machine command, radios
              in a toolbar, manual activation, the checked cell the confirmed
              fixture; a reserved row explains itself where pressed.
@@ -292,6 +294,7 @@ const actionEvents = {
         <ChoiceGroup class="wcsOptions" label="Work offset" :rows="isPortrait ? undefined : 5"
                      :columns="isPortrait ? 5 : undefined" :fill="isPortrait" :options="wcsChoices" :modelValue="g5xLabel"
                      :act="v => wcsAct(String(v))" />
+        <MachineBtn v-if="twpCapable" type="guideNext" :selected="planeGuideOpen" @click="emit('planeSetup')">Plane Setup</MachineBtn>
       </div>
     </div>
     <!-- the last thing this template updates (displayGuard.ts) -->

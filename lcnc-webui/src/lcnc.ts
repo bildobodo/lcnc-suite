@@ -126,7 +126,8 @@ export type WsCommand =
   | { cmd: "twp_capture" }
   | { cmd: "twp_define_angles"; origin: [number, number, number]; angles: [number, number, number];
       convention: "rotated"; replace?: boolean; expected_plane?: PlaneExpectation }
-  | { cmd: "twp_orient"; expected_plane: PlaneExpectation }
+  | { cmd: "twp_orient_plan"; expected_plane: PlaneExpectation }
+  | { cmd: "twp_orient"; expected_plane: PlaneExpectation; expected_target?: { b: number; c: number } }
   | { cmd: "twp_face_point"; collection_id?: string; expected_revision?: number; slot: 1 | 2 | 3 | 4;
       replace?: boolean; search_mm: number; lift_mm: number; fast_mm_min: number;
       slow_mm_min: number; return_mm_min: number }

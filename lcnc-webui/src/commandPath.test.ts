@@ -41,6 +41,9 @@ const NO_GATE_NEEDED = new Set([
   "get_settings",
   // The comparison of the tool table file with LinuxCNC's (TF-2): a read.
   "tool_table_preview",
+  // Stateless head-target preview: reads the current controller and solver;
+  // no NML command, mode change, or interpreter synchronisation.
+  "twp_orient_plan",
   // The device profiles' own commands: answered by the reader like the
   // settings frames, no machine effect (settings split package 1).
   "device_rename", "device_reset", "device_delete", "device_save",
@@ -113,6 +116,7 @@ const DOM_GATED_ONLY = new Set([
  * gone fails as stale.
  */
 const VARIABLE_SENDS: Record<string, { path: "raw" | "fired" | "relay" | "transport"; cmds: string[] }> = {
+  "planeGuideStore.ts|fire(command, gate)": { path: "fired", cmds: ["twp_define_angles", "twp_capture", "twp_orient", "twp_restore_plane"] }, // typed union; fire re-checks gate + busy latch
   "App.vue|send(payload)": { path: "transport", cmds: [] },                      // inside fire()
   "confirmedSaves.ts|send(s.key, p.data, p.base)": { path: "transport", cmds: [] }, // its host is lcncWs.saveSettings
   "lcncWs.ts|send(obj)": { path: "transport", cmds: [] },                        // inside request()

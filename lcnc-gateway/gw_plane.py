@@ -181,10 +181,11 @@ async def _plane_before_queue(msg: dict, armed: bool) -> Optional[dict]:
 class _PlaneRun:
     def __init__(self, cmd: str, armed: bool, *, origin=None, angles=None, replace=False, asked_plane=None,
                  definition: Optional[plane_setup.Plane] = None, extra_admit=None, before_read=None,
-                 fixed_joints: Optional[tuple[int, ...]] = None):
+                 fixed_joints: Optional[tuple[int, ...]] = None, expected_target=None):
         # Only schema-validated fields cross this boundary, never a raw msg.
         self.cmd, self.armed_at_entry = cmd, armed
         self.origin, self.angles, self.replace, self.asked_plane = origin, angles, replace, asked_plane
+        self.expected_target = expected_target
         self.owner = gw_link.link()
         self.reader_generation = gw_state._hal_bridge.reader_connection
         self.gate = COMMAND_GATES[cmd]
@@ -606,6 +607,9 @@ class _PlaneRun:
             elif getattr(self.owner.stat, "g5x_index", None) != 1:
                 raise ValueError("Define needs G54 — select G54 first")
             target = self.solve(facts) if self.cmd == "twp_orient" else None
+            if target is not None and self.expected_target is not None and any(
+                    abs(value-self.expected_target[axis]) > 1e-6 for axis, value in zip(('b', 'c'), target)):
+                raise ValueError("Head target changed — check it again")
             await gw_lane.set_mode(linuxcnc.MODE_MDI, admit=self.admit_plane)
             self.g54 = await self.read_g54()
             if self.expected["defined"] and max(abs(a-b) for a, b in zip(self.g54[:3], self.expected["datum"])) > 2e-6:
@@ -643,5 +647,47 @@ async def _plane_command(cmd: str, msg: dict, armed: bool) -> dict:
     if cmd == "twp_define_angles":
         return await _PlaneRun(cmd, armed, origin=msg["origin"], angles=msg["angles"],
                                replace=msg.get("replace", False), asked_plane=msg.get("expected_plane")).run_plane()
-    with gw_state._plane_orient_turn(gw_link.link()):
-        return await _PlaneRun(cmd, armed, asked_plane=msg["expected_plane"]).run_plane()
+    else:
+        with gw_state._plane_orient_turn(gw_link.link()):
+            return await _PlaneRun(cmd, armed, asked_plane=msg["expected_plane"], expected_target=msg.get("expected_target")).run_plane()
+
+
+async def _plane_plan(msg: dict) -> dict:
+    """A freely readable preview, never a saved plan or a write permission.
+
+    Reuse the orient admission and solver with arm factored out ONLY for this
+    read. No set_mode, synch, MDI or parameter save; starting still proves G54
+    afresh. The shared command lock / bound Link own this short request too.
+    """
+    try:
+        validate_payload('twp_orient_plan', msg, MachineLimits())
+        run = _PlaneRun('twp_orient', True, asked_plane=msg['expected_plane'])
+        facts = await gw_state._beside(_plane_facts)
+        why = run.admit_plane()
+        if why:
+            raise ValueError(why)
+        run.basis = run.stat_basis()
+        if facts['unit'] != 'mm':
+            raise ValueError('Plane needs millimetres — check machine units')
+        snap = gw_state._reader_fresh_snapshot()
+        run.expected = _plane_view(snap)
+        if not run.expected['defined'] or not _plane_equal(msg['expected_plane'], run.expected):
+            raise ValueError(_PLANE_CHANGED)
+        run.last_snapshot = dict(snap) if snap is not None else None
+        fixture = run.fixture_basis()
+        if fixture[0] == 1:
+            # Only what is available without a synch. The full G54 proof is
+            # still the starting command's existing parameter read.
+            if max(abs(a-b) for a, b in zip(fixture[1:4], run.expected['datum'])) > PARAMETER_FILE_TOL:
+                raise ValueError(_PLANE_G54)
+        elif fixture[0] != 6 or not run.expected['active']:
+            raise ValueError('Select G54 first')
+        target = run.solve(facts)
+        why = run.admit_plane()
+        if why:
+            raise ValueError(why)
+        joints = run.basis['joints']
+        return {'ok': True, 'target': dict(zip(('b', 'c'), target)),
+                'retract': joints[2] < 0, 'from': {'b': joints[4], 'c': joints[5]}}
+    except (ValueError, TypeError, OSError, RuntimeError, gw_link.NotConnected) as exc:
+        return _plane_error(str(exc))

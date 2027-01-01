@@ -203,6 +203,7 @@ for (const c of CONFIGS) {
 
 // Keyboard order: the axis rows in order (field, Zero, Home), then the
 // actions in their fixed order, then the WCS group — whatever the form.
+// On TWP machines the guide entry follows the WCS group.
 for (const c of CONFIGS.filter(c => ["3 XYZ", "5 TCP", "6 TWP", "9", "9 TWP"].includes(c.name))) {
   test(`${c.name}: Tab walks the axis rows, the actions in order, then the WCS`, async ({ page }) => {
     await open(page, c, SURFACES[0]!);
@@ -229,9 +230,10 @@ for (const c of CONFIGS.filter(c => ["3 XYZ", "5 TCP", "6 TWP", "9", "9 TWP"].in
     const acts = seen.filter(n => !n.startsWith("Help") && !n.startsWith("Why is this unavailable") && !/^(field|Zero [A-Z]|Unhome [A-Z]|WCS)$/.test(n));
     expect(seen.filter(n => /^(field|Zero [A-Z]|Unhome [A-Z])$/.test(n)), "axis rows in order").toEqual(expected);
     expect(acts.map(a => a.replace(/^Zero (All|XYZ|linear)$/, "Zero All")),
-      "actions in order").toEqual(["Zero All", "Unhome All", ...ACTIONS_GOTO, ...(c.twp ? ACTIONS_PLANE.filter(a => a === "Capture plane") : [])]);
+      "actions in order").toEqual(["Zero All", "Unhome All", ...ACTIONS_GOTO, ...(c.twp ? ["Capture plane", "Plane Setup"] : [])]);
     expect(seen.lastIndexOf("field"), "the actions follow the axis rows").toBeLessThan(seen.indexOf("Go to G30"));
     expect(seen.indexOf("WCS"), "the WCS follows the actions").toBeGreaterThan(seen.indexOf("Go to WCS 0"));
+    if (c.twp) expect(seen.indexOf("Plane Setup"), "the guide follows the WCS group").toBeGreaterThan(seen.lastIndexOf("WCS"));
   });
 }
 

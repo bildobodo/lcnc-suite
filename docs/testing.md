@@ -838,7 +838,7 @@ entry — the backend pytest starts in `lcnc-gateway/` with
 wrong fixture expectation turns that entry red; `python3
 scripts/audit-scoped-css.py --paths <files…>` scans just the given files.
 
-## Plane guide state (25A)
+## Plane guide (25A/B)
 
 `npm test -- src/planeGuide.test.ts` in `lcnc-webui/` runs the pure step tables
 for Known Angles, Current Head and Probe Face, and the shared disturbance,
@@ -848,8 +848,22 @@ also hold G55–G58 admission, the upright/change/align-again tool sequence,
 retained recovery across method changes, and the separation of an explicit
 KEEP choice from a measurement. This is the state kernel's test, not a claim
 that the subsequently built Vue panel or a native machine was exercised.
-The ordinary round gate and whole unit suite still apply. The adapter's
-positive evidence requirements are in [plane-guide.md](plane-guide.md).
+`planeGuideStatus.test.ts`, `planeGuideStore.test.ts` and `planePlan.test.ts`
+exercise the publication adapter, later read-back, source changes, and late
+preview answers. `planeGraphic.test.ts` holds intrinsic XYZ against elementary
+rotation products and the above-table projection. `plane-known-angles.spec.ts`
+and `plane-current-head.spec.ts` exercise the real Vue view against the mock,
+including a held Align and recovery on a second page/reload. No native motion
+is claimed by those browser tests.
+
+Backend: `test_plane_publication.py` binds the opaque session to ONE reader
+snapshot and Link; `test_status_runtime.py` rejects mixed pictures and checks
+that non-TWP machines do not read commanded joints. `test_plane_gateway.py`
+checks the free preview with no writing NML and rejects a changed target
+before the first effect. `test_wcs_records_gateway.py` holds Capture's returned
+definition alongside its existing touch-off contract. The ordinary round gate
+and whole unit suite still apply. The adapter's positive evidence requirements
+are in [plane-guide.md](plane-guide.md).
 
 ## Guard specs
 

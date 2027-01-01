@@ -905,6 +905,66 @@
      ]
     },
     {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=beginReplacement"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=choose(method.id)",
+     "family": [
+      "method in methods"
+     ]
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=emit('close')"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'gcode')"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'offsets')"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'tools')"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=keep"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=reviewAgain"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:guideNext|@click=useExisting"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:planeAlign|@click=alignPlane"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:planeDefine|@click=definePlane"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:planeRestore|@click=restorePlane"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineBtn:twpCapture|@click=capturePlane"
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineInput:planeDraft|v-model.number=angles[i]",
+     "family": [
+      "(axis, i) in ['X', 'Y', 'Z']"
+     ]
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineInput:planeDraft|v-model.number=origin[i]",
+     "family": [
+      "(axis, i) in ['X', 'Y', 'Z']"
+     ]
+    },
+    {
+     "id": "control:PlaneGuide.vue|MachineSelect:tabSelect|@update:model-value=chooseSelected"
+    },
+    {
      "id": "control:ProbePanel.vue|ChoiceGroup:Compensation method| :act=methodAct"
     },
     {
@@ -1354,6 +1414,9 @@
       "(chunk, ci) in axisChunks",
       "a in chunk"
      ]
+    },
+    {
+     "id": "control:SetupStrip.vue|MachineBtn:guideNext|@click=emit('planeSetup')"
     },
     {
      "id": "control:SetupStrip.vue|MachineInput:{isRotaryAxis(a.letter) ? 'touchoffRotary' : 'touchoff'}|@input=emit('setAxis', a.index, +($event.target as HTMLInputElement).value, expectNow())",
@@ -1964,6 +2027,16 @@
      "expr": "row in props.wcsTable"
     },
     {
+     "file": "PlaneGuide.vue",
+     "form": "v-for family",
+     "expr": "(axis, i) in ['X', 'Y', 'Z']"
+    },
+    {
+     "file": "PlaneGuide.vue",
+     "form": "v-for family",
+     "expr": "method in methods"
+    },
+    {
      "file": "ProbePanel.vue",
      "form": "v-for family",
      "expr": "op in angleGrid"
@@ -2327,6 +2400,15 @@
      "id": "buttonType:pause"
     },
     {
+     "id": "buttonType:planeAlign"
+    },
+    {
+     "id": "buttonType:planeDefine"
+    },
+    {
+     "id": "buttonType:planeRestore"
+    },
+    {
      "id": "buttonType:probe"
     },
     {
@@ -2547,6 +2629,9 @@
     },
     {
      "id": "inputDef:optionalStop"
+    },
+    {
+     "id": "inputDef:planeDraft"
     },
     {
      "id": "inputDef:planeFrame"
@@ -3430,6 +3515,13 @@
     },
     {
      "id": "cmd:twp_orient",
+     "members": [
+      "expected_plane",
+      "expected_target"
+     ]
+    },
+    {
+     "id": "cmd:twp_orient_plan",
      "members": [
       "expected_plane"
      ]

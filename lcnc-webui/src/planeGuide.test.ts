@@ -4,12 +4,12 @@ import { newPlaneGuide, observePlaneGuide, planeGuideView, samePlane, selectPlan
 
 const P: PlaneDefinition = { origin: [4, 6, 35], rotation: [[1, 0, 0], [0, Math.cos(.3), -Math.sin(.3)], [0, Math.sin(.3), Math.cos(.3)]], datum: [10, 20, 30] };
 const Q: PlaneDefinition = { ...P, origin: [5, 7, 36] };
-const C = { session: "ws-1", link: "7", reader: "11" };
+const C = { session: "ws-1", planeSession: "opaque-11" };
 const G54 = [10, 20, 30, 0, 0, 0, 0, 0, 0, 0];
 const readback = { after: 1, connection: C };
 const status = (over: Partial<PlaneStatus> = {}): PlaneStatus => ({ publication: 2, fresh: true, settled: true,
   connection: C, g54: G54, plane: null, datumMatches: true, active: false, frame: "identity", fixture: 1, abc: [0, 0, 0], orientedAt: [-1e9, -1e9, -1e9],
-  tool: 99, probeTool: 99, toolLengthKnown: true, points: null, results: null, motionWhy: null, ...over });
+  tool: 99, probeTool: 99, toolLengthKnown: true, points: null, results: null, recovery: null, motionWhy: null, ...over });
 const aligned = (over: Partial<PlaneStatus> = {}) => status({ plane: P, active: true, frame: "plane", fixture: 6,
   abc: [0, 20, 90], orientedAt: [0, 20, 90], ...over });
 function setup(way: PlaneWay, phase: "empty" | "kept" | "defined" | "aligned" | "zero" | "ready") {
@@ -148,7 +148,7 @@ describe("whole disturbance table — every way", () => {
     });
     it(`${way}: changed G54 / connection is sticky, even if it returns`, () => {
       const { m, s } = setup(way, "ready");
-      for (const over of [{ g54: [11, ...G54.slice(1)] }, ...["session", "link", "reader"].map(k => ({ connection: { ...C, [k]: "new" } }))]) {
+      for (const over of [{ g54: [11, ...G54.slice(1)] }, ...["session", "planeSession"].map(k => ({ connection: { ...C, [k]: "new" } }))]) {
         const lost = observePlaneGuide(m, { ...s, ...over });
         expect(planeGuideView(lost, s).marks.ready).not.toBe("done");
         expect(lost.definition).toBeNull(); expect(lost.zero).toBeNull();
@@ -233,69 +233,68 @@ describe("read-back events cannot turn acknowledgements into proof", () => {
   it("memory owns copies: mutating an incoming payload cannot change its basis", () => {
     const p = structuredClone(P), s = status({ plane: p, g54: [...G54], connection: { ...C } });
     const n = updatePlaneGuide(newPlaneGuide("probe"), s, { type: "definition", expected: P, ...readback });
-    (p.origin as number[])[0] = 777; (s.g54 as number[])[0] = 777; s.connection!.reader = "777";
+    (p.origin as number[])[0] = 777; (s.g54 as number[])[0] = 777; s.connection!.planeSession = "777";
     expect(n.definition?.definition.origin[0]).toBe(4); expect(n.definition?.basis.g54[0]).toBe(10);
-    expect(n.definition?.basis.connection.reader).toBe("11");
+    expect(n.definition?.basis.connection.planeSession).toBe("opaque-11");
   });
 });
 
-describe("commit stopped → restore, retained independently of status", () => {
+describe("commit stopped → restore, one gateway judgment for every page", () => {
   function stopped() {
-    const { m } = setup("probe", "aligned"), s = status();
-    const n = updatePlaneGuide(m, s, { type: "commitFailed", oldDefinition: P, restoreId: "right-1", connection: C, error: "Commit stopped" });
-    return { m: n, s };
+    const s = status({ recovery: { oldDefinition: P, restoreId: "right-1", possible: true, reason: null } });
+    return { m: newPlaneGuide("probe"), s };
   }
-  it("keeps old_definition and forbids reset across empty status frames", () => {
-    const initial = stopped(), s = initial.s;
-    let m = initial.m;
-    for (let i = 0; i < 4; i++) m = observePlaneGuide(m, { ...s, results: null });
-    expect(planeGuideView(m, s)).toMatchObject({ start: "zero", restoreId: "right-1", oldDefinition: P,
-      resetResultsWhy: "Restore or define a new plane first" });
+  it("a second page / reload needs no failed reply or remembered right", () => {
+    const { s } = stopped();
+    for (let i = 0; i < 2; i++) expect(planeGuideView(newPlaneGuide("probe"), structuredClone(s))).toMatchObject({
+      start: "zero", restoreId: "right-1", oldDefinition: P, resetResultsWhy: "Restore or define a new plane first" });
   });
   it.each(["angles", "head", "probe"] as const)("changing method to %s cannot discard the recovery", way => {
     const { m, s } = stopped(), v = planeGuideView(selectPlaneWay(m, way), s);
     expect(v.oldDefinition).toEqual(P); expect(v.restoreId).toBe("right-1");
     expect(v.resetResultsWhy).not.toBeNull(); expect(v.steps).toContain(v.start);
   });
-  it.each(["session", "link", "reader"] as const)("a changed %s leaves the definition for review ONLY", key => {
-    const { m, s } = stopped();
-    const lost = observePlaneGuide(m, { ...s, connection: { ...C, [key]: "2" } });
-    expect(planeGuideView(lost, s)).toMatchObject({ start: "face", restoreId: null, oldDefinition: P });
-    expect(planeGuideView(lost, s).resetResultsWhy).not.toBeNull();
+  it.each(["Reader changed", "Link changed", "Position changed"])("gateway refusal: %s leaves the definition for review", reason => {
+    const { m, s } = stopped(), refused = { ...s, recovery: { ...s.recovery!, possible: false, reason } };
+    expect(planeGuideView(m, refused)).toMatchObject({ start: "face", restoreId: null, oldDefinition: P, reason });
+    expect(planeGuideView(m, refused).resetResultsWhy).not.toBeNull();
   });
-  it("unread epochs or a freshness gap suspend the right until the SAME connection is proven", () => {
+  it("a freshness gap closes the action; missing recovery is never a clear", () => {
     const { m, s } = stopped();
-    for (const over of [{ connection: null }, { fresh: false }]) {
-      const lost = observePlaneGuide(m, { ...s, ...over });
-      expect(planeGuideView(lost, { ...s, ...over }).restoreId).toBeNull();
-      expect(planeGuideView(lost, s).oldDefinition).toEqual(P);
-      expect(planeGuideView(lost, s).restoreId).toBe("right-1");
-    }
+    expect(planeGuideView(m, { ...s, fresh: false }).restoreId).toBeNull();
+    expect(planeGuideView(m, { ...s, recovery: undefined })).toMatchObject({ restoreId: null, resetResultsWhy: "Recovery state not read" });
+    expect(planeGuideView(m, s).restoreId).toBe("right-1");
+  });
+  it("does not recreate a restore verdict from connection / G54 comparisons", () => {
+    const { m, s } = stopped();
+    // Recovery has no source epoch. Only choices use planeSession equality.
+    expect(planeGuideView(m, { ...s, connection: { session: "another-page", planeSession: "opaque-new" }, g54: null }).restoreId).toBe("right-1");
   });
   it.each([false, true])("refusal with plane present=%s returns to Face / Align and says why", present => {
     const { m, s } = stopped(), current = { ...s, plane: present ? P : null };
-    const n = updatePlaneGuide(m, current, { type: "restoreRefused", error: "Pose changed — start again" });
-    expect(planeGuideView(n, current)).toMatchObject({ start: present ? "align" : "face", restoreId: null,
+    current.recovery = { ...s.recovery!, possible: false, reason: "Pose changed — start again" };
+    expect(planeGuideView(m, current)).toMatchObject({ start: present ? "align" : "face", restoreId: null,
       oldDefinition: P, reason: "Pose changed — start again" });
   });
-  it("ack / wrong / old read-back cannot dismiss recovery; confirmed restore can", () => {
+  it("ack cannot dismiss the published recovery; a confirmed restore binds only its later read-back", () => {
     const { m, s } = stopped();
-    for (const wrong of [s, status({ plane: Q }), status({ plane: P, publication: 1 }), status({ plane: P }), aligned({ frame: "identity" })]) {
+    for (const wrong of [s, aligned({ recovery: s.recovery }), status({ plane: Q }), status({ plane: P, publication: 1 }), status({ plane: P }), aligned({ frame: "identity" })]) {
       const n = updatePlaneGuide(m, wrong, { type: "restored", expected: P, ...readback });
-      expect(n.recovery).not.toBeNull();
+      expect(n.definition).toBeNull();
     }
     const n = updatePlaneGuide(m, aligned(), { type: "restored", expected: P, ...readback });
-    expect(n.recovery).toBeNull(); expect(n.zero).toBeNull(); expect(n.definition).not.toBeNull();
+    expect(n.zero).toBeNull(); expect(n.definition).not.toBeNull();
+    expect(planeGuideView(n, aligned()).oldDefinition).toBeNull();
   });
   it("a newly defined plane dismisses the old right but does not reuse the old zero", () => {
     const { m } = stopped();
     const n = updatePlaneGuide(m, status({ plane: Q }), { type: "definition", expected: Q, ...readback });
-    expect(n.recovery).toBeNull(); expect(n.zero).toBeNull(); expect(n.definition?.definition).toEqual(Q);
+    expect(n.zero).toBeNull(); expect(n.definition?.definition).toEqual(Q);
   });
   it.each(["useExisting", "keepPlaneZero"] as const)("%s cannot dismiss an open recovery", type => {
-    const { m } = stopped();
-    const n = updatePlaneGuide(m, aligned(), { type, expected: P });
-    expect(n.recovery?.restoreId).toBe("right-1"); expect(n.zero).toBeNull();
+    const { m, s } = stopped(), current = aligned({ recovery: s.recovery });
+    const n = updatePlaneGuide(m, current, { type, expected: P });
+    expect(planeGuideView(n, current).restoreId).toBe("right-1"); expect(n.zero).toBeNull(); expect(n.definition).toBeNull();
   });
   it("blocked motion never blocks Stop or enables Restore", () => {
     const { m, s } = stopped(), v = planeGuideView(m, { ...s, motionWhy: "Machine off" });

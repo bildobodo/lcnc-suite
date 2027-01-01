@@ -42,6 +42,33 @@ export type ControlCategory =
   | "internal";
 
 export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string]> = {
+  // Opening Align also reads twp_orient_plan (always / read-only): one
+  // current solve, no set_mode, synch, MDI or saved plan. That read requires
+  // no arm. Only the separate planeAlign hold can start the admitted motion.
+  "SetupStrip.vue|MachineBtn:guideNext|@click=emit('planeSetup')":
+    ["nav", "opens the plane guide in the side pane; sends no machine command"],
+  "PlaneGuide.vue|MachineBtn:guideNext|@click=emit('close')":
+    ["nav", "returns to the existing side tab, preserving the local choices"],
+  "PlaneGuide.vue|MachineBtn:guideNext|@click=choose(method.id)":
+    ["local", "selects a plane method; its define and motion actions have their own gates"],
+  "PlaneGuide.vue|MachineSelect:tabSelect|@update:model-value=chooseSelected":
+    ["local", "the same method choice in a narrow or shallow pane; at most a free read-only target preview"],
+  "PlaneGuide.vue|MachineBtn:guideNext|@click=reviewAgain":
+    ["nav", "opens the face review without discarding the gateway's saved restoration"],
+  "PlaneGuide.vue|MachineBtn:guideNext|@click=useExisting":
+    ["local", "binds an operator choice to the already read plane; no write or motion"],
+  "PlaneGuide.vue|MachineBtn:guideNext|@click=beginReplacement":
+    ["local", "opens the replacement draft; only Define sends the separate gated command"],
+  "PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'offsets')":
+    ["nav", "opens Work Offsets; no automatic touch-off or fixture selection"],
+  "PlaneGuide.vue|MachineBtn:guideNext|@click=keep":
+    ["local", "keeps the shown G54 for this guide; writes no datum"],
+  "PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'tools')":
+    ["nav", "opens Tools without changing or measuring a tool"],
+  "PlaneGuide.vue|MachineBtn:guideNext|@click=emit('openTab', 'gcode')":
+    ["nav", "opens Program; never starts a program"],
+  "PlaneGuide.vue|MachineBtn:guideNext|":
+    ["nav", "unavailable Face action in the staged guide; no handler or machine command"],
   // ── App.vue ──
   "App.vue|MachineBtn:abort|@click=fire({ cmd: 'abort' }, 'abort')":
     ["stop", "a stop: open without arm (BG-08 / BG-18); the backend's state decides"],

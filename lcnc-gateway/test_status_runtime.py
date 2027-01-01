@@ -635,6 +635,62 @@ class TestPollStatus(unittest.TestCase):
         self.assertIsNone(p.kins_primary_angle)
         self.assertIsNone(p.kins_secondary_angle)
 
+    def test_plane_source_and_all_its_pins_are_one_published_picture(self):
+        stat = self._stat()
+        old = {"kins_type": 2, "twp_defined": 1, "twp_active": 1,
+               "kins_pre_rot": .3, "kins_primary_angle": 20., "kins_secondary_angle": 30.,
+               "twp_ox": 10., "twp_oy": 20., "twp_oz": 30.,
+               "twp_pox": 1., "twp_poy": 2., "twp_poz": 3.,
+               "twp_zx": 0., "twp_zy": 0., "twp_zz": 1.,
+               "twp_xx": 1., "twp_xy": 0., "twp_xz": 0.,
+               "twp_pose_a": 0., "twp_pose_b": 20., "twp_pose_c": 30.}
+        newest = [old]
+        calls = []
+        def capture(polled):
+            self.assertIs(polled, stat)
+            self.assertGreater(stat.polled, 0)
+            calls.append(polled)
+            taken = newest[0]
+            newest[0] = dict.fromkeys(old, 999.)  # next reader arrives
+            return "old-opaque-source", taken
+        rt = _runtime(stat=stat, get_plane_snapshot=capture)
+        rt._reader_get = lambda key: newest[0].get(key)
+        p, data = rt.poll_and_serialize()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(p.plane_session, "old-opaque-source")
+        self.assertEqual(data['plane_session'], p.plane_session)
+        self.assertEqual(p.twp_plane, status_runtime.assemble_twp_plane(old.get))
+        self.assertEqual(p.twp_datum, [10., 20., 30.])
+        self.assertEqual((p.kins_type, p.kins_pre_rot, p.kins_primary_angle, p.kins_secondary_angle), (2, .3, 20., 30.))
+        self.assertEqual((p.twp_defined, p.twp_active, p.twp_pose_a, p.twp_pose_b, p.twp_pose_c), (True, True, 0., 20., 30.))
+
+    def test_plane_source_gap_cannot_borrow_a_still_cached_frame(self):
+        rt = _runtime(stat=self._stat(), snapshot={"kins_type": 2, "twp_defined": 1, "twp_active": 1,
+                      "twp_pose_a": 0., "twp_pose_b": 20., "twp_pose_c": 30.}, get_plane_snapshot=lambda _stat: None)
+        p = rt.poll_status()
+        for key in ('plane_session', 'kins_type', 'twp_defined', 'twp_active', 'twp_plane', 'twp_datum',
+                    'twp_pose_a', 'twp_pose_b', 'twp_pose_c'):
+            self.assertIsNone(getattr(p, key), key)
+        self.assertIsNone(_runtime(stat=self._stat()).poll_status().plane_session)
+
+    def test_commanded_joints_never_fall_back_to_encoder_positions(self):
+        stat = self._stat(joints=6, axis_mask=63, joint_position=(1., 2., 3., 0., 20., 30.),
+                          joint_actual_position=(1.002, 2., 3., .0005, 20.0005, 30.0005))
+        rt = _runtime(stat=stat, get_twp_capable=lambda: True)
+        first = rt.poll_status().joint_commanded_pos
+        stat.joint_actual_position = (1.001, 2., 3., -.0005, 19.9995, 29.9995)
+        self.assertEqual(rt.poll_status().joint_commanded_pos, first)
+        stat.joint_position = None
+        self.assertIsNone(rt.poll_status().joint_commanded_pos)
+
+    def test_non_plane_machine_does_not_read_commanded_joints(self):
+        class ThreeAxis(_Stat):
+            @property
+            def joint_position(self):
+                raise AssertionError('not used on a machine without a plane')
+        stat = ThreeAxis(**self._stat().__dict__)
+        self.assertIsNone(_runtime(stat=stat, get_twp_capable=lambda: False).poll_status().joint_commanded_pos)
+
     def test_twp_pose_a_rides_the_snapshot_raw_including_the_sentinel(self):
         # The plane's assumed table pose. The remap's "no plane defined"
         # sentinel (-1e9) must reach the client UNTOUCHED — the client owns

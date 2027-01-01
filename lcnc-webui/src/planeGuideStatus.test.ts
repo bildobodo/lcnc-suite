@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import { INTERP_IDLE } from "./lcnc";
+import { planeExpectation, planePlanKey, planeStatusOf, readPlane, type PlaneStatusContext } from "./planeGuideStatus";
+import { newPlaneGuide, planeGuideView } from "./planeGuide";
+
+const P = { origin: [4, 6, 8], datum: [10, 20, 30], rotation: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
+const context: PlaneStatusContext = { publication: 9, session: 'ws-1', fresh: true, probeTool: 99, motionWhy: null };
+function wire() {
+  return { data: { plane_session: 'opaque-session', twp_defined: true, twp_active: true,
+    twp_plane: [14, 26, 38, 0, 0, 1, 1, 0, 0], twp_datum: [10, 20, 30],
+    twp_pose_a: 0, twp_pose_b: 0, twp_pose_c: 0, rotary_abc: [0, 0, 0],
+    joint_commanded_pos: [0, 0, -10, 0, 0, 0], kins_type: 2, g5x_index: 6,
+    g5x_offset: [99, 98, 97, 0, 0, 0, 0, 0, 0], rotation_xy: 0,
+    wcs_table: [{ x: 10, y: 20, z: 30, a: 0, b: 0, c: 0, u: 0, v: 0, w: 0, r: 0 }],
+    wcs_prov_open: [false], wcs_prov_a: [null], interp_state: INTERP_IDLE, inpos: true, current_vel: 0,
+    controller_error: false, reader_fresh: true, tool_number: 5, tool_table_z: 50,
+    tool_offset: [0, 0, 50, 0, 0, 0, 0, 0, 0], gcodes: [430, 900] },
+    coord_basis: { state: 'confirmed', open_rows: [] }, plane_points: null, plane_results: null };
+}
+const state = (raw: unknown) => planeStatusOf(raw, context);
+describe('one adopted plane status', () => {
+  it('removes the saved datum from the composed origin; uses a right-handed triad', () => {
+    const s = state(wire());
+    expect(s.plane).toEqual(P); expect(s.datumMatches).toBe(true);
+    expect(planeExpectation(s)).toEqual({ ...P, defined: true, active: true });
+    expect(s).toMatchObject({ fresh: true, settled: true, toolLengthKnown: true,
+      connection: { session: 'ws-1', planeSession: 'opaque-session' } });
+  });
+  it('neither G59 values nor an unconfirmed file row prove G54', () => {
+    const w = wire(); w.coord_basis.state = 'unconfirmed';
+    expect(state(w).g54).toBeNull(); expect(state(w).datumMatches).toBeNull();
+    w.data.g5x_index = 1;
+    expect(state(w).g54?.slice(0, 3)).toEqual([99, 98, 97]); expect(state(w).datumMatches).toBe(false);
+  });
+  it('an unread / tilted provenance is not datum equality', () => {
+    const w = wire(); w.data.wcs_prov_open = [true]; expect(state(w).datumMatches).toBeNull();
+    expect(state({ ...wire(), data: { ...wire().data, wcs_prov_a: [15] } }).datumMatches).toBeNull();
+  });
+  it('uses the shared near-zero provenance boundary, including encoder-sized stamps', () => {
+    for (const a of [-.0005, .0005, -.01, .01]) {
+      const w = { ...wire(), data: { ...wire().data, wcs_prov_a: [a] } };
+      expect(state(w).datumMatches).toBe(true);
+    }
+    for (const a of [-.01001, .01001]) {
+      const w = { ...wire(), data: { ...wire().data, wcs_prov_a: [a] } };
+      expect(state(w).datumMatches).toBeNull();
+    }
+  });
+  it.each(['plane_session', 'twp_defined', 'twp_plane', 'twp_datum', 'reader_fresh'])('missing %s proves no completed step', field => {
+    const w = wire(), data = { ...w.data } as Record<string, unknown>; delete data[field];
+    const s = state({ ...w, data });
+    expect(planeGuideView(newPlaneGuide('head'), s).marks.head).not.toBe('done');
+  });
+  it('null, absent and false retain their different meanings', () => {
+    expect(state({}).plane).toBeUndefined(); expect(state({}).recovery).toBeUndefined();
+    expect(state({ data: { twp_defined: false }, plane_results: null })).toMatchObject({ plane: null, recovery: null });
+    expect(state({}).settled).toBeNull(); expect(readPlane({ ...P, rotation: [[0, 0, 0], [0, 0, 0], [0, 0, 0]] })).toBeNull();
+  });
+  it('status and applied G43 must prove a tool length; a bare magnitude does not', () => {
+    const w = wire(); w.data.gcodes = [490, 900]; expect(state(w).toolLengthKnown).toBe(false);
+    expect(state({ ...w, data: { ...w.data, tool_table_z: undefined, tool_length: 50 } }).toolLengthKnown).toBeNull();
+  });
+});
+describe('gateway recovery', () => {
+  const raw = (possible: boolean, reason: string | null) => ({ ...wire(), plane_results: {
+    recovery: { restore_id: 'restore-1', possible, reason }, old_definition: P,
+    valid: false, applied: false, invalid_reason: 'Commit stopped' } });
+  it('the first frame on another page supplies the complete saved definition and right', () => {
+    const s = state(raw(true, null));
+    expect(planeGuideView(newPlaneGuide('head'), s)).toMatchObject({ oldDefinition: P, restoreId: 'restore-1' });
+  });
+  it('the exact refusal survives even when G54 is unread; reset closes too', () => {
+    const w = raw(false, 'Reader changed — review the plane'); w.coord_basis.state = 'unconfirmed';
+    expect(planeGuideView(newPlaneGuide('head'), state(w))).toMatchObject({ reason: 'Reader changed — review the plane', restoreId: null, oldDefinition: P });
+    expect(state({ ...w, plane_results: null }).recovery).toBeNull();
+  });
+  it('malformed / absent fields cannot stand in for a positive verdict', () => {
+    for (const results of [{}, { recovery: {} }, { recovery: { restore_id: 'r', possible: true, reason: null } }]) {
+      const s = state({ ...wire(), plane_results: results });
+      expect(s.recovery).toBeUndefined(); expect(planeGuideView(newPlaneGuide('head'), s).restoreId).toBeNull();
+    }
+  });
+});
+describe('the preview request identity', () => {
+  it('reads the six-axis chain from LinuxCNC MAX_JOINTS, ignoring only the tail', () => {
+    const w = wire(), before = planePlanKey(w, state(w));
+    expect(before).not.toBeNull();
+    w.data.joint_commanded_pos.push(...Array(10).fill(0));
+    expect(planePlanKey(w, state(w))).toBe(before);
+    w.data.joint_commanded_pos[15] = 123;
+    expect(planePlanKey(w, state(w))).toBe(before);
+    w.data.joint_commanded_pos[4] = 1;
+    expect(planePlanKey(w, state(w))).not.toBe(before);
+    w.data.joint_commanded_pos = w.data.joint_commanded_pos.slice(0, 5);
+    expect(planePlanKey(w, state(w))).toBeNull();
+  });
+  it('encoder jitter keeps it; a commanded jog changes it', () => {
+    const w = wire(), before = planePlanKey(w, state(w));
+    w.data.rotary_abc = [.0005, -.0005, .0005];
+    expect(planePlanKey(w, state(w))).toBe(before);
+    w.data.joint_commanded_pos[4] = 1;
+    expect(planePlanKey(w, state(w))).not.toBe(before);
+  });
+  it('waits until rest, closes on a gap, never uses actual in place of command', () => {
+    const w = wire(); w.data.inpos = false;
+    expect(planePlanKey(w, state(w))).toBeNull(); w.data.inpos = true;
+    expect(planePlanKey(w, state(w))).not.toBeNull();
+    expect(planePlanKey(w, { ...state(w), fresh: false })).toBeNull();
+    expect(planePlanKey({ data: { ...w.data, joint_commanded_pos: null } }, state(w))).toBeNull();
+  });
+});

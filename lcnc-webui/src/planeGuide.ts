@@ -1,5 +1,5 @@
 // Plane setup, part 25A: a pure projection of read-back state, with a small
-// explicit memory for operator choices and a failed commit's recovery right.
+// explicit memory for operator choices. Recovery belongs to the gateway.
 // No Vue, IO, commands or navigation effects. The page may open ANY step;
 // opening it does not change this state. Admission remains the gateway's.
 import { rotaryDeltaDeg, TWP_POSE_EPS_DEG, TWP_POSE_NONE_BELOW } from "./twpPose";
@@ -20,10 +20,9 @@ export interface PlaneDefinition {
   rotation: readonly (readonly number[])[];
   datum: readonly number[];
 }
-/** Current identities, NOT the epochs stored in an old measurement basis.
- * session is the page's WS generation; link/reader are gateway generations.
- * Missing current identities keep recovery closed (see plane-guide.md). */
-export interface PlaneConnection { session: string; link: string; reader: string }
+/** The WS session and the opaque identity carried WITH this plane picture.
+ * Equality binds choices; it never judges the gateway's restore right. */
+export interface PlaneConnection { session: string; planeSession: string }
 export interface PlaneBasis { connection: PlaneConnection; g54: readonly number[] }
 export interface PlaneBinding { basis: PlaneBasis; definition: PlaneDefinition }
 export interface PlaneCollection {
@@ -61,25 +60,24 @@ export interface PlaneStatus {
   toolLengthKnown: boolean | null;
   points: PlaneCollection | null | undefined;
   results: PlaneCollection | null | undefined;
+  recovery: PlaneRecovery | null | undefined;
   motionWhy: string | null | undefined;
 }
 export interface PlaneRecovery {
   oldDefinition: PlaneDefinition;
   restoreId: string;
-  connection: PlaneConnection | null;
-  /** Sticky: reconnecting back, or a later plausible status, grants no right. */
-  refused: string | null;
+  possible: boolean;
+  reason: string | null;
 }
 export interface PlaneGuideMemory {
   way: PlaneWay;
   keptDatum: PlaneBasis | null;
   definition: PlaneBinding | null;
   zero: (PlaneBinding & { kind: PlaneZeroKind }) | null;
-  recovery: PlaneRecovery | null;
   failure: { step: PlaneStep; reason: string } | null;
 }
 export function newPlaneGuide(way: PlaneWay): PlaneGuideMemory {
-  return { way, keptDatum: null, definition: null, zero: null, recovery: null, failure: null };
+  return { way, keptDatum: null, definition: null, zero: null, failure: null };
 }
 /** A method change is navigation, not a reset of a pending recovery. */
 export function selectPlaneWay(m: PlaneGuideMemory, way: PlaneWay): PlaneGuideMemory {
@@ -109,10 +107,10 @@ export function samePlane(a: PlaneDefinition | null | undefined, b: PlaneDefinit
     && a.rotation.every((row, i) => near(row, b.rotation[i]!, ROTATION_TOL));
 }
 function knownConnection(c: PlaneConnection | null): c is PlaneConnection {
-  return c !== null && [c.session, c.link, c.reader].every(v => typeof v === "string" && v.length > 0);
+  return c !== null && [c.session, c.planeSession].every(v => typeof v === "string" && v.length > 0);
 }
 function sameConnection(a: PlaneConnection | null, b: PlaneConnection | null): boolean {
-  return knownConnection(a) && knownConnection(b) && a.session === b.session && a.link === b.link && a.reader === b.reader;
+  return knownConnection(a) && knownConnection(b) && a.session === b.session && a.planeSession === b.planeSession;
 }
 function basis(s: PlaneStatus): PlaneBasis | null {
   return s.fresh && knownConnection(s.connection) && vector(s.g54, 10)
@@ -132,13 +130,9 @@ function definitionStep(way: PlaneWay): PlaneStep { return way === "probe" ? "fa
 
 /** Call on every adopted status, even while the view is closed. Once an
  * observed basis is lost, returning to its numbers does not resurrect it.
- * Unknown data suspends proof; a known epoch change revokes it permanently.
- * This never discards a failed commit's old definition. */
+ * Unknown data suspends proof; a known source change revokes it permanently. */
 export function observePlaneGuide(m: PlaneGuideMemory, s: PlaneStatus): PlaneGuideMemory {
   let next = { ...m };
-  if (m.recovery && knownConnection(s.connection) && !sameConnection(m.recovery.connection, s.connection)) {
-    next.recovery = { ...m.recovery, refused: m.recovery.refused ?? "Connection changed — review the saved definition" };
-  }
   const current = basis(s), held = m.definition?.basis ?? m.keptDatum;
   if (held && ((knownConnection(s.connection) && !sameConnection(held.connection, s.connection))
       || s.fresh && readable(s.plane) && s.datumMatches === false
@@ -166,32 +160,22 @@ export type PlaneGuideEvent =
   | ({ type: "definition"; expected: PlaneDefinition } & PlaneReadback)
   | ({ type: "zero"; expected: PlaneDefinition; kind: PlaneZeroKind } & PlaneReadback)
   | ({ type: "restored"; expected: PlaneDefinition } & PlaneReadback)
-  | { type: "failed"; step: PlaneStep; error: string; invalidReason?: string | null }
-  | { type: "commitFailed"; oldDefinition: PlaneDefinition; restoreId: string; connection: PlaneConnection | null; error: string }
-  | { type: "restoreRefused"; error: string };
+  | { type: "failed"; step: PlaneStep; error: string; invalidReason?: string | null };
 interface PlaneReadback { after: number; connection: PlaneConnection }
 
 export function updatePlaneGuide(m: PlaneGuideMemory, s: PlaneStatus, event: PlaneGuideEvent): PlaneGuideMemory {
   const n = observePlaneGuide(m, s), b = basis(s);
   if (event.type === "failed") return { ...n, failure: { step: event.step, reason: event.invalidReason || event.error } };
-  if (event.type === "restoreRefused") return { ...n,
-    recovery: n.recovery ? { ...n.recovery, refused: event.error } : null,
-    failure: { step: readable(s.plane) ? "align" : "face", reason: event.error } };
-  if (event.type === "commitFailed") {
-    if (!readable(event.oldDefinition) || !event.restoreId) return { ...n, failure: { step: "zero", reason: event.error } };
-    return { ...n, recovery: { oldDefinition: copyPlane(event.oldDefinition), restoreId: event.restoreId,
-      connection: event.connection ? { ...event.connection } : null,
-      refused: !knownConnection(event.connection) || knownConnection(s.connection) && !sameConnection(event.connection, s.connection)
-        ? "Connection changed — review the saved definition" : null },
-    failure: { step: "zero", reason: event.error } };
-  }
   if (!b || s.settled !== true) return n;
   if (event.type === "keepDatum") return s.fixture === 1 && s.frame === "identity"
     ? { ...n, keptDatum: b, failure: null } : n;
+  // A reply cannot retire a right which the publication still shows open.
+  // An absent field is unknown, not proof that no restore is pending.
+  if (s.recovery !== null) return n;
   if (event.type === "useExisting" || event.type === "keepPlaneZero") {
     // Explicit operator choices on the plane SHOWN now, no command or
     // pretend command acknowledgement. Neither can discard a recovery right.
-    if (n.recovery || s.datumMatches !== true || !samePlane(event.expected, s.plane)) return n;
+    if (s.datumMatches !== true || !samePlane(event.expected, s.plane)) return n;
     const held = { basis: b, definition: copyPlane(s.plane!) };
     if (event.type === "useExisting") return { ...n, definition: held,
       keptDatum: n.way === "angles" ? b : n.keptDatum, failure: null };
@@ -203,17 +187,16 @@ export function updatePlaneGuide(m: PlaneGuideMemory, s: PlaneStatus, event: Pla
   if (s.datumMatches !== true || !samePlane(event.expected, s.plane)) return n;
   const binding: PlaneBinding = { basis: b, definition: copyPlane(s.plane!) };
   if (event.type === "restored") {
-    if (!n.recovery || n.recovery.refused || !sameConnection(n.recovery.connection, s.connection)
-        || !samePlane(n.recovery.oldDefinition, s.plane) || s.active !== true || s.frame !== "plane" || s.fixture !== 6) return n;
-    return { ...n, definition: binding, zero: null, recovery: null, failure: null };
+    if (s.active !== true || s.frame !== "plane" || s.fixture !== 6) return n;
+    return { ...n, definition: binding, zero: null, failure: null };
   }
   if (event.type === "zero") {
     // The commit's final plane frame is read back; G69's intermediate state
     // (even defined/active with identity kins) cannot finish the Zero step.
     if (s.active !== true || s.frame !== "plane" || s.fixture !== 6) return n;
-    return { ...n, definition: binding, zero: { ...binding, kind: event.kind }, recovery: null, failure: null };
+    return { ...n, definition: binding, zero: { ...binding, kind: event.kind }, failure: null };
   }
-  return { ...n, definition: binding, zero: null, recovery: null, failure: null };
+  return { ...n, definition: binding, zero: null, failure: null };
 }
 
 export interface PlaneGuideView {
@@ -273,13 +256,13 @@ export function planeGuideView(memory: PlaneGuideMemory, s: PlaneStatus): PlaneG
   // After the measured plane is committed, the probe is deliberately taken
   // upright for changing tools. That is the Tool stage's first substep.
   if (m.way === "probe" && zero && (!cutter || upright && s.frame === "identity" && s.active === false)) start = "tool";
-  if (m.recovery) {
+  if (s.recovery) {
     marks.zero = "bad"; marks.ready = "todo";
-    start = m.recovery.refused ? (readable(s.plane) ? "align" : "face") : "zero";
+    start = s.recovery.possible !== true ? (readable(s.plane) ? "align" : "face") : "zero";
     if (!steps.includes(start)) start = definitionStep(m.way);
-    reason = m.recovery.refused ?? reason ?? "Commit stopped — review the remaining plane";
+    reason = s.recovery.reason ?? "Restore the saved plane, or probe the face again";
   }
-  if (inputUnknown) reason = "Machine state not read — wait for a fresh status";
+  if (inputUnknown && !s.recovery?.reason) reason = "Machine state not read — wait for a fresh status";
   const motionWhy = !proof ? "Machine state not read — wait for a fresh status"
     : s.motionWhy === undefined ? "Motion permission not read" : s.motionWhy;
   const alignWhy = motionWhy ?? (!(s.fixture === 1 || s.fixture === 6 && frame) ? "Select G54 first"
@@ -287,13 +270,13 @@ export function planeGuideView(memory: PlaneGuideMemory, s: PlaneStatus): PlaneG
   const tableZero = vector(s.abc, 3) && Math.abs(rotaryDeltaDeg(s.abc[0]!, 0)) <= TWP_POSE_EPS_DEG;
   const toolChangeWhy = motionWhy ?? (!tableZero ? "Table must be at 0"
     : !upright || s.frame !== "identity" || s.active !== false ? "Move upright first" : null);
-  const recovery = m.recovery;
+  const recovery = s.recovery;
   const restoreStateKnown = s.plane === null && s.active === false || readable(s.plane) && s.active !== null;
   return { steps, marks, start, reason, alignWhy, toolChangeWhy,
-    resetResultsWhy: recovery ? "Restore or define a new plane first" : null,
-    restoreId: recovery && !recovery.refused && proof && motionWhy === null && restoreStateKnown
-      && sameConnection(recovery.connection, s.connection) ? recovery.restoreId : null,
-    oldDefinition: recovery ? copyPlane(recovery.oldDefinition) : null,
+    resetResultsWhy: recovery === undefined ? "Recovery state not read" : recovery ? "Restore or define a new plane first" : null,
+    restoreId: recovery?.possible === true && s.fresh && s.settled === true && s.motionWhy === null && restoreStateKnown
+      ? recovery.restoreId : null,
+    oldDefinition: recovery && readable(recovery.oldDefinition) ? copyPlane(recovery.oldDefinition) : null,
     zeroKind: zero ? m.zero!.kind : null,
     toolPhase: !proof || !vector(s.abc, 3) || !cutterKnown || s.toolLengthKnown === null ? "unknown"
       : ready ? "done" : cutter ? "align" : upright && s.frame === "identity" && s.active === false ? "change" : "upright",

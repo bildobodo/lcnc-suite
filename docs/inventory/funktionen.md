@@ -4,10 +4,10 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 ## Vollständigkeit der Quellen
 
-- **Quellen vollständig erfasst:** ja (1329 Atome in 17 Quellen)
+- **Quellen vollständig erfasst:** ja (1354 Atome in 17 Quellen)
 - **Ungelöste Stellen:** 0
 - **Ausgeschlossen (außerhalb der Grenze, mit Grund):** 1
-- **Familien mit offenen Varianten:** 50 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
+- **Familien mit offenen Varianten:** 52 — das Atom steht, seine Varianten sind nicht einzeln abgeleitet
 - **Anzeigen** (was die Oberfläche zusagt, etwa „Kompensation bestätigt aktiv“) haben keine Quelle mit Atomen; ihr Katalog sichtbarer Zusagen folgt als eigener Schritt.
 - **Belegt** heißt hier: ein benannter Test existiert mit diesem Titel. Ob er lief und bestand, zeigt die Abdeckung eines Laufs: der Schritt `coverage` des Merge-Gates (scripts/inventory/coverage.py, `coverage.md` in seinen Logs).
 
@@ -224,7 +224,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 | **Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige** `F-COORD` | — | 2 | 6 | 6 | 0 |
 | **Kinematik-Modus umschalten: Machine, TCP, Plane** `F-KINS` | Leiste › Jog | 3 | 1 | 1 | 0 |
 | **Geschwenkte Ebene (TWP): erfassen, aufheben, neu ausrichten** `F-TWP` | Leiste › Setup | 31 | 3 | 3 | 0 |
-| **Geführte Ebene: Winkel definieren und Kopf ausrichten (Backend)** `F-PLANE-SETUP` | — | 2 | 5 | 5 | 0 |
+| **Geführte Ebene: Winkel definieren und Kopf ausrichten** `F-PLANE-SETUP` | Leiste › Setup, Leiste › Setup › Plane Setup | 23 | 7 | 7 | 0 |
 
 ### Antippen (Touch-off) und Nullen je Achse
 
@@ -275,7 +275,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 - **S3 (Wirkung):** Erfassen, Ausrichten und Aufheben ändern Ebene und Nullpunkt, wie die Anzeige es sagt. — gilt für: Machine, Plane
   - Beleg: script: `twp_capture_check.py` — {label}: gateway capture ok (je: A=35) (live, nicht im Gate); script: `twp_capture_check.py` — {label}: plane normal == tool axis (je: A=35) (live, nicht im Gate); script: `twp_capture_check.py` — {label}: DRO ~0 at the tip (je: A=35) (live, nicht im Gate); script: `twp_reorient_check.py` — tool normal to plane again (live, nicht im Gate); script: `twp_reorient_check.py` — stored plane unchanged by the re-orient (live, nicht im Gate); script: `twp_capture_check.py` — G: G69 recovers — undefined, G54, identity kins, machine ON (live, nicht im Gate)
 
-### Geführte Ebene: Winkel definieren und Kopf ausrichten (Backend)
+### Geführte Ebene: Winkel definieren und Kopf ausrichten
 
 - **S1 (Ablehnung):** Winkel verlangen convention=rotated und vollständige endliche Werte; eine bestehende Ebene verlangt eine ausdrückliche, passende Ersetzungsbestätigung. — gilt für: 6axis_twp_xyzabc
   - Beleg: gateway: `test_plane_gateway.py` — test_define_requires_convention_and_finite_complete_fields; gateway: `test_plane_gateway.py` — test_existing_plane_needs_exact_explicit_replacement
@@ -287,6 +287,10 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
   - Beleg: gateway: `test_plane_gateway.py` — test_abort_during_bc_leaves_identity_defined_and_plane_frame_closed
 - **S5 (Ablehnung):** Aktuelle Controller-Lesungen entscheiden vor der Warteschlange und erneut im Schreib-Thread; eine inzwischen geänderte Ebene wird nicht ersetzt. — gilt für: 6axis_twp_xyzabc
   - Beleg: gateway: `test_plane_gateway.py` — test_current_gate_before_queue; gateway: `test_plane_gateway.py` — test_current_plane_checked_again_in_write_thread
+- **S6 (Daten):** Die Seite bestätigt Schritte erst mit einer späteren passenden Maschinenlesung; ein später alter Zielbescheid öffnet Align nicht. Halten sendet genau die geprüfte Ebene und das angezeigte Ziel. — gilt für: 6axis_twp_xyzabc
+  - Beleg: browser: `plane-known-angles.spec.ts` — Known Angles: navigation is free; definition waits for complete later read-back; browser: `plane-known-angles.spec.ts` — Align: a tap does nothing; a hold sends exactly the read target and plane; browser: `plane-known-angles.spec.ts` — a preview closes through motion; a late old answer cannot reopen it
+- **S7 (Zeichnung):** Die Winkelansicht zeigt das laut Status eingesetzte Werkzeug; leer oder unbekannt zeichnet kein Werkzeug. Eine verkleinerte Seitenfläche schaltet die Wegwahl um, ohne eine andere Fenstergrösse vorauszusetzen. — gilt für: 6axis_twp_xyzabc
+  - Beleg: browser: `plane-known-angles.spec.ts` — Known Angles draws the actual spindle tool; unknown or empty means no glyph; browser: `plane-guide-layout.spec.ts` — 1600 by 1000: both labelled rows fit; a smaller pane changes method navigation without resizing the window
 
 ## Programm
 
@@ -762,7 +766,7 @@ Erzeugt von `scripts/inventory/functions.py` aus `functions.json` und den Atomen
 
 | Funktion | Bedienort | Atome | Aussagen | Belegt | Offen |
 |---|---|---|---|---|---|
-| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 218 | 0 | 0 | Aussagen noch nicht formuliert |
+| **Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe** `SYS-CONTROLS` | Auswahlgruppen, Detailkarte, Menü „More“, jeder Dialog, jedes Bedienelement, „?“-Hilfe | 222 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung** `SYS-CONN` | — | 26 | 5 | 5 | 0 |
 | **Statusübertragung (Rahmen und gemeinsame Felder)** `SYS-STATUS` | — | 9 | 0 | 0 | Aussagen noch nicht formuliert |
 | **Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile** `SYS-CONFIG` | — | 32 | 0 | 0 | Aussagen noch nicht formuliert |
@@ -830,7 +834,8 @@ Dieselben Funktionen, geordnet nach dem Ort, an dem man sie bedient.
 | Kompensationsfrage (Werkzeugwechsel, Programmende, Abbruch) | Abbrechen (Abort) `F-ABORT`<br>Frage der Flächenkompensation: vor und nach dem Vermessen eines Werkzeugs, am Programmende und nach einem Abbruch `F-COMPASK` |
 | Kopfzeile | Herunterfahren `F-SHUTDOWN`<br>G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik `F-GCODEVIEW`<br>Einstellungen öffnen, speichern, verwerfen, zurücksetzen `F-SETTINGS`<br>Darstellung: Farbschema, Vollbild, Bildschirm wach halten `F-DISPLAY`<br>Meldungen: Nachrichtenzentrale, Filter, Kopieren, Löschen `F-MESSAGES` |
 | Leiste › Jog | Betriebsart: Manuell, MDI, Automatik `F-MODE`<br>Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren `F-JOG`<br>Kinematik-Modus umschalten: Machine, TCP, Plane `F-KINS` |
-| Leiste › Setup | Referenzieren und Referenz aufheben `F-HOME`<br>Anfahren: G30, Maschinennull, Werkstücknull `F-GOTO`<br>Antippen (Touch-off) und Nullen je Achse `F-TOUCHOFF`<br>Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen `F-WCS`<br>Geschwenkte Ebene (TWP): erfassen, aufheben, neu ausrichten `F-TWP` |
+| Leiste › Setup | Referenzieren und Referenz aufheben `F-HOME`<br>Anfahren: G30, Maschinennull, Werkstücknull `F-GOTO`<br>Antippen (Touch-off) und Nullen je Achse `F-TOUCHOFF`<br>Nullpunkte: aktives System wählen (G54 …), Tabelle bearbeiten und löschen `F-WCS`<br>Geschwenkte Ebene (TWP): erfassen, aufheben, neu ausrichten `F-TWP`<br>Geführte Ebene: Winkel definieren und Kopf ausrichten `F-PLANE-SETUP` |
+| Leiste › Setup › Plane Setup | Geführte Ebene: Winkel definieren und Kopf ausrichten `F-PLANE-SETUP` |
 | Leiste › Sicherheit | Freigeben (Arm) und Sperren `F-ARM`<br>Not-Halt auslösen und zurücksetzen `F-ESTOP`<br>Maschine ein und aus `F-POWER`<br>G-Code ansehen, aktive Codes, Codewort-Referenz, Statistik `F-GCODEVIEW` |
 | Leiste › Speeds | Tippbetrieb (Jog): Taste, Schritt, Geschwindigkeit, vor dem Referenzieren `F-JOG`<br>Overrides (Speeds): Vorschub, Eilgang, Spindel `F-OVERRIDE` |
 | Leiste › Spindel | Spindel von Hand: Rechts, Links, Stopp, Drehzahl `F-SPINDLE`<br>Kühlmittel: Flood und Mist `F-COOLANT` |
@@ -857,5 +862,5 @@ Dieselben Funktionen, geordnet nach dem Ort, an dem man sie bedient.
 | jedes Bedienelement | Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe `SYS-CONTROLS` |
 | „?“-Hilfe | Bedienelemente: Katalog, Freigaben, Erklärung am Element, Dialoge, Hilfe `SYS-CONTROLS` |
 
-**Ohne eigenes Bedienelement** (über Befehle, Tasten, Einstellungen oder das Gateway): Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige `F-COORD`, Geführte Ebene: Winkel definieren und Kopf ausrichten (Backend) `F-PLANE-SETUP`, Geführte Ebene: Flächenpunkte messen und definieren (Backend) `F-PLANE-FACE`, Geführte Ebene: lokal messen und Ergebnis übernehmen (Backend) `F-PLANE-LOCAL`, Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung `SYS-CONN`, Statusübertragung (Rahmen und gemeinsame Felder) `SYS-STATUS`, Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile `SYS-CONFIG`
+**Ohne eigenes Bedienelement** (über Befehle, Tasten, Einstellungen oder das Gateway): Koordinatenbasis: was LinuxCNC tatsächlich anwendet (F-G5X Schritt 1) — Lesen, Antast-Schutz, Startprüfung, Anzeige `F-COORD`, Geführte Ebene: Flächenpunkte messen und definieren (Backend) `F-PLANE-FACE`, Geführte Ebene: lokal messen und Ergebnis übernehmen (Backend) `F-PLANE-LOCAL`, Verbindung: Anmeldung, Herzschlag, Wiederverbindung, Auslieferung `SYS-CONN`, Statusübertragung (Rahmen und gemeinsame Felder) `SYS-STATUS`, Maschinenkonfiguration lesen: Achsen, Gelenke, Grenzen, Kinematik, Remaps, Profile `SYS-CONFIG`
 

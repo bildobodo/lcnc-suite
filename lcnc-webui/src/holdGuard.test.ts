@@ -14,7 +14,7 @@ import { BUTTON_TYPES, type ButtonDef } from "./machineControls";
 const MOTION_GATES = new Set([
   "run", "step", "resume", "ready", "machineFrame", "probeCycle", "toolMeasure", "goZero", "zero", "probe",
   "surfaceComp", "surfaceScan", "spindleManual", "jog", "touchoff", "touchoffRotary", "twpCapture",
-  "toolChangeConfirm", "compAnswer", "idle",
+  "toolChangeConfirm", "compAnswer", "idle", "twpOrient",
 ]);
 
 // The gates that admit nothing that starts motion — each with its reason. A
@@ -31,6 +31,8 @@ const NON_MOTION_GATES: Record<string, string> = {
   parameterRead: "the confirmed G30 read",
   g30Capture: "a G30 draft from the current position; nothing written",
   g30Write: "writes the G30 parameters (#5181–#5189); moves nothing",
+  twpDefine: "defines a coordinate plane; moves no axis",
+  planeResultCommit: "writes or restores a plane definition; moves no axis",
 };
 
 // Under a motion gate, no hold — and why.
