@@ -9,7 +9,7 @@ import { fmtCoord, fmtUnit } from './format';
 import { confirmedSection } from './defaults';
 import { status } from './lcncWs';
 import { useFire, usePermissions, usePermissionReasons } from './permissions';
-import { facePoints, localMeasurements, probeBookWhy, probeMotion, FACE_SLOTS,
+import { facePoints, localMeasurements, probeBookWhy, probeMotion, cornerEdgeName, FACE_SLOTS,
   type FaceSlot, type LocalKey, type ZeroSource } from './planeProbe';
 import { finite, numbers, object, planeExpectation } from './planeGuideStatus';
 import { planeBusy, planeChoice, planeFacts as facts, planeMemory, planeReadbackPending,
@@ -55,11 +55,11 @@ const needsReplacement = computed(() => currentExists.value && (face.value ? poi
 const done = computed(() => face.value ? FACE_SLOTS.map(faceDone) : localKeys.value.map(localDone));
 const next = computed(() => face.value ? faceSlot.value - 1 : Math.max(0, localKeys.value.indexOf(localKey.value)));
 function localLabel(key: LocalKey) {
-  return key === 'z' ? 'Z' : key.startsWith('hole_') ? `Hole ${key.slice(-1)}` : `Edge ${key.split('_')[1]!.toUpperCase()} · Point ${key.slice(-1)} of 2`;
+  return key === 'z' ? 'Z' : key.startsWith('hole_') ? `Hole ${key.slice(-1)}` : `${cornerEdgeName(corner.value, key.split('_')[1] as 'x' | 'y')} · Point ${key.slice(-1)} of 2`;
 }
 const progress = computed(() => face.value ? faceSlot.value === 4 ? 'Check Point 4' : `Point ${faceSlot.value} of 3` : localLabel(localKey.value));
 const stages = computed(() => [{ label: 'Z', kept: keepZ.value, done: localDone('z') },
-  ...[0, 1].map(i => ({ label: mode.value === 'corner' ? `Edge ${i ? 'Y' : 'X'}` : `Hole ${i + 1}`, kept: keepXY.value,
+  ...[0, 1].map(i => ({ label: mode.value === 'corner' ? cornerEdgeName(corner.value, i ? 'y' : 'x') : `Hole ${i + 1}`, kept: keepXY.value,
     done: mode.value === 'corner' ? localKeys.value.slice(i * 2, i * 2 + 2).every(localDone) : localDone(localKeys.value[i]!) }))]);
 const expected = computed(() => planeExpectation(facts.value));
 const commonWhy = computed(() => !facts.value.fresh || !facts.value.connection || facts.value.recovery === undefined
@@ -110,7 +110,7 @@ const resetWhy = computed(() => commonWhy.value ?? view.value.resetResultsWhy
   ?? (!book.value ? 'No measurements to reset' : book.value.running !== false ? 'Stop the measurement first' : null));
 const instruction = computed(() => face.value ? `Jog above point ${faceSlot.value}, well apart.`
   : zFirst.value ? 'Jog above the face for local Z.' : mode.value === 'holes' ? `Jog inside hole ${localKey.value.slice(-1)}, at probing depth.`
-    : `Jog beside edge ${localKey.value.split('_')[1]!.toUpperCase()}, at the next point.`);
+    : `Jog beside the ${cornerEdgeName(corner.value, localKey.value.split('_')[1] as 'x' | 'y').toLowerCase()}, at the next point.`);
 const note = computed(() => (ready.value ? finishWhy.value : pointWhy.value)
   ?? (planeMemory.value.failure?.step === props.stage ? planeMemory.value.failure.reason : null));
 // The Store revokes the source/plane-bound draft, including KEEP. Consent
@@ -179,7 +179,7 @@ const actionKey = computed(() => JSON.stringify([props.stage, book.value?.id, bo
         <template #progress>
         <MachineSelect gate="planeDraft" :disabled="busy" aria-label="Contact to probe" :model-value="face ? String(faceSlot) : localKey" @update:model-value="selectPoint">
           <template v-if="face"><option v-for="s in FACE_SLOTS.filter(s => s < 4 || check)" :key="s" v-memo="[s, faceDone(s)]" :value="String(s)">{{ faceDone(s) ? '✓ ' : '' }}{{ s === 4 ? 'Check Point 4' : `Point ${s} of 3` }}</option></template>
-          <template v-else><option v-for="k in ['z', ...localKeys] as LocalKey[]" :key="k" v-memo="[k, localDone(k)]" :value="k">{{ localDone(k) ? '✓ ' : '' }}{{ localLabel(k) }}</option></template>
+          <template v-else><option v-for="k in ['z', ...localKeys] as LocalKey[]" :key="k" v-memo="[k, localDone(k), localLabel(k)]" :value="k">{{ localDone(k) ? '✓ ' : '' }}{{ localLabel(k) }}</option></template>
         </MachineSelect>
         </template>
       </PlaneProbePicture>

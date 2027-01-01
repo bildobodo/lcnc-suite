@@ -4,9 +4,11 @@ import { ctl } from './ctl';
 import { P, openProvenPlane, guide, btn, step, cmds, hold, plane, adoptPlane } from './plane-guide';
 import { installHoldClock, onPageClock } from './holdClock';
 import { probeEntry, PROBE_SETTINGS } from './plane-probe-input';
+import { settleLayout, type LayoutViewport } from './layout-fixtures';
+import { sidewaysOverflow } from './layout-audit';
 
-async function openProbe(page: Page) {
-  await installHoldClock(page); await openProvenPlane(page, null);
+async function openProbe(page: Page, viewport?: LayoutViewport) {
+  await installHoldClock(page); await openProvenPlane(page, null, viewport);
   await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { probe: PROBE_SETTINGS } } });
   await btn(page, 'Probe Face').click();
 }
@@ -24,6 +26,38 @@ function localBook(measurements: Record<string, unknown> = {}, candidates: Recor
 const zRow = { state: 'complete', run_id: 10, error: null, value: { z_mm: .25 } };
 async function publishFace(page: import("@playwright/test").Page, book: unknown) { await publishPlane(page, { op: 'status_delta', data: {}, envelope: { plane_points: book } }); }
 async function publishLocal(page: import("@playwright/test").Page, book: unknown) { await publishPlane(page, { op: 'status_delta', data: {}, envelope: { plane_results: book } }); }
+
+for (const [corner, label, x, y] of [
+  ['front_left', 'Front Left', 'Front Edge', 'Left Edge'], ['front_right', 'Front Right', 'Front Edge', 'Right Edge'],
+  ['back_left', 'Back Left', 'Back Edge', 'Left Edge'], ['back_right', 'Back Right', 'Back Edge', 'Right Edge'],
+] as const) test(`A28.3: ${label} names both walls and preserves x/y command fields`, async ({ page }) => {
+  await openProbe(page); await adoptPlane(page, true); await publishLocal(page, localBook({ z: zRow }));
+  await guide(page).getByRole('radio', { name: label, exact: true }).click();
+  const select = guide(page).getByRole('combobox', { name: 'Contact to probe', exact: true });
+  await expect(select.locator('option')).toHaveText(['✓ Z', `${x} · Point 1 of 2`, `${x} · Point 2 of 2`, `${y} · Point 1 of 2`, `${y} · Point 2 of 2`]);
+  await expect(guide(page).locator('.progressRow span')).toHaveText(['✓ Z', `○ ${x}`, `○ ${y}`]);
+  await expect(guide(page).getByText(`Jog beside the ${x.toLowerCase()}, at the next point.`, { exact: true })).toBeVisible();
+  await ctl({ op: 'replyFor', cmd: 'twp_plane_measure', reply: { ok: false, error: 'Stopped by the fixture' } });
+  for (const [i, edge] of ['x', 'y'].entries()) {
+    await select.selectOption(`corner_${edge}_1`); await hold(page, 'Probe Point');
+    await expect.poll(() => cmds('twp_plane_measure')).toHaveLength(i + 1);
+    expect((await cmds('twp_plane_measure'))[i]).toMatchObject({ kind: 'corner_contact', corner, edge, slot: 1, result_id: 'local-1', expected_revision: 2 });
+  }
+  expect(await cmds('mdi')).toEqual([]);
+});
+
+for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
+  for (const zoom of [1, 1.5]) test(`A28.3: wall names fit ${viewport.name} ${zoom}`, async ({ page }, info) => {
+    await openProbe(page, { ...viewport, touch: true }); await adoptPlane(page, true);
+    await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+    await publishLocal(page, localBook({ z: zRow }));
+    await guide(page).getByRole('radio', { name: 'Front Right', exact: true }).click();
+    await settleLayout(page); await page.screenshot({ path: info.outputPath('edge-names.png') });
+    expect.soft(await sidewaysOverflow(guide(page))).toEqual([]);
+    await expect(guide(page).getByRole('combobox', { name: 'Contact to probe' }).locator('option[value="corner_y_1"]')).toHaveText('Right Edge · Point 1 of 2');
+    await expect(guide(page).locator('.progressRow')).toContainText('Front Edge');
+    await expect(guide(page).locator('.progressRow')).toContainText('Right Edge');
+  });
 
 test('25C: Probe Face opens its first independent held point without sending a command', async ({ page }) => {
   await openProvenPlane(page, null);
@@ -258,7 +292,9 @@ for (const command of ['twp_result_commit', 'twp_restore_plane'] as const) {
     await expect(guide(page).getByRole('status')).toHaveText('Plane set — G54 not confirmed');
     expect(await cmds('coord_read', 'twp_results_reset', 'mdi')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`${command}-read-g54.png`), fullPage: true });
-    await onPageClock(page, async () => { await page.clock.runFor(20_000); });
+    // Cross the reply/status deadline; replaying every animation frame for
+    // 20 seconds tests runner load, not retention of the confirmed result.
+    await onPageClock(page, async () => { await page.clock.fastForward(20_000); });
     await ctl({ op: 'replyFor', cmd: 'coord_read', reply: { ok: true, confirmed: true } });
     await btn(page, 'Read G54').click();
     await expect.poll(() => cmds('coord_read')).toHaveLength(1);
@@ -321,7 +357,7 @@ test('25C: Zero starts with Z, manual corner navigation cannot bypass it, and ev
   await publishLocal(page, localBook({ z: zRow }));
   await expect(guide(page).getByRole('combobox', { name: 'Contact to probe' })).toHaveValue('corner_x_1');
   await expect(btn(page, 'Probe Point')).toHaveClass(/\bprimary\b/);
-  await expect(guide(page).getByText('Jog beside edge X, at the next point.', { exact: true })).toBeVisible();
+  await expect(guide(page).getByText('Jog beside the front edge, at the next point.', { exact: true })).toBeVisible();
   await expect(guide(page).getByLabel('Plane zero progress')).toContainText('✓ Z');
   expect(await cmds('twp_plane_measure')).toHaveLength(1);
   await ctl({ op: 'replyFor', cmd: 'twp_plane_measure', reply: 'silent' });

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { facePoints, localMeasurements, probeBookWhy, probeMotion } from './planeProbe';
+import { facePoints, localMeasurements, probeBookWhy, probeMotion, cornerEdgeName } from './planeProbe';
+
+it.each([
+  ['front_left', 'x', 'Front Edge'], ['front_left', 'y', 'Left Edge'],
+  ['front_right', 'x', 'Front Edge'], ['front_right', 'y', 'Right Edge'],
+  ['back_left', 'x', 'Back Edge'], ['back_left', 'y', 'Left Edge'],
+  ['back_right', 'x', 'Back Edge'], ['back_right', 'y', 'Right Edge'],
+] as const)('A28.3: %s pair %s is the %s', (corner, edge, label) => {
+  expect(cornerEdgeName(corner, edge)).toBe(label);
+});
 
 const row = { valid: true, applied: false, invalid_reason: null, revision: 2, measuring: null };
 const face = () => ({ ...row, id: 'face', point_reference: 'ball_center', frame: 'table_relative_G54',

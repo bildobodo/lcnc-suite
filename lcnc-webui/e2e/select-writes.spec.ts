@@ -146,7 +146,7 @@ test('K316: Zero point options survive status, and progress and method still upd
   await method.selectOption('holes');
   await expect(guide(page).getByRole('textbox', { name: 'Hole 1 X', exact: true })).toBeVisible();
   await method.selectOption('corner');
-  await expect(select.locator('option')).toHaveText(['✓ Z', 'Edge X · Point 1 of 2', 'Edge X · Point 2 of 2', 'Edge Y · Point 1 of 2', 'Edge Y · Point 2 of 2']);
+  await expect(select.locator('option')).toHaveText(['✓ Z', 'Front Edge · Point 1 of 2', 'Front Edge · Point 2 of 2', 'Left Edge · Point 1 of 2', 'Left Edge · Point 2 of 2']);
 });
 
 test("desktop: the Tools type filter, the tool editor's type, the Macros bar filter, the reference's group", async ({ page }) => {

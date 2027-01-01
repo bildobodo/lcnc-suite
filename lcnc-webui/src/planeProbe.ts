@@ -7,6 +7,11 @@ export const FACE_SLOTS = [1, 2, 3, 4] as const;
 export type FaceSlot = typeof FACE_SLOTS[number];
 export const CORNERS = ['front_left', 'front_right', 'back_left', 'back_right'] as const;
 export type PlaneCorner = typeof CORNERS[number];
+/** The x pair runs along X on the front/back wall; the y pair on left/right.
+ * These are display names only. Command fields retain their x/y meaning. */
+export function cornerEdgeName(corner: PlaneCorner, edge: 'x' | 'y'): string {
+  return `${edge === 'x' ? corner.startsWith('front') ? 'Front' : 'Back' : corner.endsWith('left') ? 'Left' : 'Right'} Edge`;
+}
 export const LOCAL_KEYS = ['z', 'corner_x_1', 'corner_x_2', 'corner_y_1', 'corner_y_2', 'hole_1', 'hole_2'] as const;
 export type LocalKey = typeof LOCAL_KEYS[number];
 export type ZeroSource = 'z' | 'corner' | 'holes';
