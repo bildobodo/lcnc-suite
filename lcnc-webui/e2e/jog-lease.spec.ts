@@ -299,12 +299,24 @@ test("a simulated gamepad: a stick gesture is one lease — its reversal ONE jog
       mapping: "standard", timestamp: 0, axes: [0, 0, 0, 0],
       buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
     (window as unknown as { __pad: typeof pad }).__pad = pad;
-    Object.defineProperty(navigator, "getGamepads", { value: () => [pad, null, null, null] });
+    const observed = window as unknown as { __padReads: number };
+    observed.__padReads = 0;
+    Object.defineProperty(navigator, "getGamepads", { value: () => {
+      observed.__padReads++; return [pad, null, null, null];
+    } });
   });
   const stickX = (v: number) => page.evaluate((x) => {
     (window as unknown as { __pad: { axes: number[] } }).__pad.axes[0] = x;
   }, v);
   await open(page, { gamepad: { jogEnabled: true, mapping: { btn_rt: "none" } } });
+  await expect(jogButton(page, "X+")).toBeEnabled();
+  // Startup adopts the pad on its first read. A later polling frame must
+  // actually SEE its rest before this test deflects it; ARMED and a built
+  // viewer do not prove that. A first sample already deflected correctly
+  // stays blocked until rest (useGamepad.awaitRest).
+  const reads = await page.evaluate(() => (window as unknown as { __padReads: number }).__padReads);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __padReads: number }).__padReads))
+    .toBeGreaterThan(Math.max(1, reads));
   await stickX(1);
   const L = (await startOf()).lease!;
   expect((await sent())[0]).toMatchObject({ cmd: "jog_cont", axis: 0, via: "gamepad" });
