@@ -229,10 +229,11 @@ def make_step(nr, sv):
                    and refused.get('error') == 'Head target changed — check it again' and motion(samples, range(6)) < SAME,
                    reply=refused, expected_target=altered, motion=motion(samples, range(6)))
             # One published picture, read at rest, versus the independent STAT.
+            # STAT has a place for every possible joint, the machine's six first.
             idle()
             shown = snapshot()
-            record('COMMAND_JOINTS', isinstance(shown['shown_commanded'], list) and len(shown['shown_commanded']) == 6
-                   and error(shown['shown_commanded'], shown['commanded']) < 1e-10, state=shown)
+            record('COMMAND_JOINTS', isinstance(shown['shown_commanded'], list) and len(shown['shown_commanded']) >= 6
+                   and error(shown['shown_commanded'][:6], shown['commanded']) < 1e-10, state=shown)
             reply, samples = measured('ORIENT', lambda: raw('twp_orient', expected_plane=expected, expected_target=target))
             jr = joints(samples[-1])
             head = mm(rotation([0, 0, 1], jr[5]), rotation([0, math.sin(math.radians(nu)), math.cos(math.radians(nu))], jr[4]))
