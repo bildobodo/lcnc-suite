@@ -73,6 +73,8 @@ export const CONTROL_INVENTORY: Record<string, readonly [ControlCategory, string
     ["local", "confirms the current cutter only with known applied length and a fresh settled plane basis; no write or motion"],
   "PlaneGuide.vue|MachineBtn:guideNext|@click=openStep('ready')":
     ["nav", "opens Ready without sending or starting a program"],
+  "PlaneGuide.vue|MachineBtn:guideNext|@click=openStep(afterAlignment)":
+    ["nav", "continues after an already confirmed alignment; opening the next step sends no motion or definition"],
   "PlaneProbe.vue|MachineBtn:{face ? 'planeDefine' : keepZ && keepXY ? 'guideNext' : 'planeRestore'}|@click=finish":
     ["dynamicGate", "all KEEP binds only the already confirmed plane; define/commit use the existing backend gates, and require later complete read-back"],
   // ── App.vue ──

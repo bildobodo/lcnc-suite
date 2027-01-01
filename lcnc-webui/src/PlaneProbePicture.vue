@@ -131,7 +131,7 @@ const arrow = computed(() => {
 
 <template>
   <div class="probePreview stack-controls">
-    <div class="inputPicture" :class="{ facePicture: face, holesPicture: !face && mode === 'holes' && !overview, shallow, wide, overview }">
+    <div class="inputPicture" :class="{ facePicture: face, holesPicture: !face && mode === 'holes' && !overview, shallow, wide, probeOverview: overview }">
       <div ref="host" class="drawingArea">
         <svg :viewBox="`0 0 ${width} ${height}`" role="img" :aria-label="face ? 'Probe points on the tilted face' : mode === 'corner' ? 'Choose the outside corner on the workpiece' : 'Drawing positions of the two holes'">
           <polygon class="table" :points="poly(table)" />
@@ -203,7 +203,7 @@ const arrow = computed(() => {
 .drawingArea { width: 100%; min-height: 164px; flex: 1 0 164px; position: relative; }
 .holesPicture .drawingArea { min-height: 140px; flex-basis: 140px; }
 .facePicture .drawingArea { min-height: 140px; flex-basis: 140px; }
-.overview .drawingArea { min-height: 140px; flex-basis: 140px; }
+.probeOverview .drawingArea { min-height: 140px; flex-basis: 140px; }
 svg { width: 100%; height: 100%; position: absolute; inset: 0; stroke-linecap: round; stroke-linejoin: round; }
 text { fill: var(--fg); font-size: var(--fs-base); font-family: var(--font-sans); }
 .table { fill: var(--panel); stroke: var(--fg-muted); }
