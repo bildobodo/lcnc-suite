@@ -2,11 +2,40 @@ import { test, expect } from './test';
 import { ctl } from './ctl';
 import { guide, btn, step, cmds, hold, openProvenPlane, adoptPlane } from './plane-guide';
 import { publishPlane, renderedPlanePlan } from './plane-publication';
-import { installHoldClock } from './holdClock';
+import { installHoldClock, onPageClock } from './holdClock';
 import { openTool, uprightPicture, cutterPicture, alignedPicture, TOOL_PLANE, TOOL_TARGET } from './plane-tool';
 import { settleLayout } from './layout-fixtures';
 
 const drawnPlane = (page: import('@playwright/test').Page) => page.evaluate(() => window.__viewerDiag?.getPlane?.());
+for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
+  for (const zoom of [1, 1.5]) test(`A28.5: confirmed tool-change route ${viewport.name} ${zoom}`, async ({ page }, info) => {
+    await openTool(page, { ...viewport, touch: true }); await uprightPicture(page);
+    await page.evaluate(z => { document.documentElement.style.zoom = String(z); }, zoom);
+    for (const disablePrePos of [0, 1]) {
+      await ctl({ op: 'raw', frame: { type: 'settings_init', settings: { toolsetter: {
+        touchX: 0, touchY: 0, touchZ: -300, fastFeed: 200, slowFeed: 50, traverseFeed: 500,
+        maxZTravel: 180, retractDist: 2, spindleZeroHeight: 180, disablePrePos,
+      } } } });
+      await expect(btn(page, 'Change and Measure Cutter')).toBeEnabled();
+      await settleLayout(page); await page.screenshot({ path: info.outputPath(`change-route-${disablePrePos}.png`) });
+      expect.soft(await guide(page).locator('.guideActions > .text-muted').allTextContents()).toContain(disablePrePos
+        ? 'Raises Z, then moves to the tool setter to change and measure.'
+        : 'Moves to the change position, then to the tool setter.');
+      const label = guide(page).locator('[data-plane-tool-scene] text').filter({ hasText: /^Tool setter$/ });
+      expect.soft(await label.count()).toBe(1);
+      if (await label.count()) {
+        const place = await label.evaluate(el => {
+          const r = el.getBoundingClientRect(), svg = el.closest('svg')!.getBoundingClientRect();
+          return { left: r.left - svg.left, right: r.right - svg.right, bottom: r.bottom - svg.bottom,
+            muted: !!el.closest('.inactive') };
+        });
+        expect(place.left).toBeGreaterThanOrEqual(-1); expect(place.right).toBeLessThanOrEqual(1);
+        expect(place.bottom).toBeLessThanOrEqual(1); expect(place.muted).toBe(false);
+      }
+    }
+    expect(await cmds('tool_measure', 'twp_upright', 'twp_orient', 'mdi')).toEqual([]);
+  });
+
 for (const viewport of [{ name: 'fullhd', width: 1920, height: 1080 }, { name: 'portrait', width: 900, height: 1200 }])
   for (const zoom of [1, 1.5]) test(`A28.4: Upright starts tilted, lifts in machine Z, then rotates ${viewport.name} ${zoom}`, async ({ page }, info) => {
     await openTool(page, { ...viewport, touch: true });
@@ -177,9 +206,11 @@ test('25D: Reader change cancels the held upright target before it can fire', as
   await installHoldClock(page); await openTool(page); await renderedPlanePlan(page);
   const box = (await btn(page, 'Move Upright').boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.clock.pauseAt(new Date()); await page.mouse.down(); await page.clock.runFor(100);
-  await publishPlane(page, { op: 'status_delta', data: { plane_session: 'another-reader' } }, true);
-  await page.clock.runFor(700); await page.mouse.up(); await page.clock.resume();
+  await onPageClock(page, async () => {
+    await page.mouse.down(); await page.clock.runFor(100);
+    await publishPlane(page, { op: 'status_delta', data: { plane_session: 'another-reader' } }, true);
+    await page.clock.runFor(700); await page.mouse.up();
+  });
   expect(await cmds('twp_upright')).toEqual([]);
 });
 

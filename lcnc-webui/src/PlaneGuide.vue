@@ -101,6 +101,9 @@ const needsAlign = computed(() => showingAlignment.value && !aligned.value || sh
 const afterAlignment = computed<PlaneStep>(() => way.value === 'probe' && step.value === 'align' ? 'zero' : 'ready');
 const toolJob = useToolsetterJob();
 const toolSetup = computed(() => confirmedToolsetter());
+const changeMotion = computed(() => !toolSetup.value.ok ? null : toolSetup.value.values.disablePrePos === 1
+  ? 'Raises Z, then moves to the tool setter to change and measure.'
+  : 'Moves to the change position, then to the tool setter.');
 const appliedCutter = computed(() => facts.value.tool !== null && facts.value.tool > 0 && facts.value.probeTool !== null
   && facts.value.tool !== facts.value.probeTool && facts.value.toolLengthKnown === true);
 const ab = computed(() => numbers(angles.value, 3)), xyz = computed(() => numbers(origin.value, 3));
@@ -397,7 +400,7 @@ defineExpose({ focusNavigation: () => root.value?.querySelector<HTMLElement>('bu
           </template>
           <template v-else-if="showingTool">
             <span v-if="needsUpright || needsAlign" class="text-muted">Jog X/Y clear, then hold. Path not checked.</span>
-            <span v-else-if="toolPhase === 'change' && measureWhy === null" class="text-muted">Change by hand, then confirm in the tool-change dialog.</span>
+            <span v-else-if="toolPhase === 'change' && measureWhy === null" class="text-muted">{{ changeMotion }}</span>
             <div class="planeActions">
               <MachineBtn v-if="appliedCutter && toolPhase !== 'done' && (selectedTool !== facts.tool || !memory.tool?.confirmed || memory.tool.number !== facts.tool)" type="guideNext" :disabled="useToolWhy !== null" :reason="useToolWhy ?? undefined" @click="useCurrentTool">Use Current Cutter</MachineBtn>
               <MachineBtn v-if="needsUpright" type="planeUpright" :disabled="uprightWhy !== null" :reason="uprightWhy ?? undefined" :hold-key="`${plan.serial}:${plan.key ?? 'unread'}`" @click="uprightHead">Move Upright</MachineBtn>

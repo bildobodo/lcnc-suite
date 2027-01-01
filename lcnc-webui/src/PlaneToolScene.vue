@@ -32,6 +32,7 @@ const active = computed(() => props.phase === 'upright' ? 0 : ['change', 'confir
           <ToolGlyph kind="mill" :x="w / 2" :tip="top + 116 * size" :scale="size" />
           <path class="setter" :d="`M${w / 2 - 17 * size} ${top + 122 * size}h${34 * size}`" />
         </g>
+        <text :x="w / 2" :y="top + 122 * size" dy="1.2em" text-anchor="middle">Tool setter</text>
         <g :class="{ inactive: active !== 2 }" :transform="`translate(${w * 5 / 6} ${top}) rotate(${tilt}) translate(0 ${116 * size})`">
           <ToolGlyph kind="mill" :x="0" :tip="0" :scale="size" />
         </g>
