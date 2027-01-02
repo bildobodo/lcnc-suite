@@ -2,8 +2,8 @@
 
 Setup → Plane Setup opens the guide in the existing side pane. Capture,
 Orient and Clear remain in the Setup strip. Known Angles and Current Head
-are connected in 25B; Probe Face and its local zero are connected in 25C.
-The tool-change and full Ready controls follow in 25D. No screen
+are connected alongside Probe Face, its local zero and Tool/Ready sequence.
+The large viewer shows a separate valid Draft candidate. No screen
 constructs G-code. Opening a method or step never starts a machine action.
 
 `planeGuide.ts` is the pure kernel. `planeGuideStatus.ts` translates one
@@ -115,6 +115,19 @@ Every tab request,
 including a request for the tab already selected behind the guide, closes
 the guide before selecting it.
 
+Only an Align started here, followed by its matching later publication,
+advances to the next step. A foreign status change never pulls the operator
+away from another step. Reopening an already confirmed Align shows Head
+aligned and a navigation-only Continue, rather than another primary motion.
+
+The viewer and Jog share a status-only Head upright interpretation: defined
+but inactive plane, identity kinematics, B/C at zero, and positively unchanged
+table stamp and G54. Unknown or changed facts retain the existing warning.
+With an active plane, Jog says XYZ follow the plane only when the NEXT jog
+would use TELEOP: known homing, no joint outside its window, no limit finding
+or move-off record. This includes COORD immediately after alignment; unread
+facts and FREE move-off do not claim plane jogging.
+
 ## Free preview, held motion
 
 Opening Align reads `twp_orient_plan {expected_plane}`: the existing solver
@@ -126,9 +139,10 @@ no preview target. The free read is documented in controlInventory.
 
 The page asks again after changes to the plane, commanded joints, tool or
 plane_session, or the published `twpOrient` permission/reason, only at rest.
-A missing reply allows another read after five seconds, while the same
-view and request basis remain current. Closing the view or changing that
-basis cancels the retry; an actual gateway refusal is not polled repeatedly.
+An unsuccessful preview, including a gateway refusal, permits another read
+after five seconds while the same view and request basis remain current.
+The refusal remains visible during the read. Closing the view, motion or
+changing that basis cancels the retry.
 Targets are unread and Align closed until the
 current request answers. A late answer cannot reopen an older target, even
 after returning to identical numbers. The hold is tied to that request key.
@@ -136,6 +150,9 @@ It sends `expected_target {b,c}` beside expected_plane; Orient solves again
 and refuses a difference over 1e-6 degrees before its first effect. Existing
 callers without the optional target retain their previous contract. The
 picture shows Z up then B/C and explicitly says the path is not checked.
+The instruction says Jog X/Y clear, then hold. Align shows Tilt beside B/C,
+from the same normal-to-Z angle as the face candidate; the help distinguishes
+that plane tilt from the head's joint angles.
 
 ## Gateway-owned recovery
 
@@ -164,6 +181,9 @@ gateway. The illustration's example geometry supplies no command values.
 The measured tilt uses the normal angle formatter, without a new limit.
 A rejected fit preselects the gateway's remeasure_slot in the picture,
 contact selector and instruction.
+The instruction names the next contact and holding; from point 2 it first
+asks to raise Z. The search arrow carries the confirmed maximum beside it,
+clear of contact numbers, the probe and corner controls.
 
 Zero starts with a local Z measurement or explicit Keep Existing Z, followed
 by four contacts at the chosen outside corner or two holes. The picture
@@ -185,6 +205,11 @@ Plane/G59 publication. Reset is held, bound to the record revision and
 closed while recovery is open. Gateway invalid_reason takes precedence.
 Changing source or commanded pose cancels a held stroke, and a late old
 reply cannot confirm the new source.
+Completed Zero initially shows an overview: the picture, four result values
+labelled as changes from the current plane zero, and the drawing values fit
+at 100 percent. Selecting a contact exposes Replace Point. Wall names are
+Front/Back Edge and Left/Right Edge for the selected corner; command fields
+remain x/y.
 
 Once a commit or restore has positively confirmed its definition, active
 Plane/G59 frame and unchanged numeric G54, a failure of the final full G54
@@ -199,16 +224,51 @@ portrait forms fit without inner scrolling. Probe, stock and contact marks
 share their scale; label fonts keep their token size. The next action uses
 primary and Reset stays neutral.
 
-## Remaining stages
+## Tool, Ready and the large Draft
 
-Tool's sequence is upright, change/measure, align again;
-it needs table zero and the spindle tool's own applied G43 length. Its
-controls and the draft plane in the large viewer follow in 25D.
-Known Angles and Current Head need the same upright → change/measure →
-realign sequence when Ready still has a probe or no cutter. That addition
-belongs to 25D; this follow-up does not implement it.
+Probe Face's Tool sequence is upright, change/measure, align again. Each
+motion needs a separate hold; the change route comes from confirmed
+toolsetter settings and the standard manual-change dialog. Upright and
+change require table zero. A known cutter already in the spindle with its
+own applied G43 length can instead be explicitly accepted without moving.
+The spindle's cutter is preselected, never an arbitrary first table row.
+Only later matching read-back completes the operation; the final button is
+Finish and the step remains Ready.
 
-The two new picture components reuse ToolGlyph, semantic axis/font tokens
+Every M600 opens all coordinate rows, so a successful measurement ends with
+G54 unread (`coord_basis` unconfirmed), not failed. `PlaneStatus.g54Open`
+holds the shown numbers only while the row is merely open: no finding, no
+tilted stamp, a working reader. While they still equal the basis the change
+started on, the measured cutter stands (`unreadTool`) and Align Head Again is
+open; `twp_orient` reads and compares G54 before it moves and proves it
+afterwards. No step is done until that proof, and every other action still
+asks for the read. A visibly different G54, tool, plane, length or reader
+confirms nothing. The viewer and Jog say "Plane · G54 not read" then, never
+the red pose warning. The page sends no read of its own. After an M600 from
+the Tools tab the two shorter ways offer Read G54.
+
+Known Angles/Current Head retain their
+shorter rails and Choose Tool navigation to the Tools tab, not an internal
+Tool step.
+
+Ready names Program zero · G59 and its measured/kept kind. Its help says to
+use G59 in the program; Clear plane returns to Machine/G54 without moving
+the head or changing G54's numbers.
+
+Known Angles and a complete valid Face candidate feed a separate large Draft
+outline, axes and label. There is no second fit, saved machine plane or
+status fill. `viewer/draftPlane.ts` packs Datum + Origin and the same matrix's
+Z/X columns in the work group's frame, so the table transform acts once.
+Only a declared native mm machine is supported; modal G20 does not turn it
+into a native inch machine. Closing, source/G54 loss, an invalid candidate
+and simulation hide Draft. Scene rebuild and theme changes preserve a valid
+candidate; machines without plane capability allocate none. Actual plane,
+DRO, program, collision and autofit are untouched. Its label yields to the
+existing 3D labels; at 900×1200/150 % the existing HTML DRO can cover it.
+
+## Picture and layout rules
+
+The picture components reuse ToolGlyph, semantic axis/font tokens
 and the guide's arrow dimensions. They show explanatory stock, not a loaded
 collision model or a clearance proof. Labels remain outside drawing lines.
 The entry uses fixed examples: a 20° plane and angle arc, a head normal to
