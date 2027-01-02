@@ -3,7 +3,7 @@ import { ctl } from './ctl';
 import { guide, btn, step, cmds, hold, openProvenPlane, adoptPlane } from './plane-guide';
 import { publishPlane, renderedPlanePlan } from './plane-publication';
 import { installHoldClock, onPageClock } from './holdClock';
-import { openTool, uprightPicture, cutterPicture, alignedPicture, TOOL_PLANE, TOOL_TARGET } from './plane-tool';
+import { openTool, uprightPicture, cutterPicture, measuredPicture, alignedPicture, TOOL_PLANE, TOOL_TARGET } from './plane-tool';
 import { settleLayout } from './layout-fixtures';
 import { TRAJ_MODE_TELEOP } from '../src/lcnc';
 
@@ -288,6 +288,62 @@ test('25D: tool start ACK cannot finish the step; later selected tool and length
   await btn(page, 'Open Program').click();
   expect(await cmds('cycle_start', 'auto_run', 'mdi')).toEqual([]);
   expect(await cmds('twp_orient', 'tool_measure')).toHaveLength(count);
+});
+
+test('A28.N2: the M600 leaves G54 unread; the measured cutter stands and Align Again follows without another press', async ({ page }, info) => {
+  await installHoldClock(page); await openTool(page); await uprightPicture(page);
+  await ctl({ op: 'replyFor', cmd: 'tool_measure', reply: { ok: true } });
+  await hold(page, 'Change and Measure Cutter');
+  await expect.poll(() => cmds('tool_measure')).toHaveLength(1);
+  await measuredPicture(page);
+  await expect(btn(page, 'Align Head Again')).toBeEnabled();
+  await expect(btn(page, 'Read G54')).toHaveCount(0);
+  await expect(guide(page).getByText('not confirmed')).toHaveCount(0);
+  for (const name of ['Face', 'Zero', 'Tool', 'Ready'])
+    await expect(step(page, name).locator('[data-mark]')).toHaveAttribute('data-mark', 'unknown');
+  await expect.poll(() => drawnPlane(page)).toMatchObject({ label: 'Plane · G54 not read' });
+  await expect(page.locator('[data-strip="jog"] .choiceNote')).toHaveText('Plane · G54 not read');
+  await expect(page.locator('[data-strip="jog"] .choiceNote')).not.toHaveClass(/text-warn/);
+  await page.screenshot({ path: info.outputPath('measured-unread.png') });
+  expect(await cmds('coord_read', 'twp_orient', 'mdi')).toEqual([]);
+  await renderedPlanePlan(page);
+  await ctl({ op: 'replyFor', cmd: 'twp_orient', reply: { ok: true } });
+  await hold(page, 'Align Head Again');
+  await expect.poll(() => cmds('twp_orient')).toHaveLength(1);
+  expect((await cmds('twp_orient'))[0]).toMatchObject({ expected_target: TOOL_TARGET });
+  await alignedPicture(page);
+  await expect(step(page, 'Ready')).toHaveAttribute('aria-selected', 'true');
+  for (const name of ['Face', 'Align', 'Zero', 'Tool', 'Ready'])
+    await expect(step(page, name).locator('[data-mark]')).toHaveAttribute('data-mark', 'done');
+  expect(await cmds('coord_read', 'mdi')).toEqual([]);
+});
+
+test('A28.N2: a G54 that changed during the M600 asks for the read and opens no movement', async ({ page }) => {
+  await installHoldClock(page); await openTool(page); await uprightPicture(page);
+  await ctl({ op: 'replyFor', cmd: 'tool_measure', reply: { ok: true } });
+  await hold(page, 'Change and Measure Cutter');
+  await expect.poll(() => cmds('tool_measure')).toHaveLength(1);
+  await measuredPicture(page, 12, { g5x_offset: [11, 20, -30, 0, 0, 0, 0, 0, 0] });
+  await expect(btn(page, 'Read G54')).toBeEnabled();
+  await expect(btn(page, 'Align Head Again')).toHaveCount(0);
+  await expect.poll(() => drawnPlane(page)).not.toMatchObject({ label: 'Plane · G54 not read' });
+  expect(await cmds('coord_read', 'twp_orient', 'mdi')).toEqual([]);
+});
+
+for (const way of ['Known Angles', 'Current Head'] as const) test(`A28.N2: ${way} after an M600 from the Tools tab reads G54 once and goes on`, async ({ page }) => {
+  await openProvenPlane(page, way);
+  if (way === 'Known Angles') await btn(page, 'Keep Zero').click();
+  await cutterPicture(page, 5); await adoptPlane(page, true);
+  await expect(step(page, 'Ready').locator('[data-mark]')).toHaveAttribute('data-mark', 'done');
+  await measuredPicture(page);
+  await expect(step(page, 'Ready').locator('[data-mark]')).toHaveAttribute('data-mark', 'unknown');
+  await ctl({ op: 'replyFor', cmd: 'coord_read', reply: { ok: true, confirmed: true } });
+  await btn(page, 'Read G54').click();
+  await expect.poll(() => cmds('coord_read')).toHaveLength(1);
+  await publishPlane(page, { op: 'status_delta', data: {}, envelope: { coord_basis: 'default' } });
+  await expect(step(page, 'Ready').locator('[data-mark]')).toHaveAttribute('data-mark', 'done');
+  await expect(btn(page, 'Read G54')).toHaveCount(0);
+  await expect(guide(page).getByText('not confirmed')).toHaveCount(0);
 });
 
 test('25D: current cutter is an explicit no-motion choice and Ready closes on lost length or freshness', async ({ page }) => {

@@ -91,11 +91,23 @@ export function planeDatumWhy(raw: unknown): string | null {
   return pose;
 }
 
-function currentG54(raw: unknown, d: Row): number[] | null {
+function shownG54(d: Row): number[] | null {
   const row = Array.isArray(d.wcs_table) ? object(d.wcs_table[0]) : null;
   const cached = row && numbers(['x', 'y', 'z', 'a', 'b', 'c', 'u', 'v', 'w', 'r'].map(k => row[k]), 10);
   const offset = numbers(d.g5x_offset, 9), r = finite(d.rotation_xy);
-  return ledgerWhy(raw) !== null ? null : d.g5x_index === 1 && offset && r !== null ? [...offset, r] : cached;
+  return d.g5x_index === 1 && offset && r !== null ? [...offset, r] : cached;
+}
+function currentG54(raw: unknown, d: Row): number[] | null { return ledgerWhy(raw) !== null ? null : shownG54(d); }
+/** The G54 numbers on show while its row is merely OPEN: every M600 opens all
+ * rows, and nothing says G54 changed. They prove nothing. A finding, a tilted
+ * stamp, an unavailable reader or a second open question is no "merely". */
+function openG54(raw: unknown, d: Row): number[] | null {
+  const cb = object(object(raw)?.coord_basis), pose = poseWhy(raw);
+  if (ledgerWhy(raw) === null || cb?.state !== 'unconfirmed' || cb.path !== 'python' || cb.capability !== 'ok'
+      || !object(cb.findings) || object(cb.findings)?.row1 !== undefined
+      || !Array.isArray(cb.open_rows) || !cb.open_rows.includes(1)
+      || pose !== null && pose !== POSE_UNREAD) return null;
+  return shownG54(d);
 }
 function matchesDatum(plane: PlaneDefinition | null | undefined, g54: readonly number[] | null, comparable: boolean): boolean | null {
   return plane === null ? true : plane && g54 && comparable
@@ -106,13 +118,21 @@ function matchesDatum(plane: PlaneDefinition | null | undefined, g54: readonly n
  * Positive table/datum proof is essential: !stale also means unread.
  * The unchanged admission still requires the head to be aligned. */
 export function planeHeadUpright(raw: unknown, fresh: boolean): boolean {
+  return uprightOn(raw, fresh, (d, plane) => matchesDatum(plane, currentG54(raw, d), planeDatumWhy(raw) === null) === true);
+}
+/** The same pose, its G54 only waiting to be read: nothing is wrong, and no
+ * matching zero is claimed either. A visibly different G54 is not this. */
+export function planeUprightUnread(raw: unknown, fresh: boolean): boolean {
+  return uprightOn(raw, fresh, (d, plane) => matchesDatum(plane, openG54(raw, d), true) === true);
+}
+function uprightOn(raw: unknown, fresh: boolean, datum: (d: Row, plane: PlaneDefinition) => boolean): boolean {
   const d = object(object(raw)?.data);
   if (!fresh || !d || d.reader_fresh !== true || !text(d.plane_session)
       || d.twp_active !== false || d.kins_type !== 0) return false;
   const plane = livePlane(d), abc = numbers(d.rotary_abc, 3);
   const pose = numbers([d.twp_pose_a, d.twp_pose_b, d.twp_pose_c], 3);
   return !!plane && !!abc && !!pose && twpPoseOriented(pose, true)
-    && matchesDatum(plane, currentG54(raw, d), planeDatumWhy(raw) === null) === true
+    && datum(d, plane)
     && Math.abs(rotaryDeltaDeg(abc[0]!, pose[0]!)) <= TWP_POSE_EPS_DEG
     && abc.slice(1).every(v => Math.abs(rotaryDeltaDeg(v, 0)) <= TWP_POSE_EPS_DEG);
 }
@@ -129,7 +149,7 @@ export function planeStatusOf(raw: unknown, c: PlaneStatusContext): PlaneStatus 
   return { publication: c.publication, fresh: c.fresh && d.reader_fresh === true,
     settled: d.interp_state === undefined || bool(d.inpos) === null || finite(d.current_vel) === null ? null
       : d.interp_state === INTERP_IDLE && d.inpos === true && d.current_vel === 0 && d.controller_error === false,
-    connection, g54, datumWhy: planeDatumWhy(raw), plane, datumMatches, active,
+    connection, g54, g54Open: openG54(raw, d), datumWhy: planeDatumWhy(raw), plane, datumMatches, active,
     frame: d.kins_type === 0 ? 'identity' : d.kins_type === 1 ? 'tcp' : d.kins_type === 2 ? 'plane' : null,
     fixture, abc: numbers(d.rotary_abc, 3), orientedAt: numbers([d.twp_pose_a, d.twp_pose_b, d.twp_pose_c], 3),
     tool: finite(d.tool_number), probeTool: c.probeTool,

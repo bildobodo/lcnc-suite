@@ -501,6 +501,11 @@ def make_step(nr, sv, missing_records=None, after_program=False):
                    and g54_matches(nr, c, stat), reply=reply, state_after=snapshot())
             expected = reply['plane']
             before = snapshot()
+            # The page's own guide over the whole tool step: an M600 opens
+            # every coordinate row, and only Align's own read closes them.
+            tool_trace = {'way': 'probe', 'session': c.session, 'records': [
+                guide_row('aligned', before, {'type': 'useExisting', 'expected': expected}),
+                guide_row('zero', before, {'type': 'keepPlaneZero', 'expected': expected})]}
             plan, samples = measured('UPRIGHT_PLAN', lambda: raw('twp_upright_plan', expected_plane=expected))
             after = snapshot()
             # Native B/C limits contain only this full turn. Wider windows
@@ -563,6 +568,7 @@ def make_step(nr, sv, missing_records=None, after_program=False):
             record('UPRIGHT_RETRY', reply.get('ok') is True and same_plane(reply.get('plane'), False)
                    and upright_picture(picture, expected) and upright_motion(samples, [0., 0.], require_bc=True)
                    and g54_matches(nr, c, stat), reply=reply, picture=picture)
+            tool_trace['records'].append(guide_row('change', picture, {'type': 'toolStart', 'tool': 1, 'expected': reply['plane']}))
             # The real page's existing single tool_measure job and its
             # declared manual-change handshake. No HAL stimulus is changed
             # inside measured(): the shipped sim toolsetter supplies contact.
@@ -592,15 +598,19 @@ def make_step(nr, sv, missing_records=None, after_program=False):
                        and upright_picture(picture, expected) and motion(samples, (3, 4, 5)) < SAME
                        and g54_matches(nr, c, stat), result=result, before=before, picture=picture,
                        length_before=length_before, length_after=length_after)
+                tool_trace['records'].append(guide_row('measured', picture, {'type': 'toolMeasured', 'tool': 1, 'expected': expected,
+                    'after': after_job, 'connection': {'session': c.session, 'planeSession': picture['published'].get('plane_session')}}))
                 plan = raw('twp_orient_plan', expected_plane=expected)
                 if plan.get('ok') is not True:
                     raise RuntimeError(f'New cutter target not readable: {plan}')
                 reply, samples = measured('TOOL_REALIGN', lambda: raw('twp_orient', expected_plane=expected, expected_target=plan['target']))
                 picture = after_reply()
+                tool_trace['records'].append(guide_row('realigned', picture))
                 record('TOOL_REALIGN', reply.get('ok') is True and same_plane(reply.get('plane'), True)
                        and tool_picture(picture, 1, length_after) and aligned_g54_picture(picture)
                        and error(picture['commanded'][4:6], [plan['target']['b'], plan['target']['c']]) < SAME
-                       and motion(samples, (0, 1, 3)) < SAME and g54_matches(nr, c, stat),
+                       and motion(samples, (0, 1, 3)) < SAME and g54_matches(nr, c, stat)
+                       and evaluate_guide('TOOL_CHAIN', tool_trace),
                        reply=reply, picture=picture, target=plan['target'])
             finally:
                 # Both helpers write only the native harness's disposable

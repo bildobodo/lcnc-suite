@@ -15,6 +15,12 @@ describe("planeView", () => {
     expect(planeView({ ...upright, datumMoved: true }).role).toBe('planeStale');
     expect(planeView({ ...upright, active: true }).role).toBe('planeStale');
   });
+  it('A28.N2: an unread G54 under an upright head is said, never red; a moved datum stays red', () => {
+    const unread = { simulated: false, active: false, headMoved: true, datumMoved: false, uprightUnread: true };
+    expect(planeView(unread)).toMatchObject({ role: 'planeDefined', label: 'Plane · G54 not read', dashed: false, arrowStale: false });
+    expect(planeView({ ...unread, datumMoved: true }).role).toBe('planeStale');
+    expect(planeView({ ...unread, active: true }).role).toBe('planeStale');
+  });
   it("active and defined: a solid edge, the state named on the object and in the HUD", () => {
     expect(planeView({ ...live, active: true })).toEqual({ role: "planeActive", label: "Plane · active",
       hudWord: "plane active", dashed: false, arrowStale: false });

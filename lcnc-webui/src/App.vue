@@ -36,7 +36,7 @@ import StatsDonut from "./StatsDonut.vue";
 import SetupStrip from "./SetupStrip.vue";
 import PlaneGuide from "./PlaneGuide.vue";
 import type { PlaneDefinition } from "./planeGuide";
-import { planeHeadUpright } from "./planeGuideStatus";
+import { planeHeadUpright, planeUprightUnread } from "./planeGuideStatus";
 import TextKeypadStrip from "./TextKeypadStrip.vue";
 import SpeedsStrip from "./SpeedsStrip.vue";
 import { useOverrideRate } from "./overrideRate";
@@ -1083,6 +1083,7 @@ const twpOffDatum = computed(() =>
 // a bare M430 before any orient jogs on whatever the kins pins last held.
 const twpOriented = computed(() => twpPoseOriented(poseAbcOf(st.value), st.value.twp_defined));
 const twpHeadUpright = computed(() => twpCapable.value && planeHeadUpright(status.value, connected.value && statusFresh.value));
+const twpUprightUnread = computed(() => twpCapable.value && planeUprightUnread(status.value, connected.value && statusFresh.value));
 // Kinematics-frame selector (JogStrip): M428 restores identity, M429 enters
 // TCP (world XYZ = the table-riding work frame: jog A and the tool tip stays
 // on the workpiece, the kins re-solving XYZ — the Heidenhain 3D-ROT-style
@@ -3116,6 +3117,7 @@ watch(viewerGcode, (newGcode) => {
         :twpOriented="twpOriented"
         :frameAct="setKinsMode"
         :twpHeadUpright="twpHeadUpright"
+        :twpUprightUnread="twpUprightUnread"
         :twpJogPlane="twpJogPlane"
         :jogDisabled="!permissions.jog"
         :taskMode="taskMode"

@@ -205,7 +205,8 @@ const datumWhy = computed(() => planeDatumWhy(status.value) ?? (!facts.value.g54
 const readAvailable = computed(() => planeReadAvailable(status.value));
 const readWhy = computed(() => basicWhy.value ?? (reading.value ? 'Waiting for machine read-back'
   : !can.value.parameterRead ? reasons.value.parameterRead ?? 'Read not available now' : null));
-const showRead = computed(() => readAvailable.value && step.value !== 'datum' && (way.value !== 'head' || !!facts.value.plane));
+const unreadTool = computed(() => view.value.unreadTool && showingTool.value && toolPhase.value === 'align');
+const showRead = computed(() => readAvailable.value && !unreadTool.value && step.value !== 'datum' && (way.value !== 'head' || !!facts.value.plane));
 const showingProbe = computed(() => way.value === 'probe' && (step.value === 'face' || step.value === 'zero')
   && !showingRecovery.value && !existing.value && !showRead.value);
 const probeStage = computed(() => step.value === 'zero' ? 'zero' as const : 'face' as const);
@@ -232,7 +233,7 @@ const note = computed(() => showingRecovery.value ? recovery.value?.reason ?? ga
   ? 'Restore the saved plane, or probe the face again' : 'Machine state not read — wait for a fresh status')
   : reading.value ? 'Waiting for machine read-back' : planeReadError.value
     ?? ((showRead.value || step.value === 'datum' && readAvailable.value) ? readWhy.value : null)
-    ?? (showingTool.value && view.value.marks.zero === 'done' && !memory.value.failure ? null : view.value.reason) ?? gateWhy.value
+    ?? (showingTool.value && (view.value.marks.zero === 'done' || unreadTool.value) && !memory.value.failure ? null : view.value.reason) ?? gateWhy.value
     ?? (needsUpright.value ? uprightWhy.value : needsAlign.value ? alignWhy.value : showingTool.value ? toolPhase.value === 'change' ? measureWhy.value : useToolWhy.value
       : step.value === 'datum' ? keepWhy.value : step.value === 'angles' && !existing.value ? defineWhy.value : step.value === 'head' && !showingAligned.value ? captureWhy.value : null));
 
@@ -245,8 +246,10 @@ async function definePlane() {
 async function alignPlane() {
   const expected = planeExpectation(facts.value), target = plan.value.value?.target;
   const s = facts.value;
-  if (alignWhy.value || !expected || !target || !s.connection || !s.g54 || !s.abc) return;
-  const ticket = { step: step.value, way: way.value, basis: { connection: { ...s.connection }, g54: [...s.g54] },
+  // After its own M600 the guide still holds the basis the change started on.
+  const g54 = s.g54 ?? (unreadTool.value ? memory.value.tool?.basis.g54 : null);
+  if (alignWhy.value || !expected || !target || !s.connection || !g54 || !s.abc) return;
+  const ticket = { step: step.value, way: way.value, basis: { connection: { ...s.connection }, g54: [...g54] },
     expected, a: s.abc[0]!, target: { ...target }, after: null as number | null };
   alignNavigation = ticket;
   const ok = await runPlaneAction(fire, { cmd: 'twp_orient', expected_plane: expected, expected_target: target }, 'twpOrient', step.value);

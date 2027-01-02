@@ -17,7 +17,7 @@ import { failedParts, loadMachineAssets, getCachedGeometry, getToolMeta, setTool
 import { shownPreviewInvalid } from "./previewValidity";
 import { statusCurrent } from "./ws/statusStore";
 import { viewerInit, viewerGcode, status, statusFresh, statusReceiptOf, emitTelemetry, previewRefresh, previewWaitView, previewRefreshElapsedMs, previewRefreshLabel, previewRefreshPct, previewTableStale, previewDecodeFailure, gcodeRevision, connected, coordBasis, surfaceMap, type ViewerInit, type ViewerGcode } from "./lcncWs";
-import { planeHeadUpright } from "./planeGuideStatus";
+import { planeHeadUpright, planeUprightUnread } from "./planeGuideStatus";
 import type { PlaneDefinition } from "./planeGuide";
 import { draftPlaneFrame } from "./viewer/draftPlane";
 import { droLine } from "./coordBasisView";
@@ -1492,6 +1492,7 @@ function _twpRefresh() {
     headMoved: twpPoseStale(poseAbcOf(d), d?.rotary_abc, d?.twp_defined),
     datumMoved: twpDatumStale(d?.wcs_table?.[0], d?.twp_datum, d?.twp_defined, stampAForFixture(d?.wcs_prov_a, d?.wcs_prov_open, 1)),
     headUpright: viewerInit.value?.kins?.type === 'xyzacb-trsrn' && planeHeadUpright(status.value, connected.value && statusFresh.value),
+    uprightUnread: viewerInit.value?.kins?.type === 'xyzacb-trsrn' && planeUprightUnread(status.value, connected.value && statusFresh.value),
   }));
 }
 

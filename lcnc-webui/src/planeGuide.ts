@@ -45,6 +45,9 @@ export interface PlaneStatus {
   settled: boolean | null;
   connection: PlaneConnection | null;
   g54: readonly number[] | null;
+  /** The shown, unproven G54 numbers while the row is merely unread (after
+   * every M600). Null: proven, contradicted or not readable. */
+  g54Open?: readonly number[] | null;
   datumWhy: string | null;
   plane: PlaneDefinition | null | undefined;
   /** Positive comparison of live G54 and the plane's saved datum in the
@@ -127,6 +130,17 @@ function copyPlane(p: PlaneDefinition): PlaneDefinition {
 function matches(b: PlaneBinding | null, s: PlaneStatus): boolean {
   return !!b && s.settled === true && sameBasis(b.basis, basis(s)) && samePlane(b.definition, s.plane);
 }
+/** The binding is not contradicted while its G54 only waits to be read. It
+ * proves no step; it lets a measured cutter count and the head align again
+ * (twp_orient reads and compares G54 itself before it moves). */
+function unreadMatches(b: PlaneBinding | null, s: PlaneStatus): boolean {
+  return !!b && s.fresh && s.settled === true && vector(s.g54Open ?? null, 10) && sameConnection(b.basis.connection, s.connection)
+    && near(b.basis.g54, s.g54Open!, PARAMETER_FILE_TOL) && samePlane(b.definition, s.plane);
+}
+/** Every binding of the guide's own tool step, across an unread G54. */
+function toolStepUnread(m: PlaneGuideMemory, s: PlaneStatus): boolean {
+  return m.way === "probe" && s.recovery === null && [m.definition, m.zero, m.tool].every(b => unreadMatches(b, s));
+}
 function first(way: PlaneWay): PlaneStep { return PLANE_STEPS[way][0]!; }
 function definitionStep(way: PlaneWay): PlaneStep { return way === "probe" ? "face" : way === "angles" ? "angles" : "head"; }
 
@@ -172,6 +186,13 @@ interface PlaneReadback { after: number; connection: PlaneConnection }
 export function updatePlaneGuide(m: PlaneGuideMemory, s: PlaneStatus, event: PlaneGuideEvent): PlaneGuideMemory {
   const n = observePlaneGuide(m, s), b = basis(s);
   if (event.type === "failed") return { ...n, failure: { step: event.step, reason: event.invalidReason || event.error } };
+  // Number and applied length need no G54, and the M600 itself opened its row:
+  // the cutter stays bound to the basis its start was proven on.
+  if (event.type === "toolMeasured" && n.tool && toolStepUnread(n, s)
+      && n.tool.number === event.tool && s.tool === event.tool && event.tool > 0 && s.probeTool !== null && event.tool !== s.probeTool
+      && s.toolLengthKnown === true && samePlane(event.expected, s.plane)
+      && Number.isSafeInteger(event.after) && Number.isSafeInteger(s.publication) && s.publication > event.after
+      && sameConnection(event.connection, s.connection)) return { ...n, tool: { ...n.tool, confirmed: true }, failure: null };
   if (!b || s.settled !== true || s.datumWhy !== null) return n;
   if (event.type === "keepDatum") return s.fixture === 1 && s.frame === "identity"
     ? { ...n, keptDatum: b, failure: null } : n;
@@ -231,6 +252,9 @@ export interface PlaneGuideView {
   oldDefinition: PlaneDefinition | null;
   zeroKind: PlaneZeroKind | null;
   toolPhase: "upright" | "change" | "confirm" | "align" | "done" | "unknown";
+  /** The guide's measured cutter stands with G54 still unread: Align Head
+   * Again is open, every other action keeps asking for the read. */
+  unreadTool: boolean;
   /** Stops do not inherit the permission for starting a motion. */
   stopEnabled: true;
 }
@@ -259,6 +283,11 @@ export function planeGuideView(memory: PlaneGuideMemory, s: PlaneStatus): PlaneG
   const plannedUpright = m.way === "probe" && zero && upright && s.frame === "identity" && s.active === false
     && Math.abs(rotaryDeltaDeg(s.abc![0]!, 0)) <= TWP_POSE_EPS_DEG;
   const inputUnknown = !proof || s.plane !== null && !readable(s.plane) || readable(s.plane) && s.datumMatches === null;
+  // The cutter is measured and the head upright; only G54 waits to be read.
+  // No mark is done on that, but Align may start: the gateway reads first.
+  const unreadTool = !proof && appliedCutter && m.tool?.confirmed === true && m.tool.number === s.tool && toolStepUnread(m, s)
+    && upright && s.frame === "identity" && s.active === false && s.fixture === 1
+    && Math.abs(rotaryDeltaDeg(s.abc![0]!, 0)) <= TWP_POSE_EPS_DEG;
   let reason: string | null = m.failure?.reason ?? null;
   if (inputUnknown) for (const k of steps) marks[k] = "unknown";
   else {
@@ -288,16 +317,17 @@ export function planeGuideView(memory: PlaneGuideMemory, s: PlaneStatus): PlaneG
   // After the measured plane is committed, the probe is deliberately taken
   // upright for changing tools. That is the Tool stage's first substep.
   if (m.way === "probe" && zero && (!cutter || upright && s.frame === "identity" && s.active === false)) start = "tool";
+  if (unreadTool) start = "tool";
   if (s.recovery) {
     marks.zero = "bad"; marks.ready = "todo";
     start = s.recovery.possible !== true ? (readable(s.plane) ? "align" : "face") : "zero";
     if (!steps.includes(start)) start = definitionStep(m.way);
     reason = s.recovery.reason ?? "Restore the saved plane, or probe the face again";
   }
-  if (inputUnknown && !s.recovery?.reason) reason = s.fresh && s.settled === true ? s.datumWhy ?? "Machine state not read — wait for a fresh status" : "Machine state not read — wait for a fresh status";
-  const motionWhy = !proof ? reason ?? "Machine state not read — wait for a fresh status"
+  if (inputUnknown && !unreadTool && !s.recovery?.reason) reason = s.fresh && s.settled === true ? s.datumWhy ?? "Machine state not read — wait for a fresh status" : "Machine state not read — wait for a fresh status";
+  const motionWhy = !proof ? (unreadTool ? s.datumWhy : reason) ?? "Machine state not read — wait for a fresh status"
     : s.motionWhy === undefined ? "Motion permission not read" : s.motionWhy;
-  const alignWhy = motionWhy ?? (!(s.fixture === 1 || s.fixture === 6 && frame) ? "Select G54 first"
+  const alignWhy = unreadTool ? s.motionWhy === undefined ? "Motion permission not read" : s.motionWhy : motionWhy ?? (!(s.fixture === 1 || s.fixture === 6 && frame) ? "Select G54 first"
     : !defined ? "Define the plane first" : null);
   const tableZero = vector(s.abc, 3) && Math.abs(rotaryDeltaDeg(s.abc[0]!, 0)) <= TWP_POSE_EPS_DEG;
   const toolChangeWhy = motionWhy ?? (!tableZero ? "Table must be at 0"
@@ -310,7 +340,8 @@ export function planeGuideView(memory: PlaneGuideMemory, s: PlaneStatus): PlaneG
       ? recovery.restoreId : null,
     oldDefinition: recovery && readable(recovery.oldDefinition) ? copyPlane(recovery.oldDefinition) : null,
     zeroKind: zero ? m.zero!.kind : null,
-    toolPhase: !proof || !vector(s.abc, 3) || !cutterKnown || s.toolLengthKnown === null ? "unknown"
+    unreadTool,
+    toolPhase: unreadTool ? "align" : !proof || !vector(s.abc, 3) || !cutterKnown || s.toolLengthKnown === null ? "unknown"
       : ready ? "done" : cutter ? "align" : appliedCutter && m.tool?.number === s.tool ? "confirm"
         : upright && s.frame === "identity" && s.active === false ? "change" : "upright",
     stopEnabled: true };

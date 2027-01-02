@@ -29,6 +29,8 @@ export interface PlaneViewInput {
   /** Positive same-publication proof: inactive, identity, upright head,
    * table unchanged and the saved G54 datum still confirmed. */
   headUpright?: boolean;
+  /** The same pose while G54 only waits to be read (after an M600). */
+  uprightUnread?: boolean;
 }
 
 export interface PlaneView {
@@ -49,6 +51,9 @@ export function planeView(i: PlaneViewInput): PlaneView {
   }
   if (i.headUpright && !i.active && !i.datumMoved) {
     return { role: "planeDefined", label: "Plane · head upright", hudWord: "plane head upright", dashed: false, arrowStale: false };
+  }
+  if (i.uprightUnread && !i.active && !i.datumMoved) {
+    return { role: "planeDefined", label: "Plane · G54 not read", hudWord: "plane G54 not read", dashed: false, arrowStale: false };
   }
   const reasons = [i.headMoved ? "head moved" : null, i.datumMoved ? "datum moved" : null].filter((r): r is string => r !== null);
   if (reasons.length) {

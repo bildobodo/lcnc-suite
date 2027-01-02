@@ -44,8 +44,16 @@ export async function cutterPicture(page: Page, tool = 12, over: Record<string, 
   await publishPlane(page, { op: 'status_delta', data: { tool_number: tool, tool_table_z: 50,
     tool_offset: [0, 0, 50, 0, 0, 0, 0, 0, 0], gcodes: [430, 900], interp_state: 1, inpos: true, current_vel: 0, ...over } });
 }
+/** What an M600 leaves: every coordinate row open, nothing contradicted. */
+export const ROWS_OPEN = { coord_basis: { state: 'unconfirmed', path: 'python', capability: 'ok', reason: 'Coordinate basis not confirmed',
+  findings: {}, open_rows: [1, 2, 3, 4, 5, 6, 7, 8, 9], index_open: true, read: null } };
+export async function measuredPicture(page: Page, tool = 12, over: Record<string, unknown> = {}) {
+  await publishPlane(page, { op: 'status_delta', data: { interp_state: 2, inpos: false }, envelope: ROWS_OPEN });
+  await publishPlane(page, { op: 'status_delta', data: { tool_number: tool, tool_table_z: 50,
+    tool_offset: [0, 0, 50, 0, 0, 0, 0, 0, 0], gcodes: [430, 900], interp_state: 1, inpos: true, current_vel: 0, ...over }, envelope: ROWS_OPEN });
+}
 export async function alignedPicture(page: Page) {
   await publishPlane(page, { op: 'status_delta', data: { kins_type: 2, g5x_index: 6, twp_active: true,
     rotary_abc: [0, TOOL_TARGET.b, TOOL_TARGET.c], joint_commanded_pos: [0, 0, 0, 0, TOOL_TARGET.b, TOOL_TARGET.c],
-    twp_pose_a: 0, twp_pose_b: TOOL_TARGET.b, twp_pose_c: TOOL_TARGET.c } });
+    twp_pose_a: 0, twp_pose_b: TOOL_TARGET.b, twp_pose_c: TOOL_TARGET.c }, envelope: { coord_basis: 'default' } });
 }

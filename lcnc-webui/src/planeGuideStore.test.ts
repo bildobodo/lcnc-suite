@@ -103,11 +103,9 @@ it.each(['same', 'changed', 'none', 'source'] as const)('K293 F2: unread plane r
     : next === 'none' ? { twp_defined: false } : next === 'source' ? { plane_session: 'another-source' } : {});
   expect(planeProbeDraft).toMatchObject(next === 'same' ? wanted : { lower: null, upper: null, exit: null, keepZ: false, keepXY: false });
 });
-function toolPicture(tool = 99, extra: Record<string, unknown> = {}) {
-  publish({ tool_number: tool, tool_table_z: 50, tool_offset: [0, 0, 50, 0, 0, 0, 0, 0, 0],
-    gcodes: [430, 900], g5x_index: 6,
-    wcs_table: [{ x: 10, y: 20, z: 30, a: 0, b: 0, c: 0, u: 0, v: 0, w: 0, r: 0 }], ...extra });
-}
+const toolData = (tool: number) => ({ tool_number: tool, tool_table_z: 50, tool_offset: [0, 0, 50, 0, 0, 0, 0, 0, 0],
+  gcodes: [430, 900], g5x_index: 6, wcs_table: [{ x: 10, y: 20, z: 30, a: 0, b: 0, c: 0, u: 0, v: 0, w: 0, r: 0 }] });
+function toolPicture(tool = 99, extra: Record<string, unknown> = {}) { publish({ ...toolData(tool), ...extra }); }
 function toolReady() {
   planeMemory.value = newPlaneGuide('probe'); toolPicture();
   planeChoice({ type: 'useExisting', expected: P });
@@ -125,6 +123,19 @@ it('K274: Tool start ACK is not completion; the selected applied cutter needs a 
   toolPicture(12, { interp_state: 2, inpos: false }); expect(planeView.value.marks.tool).not.toBe('done');
   toolPicture(12); expect(planeView.value.marks.tool).toBe('done');
   expect(planeView.value.marks.ready).toBe('done');
+});
+it('A28.N2: the M600 that opens every row is a finished measurement, never a failed one', async () => {
+  const open = { coord_basis: { state: 'unconfirmed', path: 'python', capability: 'ok', findings: {}, open_rows: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    index_open: true, reason: 'Coordinate basis not confirmed' } };
+  const picture = (tool: number, extra: Record<string, unknown> = {}, envelope: Record<string, unknown> = open) =>
+    publish({ ...toolData(tool), g5x_index: 1, kins_type: 0, twp_active: false, ...extra }, envelope);
+  toolReady(); picture(99, {}, {});
+  expect(await runPlaneToolJob(async () => true, 12)).toBe(true);
+  picture(99, { interp_state: 2, inpos: false }); picture(12);
+  expect(planeReadbackPending.value).toBe(false);
+  expect(planeMemory.value.failure).toBeNull();
+  expect(planeMemory.value.tool).toMatchObject({ number: 12, confirmed: true });
+  expect(planeView.value).toMatchObject({ unreadTool: true, toolPhase: 'align', alignWhy: null });
 });
 it('K274: a delayed tool-start reply cannot claim a new Reader', async () => {
   toolReady();
