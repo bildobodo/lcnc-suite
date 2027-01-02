@@ -1451,7 +1451,13 @@ class TestG30CaptureStandstill(unittest.TestCase):
         self.assertIsNone(check_command("capture_g30", still))
         for over, reason in (({"motion_still": False}, "Machine moving — capture once it stands"),
                              ({"motion_still": None}, "Motion state unknown — wait for status"),
-                             ({"motion_still": True, "is_homed": False}, "Not homed — press Home All")):
+                             ({"motion_still": True, "is_homed": False}, "Not homed — press Home All"),
+                             # the position carries the compensation's offset, on a 3-axis machine too
+                             ({"motion_still": True, "eoffset_enabled": True}, "Surface compensation on — switch it off first"),
+                             ({"motion_still": True, "eoffset_enabled": None}, "Surface compensation state unknown — HAL reader stale"),
+                             ({"motion_still": True, "comp_coming": True}, "Compensation switching on — wait, or switch it off"),
+                             ({"motion_still": True, "z_flat": None}, "Surface compensation state unknown — HAL reader stale"),
+                             ({"motion_still": True, "z_flat": False}, "Z offset left by a compensation — Power off, then on")):
             with self.subTest(over=over):
                 s = state(**over)
                 self.assertFalse(evaluate_permissions(s)["g30Capture"])

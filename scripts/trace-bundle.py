@@ -43,7 +43,7 @@ import os
 import re
 import sys
 import time
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
 # Resolve via the shared resolver so this script tracks env / INI overrides
 # the same way gateway/hal_reader/hal_watchdog do.
@@ -183,9 +183,9 @@ def take_snapshot(log_dir: str, name: str, lock_name: str,
     return snap
 
 
-def read_snapshot(snap: LogSnapshot) -> List[Tuple[str, bytes]]:
-    """Each snapshot file's bytes up to its recorded size (oldest first)."""
-    out: List[Tuple[str, bytes]] = []
+def read_snapshot(snap: LogSnapshot) -> Iterator[Tuple[str, bytes]]:
+    """Each snapshot file's bytes up to its recorded size (oldest first), one
+    file at a time: a full rotation is 300 MB."""
     for entry, fd, _dev, _ino, size in snap.files:
         chunks, done = [], 0
         while done < size:
@@ -195,14 +195,16 @@ def read_snapshot(snap: LogSnapshot) -> List[Tuple[str, bytes]]:
                 break
             chunks.append(b)
             done += len(b)
-        out.append((entry, b"".join(chunks)))
-    return out
+        yield entry, b"".join(chunks)
 
 
-def parse_trace(data: List[Tuple[str, bytes]]) -> Tuple[List[dict], Dict[str, Dict[str, int]]]:
+def parse_trace(data: Iterable[Tuple[str, bytes]], keep: Optional[Callable[[dict], bool]] = None,
+                ) -> Tuple[List[dict], Dict[str, Dict[str, int]]]:
     """The records of the snapshot's files and, per file, its counts: a line
     that is no JSON object with a wall time — a terminated fragment, a cut
-    last line — is DAMAGED and counted, never skipped silently."""
+    last line — is DAMAGED and counted, never skipped silently. `keep`: which
+    records to hold on to (None: all); every one is counted, with its file's
+    first and last time. A whole rotation held took 2.3 GB (2027-01-02)."""
     events: List[dict] = []
     counts: Dict[str, Dict[str, int]] = {}
     for entry, raw in data:
@@ -224,7 +226,10 @@ def parse_trace(data: List[Tuple[str, bytes]]) -> Tuple[List[dict], Dict[str, Di
                 c["damaged"] += 1
                 continue
             c["records"] += 1
-            events.append(ev)
+            t = ev["t_wall_ns"]
+            c["oldest_ns"], c["newest_ns"] = min(t, c.get("oldest_ns", t)), max(t, c.get("newest_ns", t))
+            if keep is None or keep(ev):
+                events.append(ev)
     return events, counts
 
 
@@ -244,12 +249,12 @@ def wait_for_tail(trip_ns: int, *, now_ns=time.time_ns, sleep=time.sleep,
         sleep(min(left, 0.05))
 
 
-def load_trace_ndjson(log_dir: str) -> Tuple[List[dict], dict]:
+def load_trace_ndjson(log_dir: str, keep: Optional[Callable[[dict], bool]] = None) -> Tuple[List[dict], dict]:
     """The trace's records from ONE snapshot of all its generations, and the
     snapshot's account (sources, gaps, lock, capture bound, damage)."""
     snap = take_snapshot(log_dir, TRACE_NAME, TRACE_LOCK)
     try:
-        events, counts = parse_trace(read_snapshot(snap))
+        events, counts = parse_trace(read_snapshot(snap), keep)
     finally:
         snap.close()
     if not snap.files:
@@ -260,8 +265,8 @@ def load_trace_ndjson(log_dir: str) -> Tuple[List[dict], dict]:
         "lock": snap.lock,
         "capture_bound_ns": snap.capture_bound_ns,
         "errors": snap.errors,
-        "oldest_ns": min((e["t_wall_ns"] for e in events), default=None),
-        "newest_ns": max((e["t_wall_ns"] for e in events), default=None),
+        "oldest_ns": min((c["oldest_ns"] for c in counts.values() if c["records"]), default=None),
+        "newest_ns": max((c["newest_ns"] for c in counts.values() if c["records"]), default=None),
     }
     return events, account
 
@@ -274,7 +279,7 @@ def copy_crash_log(log_dir: str, out_dir: str) -> dict:
     counted twice and nothing is deduplicated by content."""
     snap = take_snapshot(log_dir, CRASH_NAME, CRASH_LOCK)
     try:
-        data = read_snapshot(snap)
+        data = list(read_snapshot(snap))   # read before the snapshot closes
     finally:
         snap.close()
     path = os.path.join(out_dir, "crash-snapshot.log")
@@ -617,6 +622,13 @@ def write_log(events: List[dict], out_path: str) -> None:
             f.write(_redact(f"[+{rel_ms:9.3f}ms] [{level:5s}] [{proc:18s}] {tag:30s} {msg} {extras}").rstrip() + "\n")
 
 
+def trip_keeps(trip_ns: int) -> Callable[[dict], bool]:
+    """What a named trip's bundle needs of the trace: its window, and each
+    process's `boot` (the text logs' offsets count from there)."""
+    return lambda e: (trip_ns - TRIP_BEFORE_NS <= e["t_wall_ns"] <= trip_ns + TRIP_AFTER_NS
+                      or e.get("tag") == "boot")
+
+
 def bundle_manifest(account: dict, window: Optional[Tuple[int, int]], trip: Optional[int],
                     waited_s: float, crash: dict) -> dict:
     """What the bundle holds and what it cannot (bundle.json): the requested
@@ -666,7 +678,7 @@ def main() -> int:
     if args.trip_ns is not None:
         # the window's tail: the writers' records up to trip + 1 s (bounded)
         waited_s = wait_for_tail(args.trip_ns)
-    structured, account = load_trace_ndjson(_LOG_DIR)
+    structured, account = load_trace_ndjson(_LOG_DIR, None if args.trip_ns is None else trip_keeps(args.trip_ns))
     t0_lookup = _t0_wall_ns_for_proc(structured)
 
     legacy_gw = load_gateway_log(t0_lookup)
@@ -713,7 +725,7 @@ def main() -> int:
         f.write(_redact(json.dumps(manifest, indent=1)) + "\n")
 
     sys.stderr.write(
-        f"[bundler] {len(structured)} structured + "
+        f"[bundler] {sum(s.get('records', 0) for s in account['sources'])} structured + "
         f"{len(legacy_gw)} gw_legacy + {len(legacy_wd)} wd_legacy + "
         f"{len(legacy_l)} launcher_legacy + {len(sampler)} sampler "
         f"→ {len(all_events)} merged → {nd_path}, {log_path}\n"

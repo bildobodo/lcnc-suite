@@ -110,6 +110,12 @@ at most `TAIL_WAIT_MAX_S` (1.2 s) on the MONOTONIC clock, so a trip stamped
 ahead of a stepped wall clock never stretches the wait (it runs in the
 bundler's own process, outside every command and heartbeat path).
 
+Of the trace it holds on to the trip's window and each process's `boot` only
+(`trip_keeps`); every other record is counted and let go, one file at a time. A
+whole rotation (6 × 50 MB) held in memory took 2.3 GB and 7.6 s on the VM, now
+0.25 GB and 3.2 s; on the mill it had run past the gateway's 10 s, and the
+trip's bundle was lost (2027-01-02). The limit is `_TRACE_BUNDLE_MAX_S`, 60 s.
+
 The bundle (`trips/<trip_ts_ns>/`): `trace-merged.ndjson` / `.log` (the
 window, wall-time order — display order, not causality), `crash-snapshot.log`
 (crash.log's generations from its OWN snapshot under `crash.lock` — a

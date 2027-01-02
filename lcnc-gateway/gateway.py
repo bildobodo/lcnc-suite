@@ -640,6 +640,9 @@ _chain = HalChain(lambda: _hb_life.beating)
 gw_state._order_tells(opens=lambda within: _chain.opens(within), closes=lambda: _chain.closes(), lost=lambda: _chain.lost is not None)
 
 
+#: s: a whole rotation of the trace (300 MB) on a small machine PC took more
+#: than the 10 s this was (the mill, 2027-01-02: the trip's bundle was lost)
+_TRACE_BUNDLE_MAX_S = 60
 #: the trip bundler, next to this checkout's gateway (P3)
 _TRACE_BUNDLER = str(Path(__file__).resolve().parents[1] / "scripts" / "trace-bundle.py")
 
@@ -663,8 +666,7 @@ def _snapshot_trip(trip_ts_ns: int) -> None:
                     out_dir=out_dir, exc=type(e).__name__, msg=str(e))
         return
     try:
-        # The bundler is best-effort: 10 s timeout protects against the
-        # rare case where /tmp is on a slow filesystem (e.g. tmpfs full).
+        # The bundler is best-effort: bounded, in case the disk stands.
         # Its path from THIS module's place (P3, machine day F2: a fixed
         # /home/cnc/lcnc-suite path ran a missing or another checkout's
         # bundler), the log dir this gateway writes, this interpreter.
@@ -680,7 +682,7 @@ def _snapshot_trip(trip_ts_ns: int) -> None:
                 "--log-dir", base,
                 "--out", out_dir,
             ],
-            timeout=10,
+            timeout=_TRACE_BUNDLE_MAX_S,
             capture_output=True,
             check=False,
         )
@@ -694,7 +696,7 @@ def _snapshot_trip(trip_ts_ns: int) -> None:
                         out_dir=out_dir, rc=rc.returncode)
     except subprocess.TimeoutExpired:
         _trace.emit("safety.trip_snapshot_timeout", level="warn",
-                    out_dir=out_dir, timeout_s=10)
+                    out_dir=out_dir, timeout_s=_TRACE_BUNDLE_MAX_S)
     except Exception as e:
         _trace.emit("safety.trip_snapshot_failed", level="warn",
                     out_dir=out_dir, exc=type(e).__name__, msg=str(e))

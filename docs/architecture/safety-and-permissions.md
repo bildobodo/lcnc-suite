@@ -748,7 +748,10 @@ joint jog before homing in E.
   readable in AUTO — switch to MDI first" (it serves the coordinate Read
   too, F-G5X R520). `g30Capture` and the new
   `g30Write` (Save) carry the same condition; the capture's take-over re-check
-  reads the task mode from its current poll.
+  reads the task mode from its current poll. `g30Capture` also needs the
+  surface compensation off and nothing of it left in Z, on every machine
+  (2027-01-02): STAT.position carries the external offset, `G53 Z` does not —
+  G30 would be stored off by it. Its pins are read at the take-over.
 - *The spindle before homing* (operator Q1): `[DISPLAY]
   WEBUI_SPINDLE_BEFORE_HOMING = 1` — exactly "1" (anything else is off, an
   invalid value traced). `spindleManual` = base + idle and not paused (Codex

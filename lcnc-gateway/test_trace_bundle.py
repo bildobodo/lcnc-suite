@@ -67,6 +67,32 @@ def test_a_rotation_during_the_read_neither_repeats_nor_loses(tmp_path):
     assert sum(c["damaged"] for c in counts.values()) == 0   # the later append is past the recorded size
 
 
+def test_a_named_trips_bundle_holds_on_to_its_window_and_accounts_for_all(tmp_path):
+    """A whole rotation (300 MB) held in memory took 2.3 GB and more than the
+    gateway's limit (the mill, 2027-01-02: the trip's bundle was lost): the
+    records outside the window are counted and let go, file by file."""
+    tb = _bundler()
+    trip = 100_000_000_000
+    boot = json.dumps({"t_wall_ns": 1, "tag": "boot", "proc": "gateway", "pid": 7}).encode() + b"\n"
+    (tmp_path / "trace.ndjson.2").write_bytes(boot + _rec(2, "old"))
+    (tmp_path / "trace.ndjson.1").write_bytes(_rec(trip - tb.TRIP_BEFORE_NS - 1, "before") + b"{half\n"
+                                              + _rec(trip - tb.TRIP_BEFORE_NS, "first"))
+    (tmp_path / "trace.ndjson").write_bytes(_rec(trip + tb.TRIP_AFTER_NS, "last") + _rec(trip + tb.TRIP_AFTER_NS + 1, "after"))
+    kept, account = tb.load_trace_ndjson(str(tmp_path), tb.trip_keeps(trip))
+    assert [e["tag"] for e in kept] == ["boot", "first", "last"]
+    everything, whole = tb.load_trace_ndjson(str(tmp_path))
+    assert len(everything) == 6
+    bound = ("capture_bound_ns",)   # when it was taken
+    assert {k: v for k, v in account.items() if k not in bound} == {k: v for k, v in whole.items() if k not in bound}
+    assert (account["oldest_ns"], account["newest_ns"]) == (1, trip + tb.TRIP_AFTER_NS + 1)
+    assert sum(s["damaged"] for s in account["sources"]) == 1
+    snap = tb.take_snapshot(str(tmp_path), "trace.ndjson", "trace.lock")
+    try:
+        assert iter(files := tb.read_snapshot(snap)) is files, "one file at a time, never the rotation at once"
+    finally:
+        snap.close()
+
+
 def test_the_snapshot_holds_the_writers_lock_only_while_opening(tmp_path):
     """A slow reader holds up no writer: after take_snapshot the lock is
     free (a writer gets it at once) while the snapshot's fds stay open."""
@@ -207,12 +233,13 @@ def test_no_trip_found_is_rc_2(tmp_path):
 
 # ── the gateway's call ───────────────────────────────────────────────────
 def test_the_gateway_runs_the_bundler_beside_it_and_names_a_failure(tmp_path, monkeypatch):
-    calls, events = [], []
+    calls, events, limits = [], [], []
     monkeypatch.setattr(gateway._trace, "log_dir", lambda: str(tmp_path))
     monkeypatch.setattr(gateway._trace, "emit", lambda tag, **kw: events.append((tag, kw)))
 
     def fake_run(argv, **kw):
         calls.append(argv)
+        limits.append(kw["timeout"])
         return subprocess.CompletedProcess(argv, 2, b"", b"[bundler] --trip: no trip detected\n")
     monkeypatch.setattr(gateway.subprocess, "run", fake_run)
     gateway._snapshot_trip(123)
@@ -228,6 +255,15 @@ def test_the_gateway_runs_the_bundler_beside_it_and_names_a_failure(tmp_path, mo
                         lambda argv, **kw: subprocess.CompletedProcess(argv, 0, b"", b""))
     gateway._snapshot_trip(124)
     assert [t for t, _ in events] == ["safety.trip_snapshot_done"]
+
+    events.clear()
+
+    def stands(argv, **kw):
+        raise subprocess.TimeoutExpired(argv, kw["timeout"])
+    monkeypatch.setattr(gateway.subprocess, "run", stands)
+    gateway._snapshot_trip(125)
+    assert [(t, kw["timeout_s"]) for t, kw in events] == [("safety.trip_snapshot_timeout", limits[0])]
+    assert limits == [60], "10 s lost a bundle on the mill (2027-01-02)"
 
 
 def test_a_generation_left_open_keeps_its_boundary_in_the_crash_snapshot(tmp_path):

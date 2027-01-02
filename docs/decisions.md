@@ -13911,3 +13911,11 @@ The native tool roundtrip sets its disposable simulation traverse to 6000 mm/min
 **What holds now.** The feeds of the suite's own tool change and measurement are left out of the program's frame, its drawing and the answer whether it stays on the map — for the guide, the dialog that switches the compensation on, and the one message alike. They are known by the marks those routines set, by name: a marked subroutine that cuts still counts. A program with nothing but a measurement is "No program with cuts loaded".
 
 **Kept.** A probing move a program makes itself (`G38` outside those routines) still counts as a cut.
+
+## 2027-01-02 · Three corrections after the acceptance: read messages, G30 under a compensation, the trip's bundle
+
+**Read messages stay read.** The unread count started at every stored message after a page reload, so the Messages button turned yellow again. The read mark is now stored with each message (per tab, like the history).
+
+**"Use Current Position" for G30 needs the surface compensation off** and nothing of it left in Z, on every machine. It takes STAT.position, which carries the external offset; `G53 Z` does not. G30 would have been stored off by the correction at that place. Refused rather than computed: two values from two ways (the position by NML, the offset from HAL) never belong together for certain.
+
+**The trip's bundle** was lost on the mill: it ran past the gateway's 10 s. A longer limit alone would have let it grow to 2.3 GB of memory; it now keeps the trip's window only (0.25 GB, less than half the time), and the limit is 60 s.

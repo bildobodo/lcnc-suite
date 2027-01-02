@@ -61,6 +61,8 @@ export type Permissions = {
   /** g30Capture: machineFrame + the machine STANDS (STAT.inpos, |v| ≤
    *  0.001) — G30 Capture takes the current position; an idle interpreter
    *  is no standstill (a manual jog keeps INTERP_IDLE), unknown refuses.
+   *  And the surface compensation off, nothing of it left in Z: the position
+   *  carries its offset, G53 does not.
    *  Backend: command_policy motion_still_of (Codex R25 OP-I02). */
   g30Capture: boolean;
   /** g30Write: machineFrame + a confirming synch is possible — not with the

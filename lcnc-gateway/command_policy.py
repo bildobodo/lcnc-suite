@@ -788,9 +788,11 @@ GATE_REQUIREMENTS: Dict[str, Requirements] = {
     "toolMeasure": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_COMP_SETTLED) + _FLAT_OR_OFF
                    + (_R_ROTARY_READ, _R_ROTARY_ZERO),
     # G30 Capture (operator P4): machineFrame AND the machine stands — the
-    # current position is what gets taken over.
+    # current position is what gets taken over — and it carries the surface
+    # compensation's offset (STAT.position), which `G53` does not: taken only
+    # with the compensation off and nothing of it left in Z, on every machine.
     "g30Capture": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME, _R_MOTION_KNOWN, _R_STILL)
-                  + _G30_SYNCH,
+                  + _G30_SYNCH + _COMP_OFF + (_R_Z_KNOWN, _R_Z_FLAT),
     # G30 Save (BG-13): machineFrame and a confirming synch is possible.
     "g30Write": _BASE + _IDLE + (_R_HOMED, _R_MACHINE_FRAME) + _G30_SYNCH + _FLAT_OR_OFF,
     # The confirmed G30 READ (BG-13): it synchs the interpreter (no motion) —

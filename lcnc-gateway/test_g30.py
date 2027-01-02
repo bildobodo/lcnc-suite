@@ -413,6 +413,34 @@ class TestG30Read(_G30Case):
                 self.assertNotIn("current", r, "nothing taken over")
                 self.assertEqual(r["values"], self.stored(), "the confirmed stored values stay reported")
 
+    def test_capture_takes_no_position_that_carries_a_compensation(self):
+        # STAT.position includes the external offset, `G53 Z` does not: with
+        # the surface map on, G30 would be stored off by it (2027-01-02). Read
+        # at the take-over: the status may still say off.
+        on, left = "Surface compensation on — switch it off first", "Z offset left by a compensation — Power off, then on"
+        unread = "Surface compensation state unknown — HAL reader stale"
+        for pins, error in (({"z_eoffset_enable": True, "z_eoffset": -0.3}, on),
+                            ({"z_eoffset_enable": True}, on),
+                            ({"z_eoffset": -0.3}, left),
+                            ({"z_eoffset_enable": None}, unread),
+                            ({"z_eoffset": None}, unread)):
+            with self.subTest(pins=pins):
+                pin = {"kins_type": 0}
+                synch = self.task.task_plan_synch
+
+                def switching_synch(synch=synch, pin=pin, pins=pins):
+                    synch()
+                    pin.update(pins)
+                self.task.task_plan_synch = switching_synch
+                try:
+                    with self.switchable(pin):
+                        r = self.send({"cmd": "capture_g30"}, kins_type=0)
+                finally:
+                    self.task.task_plan_synch = synch
+                self.assertEqual((r["ok"], r.get("error")), (False, error), r)
+                self.assertNotIn("current", r, "nothing taken over")
+                self.assertEqual(r["values"], self.stored())
+
     def test_a_fixed_kinematics_needs_no_frame_pin(self):
         # A machine whose DECLARATION cannot switch has no kins pin at all:
         # its frame is identity by construction, a successful poll suffices.
@@ -436,7 +464,8 @@ class TestG30Read(_G30Case):
         # frame through reader_current) — the same pins, stale past stale_sec
         stack.enter_context(unittest.mock.patch.object(
             gw_state._hal_bridge, "reader_current",
-            lambda: (pin, time.monotonic() - (3600.0 if stale() else 0.0))))
+            lambda: ({"z_eoffset_enable": False, "z_eoffset": 0.0, **pin},
+                     time.monotonic() - (3600.0 if stale() else 0.0))))
         return stack
 
     def test_the_display_route_names_a_missing_row_as_none_never_zero(self):

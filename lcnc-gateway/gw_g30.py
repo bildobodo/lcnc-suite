@@ -36,6 +36,8 @@ def _controller_capture_state(armed: bool):
     read NOW, and an absent value or a stale reader is unknown — the policy
     then refuses on a switchable machine (_KINS_UNKNOWN) and needs no pin on
     one whose DECLARATION cannot switch (semantic_kins: identity). The
+    compensation (its enable, what Z carries of it) is read NOW too: it is in
+    the position this poll gives. The
     interpreter state and the motion come from this poll; the rest of the
     admission (estop, power, homed) from the snapshot — none of it changes
     what the captured numbers mean."""
@@ -47,12 +49,16 @@ def _controller_capture_state(armed: bool):
     except Exception as e:  # noqa: BLE001 - no poll, no take-over
         _trace.emit_exc("g30.capture_poll_failed", e)
         return None, _G30_NO_STATUS
-    kins = gw_state._reader_fresh_get("kins_type")   # the live connection's (admission package stage 1)
+    pins = gw_state._reader_fresh_snapshot()   # the live connection's (admission package stage 1)
+    fresh, pins = pins is not None, pins or {}
+    kins, mask = pins.get("kins_type"), gw_link.safe_get("axis_mask", None)
     interp = gw_link.safe_get("interp_state", None)
     task_mode = gw_link.safe_get("task_mode", None)
     return _dc_replace(
         base,
         kins_type=None if kins is None else int(round(float(kins))),
+        eoffset_enabled=_status_runtime_mod.eoffset_state(pins.get("z_eoffset_enable"), fresh, mask),
+        z_flat=_status_runtime_mod.eoffset_flat(pins.get("z_eoffset"), fresh, mask, gw_link.safe_get("linear_units", None)),
         is_idle=base.is_idle if interp is None else interp == linuxcnc.INTERP_IDLE,
         # the synch rule (button gates BG-13): the mode NOW
         task_mode=base.task_mode if task_mode is None else task_mode,
