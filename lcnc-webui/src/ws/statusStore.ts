@@ -35,6 +35,9 @@ export interface LcncMessage {
   /** Never counted as unread ("status" and "log" modes) — also not when the
    *  history is restored after a reload (implementation review UI-DI03). */
   uncounted?: boolean;
+  /** Seen in the message center: kept with the entry, or a reload counts it
+   *  as unread again (the mill, 2027-01-02). */
+  read?: boolean;
   /** Where it came from: LinuxCNC's error channel (task, interpreter, a
    *  program's (MSG, …)) or the WebUI itself. Absent on a message stored
    *  before origins were kept (operator 2026-10-04: the center's filter). */
@@ -378,7 +381,7 @@ export const messages = ref<LcncMessage[]>(_stored);
 // A restored history counts what was counted when it arrived: the
 // uncounted modes stay uncounted across a reload (UI-DI03; `quiet` alone
 // marks a "log" entry persisted before the `uncounted` flag).
-export const unreadCount = ref(_stored.filter(m => !m.uncounted && !m.quiet).length);
+export const unreadCount = ref(_stored.filter(m => !m.uncounted && !m.quiet && !m.read).length);
 let _nextMsgId = _stored.length > 0 ? Math.max(..._stored.map(m => m.id)) + 1 : 1;
 
 /** Append to the message center in one of the three modes (MessageMode). */
@@ -421,7 +424,11 @@ export function clearAllMessages() {
 }
 
 export function markMessagesRead() {
+  if (unreadCount.value === 0) return;
   unreadCount.value = 0;
+  // in place: the list stays the same list for whoever shows it
+  for (const m of messages.value) if (!m.read) m.read = true;
+  persistMessages(messages.value);
 }
 
 // ---------- Timing stats ----------

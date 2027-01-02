@@ -719,6 +719,21 @@ describe("message center restore (implementation review UI-DI03)", () => {
     fresh.clearAllMessages();
     clearAllMessages();
   });
+
+  it("what was read stays read across a reload; what came after it counts (the mill, 2027-01-02)", async () => {
+    pushMessage(OPERATOR_ERROR, "seen");
+    handleStatusMessage({ type: "status", data: {}, errors: [[OPERATOR_ERROR, "seen too"]] });
+    const list = messages.value;
+    markMessagesRead();
+    expect(messages.value).toBe(list);          // no new list: nothing that watches it takes it for a message
+    pushMessage(OPERATOR_ERROR, "new");
+    vi.resetModules();
+    const fresh = await import("./statusStore");
+    expect(fresh.messages.value.map(m => m.text)).toEqual(["seen", "seen too", "new"]);
+    expect(fresh.unreadCount.value).toBe(1);
+    fresh.clearAllMessages();
+    clearAllMessages();
+  });
 });
 
 describe("timing stats", () => {
