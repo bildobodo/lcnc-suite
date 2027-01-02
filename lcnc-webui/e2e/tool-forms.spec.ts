@@ -21,10 +21,14 @@ const reads = async () => ((await ctl({ op: "lastCmds" })).cmds as Array<{ cmd: 
   .filter(c => c.cmd === "get_tool_table" && c.req_id).map(c => c.have_library ?? null);
 async function open(page: Page) {
   await openLayout(page, PROFILES[1]!, VIEWPORTS[0]!);
+  // The page reads the table once by itself. Only when that read is answered
+  // can the ping's own read be counted: a ping during it is read afterwards.
+  await page.getByRole("tab", { name: "Tools", exact: true }).click();
+  await expect(page.locator(".toolsTab .emptyState")).toBeVisible();
+  await expect(page.locator(".toolsTab .emptyState.loading")).toHaveCount(0);
   await serve();
   await ctl({ op: "clearCmds" });
   await ping();
-  await page.getByRole("tab", { name: "Tools", exact: true }).click();
   await expect(page.locator(".toolsTab tbody tr")).toHaveCount(5);
 }
 const tr = (page: Page, T: number) => page.locator(".toolsTab tbody tr", { has: page.getByRole("button", { name: `Edit T${T}`, exact: true }) });
