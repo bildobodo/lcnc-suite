@@ -13,12 +13,14 @@ import * as THREE from "three";
 import { decode as msgpackDecode } from "@msgpack/msgpack";
 import { describe, expect, it } from "vitest";
 import { decodePreviewStreams } from "../previewDecode";
-import { buildEntryTrack, buildScrubTrack } from "./scrubTrack";
+import { buildEntryTrack, buildScrubTrack, splitTrackStreams } from "./scrubTrack";
 import { buildCollisionModel, sweepCollisions, type CollisionMachine, type CollisionModel } from "./collision";
 import { epochTermsFor } from "./wcsEpochs";
 import { buildSimRows, limitStopOf } from "./simRows";
 import { unknownProgramTools } from "./tloEvents";
 import { m600Events, m600ToolNotes, parseProbeStops } from "./probeStop";
+import { programCuts } from "../surfaceProgram";
+import type { ViewerGcode } from "../ws/bulkData";
 
 const DIR = path.resolve(__dirname, "../../../scripts/test_fixtures/tool_change_payloads");
 const MACHINE: CollisionMachine = {
@@ -550,4 +552,16 @@ describe("M600 in the preview (docs/reviews/m600-preview.plan.md, Codex R102–R
     expect(track.unpredicted![body]).toBe(1);
     expect(raw.probe_unpredicted[0][2]).toBe("foreign_remap");
   });
+});
+
+// The surface map's guide asks where a program cuts: the way down to the
+// toolsetter is a feed too, and it stands beside every part (operator
+// 2027-01-02). This program itself only travels.
+it("an M600's own feeds are no cuts of the program", () => {
+  const { raw, track } = load("m600_known"), split = splitTrackStreams(track);
+  const live = { g5x: raw.wcs_basis.g5x, g92: raw.wcs_basis.g92, rotationDeg: 0 };
+  const ask = (scrubTrack: typeof track) => programCuts({ ...split, scrubTrack } as unknown as ViewerGcode, live, undefined);
+  expect(track.subNames).toContain("m600");
+  expect(ask({ ...track, sub: undefined })).toHaveProperty("cuts");      // the payload has such feeds
+  expect(ask(track)).toEqual({ why: "No program with cuts loaded" });
 });

@@ -1,6 +1,7 @@
 // The loaded program's cuts seen from above, in the ACTIVE zero's work
 // coordinates — what the scan grid is laid around (guided surface map,
-// stage 3). Feeds only: a rapid from the corner of the machine is no cut.
+// stage 3). Feeds only: a rapid from the corner of the machine is no cut, and
+// neither is the way down to the toolsetter.
 import type { ViewerGcode } from "./ws/bulkData";
 import type { GridRect } from "./surfaceGrid";
 import { epochTermsFor, previewWcsStaleFor, rebasePositions, type WcsTableRow } from "./viewer/wcsEpochs";
@@ -63,6 +64,7 @@ function within(pos: Float32Array, area: readonly (readonly [number, number])[])
 /** The picture's detail: a point nearer than this part of the program's size
  *  to the one before is left out. */
 const THIN = 1 / 400;
+const NO_CUTS = "No program with cuts loaded";
 
 /** `area`: the map's corners at the machine. */
 export function programCuts(g: ViewerGcode | null, live: PartFrameWcs | null, table: readonly WcsTableRow[] | undefined,
@@ -71,13 +73,14 @@ export function programCuts(g: ViewerGcode | null, live: PartFrameWcs | null, ta
   if (how.changed || (!g && how.loaded)) return { why: "Preview not ready — wait for it", open: "waits" };
   if (g?.parse_refused) return { why: "Preview refused the program — set the grid by hand", open: "never" };
   const part = g?.parse_error ? "Preview ends at an error — set the grid by hand" : undefined;
-  if (!g?.feedPos?.length) return part ? { why: part, open: "never" } : { why: "No program with cuts loaded" };
+  if (!g?.feedPos?.length) return part ? { why: part, open: "never" } : { why: NO_CUTS };
   if (!live) return { why: "Zero not read — try again", open: "waits" };
   // A turned part or a tilted plane is no flat picture — and no surface map.
   if (turns(g.feedAbc) || g.feedMode?.some(m => m !== 0)) return { why: "The program turns the part — set the grid by hand", open: "never" };
   if (previewWcsStaleFor(g.wcsEvents, g.wcs_basis, table, live)) return { why: "Preview is of another zero — wait for it", open: "waits" };
-  const pos = g.wcsEvents?.length
-    ? rebasePositions(g.feedPos, g.feedWcs, epochTermsFor(g.wcsEvents, live, table), wcsTerms(tipWcs(live))) : g.feedPos;
+  const { pos, breaks } = cutPath(g, g.wcsEvents?.length
+    ? rebasePositions(g.feedPos, g.feedWcs, epochTermsFor(g.wcsEvents, live, table), wcsTerms(tipWcs(live))) : g.feedPos);
+  if (!pos.length) return part ? { why: part, open: "never" } : { why: NO_CUTS };
   const rect = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
   for (let i = 0; i + 2 < pos.length; i += 3) {
     const x = pos[i]!, y = pos[i + 1]!;
@@ -90,8 +93,35 @@ export function programCuts(g: ViewerGcode | null, live: PartFrameWcs | null, ta
   // what is there runs past the area: so does the whole; within, that says
   // nothing of the rest
   const onMap = area ? within(pos, toWork(live, area)) : null;
-  return { cuts: { rect, lines: thin(pos, g.feedBreaks, Math.max(rect.x1 - rect.x0, rect.y1 - rect.y0) * THIN) },
+  return { cuts: { rect, lines: thin(pos, breaks, Math.max(rect.x1 - rect.x0, rect.y1 - rect.y0) * THIN) },
            ...(part ? { onMap: onMap === false ? false : null, part } : { onMap }) };
+}
+
+/** The suite's own routines whose feeds cut nothing: the tool change and the
+ *  measurement at the toolsetter (the marks they set: WEBUI_SUB). Counted as
+ *  cuts they took every program with an M600 off the map, and "Fit to Program"
+ *  out to the toolsetter (operator 2027-01-02). A subroutine that cuts carries
+ *  a mark too: by name, never "any marked one". */
+const NO_CUT: ReadonlySet<string> = new Set(["m600", "m601", "tool_touch_off", "go_to_g30"]);
+
+/** The path without them; itself where there are none. A segment is whose
+ *  routine its END is in, as its line and its mode are: the point a cut begins
+ *  at stays, the one a measurement leaves from goes. */
+function cutPath(g: ViewerGcode, pos: Float32Array): { pos: Float32Array; breaks?: Uint32Array } {
+  const t = g.scrubTrack, sub = t?.sub, src = g.feedSrc;
+  const none = new Set<number>();
+  t?.subNames?.forEach((name, i) => { if (NO_CUT.has(name)) none.add(i); });
+  if (!none.size || !sub || !src) return { pos, breaks: g.feedBreaks };
+  const out: number[] = [], breaks: number[] = [], starts = g.feedBreaks;
+  let b = 0, open = false;
+  for (let i = 0; i * 3 + 2 < pos.length; i++) {
+    while (starts && b < starts.length && starts[b]! < i) b++;
+    if (i === 0 || starts?.[b] === i) { open = false; continue; }      // a section's first point ends no segment
+    if (none.has(sub[src[i]!]!)) { open = false; continue; }
+    if (!open) { breaks.push(out.length / 3); out.push(pos[i * 3 - 3]!, pos[i * 3 - 2]!, pos[i * 3 - 1]!); open = true; }
+    out.push(pos[i * 3]!, pos[i * 3 + 1]!, pos[i * 3 + 2]!);
+  }
+  return { pos: new Float32Array(out), breaks: new Uint32Array(breaks) };
 }
 
 const turns = (abc: Float32Array | undefined): boolean => !!abc?.some(v => Math.abs(v) > 1e-3);

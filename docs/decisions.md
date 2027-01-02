@@ -13903,3 +13903,11 @@ The native driver adds free/unarmed upright planning, target mismatch and A refu
 **Native top-roundoff correction (K299):** plan, retract choice and the existing fresh Z-top proof share `PLANE_TOP_TOL_MM = 2e-6`. A commanded residual of −2e-13 mm at machine Z0 therefore causes neither a retract preview nor a redundant Z line; −1e-5 mm still retracts. The fresh second height proof is required in both cases. This corrects the shared Orient kernel as well as Upright, without changing its twelve pre-existing modal/height trace cases.
 
 The native tool roundtrip sets its disposable simulation traverse to 6000 mm/min, restored with the saved toolsetter settings afterwards. At its previous 500 mm/min the 1.5 m approach exceeded the harness's 180-second job deadline (K303); this is a fixture setting, not a changed product speed or timeout.
+
+## 2027-01-02 · The tool change is no cut: the surface map's marks and "Fit to Program"
+
+**What was open.** On the mill a good scan (25 of 25 points) showed "!" at Grid and Scan. The loaded program lay wholly inside the scanned area; its `T8 M600` does not. Every feed counted as a cut, so the way down to the toolsetter stood 240 mm beside the part. "Fit to Program" would have laid the grid out to it.
+
+**What holds now.** The feeds of the suite's own tool change and measurement are left out of the program's frame, its drawing and the answer whether it stays on the map — for the guide, the dialog that switches the compensation on, and the one message alike. They are known by the marks those routines set, by name: a marked subroutine that cuts still counts. A program with nothing but a measurement is "No program with cuts loaded".
+
+**Kept.** A probing move a program makes itself (`G38` outside those routines) still counts as a cut.

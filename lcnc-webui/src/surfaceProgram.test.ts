@@ -37,6 +37,35 @@ it("a program in another fixture lies where it is cut, seen from the active zero
   expect(cuts(programCuts(two, live(), table)).rect).toEqual({ x0: 60, x1: 100, y0: -10, y1: 20 });
 });
 
+describe("the tool change and its measurement cut nothing (operator 2027-01-02)", () => {
+  const AREA: [number, number][] = [[100, 200], [140, 200], [140, 230], [100, 230]];
+  /** each point: x, y, its routine; `breaks`: where a section begins */
+  const marked = (pts: [number, number, string?][], breaks = [0], names = ["m600", "tool_touch_off", "pocket", "m601", "go_to_g30"]) =>
+    g(pts.map(([x, y]) => [x, y, 0]), {
+      feedBreaks: new Uint32Array(breaks), feedSrc: new Uint32Array(pts.map((_, i) => i + 7)),      // the track has rapids before them
+      scrubTrack: { subNames: names, sub: new Uint8Array([...Array<number>(7).fill(0xff), ...pts.map(p => p[2] ? names.indexOf(p[2]) : 0xff)]) } as unknown as ViewerGcode["scrubTrack"],
+    });
+  const ask = (p: ViewerGcode) => programCuts(p, live(), undefined, AREA);
+  it("before, between and after the cuts", () => {
+    const at: [number, number, string] = [-60, -62, "tool_touch_off"], back: [number, number, string] = [-60, -62, "m600"];
+    const a = ask(marked([at, at, back, [1, 2], [30, 2], at, at, [30, 20], [1, 20], back, back], [0, 3, 5, 7, 9]));
+    expect(a).toMatchObject({ onMap: true, cuts: { rect: { x0: 1, x1: 30, y0: 2, y1: 20 }, lines: [[1, 2, 30, 2], [30, 20, 1, 20]] } });
+  });
+  it("a cut right after the change begins where the change ended; one right before it ends where it ended", () => {
+    const a = cuts(ask(marked([[5, 5], [10, 5], [-60, -62, "m600"], [0, 0, "m600"], [20, 9]])));
+    expect(a.lines).toEqual([[5, 5, 10, 5], [0, 0, 20, 9]]);
+  });
+  it.each(["m601", "go_to_g30"])("%s too", name => {
+    expect(ask(marked([[1, 1], [9, 9], [-60, -62, name]]))).toMatchObject({ onMap: true });
+  });
+  it("a marked subroutine that cuts still counts: past the map it is past it", () => {
+    expect(ask(marked([[1, 1], [41, 1, "pocket"]]))).toMatchObject({ onMap: false, cuts: { rect: { x1: 41 } } });
+  });
+  it("nothing but the measurement is no program with cuts", () => {
+    expect(ask(marked([[-60, -62, "tool_touch_off"], [-60, -62, "tool_touch_off"]]))).toEqual({ why: "No program with cuts loaded" });
+  });
+});
+
 describe("against the area the map was scanned over", () => {
   const AREA: [number, number][] = [[100, 200], [140, 200], [140, 230], [100, 230]];
   const on = (o: { zero?: ReturnType<typeof live>; pts?: number[][]; area?: [number, number][] } = {}) => {
